@@ -1,0 +1,425 @@
+import { codexHistory, codexMessages, codexTurn } from './codex.ts'
+import { github } from './integrations.ts'
+import { randomUUID } from 'node:crypto'
+import { realpathSync, statSync } from 'node:fs'
+import { relative, isAbsolute } from 'node:path'
+import { Acp, activeClaude, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn, type Project } from './agents.ts'
+import { digest, errorReply, HttpError, id, object, reply, string, type Data, type Request, type Reply } from './common.ts'
+import { Store } from './store.ts'
+import { interpret } from './voice.ts'
+
+type Pending = { data: Data; finish: (result: Data) => void }
+type Active = { cancel: AbortController; acp?: Acp }
+
+function realDirectoryMatches(cwd: string, expected: string) {
+  try { return realpathSync(cwd) === expected } catch { return false }
+}
+
+function belongs(directory: string, project: Project) {
+  try {
+    const path = relative(project.cwd, realpathSync(directory))
+    return path !== '..' && !path.startsWith('../') && !path.startsWith('..\\') && !isAbsolute(path)
+  } catch {
+    return false
+  }
+}
+
+export function createHost(config: Data, store: Store) {
+  const projects = new Map<string, Project>()
+  if (!Array.isArray(config.projects)) throw new Error('Configure a lista projects.')
+  for (const entry of config.projects) {
+    const projectId = id(entry.id, 'Projeto')
+    const cwd = realpathSync(string(entry.cwd, 'Pasta', 4096))
+    if (!statSync(cwd).isDirectory() || projects.has(projectId)) throw new Error('Projeto inválido ou duplicado.')
+    projects.set(projectId, { id: projectId, name: string(entry.name, 'Nome'), cwd })
+  }
+  if (config.voice && (!['gemini', 'openai'].includes(config.voice.kind) || !/^[a-z0-9._-]+$/i.test(config.voice.model))) {
+    throw new Error('Configure o provedor e o modelo de comandos.')
+  }
+  const machine = { id: id(config.id, 'Máquina'), name: string(config.name, 'Nome') }
+  const running = new Map<string, Active>()
+  const pending = new Map<string, Pending>()
+  let external = new Map<string, Data>()
+  let initialHistory: Promise<void> | undefined
+  let discoveryAt = 0
+  let discovery: Promise<void> | undefined
+
+  store.recover()
+
+  function projectFor(projectId: unknown): Project {
+    const project = projects.get(id(projectId, 'Projeto'))
+    if (!project) throw new HttpError(404, 'Projeto não cadastrado.')
+    return project
+  }
+
+  async function transcript(session: Data) {
+    if (!session.external) return store.messages(session.id)
+    const cwd=projectFor(session.project).cwd
+    if(session.agent==='codex')return codexMessages(cwd,session.providerId)
+    if(session.agent==='claude')return claudeMessages(cwd,session.providerId)
+    return antigravityMessages(cwd,session.providerId)
+  }
+
+  function activeId(row: Data) {
+    return row.sessionId ?? row.session_id ?? row.id
+  }
+
+  function discover() {
+    if (discovery) return discovery
+    if (Date.now() - discoveryAt < 20_000) return Promise.resolve()
+    const next = new Map<string, Data>()
+    function record(project: Project, agent: string, row: Data, status: string) {
+      const providerId = activeId(row)
+      if (typeof providerId !== 'string' || !providerId || providerId.length > 512) return
+      const entryId = externalId(project.id, agent, providerId)
+      if (next.has(entryId) && status !== 'ativa fora do OTG') return
+      const title = row.title || row.name || row.summary || row.customTitle
+      next.set(entryId, {
+        id: entryId, project: project.id, agent, providerId, title: typeof title === 'string' ? title.slice(0, 240) : 'Sessão local',
+        approval: row.approval, status, updated: new Date(row.updatedAt || row.lastModified || 0).getTime() || 0, external: true,
+      })
+    }
+    const {promise,resolve:historyReady} = Promise.withResolvers<void>()
+    initialHistory = promise
+    discovery = (async () => {
+      const owned = new Set(store.list().map(row => row.agent + ':' + row.providerId))
+      const sdk = await claudeSdk().catch(() => undefined)
+      const publish = () => {
+        external = new Map([...next].filter(([,row]) => !owned.has(row.agent + ':' + row.providerId)))
+      }
+      // Index history first so the inventory is available even when a live CLI is slow.
+      await Promise.all([...projects.values()].map(async project => {
+        try {
+          for (const row of codexHistory(project.cwd)) record(project, 'codex', row, 'atividade desconhecida')
+        } catch { /* The local Codex index is optional. */ }
+        const saved = await sdk?.listSessions({dir:project.cwd,limit:100,includeWorktrees:false}).catch(() => [])
+        for (const row of saved ?? []) {
+          if (!row.cwd || realDirectoryMatches(row.cwd,project.cwd)) record(project,'claude',row,'atividade desconhecida')
+        }
+      }))
+      publish()
+      historyReady()
+      for (const project of projects.values()) {
+        const [live, agy] = await Promise.allSettled([activeClaude(project.cwd), antigravityHistory(project.cwd)])
+        for (const row of live.status === 'fulfilled' ? live.value : []) {
+          if (!row.cwd || realDirectoryMatches(row.cwd,project.cwd)) record(project, 'claude', row, 'ativa fora do OTG')
+        }
+        if (live.status === 'fulfilled') {
+          for (const entry of next.values()) {
+            if (entry.project === project.id && entry.agent === 'claude' && entry.status === 'atividade desconhecida') entry.status = 'histórico local'
+          }
+        }
+        for (const row of agy.status === 'fulfilled' ? agy.value : []) {
+          if (row.cwd && belongs(row.cwd, project)) record(project, 'antigravity', row, 'atividade desconhecida')
+        }
+      }
+      external = new Map([...next].filter(([, row]) => !owned.has(`${row.agent}:${row.providerId}`)))
+      discoveryAt = Date.now()
+    })().finally(() => { historyReady(); discovery = undefined })
+    return discovery
+  }
+
+  function constrain(data: Data) {
+    if (data.kind !== 'permission' || data.detail?.length <= 24_000) return data
+    return { ...data, detail: 'Conteúdo muito longo para revisar pelo OTG. Este pedido só pode ser negado aqui.', options: [] }
+  }
+
+  function externalId(project: string, agent: string, providerId: string) {
+    return 'external-' + digest([project, agent, providerId].join('\u0000')).slice(0, 32)
+  }
+
+  function hooks() {
+    const sessions = new Map<string, Data>()
+    const requests = new Map<string, Pending>()
+    if (!config.claudeHooks) return { sessions, requests }
+    for (const row of store.hooks()) {
+      if (!projects.has(row.project)) continue
+      const session = externalId(row.project, 'claude', row.providerId)
+      const existing = external.get(session)
+      sessions.set(session, { id: session, project: row.project, agent: 'claude', providerId: row.providerId,
+        title: existing?.title ?? 'Claude Code no terminal', status: 'aguardando', external: true, hook: true })
+      requests.set(row.id, { data: { ...constrain(row.data), session, id: row.id, expiry: row.expiry },
+        finish: result => store.resolveHook(row.id, result) })
+    }
+    return { sessions, requests }
+  }
+
+  function allPending() {
+    return [...pending.values(), ...hooks().requests.values()]
+  }
+
+  function ask(sessionId: string, cancel: AbortSignal, data: Data): Promise<Data> {
+    if (cancel.aborted) return Promise.resolve({ cancelled: true })
+    const requestId = randomUUID()
+    const expiry = Date.now() + 600_000
+    data = constrain(data)
+    store.update(sessionId, 'aguardando')
+    return new Promise(resolve => {
+      const timer = setTimeout(() => finish({ cancelled: true }), expiry - Date.now())
+      const abort = () => finish({ cancelled: true })
+      function finish(result: Data) {
+        clearTimeout(timer)
+        cancel.removeEventListener('abort', abort)
+        pending.delete(requestId)
+        if (![...pending.values()].some(item => item.data.session === sessionId)) store.update(sessionId, 'em execução')
+        resolve(result)
+      }
+      cancel.addEventListener('abort', abort, { once: true })
+      pending.set(requestId, { data: { ...data, id: requestId, session: sessionId, expiry }, finish })
+    })
+  }
+
+  function decision(data: Data) {
+    const pendingId = id(data.pending, 'Pendência')
+    const entry = pending.get(pendingId) ?? hooks().requests.get(pendingId)
+    if (!entry || entry.data.expiry <= Date.now()) throw new HttpError(409, 'Pendência expirada ou já resolvida.')
+    if (data.cancelled === true) {
+      entry.finish({ cancelled: true })
+      return
+    }
+    if (entry.data.kind === 'permission') {
+      const option = entry.data.options.find((option: Data) => option.id === data.option)
+      if (!option) throw new HttpError(400, 'Selecione uma opção de permissão.')
+      entry.finish({ option: option.id })
+      return
+    }
+    const answers = object(data.answers)
+    const clean = Object.create(null)
+    if (entry.data.kind === 'question') {
+      for (const question of entry.data.questions) {
+        const answer = answers[question.question]
+        if (!Object.hasOwn(answers, question.question)) throw new HttpError(400, 'Responda a todas as perguntas.')
+        if (Array.isArray(answer) && question.multiSelect && answer.length > 0 && answer.length <= 8) {
+          clean[question.question] = answer.map(value => string(value, 'Resposta', 2000))
+        } else {
+          clean[question.question] = string(answer, 'Resposta', 2000)
+        }
+      }
+    } else {
+      const schema = entry.data.schema
+      for (const [name, field] of Object.entries<Data>(schema.properties ?? {})) {
+        if (!Object.hasOwn(answers, name)) {
+          if (schema.required?.includes(name)) throw new HttpError(400, 'Preencha os campos obrigatórios.')
+          continue
+        }
+        const value = answers[name]
+        const typeOk = field.type === 'integer' ? Number.isInteger(value)
+          : ['number', 'boolean', 'string'].includes(field.type) && typeof value === field.type
+        if (!typeOk || (field.enum && !field.enum.includes(value)) || (typeof value === 'string' && value.length > 2000)) {
+          throw new HttpError(400, 'Resposta incompatível com a pergunta.')
+        }
+        clean[name] = value
+      }
+    }
+    entry.finish({ answers: clean })
+  }
+
+  async function run(session: Data, input: string, mode: 'normal' | 'resume') {
+    const project = projectFor(session.project)
+    if (running.has(session.id)) throw new HttpError(409, 'Já há uma execução em andamento.')
+    if (session.agent === 'claude') {
+      await claudeSdk()
+      if (session.providerId) {
+        const active = await activeClaude(project.cwd).catch(() => {
+          throw new HttpError(503, 'Não foi possível conferir se este Claude Code já está rodando.')
+        })
+        if (active.some(row => activeId(row) === session.providerId)) throw new HttpError(409, 'Esta sessão já está rodando em outro processo.')
+      }
+    }
+    if (running.has(session.id)) throw new HttpError(409, 'Já há uma execução em andamento.')
+    if (input) store.append(session.id, 'user', input)
+    const active: Active = { cancel: new AbortController() }
+    running.set(session.id, active)
+    store.update(session.id, 'em execução')
+    const signal = active.cancel.signal
+    const event = (role: string, text: string) => store.append(session.id, role, text)
+    const prompt: Parameters<typeof claudeTurn>[4] = data => ask(session.id, signal, data)
+    const provider = (providerId: string) => {
+      if (store.get(session.id).providerId !== providerId) store.update(session.id, store.get(session.id).status, providerId)
+    }
+
+    void (async () => {
+      let status = 'pronta'
+      try {
+        if (session.agent === 'codex') {
+          store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
+          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default')
+        } else if (session.agent === 'claude') {
+          store.setApproval(session.id,'default')
+          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'))
+        } else {
+          let buffer = ''
+          let role = 'assistant'
+          const flush = () => { event(role, buffer); buffer = '' }
+          active.acp = new Acp(project.cwd, data => { flush(); return prompt(data) }, update => {
+            if (['agent_message_chunk', 'user_message_chunk'].includes(update.sessionUpdate) && update.content?.type === 'text') {
+              const nextRole = update.sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant'
+              if (nextRole !== role) flush()
+              role = nextRole
+              buffer += update.content.text
+              if (buffer.length >= 8000) flush()
+            }
+          })
+          try {
+            const setup = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+            await active.acp.initialize(setup, true)
+            const params = { cwd: project.cwd, mcpServers: [] }
+            if (session.providerId) {
+              const method = mode === 'resume' && active.acp.capabilities.loadSession ? 'session/load' : 'session/resume'
+              const resumed = await active.acp.call(method, { ...params, sessionId: session.providerId }, setup)
+              if (resumed?.modes?.currentModeId) store.setApproval(session.id,resumed.modes.currentModeId)
+            } else {
+              const created = await active.acp.call('session/new', params, setup)
+              if (created.modes?.currentModeId) store.setApproval(session.id,created.modes.currentModeId)
+              session.providerId = string(created.sessionId, 'ID de sessão ACP', 512)
+              provider(session.providerId)
+            }
+            if (input) await active.acp.call('session/prompt', {
+              sessionId: session.providerId, prompt: [{ type: 'text', text: input }],
+            }, signal)
+          } finally {
+            flush()
+            active.acp.close()
+          }
+        }
+      } catch (error) {
+        status = signal.aborted ? 'interrompida' : 'erro'
+        if (!signal.aborted) event('system', error instanceof Error ? error.message.slice(0, 500) : 'Falha na execução.')
+      } finally {
+        if (signal.aborted) status = 'interrompida'
+        for (const entry of pending.values()) if (entry.data.session === session.id) entry.finish({ cancelled: true })
+        running.delete(session.id)
+        store.update(session.id, status)
+      }
+    })()
+  }
+
+  function serialized(body: Data, request: Request) {
+    return digest(JSON.stringify([request.path, body]))
+  }
+
+  async function mutate(request: Request): Promise<Reply> {
+    const data = object(request.body)
+    if (request.path === '/v1/settings') {
+      const key = String(data.key)
+      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
+      if (key === 'voiceKind' && !['gemini','openai'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
+      if (key === 'codexPolicy' && !['review','default'].includes(data.value)) throw new HttpError(400,'Política inválida.')
+      store.configure(key, data.value.trim())
+      return reply({ ok: true })
+    }
+    if (request.path === '/v1/github') return reply(await github(projectFor(data.project).cwd, data, store.setting('githubToken')))
+    if (request.path === '/v1/start') {
+      const project = projectFor(data.project)
+      const agent = string(data.agent, 'Agente')
+      if (!['claude', 'codex', 'antigravity'].includes(agent)) throw new HttpError(400, 'Agente desconhecido.')
+      const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
+      if (agent === 'claude') await claudeSdk()
+      const session = store.create(project.id, agent, input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'))
+      await run(session, input, 'normal')
+      return reply({ session: store.get(session.id) }, 201)
+    }
+    if (request.path === '/v1/resume') {
+      await discover()
+      const original = external.get(id(data.session, 'Sessão'))
+      if (!original) throw new HttpError(404, 'Histórico local não encontrado.')
+      if (hooks().sessions.has(original.id) || original.status === 'ativa fora do OTG') throw new HttpError(409, 'Esta sessão já está rodando fora do OTG.')
+      if (original.status === 'atividade desconhecida' && data.closedOnPc !== true) {
+        throw new HttpError(409, 'Confirme que a sessão original foi encerrada no PC.')
+      }
+      if (original.agent === 'claude' && original.status === 'atividade desconhecida') {
+        throw new HttpError(503, 'O Claude Code não conseguiu verificar o estado da sessão.')
+      }
+      const input=data.text ? string(data.text,'Mensagem',32_000) : ''
+      const history=original.agent==='antigravity'?[]:await transcript(original)
+      const existing=store.list().find(row=>row.agent===original.agent && row.providerId===original.providerId)
+      const session=existing || store.create(original.project,original.agent,original.title,original.providerId)
+      if(!existing)for(const entry of history)store.append(session.id,String(entry.role),String(entry.text))
+      if(!existing || input)await run(session,input,'resume')
+      return reply({ session: store.get(session.id) })
+    }
+    if (request.path === '/v1/message') {
+      const session = store.get(id(data.session, 'Sessão'))
+      await run(session, string(data.text, 'Mensagem', 32_000), 'normal')
+      return reply({ session: store.get(session.id) }, 202)
+    }
+    if (request.path === '/v1/decision') {
+      decision(data)
+      return reply({ ok: true })
+    }
+    if (request.path === '/v1/interrupt') {
+      const session = store.get(id(data.session, 'Sessão'))
+      const active = running.get(session.id)
+      if (!active) throw new HttpError(409, 'A sessão não está em execução.')
+      if (session.providerId) active.acp?.notify('session/cancel', { sessionId: session.providerId })
+      active.cancel.abort()
+      return reply({ ok: true }, 202)
+    }
+    throw new HttpError(404, 'Operação inexistente.')
+  }
+
+  async function handle(request: Request, authenticatedByRelay = false): Promise<Reply> {
+    try {
+      if (request.method === 'GET' && request.path === '/health') return reply({ ok: true })
+      if (request.method === 'POST' && request.path === '/v1/pair') {
+        const body = object(request.body)
+        return reply({ token: store.pair(string(body.code, 'Código', 100), string(body.name, 'Dispositivo', 100)), machine })
+      }
+      if (!authenticatedByRelay && !store.authorized(request.token)) throw new HttpError(401, 'Dispositivo não pareado.')
+      if (request.method === 'GET' && request.path === '/v1/inventory') {
+        if (discoveryAt === 0 && !discovery) void discover()
+        else if (Date.now() - discoveryAt >= 20_000) void discover()
+        if (!discoveryAt) await initialHistory
+        return reply({
+          machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', voiceKind: store.setting('voiceKind') || config.voice?.kind, voiceModel: store.setting('voiceModel') || config.voice?.model,
+            configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), projects: [...projects.values()].map(({ id, name }) => ({ id, name })),
+          sessions: [...store.list(), ...new Map([...external, ...hooks().sessions]).values()].filter(row => projects.has(row.project)),
+          pending: allPending().map(({ data }) => ({
+            id: data.id, title: String(data.title ?? data.questions?.[0]?.question ?? 'Pergunta'), session: data.session, kind: data.kind, expiry: data.expiry,
+          })),
+        })
+      }
+      const detailRoute=/^\/v1\/sessions\/([a-z0-9._-]+)(?:\/before\/(\d{1,10}))?$/i.exec(request.path)
+      if(request.method==='GET' && detailRoute){
+        const [,sessionId,cursor]=detailRoute
+        const session=hooks().sessions.get(sessionId) ?? external.get(sessionId) ?? store.get(sessionId)
+        projectFor(session.project)
+        const chunks=[]
+        for(const row of await transcript(session)){
+          const text=String(row.text)
+          for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000)})
+        }
+        const end=Math.min(chunks.length,cursor===undefined?chunks.length:Number(cursor))
+        let start=end,bytes=0
+        while(start>0 && end-start<40){
+          const size=Buffer.byteLength(JSON.stringify(chunks[start-1]))
+          if(bytes+size>40000)break
+          bytes+=size;start--
+        }
+        return reply({session,messages:chunks.slice(start,end),before:start||null,pending:allPending().filter(item=>item.data.session===sessionId).map(item=>item.data)})
+      }
+      if (request.method !== 'POST') throw new HttpError(404, 'Operação inexistente.')
+      const data = object(request.body)
+      if (request.path === '/v1/github' && ['issues','boards','cards'].includes(data.action)) return reply(await github(projectFor(data.project).cwd, data, store.setting('githubToken')))
+      if (request.path === '/v1/command') {
+        const kind = store.setting('voiceKind') || config.voice?.kind
+        const model = store.setting('voiceModel') || config.voice?.model
+        return reply(await interpret(kind && model ? { kind, model, apiKey: store.setting(kind + 'Key') } : undefined, string(data.text, 'Comando', 4000)))
+      }
+      if (request.path === '/v1/revoke') {
+        store.revoke(request.token)
+        return reply({ ok: true })
+      }
+      const key = digest(request.token + ':' + id(request.requestId, 'ID da operação'))
+      const previous = store.reserve(key, serialized(data, request))
+      if (previous) return previous
+      const result = await mutate(request).catch(errorReply)
+      store.complete(key, result)
+      return result
+    } catch (error) {
+      return errorReply(error)
+    }
+  }
+
+  return { handle, close: () => { for (const active of running.values()) active.cancel.abort() } }
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Project OTG</title>
+  <link rel="stylesheet" href="/otg.css">
+  <script type="module" src="/otg.js"></script>
+</head>
+<body>
+  <header><div><span>Controle de sessões locais</span><h1>Project OTG</h1></div><button id="refresh" hidden>Atualizar</button></header>
+  <main>
+    <section id="login" hidden><h2>Entrar no OTG</h2><form id="login-form" method="post"><label>Senha de acesso<input id="site-password" type="password" autocomplete="current-password" required></label><button class="primary">Entrar</button></form></section>
+    <section id="unlock" hidden><h2>Desbloquear este navegador</h2><form id="unlock-form"><label>Senha do OTG<input id="unlock-password" type="password" autocomplete="current-password" required></label><button>Desbloquear</button></form></section>
+    <section id="pair" hidden>
+      <h2>Parear um PC</h2>
+      <form id="pair-form">
+        <label><input id="direct" type="checkbox"> Estou usando o endereço direto do PC</label>
+        <label id="machine-field">ID do PC<input id="machine" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="casa" required></label>
+        <label>Código de pareamento<input id="code" pattern="[A-Fa-f0-9]{12}" maxlength="12" autocomplete="one-time-code" required></label>
+        <label>Crie uma senha para este navegador<input id="password" type="password" minlength="8" autocomplete="new-password" required></label>
+        <button class="primary">Parear</button>
+      </form>
+    </section>
+    <output id="status" aria-live="polite"></output>
+    <section id="inventory" hidden></section>
+    <section id="session" hidden></section>
+  </main>
+</body>
+</html>

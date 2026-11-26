@@ -1,0 +1,14 @@
+{
+  "id": "casa",
+  "name": "Casa",
+  "database": "/home/usuario/.local/share/project-otg/host.sqlite",
+  "bind": "127.0.0.1",
+  "port": 8787,
+  "relay": {
+    "url": "https://otg.seudominio.com",
+    "token": "SUBSTITUA_PELO_TOKEN_DA_CASA"
+  },
+  "projects": [
+    {"id": "meu-projeto", "name": "Meu Projeto", "cwd": "/home/usuario/projetos/meu-projeto"}
+  ]
+}

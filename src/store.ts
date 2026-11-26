@@ -1,0 +1,186 @@
+import { chmodSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { digest, HttpError, secret, type Data, type Reply } from './common.ts'
+
+export class Store {
+  private db: DatabaseSync
+
+  constructor(file: string) {
+    this.db = new DatabaseSync(file)
+    if (file !== ':memory:') chmodSync(file, 0o600)
+    this.db.exec(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY, project TEXT NOT NULL, agent TEXT NOT NULL,
+        title TEXT NOT NULL, providerId TEXT, status TEXT NOT NULL, updated INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS messages (
+        sequence INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
+        role TEXT NOT NULL, text TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS pairing (hash TEXT PRIMARY KEY, expiry INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS pairing_limits (stamp INTEGER PRIMARY KEY, attempts INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS devices (hash TEXT PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS operations (
+        key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, received INTEGER NOT NULL, response TEXT
+      );
+      CREATE TABLE IF NOT EXISTS hook_requests (
+        id TEXT PRIMARY KEY, pid INTEGER NOT NULL, project TEXT NOT NULL,
+        providerId TEXT NOT NULL, expiry INTEGER NOT NULL, data TEXT NOT NULL, result TEXT
+      );
+    ` )
+    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'approval')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN approval TEXT')
+    }
+  }
+
+  setApproval(id: string, approval: string) {
+    this.db.prepare('UPDATE sessions SET approval=? WHERE id=?').run(approval,id)
+  }
+
+  setting(name: string): string | undefined {
+    return this.db.prepare('SELECT value FROM settings WHERE name = ?').get(name)?.value as string | undefined
+  }
+
+  configure(name: string, value: string) {
+    if (value) this.db.prepare('INSERT OR REPLACE INTO settings VALUES (?, ?)').run(name, value)
+    else this.db.prepare('DELETE FROM settings WHERE name = ?').run(name)
+  }
+
+  recover() {
+    this.db.prepare("UPDATE sessions SET status = 'interrompida' WHERE status IN ('em execução', 'aguardando')").run()
+  }
+
+  close() {
+    this.db.close()
+  }
+
+  create(project: string, agent: string, title: string, providerId: string | null = null) {
+    const session = { id: randomUUID(), project, agent, title, providerId, status: 'pronta', updated: Date.now() }
+    this.db.prepare('INSERT INTO sessions(id,project,agent,title,providerId,status,updated) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+      session.id, project, agent, title, providerId, session.status, session.updated,
+    )
+    return session
+  }
+
+  list(): Data[] {
+    return this.db.prepare('SELECT * FROM sessions ORDER BY updated DESC').all()
+  }
+
+  get(id: string): Data {
+    const session = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)
+    if (!session) throw new HttpError(404, 'Sessão não encontrada.')
+    return session
+  }
+
+  update(id: string, status: string, providerId: string | null = null) {
+    this.db.prepare('UPDATE sessions SET status = ?, providerId = COALESCE(?, providerId), updated = ? WHERE id = ?')
+      .run(status, providerId, Date.now(), id)
+  }
+
+  append(session: string, role: string, text: string) {
+    if (!text.trim()) return
+    this.db.prepare('INSERT INTO messages (session, role, text) VALUES (?, ?, ?)').run(session, role, text)
+  }
+
+  messages(session: string) {
+    return this.db.prepare(`
+      SELECT sequence, role, text FROM messages WHERE session = ? ORDER BY sequence
+    `).all(session)
+  }
+
+  issuePairing() {
+    const code = randomBytes(6).toString('hex').toUpperCase()
+    this.db.prepare('DELETE FROM pairing WHERE expiry <= ?').run(Date.now())
+    this.db.prepare('INSERT INTO pairing VALUES (?, ?)').run(digest(code), Date.now() + 600_000)
+    return code
+  }
+
+  pair(code: string, name: string) {
+    const token = secret()
+    const minute = Math.floor(Date.now() / 60_000)
+    this.db.prepare('DELETE FROM pairing_limits WHERE stamp < ?').run(minute - 1)
+    const attempts = this.db.prepare(`INSERT INTO pairing_limits VALUES (?, 1)
+      ON CONFLICT(stamp) DO UPDATE SET attempts = attempts + 1 RETURNING attempts`).get(minute)
+    if (Number(attempts?.attempts) > 20) throw new HttpError(429, 'Muitas tentativas de pareamento. Aguarde um minuto.')
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const count = this.db.prepare('SELECT COUNT(*) AS count FROM devices').get()?.count
+      if (Number(count) >= 512) throw new HttpError(429, 'Limite de dispositivos pareados atingido.')
+      const { changes } = this.db.prepare('DELETE FROM pairing WHERE hash = ? AND expiry > ?').run(digest(code.toUpperCase()), Date.now())
+      if (!changes) throw new HttpError(401, 'Código inválido, expirado ou já utilizado.')
+      this.db.prepare('INSERT INTO devices VALUES (?, ?)').run(digest(token), name)
+      this.db.exec('COMMIT')
+      return token
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  authorized(token: string) {
+    return Boolean(token && this.db.prepare('SELECT 1 FROM devices WHERE hash = ?').get(digest(token)))
+  }
+
+  deviceHashes(): string[] {
+    return this.db.prepare('SELECT hash FROM devices').all().map(row => String(row.hash))
+  }
+
+  revoke(token: string) {
+    this.db.prepare('DELETE FROM devices WHERE hash = ?').run(digest(token))
+  }
+
+  revokeAll() {
+    this.db.exec('DELETE FROM devices; DELETE FROM pairing')
+  }
+
+  openHook(request: Data) {
+    const now = Date.now()
+    this.db.prepare('DELETE FROM hook_requests WHERE expiry < ?').run(now - 60_000)
+    this.db.prepare('INSERT INTO hook_requests VALUES (?, ?, ?, ?, ?, ?, NULL)').run(
+      request.id, process.pid, request.project, request.providerId, request.expiry, JSON.stringify(request.data),
+    )
+  }
+
+  hooks(): Data[] {
+    const rows = this.db.prepare('SELECT * FROM hook_requests WHERE expiry > ? AND result IS NULL').all(Date.now())
+    return rows.flatMap(row => {
+      try { process.kill(Number(row.pid), 0) } catch { return [] }
+      return [{ ...row, data: JSON.parse(String(row.data)) }]
+    })
+  }
+
+  resolveHook(id: string, result: Data) {
+    const { changes } = this.db.prepare('UPDATE hook_requests SET result = ? WHERE id = ? AND result IS NULL AND expiry > ?')
+      .run(JSON.stringify(result), id, Date.now())
+    if (!changes) throw new HttpError(409, 'Pendência expirada ou já resolvida.')
+  }
+
+  hookResult(id: string) {
+    const row = this.db.prepare('SELECT result FROM hook_requests WHERE id = ?').get(id)
+    return typeof row?.result === 'string' ? JSON.parse(row.result) : undefined
+  }
+
+  closeHook(id: string) {
+    this.db.prepare('DELETE FROM hook_requests WHERE id = ?').run(id)
+  }
+
+  reserve(key: string, fingerprint: string): Reply | undefined {
+    // Keep retry identities even after a restart. A crash during dispatch leaves the result unknown.
+    this.db.prepare('DELETE FROM operations WHERE received < ? AND response IS NOT NULL').run(Date.now() - 7 * 86_400_000)
+    const { changes } = this.db.prepare('INSERT OR IGNORE INTO operations VALUES (?, ?, ?, NULL)')
+      .run(key, fingerprint, Date.now())
+    if (changes) return
+    const previous = this.db.prepare('SELECT fingerprint, response FROM operations WHERE key = ?').get(key)
+    if (previous?.fingerprint !== fingerprint) throw new HttpError(409, 'ID de operação já usado com outros dados.')
+    if (typeof previous.response !== 'string') throw new HttpError(409, 'Resultado anterior incerto. Atualize a sessão.')
+    return JSON.parse(previous.response)
+  }
+
+  complete(key: string, result: Reply) {
+    this.db.prepare('UPDATE operations SET response = ? WHERE key = ?').run(JSON.stringify(result), key)
+  }
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Project OTG host
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/project-otg
+EnvironmentFile=-%h/.config/project-otg/voice.env
+ExecStart=/usr/bin/env node src/main.ts host %h/.config/project-otg/host.json
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

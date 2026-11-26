@@ -1,0 +1,11 @@
+/node_modules/
+/android/build/
+*.sqlite*
+*.pem
+/host.json
+/relay.json
+
+/android/.gradle/
+/android/local.properties
+
+/deploy/relay.json

@@ -1,0 +1,6 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY --chown=node:node src ./src
+COPY --chown=node:node web ./web
+USER node
+CMD ["node","src/main.ts","relay","/run/otg/relay.json"]

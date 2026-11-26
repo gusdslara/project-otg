@@ -1,0 +1,119 @@
+import { readFileSync, statSync } from 'node:fs'
+import { X509Certificate } from 'node:crypto'
+import { spawn, spawnSync } from 'node:child_process'
+import { digest, id, object, publicUrl, secret, serve, string, type Data } from './common.ts'
+import { createHost } from './host.ts'
+import { connectRelay, createRelay } from './relay.ts'
+import { Store } from './store.ts'
+import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
+
+process.umask(0o077)
+const [mode, file] = process.argv.slice(2)
+
+function config() {
+  const path = string(file, 'Arquivo de configuração', 4096)
+  if (statSync(path).mode & 0o077) throw new Error('Proteja o arquivo de configuração com chmod 600.')
+  return object(JSON.parse(readFileSync(path, 'utf8')))
+}
+
+function registerHostToken() {
+  const token = secret()
+  console.log(JSON.stringify({ token, hash: digest(token) }, null, 2))
+}
+
+function loopback(bind: string) {
+  return ['127.0.0.1', '::1', 'localhost'].includes(bind)
+}
+
+function bindOptions(data: Data) {
+  const port = Number(data.port ?? 8787)
+  const bind = data.bind ?? '127.0.0.1'
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw new Error('Porta inválida.')
+  if (!loopback(bind) && !data.tls && !(mode === 'relay' && data.behindProxy === true)) throw new Error('Configure TLS antes de escutar fora de loopback.')
+  return { bind, port, tls: data.tls, web: data.web !== false }
+}
+
+function pairing(data: Data, store: Store) {
+  const url = new URL('otg://pair')
+  url.searchParams.set('name', data.name)
+  url.searchParams.set('id', id(data.id, 'Máquina'))
+  if (data.relay) url.searchParams.set('remote', publicUrl(data.relay.url))
+  if (data.localUrl) {
+    if (!data.tls) throw new Error('O endereço LAN exige TLS.')
+    url.searchParams.set('local', publicUrl(data.localUrl))
+    url.searchParams.set('pin', new X509Certificate(readFileSync(data.tls.cert)).fingerprint256.replaceAll(':', ''))
+  }
+  if (!url.searchParams.has('remote') && !url.searchParams.has('local')) throw new Error('Configure relay.url ou localUrl para parear.')
+  const code = store.issuePairing()
+  url.searchParams.set('code', code)
+  if (process.argv.includes('--qr')) {
+    const rendered = spawnSync('qrencode', ['-t', 'ANSIUTF8', '-o', '-'], { input: url.href, encoding: 'utf8' })
+    if (rendered.status === 0) console.log(rendered.stdout)
+    else console.error('QR indisponível. Use o link de pareamento.')
+  }
+  console.log(url.href)
+  console.log('Código de pareamento: ' + code)
+  console.log('Expira em 10 minutos e aceita um dispositivo.')
+}
+
+async function boot() {
+  if (mode === 'host-token') return registerHostToken()
+  if (!['host', 'relay', 'pair', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
+    console.log('Uso: npm run otg -- host|relay|pair|revoke-all CONFIG.json. Gere credenciais com npm run otg -- host-token.')
+    return
+  }
+  const data = config()
+  if (mode === 'relay') {
+    const server = serve(bindOptions(data), createRelay(object(data.hosts), undefined, data.webPassword))
+    server.on('listening', () => console.log('Intermediador OTG disponível.'))
+    return
+  }
+  if (mode === 'hook-settings') {
+    console.log(JSON.stringify(hookSettings(file), null, 2))
+    return
+  }
+  const store = new Store(string(data.database, 'Banco local', 4096))
+  if (mode === 'claude-hook') {
+    try { console.log(JSON.stringify(await claudeHook(data, store, await readHookInput()))) }
+    catch { console.log('{}') }
+    finally { store.close() }
+    return
+  }
+  if (mode === 'pair' || mode === 'revoke-all') {
+    try {
+      if (mode === 'pair') pairing(data, store)
+      else { store.revokeAll(); console.log('Pareamentos revogados.') }
+    } finally { store.close() }
+    return
+  }
+  const options = bindOptions(data)
+  if (data.localUrl && !options.tls) throw new Error('O endereço LAN exige TLS.')
+  const host = createHost(data, store)
+  const cancel = new AbortController()
+  let announce: ReturnType<typeof spawn> | undefined
+  if (data.localUrl && data.advertiseLan === true) {
+    announce = spawn('avahi-publish-service', [data.id, '_projectotg._tcp', String(options.port)], { stdio: 'ignore' })
+    announce.on('error', () => console.error('Descoberta LAN opcional indisponível.'))
+  }
+  const server = serve(options, host.handle)
+  server.on('listening', () => console.log('Serviço OTG disponível.'))
+  if (data.relay) {
+    void connectRelay(publicUrl(data.relay.url), id(data.id), string(data.relay.token, 'Credencial da máquina', 256), request => host.handle(request, request.webLogin === true), () => store.deviceHashes(), cancel.signal)
+  }
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(signal, () => {
+      cancel.abort()
+      host.close()
+      announce?.kill()
+      server.close()
+      setTimeout(() => process.exit(0), 750).unref()
+    })
+  }
+}
+
+try {
+  await boot()
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Falha ao iniciar o OTG.')
+  process.exitCode = 1
+}

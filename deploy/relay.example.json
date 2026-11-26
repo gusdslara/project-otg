@@ -1,0 +1,8 @@
+{
+  "bind": "127.0.0.1",
+  "port": 8787,
+  "hosts": {
+    "casa": "SUBSTITUA_PELO_HASH_DA_CASA",
+    "trabalho": "SUBSTITUA_PELO_HASH_DO_TRABALHO"
+  }
+}

@@ -1,2 +1,149 @@
 # project-otg
-Android, WearOS and Web app for remote coding and management in GitHub Projects, Claude and Antigravity
+
+Encontre, inicie e controle sessões de **Claude Code, Codex e Google Antigravity que executam no seu PC**, de casa ou do trabalho. Android e Wear OS oferecem as mesmas ações principais por botão ou comando de voz em português. O console web complementar pode ser aberto no endereço do host ou da VPS.
+
+## Conectar um segundo PC a uma VPS existente
+
+1. No segundo PC, faça o clone ou atualize a branch `main` e execute `npm ci` com Node.js 24 ou superior.
+2. Copie por um canal privado o arquivo de credencial preparado para esse PC. Para o cadastro `casa`, o arquivo deve ter `id` igual a `casa` e o token correspondente ao hash da VPS. No Linux, salve-o em `~/.config/project-otg/host.json` com permissão `600`.
+3. Em `projects`, informe o ID, o nome e a pasta real de cada projeto nesse computador. Inclua a pasta em que o Codex Desktop ou Claude foi aberto. Configure `database` com um caminho absoluto gravável pelo usuário do host.
+4. Execute `node src/main.ts host ~/.config/project-otg/host.json` no repositório. Confirme no console web que o PC aparece online e abra uma sessão. Para iniciar após o login no Linux, adapte `deploy/otg-host.service` ao caminho do clone, ao Node e ao PATH das CLIs instaladas.
+
+As abas listam os projetos que têm sessões da IDE selecionada. **Nova sessão** permite escolher qualquer projeto cadastrado para iniciar sua primeira conversa naquela IDE. No detalhe, **Ver mensagens anteriores** percorre o histórico. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
+
+## Onde a sessão roda
+
+O OTG inicia o processo do agente no PC escolhido, dentro da pasta local do projeto. O processo usa os arquivos, ferramentas e configurações disponíveis naquele PC e continua trabalhando se o celular ou relógio desconectar. Uma máquina desligada ou suspensa aparece como indisponível.
+
+O OTG só oferece criação e retomada de sessões com execução local. As APIs de modelo usadas pelos agentes e a API opcional para interpretar comandos de voz podem fazer inferência pela internet. No app, cada sessão mostra **PC · projeto · agente** para deixar o destino visível antes de enviar uma ação.
+
+## Encontrar sessões existentes
+
+O serviço OTG roda sob o usuário que usa as CLIs ou o IDE. Ele reúne sessões próprias, registros de execução disponíveis e histórico local dos projetos autorizados. A busca filtra por máquina, projeto, agente, título e estado. O inventário distingue três coisas: uma sessão ativa com controle ao vivo, uma sessão ativa detectada cujo controle ainda não está disponível e um histórico que pode ser retomado no PC. Atividade em um arquivo de histórico, por si só, não prova que a sessão está ativa ou aguardando resposta.
+
+| Origem | Descoberta e histórico | Controle da mesma sessão em andamento |
+| --- | --- | --- |
+| Claude Code iniciado pelo OTG | Registrar o ID local assim que o processo começar. O Agent SDK oferece listagem, leitura de histórico e retomada. | Usar o SDK para mensagens, eventos, `AskUserQuestion` e permissões. Validar a autenticação e a experiência com a CLI local. |
+| Claude Code aberto no terminal ou em segundo plano | `claude agents --json` anuncia sessões interativas e de segundo plano. Cruzar o resultado com o histórico local pelos IDs disponíveis. | `claude attach` é documentado para sessões de segundo plano. Com o hook opcional `PermissionRequest`, uma sessão iniciada no terminal pode entregar perguntas e permissões ao OTG e receber a decisão no mesmo processo. Anexar a sessões que já estavam abertas sem o hook e cobrir o Claude Desktop Code continuam em validação. |
+| Antigravity iniciado pelo OTG | `agy acp`: abrir com `session/new`, acompanhar `session/update` e usar os métodos de histórico conforme as capacidades negociadas. | Usar `session/prompt` e o fluxo de permissão do ACP. Validar como o Antigravity entrega perguntas interativas ao cliente. |
+| Antigravity aberto na CLI ou no IDE | Comparar `session/list` com sessões abertas fora do OTG. Medir a cobertura em CLI e IDE separadamente. | O Remote Control oficial oferece sincronização com a CLI interativa. Acesso ao mesmo processo por um cliente OTG ainda precisa ser provado. Retomar um histórico via ACP é uma operação distinta. |
+| Claude Cowork local legado | Tratar como uma origem distinta do Claude Code. O modo Dispatch local está em beta limitado a usuários existentes. | Integração direta com o OTG ainda não identificada. Em Pro, Max e Ultra, a Anthropic informa que novas tarefas do Cowork rodam na nuvem desde 6 de outubro de 2026, inclusive quando abertas no desktop. Tarefas locais iniciadas antes da mudança podem permanecer no computador. |
+
+O fluxo desejado é começar no PC e continuar do relógio na **mesma sessão**. O primeiro teste de integração deve começar fora do OTG, com uma pergunta ou permissão já pendente, e verificar se a resposta remota chega ao processo original. Para as origens em que isso ainda estiver indisponível, exibir o estado e oferecer um atalho oficial quando houver. Uma sessão comprovadamente ativa nunca deve ser retomada em paralelo em outro processo.
+
+**Verificado em 24/11/2026.** A CLI local do Claude Code é `2.1.322` e `claude agents --json` retornou uma lista válida, vazia no ambiente de teste. O Antigravity CLI é `1.5.11` e a negociação ACP v1 anunciou listagem, carregamento e retomada em um diretório temporário. Esses testes não enviaram prompts aos modelos, nem validaram anexar ou responder em uma sessão ativa. [CLI do Claude Code](https://code.claude.com/docs/en/cli-reference) · [Sessões no Agent SDK](https://code.claude.com/docs/en/agent-sdk/sessions) · [Perguntas e aprovações no Agent SDK](https://code.claude.com/docs/en/agent-sdk/user-input) · [Antigravity ACP](https://antigravity.google/docs/cli/acp/) · [Antigravity Remote Control](https://antigravity.google/docs/remote-control/) · [Onde o Cowork roda](https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile) · [Cowork Dispatch](https://support.claude.com/en/articles/13947068-assign-tasks-from-anywhere-in-claude-cowork)
+
+## Voz e botões
+
+Há dois campos de entrada. **Mensagem** recebe o texto digitado ou ditado pelo teclado do sistema e envia o que você escreveu à sessão selecionada. **Comando** recebe texto pelo mesmo mecanismo de entrada e interpreta uma intenção do OTG. No Wear OS, abrir a entrada nativa com ditado disponível no aparelho. O app recebe texto do sistema, sem implementar gravação ou transcrição própria. [Entrada no Wear OS](https://developer.android.com/training/wearables/user-input/wear-ime) · [Ditado no Wear OS](https://developer.android.com/training/wearables/user-input/voice)
+
+| Você diz | Você também pode tocar em | Resultado |
+| --- | --- | --- |
+| “Abra o projeto OTG no PC de casa” | Projetos → OTG → Casa | Abre o projeto e mostra as sessões dele. |
+| “Inicie um Claude no OTG e peça para revisar os testes” | Nova sessão → Claude Code | Mostra o PC, o projeto e a mensagem inicial para envio. |
+| “No projeto OTG, diga ao Antigravity para revisar o login” | Sessão → Mensagem | Mostra a sessão e preserva o texto a enviar. Se houver duas sessões possíveis, pede para escolher. |
+| “Quais projetos estão esperando resposta ou permissão?” | Pendências | Lista as pendências conhecidas por máquina e projeto, indicando PCs sem conexão. |
+| “Responda opção dois no OTG” | Pergunta → opção | Mostra a pergunta e a opção escolhida antes de enviar. |
+| “Aprove a permissão no Antigravity do trabalho” | Pendência → Aprovar ou Negar | Abre o pedido específico para revisar e confirmar. |
+| “Retome a sessão de testes” ou “Pare esta execução” | Sessão → Retomar ou Interromper | Mostra o destino e pede confirmação antes de retomar ou interromper a sessão. |
+
+O áudio, quando usado, fica a cargo do mecanismo de ditado do sistema. O interpretador recebe a frase transcrita e devolve uma ação de um conjunto fechado. O OTG valida o destino contra o inventário real e executa a mesma operação usada pelos botões. Consultas de status podem abrir o resultado direto. Para iniciar, enviar, responder, decidir uma permissão ou interromper, o app mostra o destino e a ação que será aplicada. Pedidos de permissão continuam vinculados ao ID da solicitação emitida pelo agente. Em caso de ambiguidade ou indisponibilidade da API de voz, os botões continuam operando.
+
+| Interpretador | Conta e configuração |
+| --- | --- |
+| **Gemini Developer API** | Primeira opção para testar com conta Google gratuita e um projeto elegível ao Free Tier, sujeito ao modelo e à cota. Aceitar chave de projeto pago também. Para Google AI Plus, Pro ou Ultra, mostrar o que a chave realmente habilita no AI Studio. A disponibilidade de determinados modelos pode depender do plano. [Preços e camada gratuita](https://ai.google.dev/gemini-api/docs/pricing) · [Faturamento no AI Studio](https://aistudio.google.com/docs/billing) · [Benefícios e restrições dos planos Google](https://support.google.com/googleone/answer/16105039?hl=en) · [Saída estruturada](https://aistudio.google.com/docs/structured-output) |
+| **OpenAI Responses API** | Aceitar chave de projeto da API. Contas ChatGPT Pro e Business elegíveis podem ativar créditos na organização da API. ChatGPT Free, Go e Plus ficam fora desse benefício. [Créditos para assinantes](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) · [Saída estruturada](https://developers.openai.com/api/docs/guides/structured-outputs) |
+
+Configurar o provedor de comandos uma vez no serviço OTG, com teste de conexão e indicação de erro de chave, cota ou indisponibilidade. Guardar a chave no PC. Para identificar a ação, enviar apenas o texto necessário à API escolhida. Buscar destinos, aliases, estado e permissões no OTG. No modo Mensagem, enviar o texto direto ao agente selecionado. Autenticação e consumo do agente de código são independentes da chave do interpretador. Na integração pelo Claude Agent SDK, validar as opções de API autorizadas pela Anthropic antes de oferecer reaproveitamento de assinatura. [Autenticação do Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview)
+
+## Experiência no celular e no relógio
+
+- **Android** — abrir em Pendências quando houver algo para responder. Mostrar Sessões e Projetos com busca, filtros de máquina e favoritos. Ao abrir uma sessão, mostrar estado, histórico e a ação pendente. Ações de mensagem, comando e nova sessão ficam acessíveis sem navegar pelas configurações.
+- **Wear OS** — tela inicial com Pendências, Favoritos e Comando. Cada cartão contém nome do projeto, máquina e estado, com alvos grandes e texto legível em tela redonda. Uma notificação abre a pendência correspondente. Perguntas curtas podem ser resolvidas no relógio. Quando o comando, diff ou plano exigir mais espaço, abrir a mesma pendência no celular.
+- **Resultado da ação** — mostrar enviando, enviado, sem conexão ou pendência expirada. Se o celular e o relógio responderem juntos, o PC aceita a primeira decisão válida e os dois exibem o resultado. Usar retorno tátil no relógio para confirmar o envio aceito.
+
+## Parear uma vez e conectar automaticamente
+
+1. Abrir o OTG no PC. O assistente encontra as CLIs instaladas e pede as pastas que podem aparecer no celular.
+2. No Android, tocar em **Adicionar PC**. Encontrar o serviço na LAN ou escanear o QR code mostrado no PC. Confirmar o nome da máquina e trocar o código de uso único por uma credencial revogável. O QR code associa a identidade do PC, seu endereço de acesso remoto e a chave pública usada para verificar o endpoint local.
+3. O app tenta primeiro o HTTPS direto na LAN para a máquina selecionada. Quando ela está em outra rede, usa o endereço fixo da VPS. Wi-Fi, mudança de IP e troca para dados móveis usam o mesmo cadastro do PC. O caminho LAN funciona independentemente da VPS quando o celular consegue alcançar e autenticar o PC local. [Descoberta LAN no Android](https://developer.android.com/reference/android/net/nsd/NsdManager)
+4. No Android, tocar em **Permitir relógio pareado**. No Wear OS, tocar em **Usar celular pareado** para carregar os PCs pelo Data Layer. Para usar o relógio em modo independente, gerar outro código de uso único e pareá-lo diretamente com a VPS. [Wear OS Data Layer](https://developer.android.com/training/wearables/data/client-types) · [Rede no Wear OS](https://developer.android.com/training/wearables/data/network-communication)
+
+## Acesso remoto pela própria VPS
+
+A VPS executa um serviço de intermediação do OTG, com um endereço como `otg.seudominio.com`. Cada PC abre uma conexão **de saída** por HTTPS na porta 443, com consultas longas para receber operações. O celular se conecta à VPS por HTTPS e escolhe o PC pelo ID cadastrado, sem depender do IP residencial, do IP do trabalho ou de redirecionamento de portas nessas redes. O Android e o relógio usam o próprio app para esse acesso. No trabalho, a conexão de saída precisa ser permitida pela rede e pela empresa.
+
+Na VPS, usar um proxy como Caddy para TLS no domínio e encaminhamento ao serviço OTG, que escuta apenas localmente. Cadastrar cada PC com uma credencial própria. O acesso de um celular é revogável e limitado aos PCs pareados. Encaminhar apenas as operações do OTG. O processo do agente, o histórico persistente e as chaves de modelo ficam no PC. Na primeira versão proposta, a VPS termina TLS e é um componente de confiança, com acesso potencial ao conteúdo durante o encaminhamento. Guardar só cadastro e presença na VPS, sem gravar mensagens, perguntas ou comandos nos logs. Se o ambiente de trabalho exigir confidencialidade também em relação à VPS, definir transporte ponta a ponta ou uma rede privada aprovada antes de conectá-lo. [Proxy reverso no Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) · [HTTPS automático no Caddy](https://caddyserver.com/docs/automatic-https)
+
+| Quando acontece | Comportamento do OTG |
+| --- | --- |
+| O IP do PC muda ou a rede cai | O serviço detecta a perda pelos sinais de atividade e reconecta com espera progressiva. A VPS reaproveita o mesmo ID do PC. Se o agente local continuou rodando, o celular recupera os eventos que perdeu. |
+| O PC desliga ou suspende | O app indica **Offline** depois do tempo limite e mostra quando viu a máquina pela última vez. Novas sessões, respostas e aprovações exigem conexão ativa. |
+| O PC volta a ligar | O serviço inicia automaticamente no contexto do usuário configurado. Ao reconectar, republica inventário e estado. Conversas salvas podem ser retomadas. Pendências cujo processo terminou expiram. |
+| A VPS fica indisponível | O acesso remoto fica indisponível. A LAN entre celular e PC continua funcionando quando alcançável, e os agentes locais continuam conforme a conectividade deles com o provedor de modelo. |
+
+No Linux, usar um serviço de usuário do systemd e habilitar início no boot quando permitido. Em qualquer sistema, testar se a CLI consegue acessar suas credenciais antes do login. Para ligar um PC remotamente, Wake-on-LAN é uma extensão separada. Depende da máquina, da configuração de energia e de um equipamento ou roteador que consiga enviar o pacote na rede local. [Inicialização de serviços de usuário no Linux](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) · [Comportamento do Wake-on-LAN no Windows](https://learn.microsoft.com/en-us/troubleshoot/windows-client/setup-upgrade-and-drivers/wake-on-lan-feature)
+
+## Arquitetura proposta
+
+```mermaid
+flowchart LR
+    W[Wear OS] <-->|Data Layer| A[Android]
+    W <-->|HTTPS direto opcional| V[Intermediador OTG na VPS]
+    A <-->|HTTPS direto na LAN| P[OTG no PC selecionado]
+    A <-->|HTTPS remoto| V
+    P -->|HTTPS de saída| V
+    B[Navegador] <-->|HTTPS| V
+    P <--> C[Claude Code local]
+    P <--> G[Antigravity CLI local]
+    P --- DB[(Inventário e estado local)]
+    P -->|Texto de comando opcional| I[Gemini API ou OpenAI API]
+```
+
+Um serviço por PC, em TypeScript/Node.js, com SQLite para inventário, histórico e estado, e operações HTTPS. Apps nativos em Java. O build completo usa Gradle e Google Play Services para a ponte com o relógio. Há também um build independente usando apenas o SDK do Android. Os apps atualizam o inventário e a sessão enquanto estão abertos. Primeiro host de teste em Linux. Alertas em segundo plano continuam no plano com FCM e um identificador opaco, consultando o conteúdo pelo canal autenticado. Projetos no MVP são diretórios locais. Issues e boards do GitHub Projects vêm depois. [Entrega de mensagens no Android](https://firebase.google.com/docs/cloud-messaging/android/receive-messages)
+
+## Ordem de implementação e critérios de aceite
+
+1. **Descoberta e controle local.** Montar uma matriz por origem de sessão. Testar sessão já aberta, pergunta pendente, retomada e sessão nova. Conferir identidade do processo, ID da conversa e pasta local. Priorizar Claude Code local em segundo plano e Antigravity via ACP. Registrar a cobertura de terminal em primeiro plano, IDE e Cowork legado antes de anunciar suporte.
+2. **Serviço OTG e conexão.** Provar primeiro a comunicação via VPS com dois serviços OTG, um por PC. Verificar descoberta e pareamento, troca de Wi-Fi para dados móveis, mudança de IP, desligamento e retorno automático após boot. Derrubar a VPS durante uma sessão e verificar o caminho LAN. Validar que a troca de caminho preserva o ID da máquina e que uma operação reenviada após perda da confirmação não é aplicada duas vezes.
+3. **Fluxos por botão.** Entregar inventário, busca, favoritos, pendências e detalhe da sessão no Android e no Wear OS. Testar início, acompanhamento, pergunta, permissão e interrupção, incluindo usuário sem chave de interpretação de comandos.
+4. **Comandos em português.** Usar Gemini e OpenAI com o mesmo contrato de ações. Testar ditado nativo em telefone e relógio físico. Cobrir projetos com nomes parecidos, dois PCs com o mesmo projeto, sessão desconectada e transcrição ambígua. Conferir que o texto ditado como mensagem chega intacto ao agente.
+5. **Teste de ponta a ponta.** Iniciar novas sessões locais e encontrar sessões pré-existentes para as origens suportadas. Responder a uma pergunta e a uma permissão no mesmo processo pelo celular e pelo relógio, na LAN e fora de casa. Repetir o cenário com voz e com botões. Exibir pendência expirada ou já resolvida quando o outro dispositivo responder primeiro.
+
+O primeiro marco exige pelo menos um fluxo comprovado de continuidade de uma sessão **iniciada no PC fora do OTG**. A descoberta e o controle dos demais tipos de sessão são medidos separadamente antes de prometer cobertura na interface.
+
+## Primeira implementação
+
+O repositório contém o host, o intermediador, scripts de implantação e dois APKs de depuração compiláveis. O fluxo do Antigravity usa a CLI local via ACP. O do Claude Code usa o Agent SDK e pode encaminhar pendências de uma sessão iniciada pelo terminal com um hook opt-in. A aprovação é sempre associada à pendência específica. Caminhos de projeto são configurados no host. O telefone e o relógio escolhem projetos por ID e nunca enviam um caminho do sistema para execução.
+
+### VPS e PC
+
+1. Instale Node.js 24 ou superior na VPS e em cada PC. Na VPS, copie o repositório para `/opt/project-otg` e instale o Caddy. Aponte um domínio ou subdomínio para a VPS. Use o [Caddyfile](deploy/Caddyfile) com `OTG_DOMAIN` definido no serviço do Caddy ou substitua a variável pelo domínio. O processo Node fica em `127.0.0.1:8787`. Na VPS, o Caddy publica HTTPS e usa a porta 80 se o método de validação do certificado precisar.
+2. Para cada PC, rode `npm run otg -- host-token` uma vez. No [arquivo de exemplo do intermediador](deploy/relay.example.json), coloque o **hash** gerado em `hosts.casa` ou `hosts.trabalho`. No [arquivo de exemplo do PC](deploy/host.example.json), coloque o **token** gerado em `relay.token`. Use IDs iguais nos dois lados, configuração modo `600` e um token diferente por PC.
+3. Na VPS, rode `node src/main.ts relay /etc/project-otg/relay.json`. Para iniciar no boot, o [serviço do intermediador](deploy/otg-relay.service) é um exemplo com usuário de sistema `otg`. O arquivo deve ser legível por esse usuário.
+4. Em cada PC, execute `npm ci` no repositório para instalar o SDK do Claude. Confirme `claude --version`, `agy acp --help` e a autenticação dos agentes sob o mesmo usuário do serviço. Ajuste `database`, `projects` e `relay.url` no JSON do PC, crie a pasta do banco e rode `npm run otg -- host /caminho/host.json`. Para iniciar no boot no Linux, adapte o [serviço de usuário](deploy/otg-host.service) ao caminho do repositório e ao Node instalado. Se o Node vier do NVM, use o caminho absoluto no serviço. Verifique que os binários dos agentes estejam no PATH do serviço. Quando permitido, habilite o serviço para o usuário e configure `loginctl enable-linger` para iniciar antes do login.
+5. No Android, instale o APK e rode `npm run otg -- pair /caminho/host.json --qr` no PC. O QR requer `qrencode`. O mesmo comando imprime um link para abrir no Android e os dados para cadastro manual. No relógio, instale o APK Wear. Use a ponte pelo celular ou gere um código separado e informe a URL HTTPS da VPS, o ID do PC e o código. Cada código é válido por dez minutos e serve para um aparelho. No navegador, abra a raiz da VPS e entre com a senha da instalação quando o login web estiver habilitado. O console também pode ser aberto diretamente no host, marcando **Estou usando o endereço direto do PC**.
+
+Para acesso direto na LAN, configure `bind`, `localUrl`, `tls.key` e `tls.cert` no JSON do PC. Use um certificado próprio e persistente. O app confirma sua impressão digital a partir do link de pareamento. Com Avahi instalado, `advertiseLan: true` ajuda a redescobrir o PC quando o IP local muda. O cadastro manual com somente a URL da VPS não inclui o endereço LAN nem a impressão digital. Para usar a LAN, pareie pelo link completo.
+
+Para habilitar respostas para um **Claude Code aberto no terminal**, adicione `"claudeHooks": true` ao JSON do PC e reinicie o host. Gere o arquivo de hook com `npm run --silent otg -- hook-settings /caminho/host.json > /caminho/otg-claude-hook.json`. Inicie uma sessão no terminal com `claude --settings /caminho/otg-claude-hook.json`. Quando o Claude emitir um `PermissionRequest` nessa sessão, o hook publica a pendência localmente e espera a decisão por até 85 segundos. O teste automatizado valida a troca entre o processo do hook e o OTG. A compatibilidade com cada tipo de pergunta em uma execução real do Claude ainda precisa de validação. O hook não altera configurações existentes sozinho.
+
+### Provedor de voz
+
+Defina `voice.kind` como `gemini` ou `openai` e `voice.model` como o nome de um modelo com suporte a saída estruturada. Configure `OTG_GEMINI_API_KEY` ou `OTG_OPENAI_API_KEY` no ambiente do processo OTG. O serviço de usuário pode ler `~/.config/project-otg/voice.env` com modo `600`. Mensagens redigidas ou ditadas no campo **Mensagem** seguem para o agente selecionado. Só **Comando de voz** passa pelo interpretador. O interpretador propõe uma operação e o usuário confirma no app.
+
+### Compilar e verificar
+
+- `android/build.sh --companion` compila com Gradle, Android SDK 37 e Google Play Services. Sem `--companion`, o script usa o JDK, o Android SDK e `zip` para gerar uma versão com acesso direto. Ambos produzem `android/build/project-otg-android.apk` e `android/build/project-otg-wear.apk`, assinados com a chave de depuração local.
+- `npm run check` verifica pareamento, revogação, isolamento entre os PCs, a troca com o hook do Claude e uma sessão Antigravity simulada. `OTG_TEST_LOOPBACK=1 npm run check` também abre um servidor restrito a loopback e exercita o intermediador por HTTP.
+- O controle ao vivo de uma sessão Antigravity aberta antes do OTG, o Claude Desktop Code e as sessões locais antigas do Cowork continuam pendentes. A primeira versão entrega o fluxo das sessões gerenciadas e a ponte opt-in para perguntas e permissões do Claude no terminal. Os APKs atuais usam consultas em primeiro plano. Notificações remotas em segundo plano ainda precisam da integração com FCM. A ponte Wear OS Data Layer foi compilada, mas ainda precisa de teste em um celular e um relógio pareados.
+
+### Acesso publicado e integrações
+
+O relay em Docker usa o arquivo deploy/compose.yaml e participa da rede externa caddy-net. No Caddy que já atende outros sites, o upstream desse serviço é project-otg-relay:8787. Gere uma credencial separada para cada PC. Configure behindProxy como true no relay quando o HTTPS terminar no Caddy. A VPS pode ler o tráfego encaminhado, inclusive durante o cadastro das chaves.
+
+Em **Integrações e aprovações**, escolha o PC, cadastre as chaves e selecione o provedor e o modelo da interpretação de comandos. O navegador oferece os mesmos campos em **Integrações e aprovação**. Os valores ficam no SQLite do usuário no PC. Um segundo dispositivo pareado usa as mesmas configurações. O Codex utiliza o login da CLI no PC. A chave OpenAI cadastrada para voz atende as chamadas à API de interpretação. O GitHub usa o token configurado ou a autenticação local do gh.
+
+Abra um projeto com origin no github.com para consultar issues e quadros do proprietário. O kanban web consulta o GitHub a cada oito segundos enquanto está aberto. Cards podem iniciar uma sessão com a mensagem inicial revisada. O inventário externo do Codex lê até 100 sessões locais por projeto usando o índice state_5.sqlite. O modo de aprovação de uma sessão indexada vem do próprio Codex.
+
+O console da VPS aceita uma senha de acesso compartilhada pela instalação. O relay armazena em webPassword um salt aleatório e o hash hexadecimal scrypt de 32 bytes. Após o login, o navegador recebe a lista de PCs cadastrados. A sessão web fica em memória por até oito horas e pode ser encerrada em Sair. O modo de pareamento por navegador continua disponível em instalações sem login central. Android e Wear OS solicitam a credencial de bloqueio do aparelho. Para parear um novo dispositivo, gere um novo código no PC.

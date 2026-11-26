@@ -1,0 +1,39 @@
+:root { font: 16px system-ui, sans-serif; background: #121619; color: #ebf2f0; color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 52rem; padding: 1.5rem max(1.25rem, 4vw) 3rem; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; }
+header span { color: #87e3c1; font-size: .9rem; }
+h1 { font-size: clamp(2rem, 7vw, 3rem); margin: .25rem 0; letter-spacing: -.045em; }
+h2, h3 { margin: 0 0 .7rem; }
+section, article, form { display: grid; gap: .7rem; }
+section { margin: 1rem 0; }
+article, #pair { padding: 1.1rem; border-radius: .8rem; background: #20282c; }
+button, input, textarea, select { font: inherit; }
+input:not([type=checkbox]), select, textarea, button { min-height: 2.75rem; border: 1px solid #48605b; border-radius: .55rem; padding: .55rem .8rem; background: #171d21; color: inherit; }
+textarea { min-height: 6rem; width: 100%; }
+button { cursor: pointer; }
+button.primary { background: #87e3c1; color: #121619; border-color: transparent; font-weight: 700; }
+label:not(:has(input[type=checkbox])) { display: grid; gap: .3rem; }
+output, .meta { color: #abc0b8; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+:focus-visible { outline: 2px solid #87e3c1; outline-offset: 3px; }
+.columns {display:flex;overflow-x:auto;gap:1rem;align-items:flex-start}
+.columns>section {min-width:15rem;flex:1}
+summary {cursor:pointer;padding:.6rem}
+.dashboard {gap:1rem}
+.ide-tabs {display:grid;grid-template-columns:repeat(3,1fr);padding:.3rem;border-radius:.8rem;background:#20282c}
+.ide-tabs button {border:0}
+.project-list,.project-body {display:grid;gap:.55rem}
+.project-panel {border:1px solid #374845;border-radius:.8rem;background:#1b2327;overflow:hidden}
+.project-panel summary {padding:1rem;cursor:pointer}
+.count {float:right;border-radius:1rem;background:#32443e;color:#c7e8dc;padding:.1rem .7rem}
+.project-body {padding:0 1rem 1rem}
+.session-row {display:flex;align-items:center;justify-content:space-between;gap:.7rem;text-align:left;overflow-wrap:anywhere}
+.state {font-size:.8rem;color:#adccbf}
+.project-body .actions {margin-top:.5rem}
+.activity {border-top:1px solid #374845}
+.activity button {margin:.2rem}
+dialog {width:min(30rem,92vw);border:1px solid #48605b;border-radius:1rem;background:#20282c;color:inherit}
+dialog::backdrop {background:#000a}
