@@ -21,6 +21,7 @@ fi
 javac --release 11 -classpath "$platform/android.jar" -d "$build/classes" src/otg/*.java
 jar cf "$build/classes.jar" -C "$build/classes" .
 "$tools/d8" --min-api 30 --lib "$platform/android.jar" --output "$build/dex" "$build/classes.jar"
+"$tools/aapt2" compile --dir src/main/res -o "$build/resources.zip"
 for variant in android wear; do
   manifest="$build/Manifest-$variant.xml"
   sed -e '/<manifest/s/>/ package="otg.project">/' \
@@ -31,7 +32,7 @@ for variant in android wear; do
   fi
   unsigned="$build/$variant-unsigned.apk"
   aligned="$build/$variant-aligned.apk"
-  "$tools/aapt2" link -I "$platform/android.jar" --manifest "$manifest" --version-code 1 --version-name 0.1.0 -o "$unsigned"
+  "$tools/aapt2" link -I "$platform/android.jar" "$build/resources.zip" --manifest "$manifest" --version-code 1 --version-name 0.1.0 -o "$unsigned"
   (cd "$build/dex" && zip -q -u "$unsigned" classes.dex)
   "$tools/zipalign" -f 4 "$unsigned" "$aligned"
   "$tools/apksigner" sign --ks "$build/debug.keystore" --ks-pass pass:android --key-pass pass:android \

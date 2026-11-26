@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Antigravity arch frames the terminal prompt. -->
+    <path android:pathData="M29,62 C38,61 39,47 44,37 C47,31 50,28 54,28 C59,28 62,33 65,40 L71,53"
+        android:fillColor="@android:color/transparent" android:strokeWidth="5.6" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="28" android:startY="61" android:endX="68" android:endY="37"
+                android:startColor="#63DABA" android:centerColor="#69ACFF" android:endColor="#B89CFF" />
+        </aapt:attr>
+    </path>
+    <!-- Codex prompt and cursor. -->
+    <path android:pathData="M44,54 L52,61 L44,68 M54,70 L64,70"
+        android:fillColor="@android:color/transparent" android:strokeColor="#F1FAFF"
+        android:strokeWidth="4.4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <!-- Claude sunburst at the end of the arch. -->
+    <group android:translateX="72" android:translateY="55">
+        <path android:fillColor="#FFAA83"
+            android:pathData="M-1,-10 L1,-10 L1.3,-3.5 L5.9,-8.2 L7.2,-6.8 L3.1,-2.1 L9.4,-3.1 L9.9,-1.1 L3.6,0.6 L9,3.7 L8,5.5 L2.3,2.8 L4.5,9 L2.5,9.7 L0,3.6 L-2.5,9.6 L-4.4,8.9 L-2.7,2.7 L-8.5,5.7 L-9.4,3.8 L-3.7,0.5 L-10,-0.8 L-9.6,-2.9 L-3.3,-2 L-7.6,-6.6 L-6.1,-8.1 L-1.5,-3.5 Z" />
+    </group>
+</vector>
