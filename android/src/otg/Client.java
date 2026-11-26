@@ -52,12 +52,16 @@ final class Client {
     static final class Machine {
         final String id, name, remote, local, pin, token;
         volatile String discovered;
-        final boolean viaPhone;
+        final boolean viaPhone, account;
         Machine(String id, String name, String remote, String local, String pin, String token) {
             this(id, name, remote, local, pin, token, false);
         }
 
         Machine(String id, String name, String remote, String local, String pin, String token, boolean viaPhone) {
+            this(id,name,remote,local,pin,token,viaPhone,false);
+        }
+        Machine(String id, String name, String remote, String local, String pin, String token, boolean viaPhone, boolean account) {
+            this.account = account;
             this.viaPhone = viaPhone;
             this.id = id; this.name = name; this.remote = remote; this.local = local; this.pin = pin; this.token = token;
         }
@@ -66,8 +70,10 @@ final class Client {
     }
 
     private final SharedPreferences preferences;
+    private final SharedPreferences accountPrefs;
     private final Bridge bridge;
     Client(Context context) {
+        accountPrefs=context.getSharedPreferences("relayLogin",Context.MODE_PRIVATE);
         preferences = context.getSharedPreferences("machines", Context.MODE_PRIVATE);
         Bridge optional;
         try {
@@ -122,14 +128,25 @@ final class Client {
         return (SecretKey) store.getKey("otg-device", null);
     }
 
+    private static String encrypt(JSONObject details) throws Exception {
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE,key());
+        String iv=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP);
+        String data=Base64.encodeToString(cipher.doFinal(details.toString().getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+        return iv+"."+data;
+    }
+
+    private static JSONObject decrypt(String value) throws Exception {
+        String[] parts=value.split("\\.",2);
+        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
+        return new JSONObject(new String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8));
+    }
+
     synchronized void save(Machine machine) throws Exception {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key());
         JSONObject details = json("id", machine.id, "name", machine.name, "remote", machine.remote,
             "local", machine.local, "pin", machine.pin, "token", machine.token, "viaPhone", machine.viaPhone);
-        String iv = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP);
-        String data = Base64.encodeToString(cipher.doFinal(details.toString().getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
-        if (!preferences.edit().putString(machine.id, iv + "." + data).commit()) {
+        if (!preferences.edit().putString(machine.id, encrypt(details)).commit()) {
             throw new IOException("Não foi possível salvar o pareamento.");
         }
     }
@@ -138,17 +155,49 @@ final class Client {
         List<Machine> result = new ArrayList<>();
         for (Object value : preferences.getAll().values()) {
             try {
-                String[] parts = value.toString().split("\\.", 2);
-                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
-                JSONObject data = new JSONObject(new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8));
+                JSONObject data=decrypt(value.toString());
                 result.add(new Machine(data.getString("id"), data.getString("name"), data.getString("remote"),
                     data.getString("local"), data.getString("pin"), data.getString("token"), data.optBoolean("viaPhone")));
             } catch (Exception ignored) {
                 // Invalidated credentials require pairing again.
             }
         }
+        if(hasLogin()) {
+            try {
+                JSONObject session=decrypt(accountPrefs.getString("session",""));
+                String remote=session.getString("remote");
+                for(JSONObject pc:list(session.getJSONArray("machines"))){
+                    String id=pc.getString("id");
+                    if(result.stream().anyMatch(m->m.id.equals(id) && !m.viaPhone))continue;
+                    result.removeIf(m->m.id.equals(id));
+                    result.add(new Machine(id,id,remote,"","",session.getString("token"),false,true));
+                }
+            }catch(Exception invalid){ accountPrefs.edit().remove("session").apply(); }
+        }
         return result;
+    }
+
+    boolean hasLogin() { return accountPrefs.contains("session"); }
+
+    String loginServer() { return accountPrefs.getString("server","https://projetos.gustavolara.pro"); }
+
+    List<Machine> login(String address,String password) throws Exception {
+        String remote=endpoint(address);
+        if(remote.isEmpty() || password.isEmpty())throw new Failure(400,"Informe o servidor e a senha.");
+        JSONObject session=fetch(remote+"/v1/login","","",json("password",password),null,5000);
+        session.getString("token");
+        session.getJSONArray("machines");
+        session.put("remote",remote);
+        if(!accountPrefs.edit().putString("session",encrypt(session)).putString("server",remote).commit())
+            throw new IOException("Não foi possível salvar a sessão.");
+        return machines();
+    }
+
+    void logout() throws Exception {
+        JSONObject session=decrypt(accountPrefs.getString("session",""));
+        try {
+            fetch(session.getString("remote")+"/v1/logout","",session.getString("token"),json(),null,5000);
+        }finally{accountPrefs.edit().remove("session").commit();}
     }
 
     void forget(Machine machine) { preferences.edit().remove(machine.id).apply(); }
@@ -200,6 +249,13 @@ final class Client {
         if (machine.viaPhone) {
             if (bridge == null) throw new Failure(503, "Integração com o celular indisponível neste APK.");
             return bridge.call(json("machine", machine.id, "path", path, "body", body, "requestId", requestId));
+        }
+        if(machine.account){
+            try { return fetch(machine.route()+path,"",machine.token,body,requestId,5000); }
+            catch(Failure error){
+                if(error.status==401)throw new Failure(401,"Sessão expirada. Entre novamente com a senha do site.");
+                throw error;
+            }
         }
         IOException problem = null;
         String local = machine.discovered == null ? machine.local : machine.discovered;

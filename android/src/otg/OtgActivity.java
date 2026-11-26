@@ -220,12 +220,14 @@ public final class OtgActivity extends Activity {
             if (!fetching.add(machine.id)) continue;
             run(() -> client.get(machine, "/v1/inventory"), snapshot -> {
                 fetching.remove(machine.id);
+                if(!machines.contains(machine))return;
                 JSONObject old = inventories.put(machine.id, snapshot);
                 SessionAlerts.observe(this,machine,snapshot);
                 boolean recovered = errors.remove(machine.id) != null;
                 if (sessionId.isEmpty() && (recovered || old == null || !old.toString().equals(snapshot.toString()))) render();
             }, failure -> {
                 fetching.remove(machine.id);
+                if(!machines.contains(machine))return;
                 String text = failure instanceof Client.Failure ? failure.getMessage() : "Sem conexão";
                 String old = errors.put(machine.id, text);
                 if (sessionId.isEmpty() && !text.equals(old)) render();
@@ -275,8 +277,10 @@ public final class OtgActivity extends Activity {
     private void renderHome() {
         heading(wear ? "OTG" : "Project OTG");
         if (machines.isEmpty()) {
-            label(content, "Conecte seu PC para ver projetos, sessões e pendências.", MUTED);
-            button(content, "Adicionar PC", this::pairDialog, true);
+            label(content,client.hasLogin()?"Nenhum PC cadastrado no servidor.":client.loginServer(),MUTED);
+            button(content,"Entrar com a senha do site",this::loginDialog,true);
+            if(client.hasLogin())button(content,"Sair da conta",this::logout,false);
+            button(content,"Parear por código",this::pairDialog,false);
             companionButton();
             return;
         }
@@ -297,7 +301,9 @@ public final class OtgActivity extends Activity {
         if (!page.equals("Pendências")) button(content, search.isEmpty() ? "Buscar sessões" : "Busca: " + search, this::searchDialog, false);
         button(content, "Comando de voz", () -> speak(this::interpret), false);
         button(content, SessionAlerts.enabled(this) ? "Desativar notificações" : "Ativar notificações", this::toggleAlerts,false);
-        button(content, "Adicionar PC", this::pairDialog, false);
+        button(content,client.hasLogin()?"Renovar login":"Entrar com a senha do site",this::loginDialog,false);
+        if(client.hasLogin())button(content,"Sair da conta",this::logout,false);
+        button(content,"Parear por código",this::pairDialog,false);
         button(content, "Integrações e aprovações", () -> choose("Escolher PC", machines, m -> m.name, this::settings), false);
         button(content, "Gerenciar PCs", this::manage, false);
         companionButton();
@@ -354,7 +360,13 @@ public final class OtgActivity extends Activity {
         String problem = errors.get(machine.id);
         TextView title = label(content, machine.name + (problem == null ? "" : " · Offline"), ACCENT);
         title.setTypeface(null, Typeface.BOLD);
-        if (problem != null) label(content, problem + " · Último estado conhecido", MUTED);
+        if (problem != null) {
+            label(content,problem,MUTED);
+            if(machine.account && problem.startsWith("Sessão expirada")){
+                button(content,"Entrar novamente",this::loginDialog,true);
+                return;
+            }
+        }
         if (!inventories.containsKey(machine.id)) {
             if (problem == null) label(content, "Conectando…", MUTED);
             return;
@@ -495,6 +507,43 @@ public final class OtgActivity extends Activity {
         });
     }
 
+    private void loginDialog() {
+        LinearLayout form=form();
+        EditText server=field(form,"Servidor HTTPS",client.loginServer(),false);
+        server.setVisibility(View.GONE);
+        button(form,client.loginServer(),()->server.setVisibility(View.VISIBLE),false);
+        EditText password=field(form,"Senha do site","",false);
+        password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setSingleLine(true);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Entrar no OTG").setView(wrap(form))
+            .setNegativeButton("Cancelar",null).setPositiveButton("Entrar",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String value=text(password),address=text(server);
+            if(value.isEmpty()){password.setError("Digite a senha do site.");return;}
+            v.setEnabled(false);
+            run(()->client.login(address,value),list->{
+                password.setText("");dialog.dismiss();reloadMachines(list);
+            },failure->{
+                v.setEnabled(true);
+                password.setError(failure instanceof Client.Failure?failure.getMessage():"Não foi possível acessar o servidor.");
+            });
+        });
+    }
+
+    private void reloadMachines(List<Client.Machine> list) {
+        inventories.clear();errors.clear();
+        machines.clear();machines.addAll(list);
+        selected=null;sessionId="";detail=null;
+        render();refresh();
+    }
+
+    private void logout(){
+        run(()->{client.logout();return client.machines();},this::reloadMachines,failure->{
+            reloadMachines(client.machines());error(failure);
+        });
+    }
+
     private void pairDialog() {
         LinearLayout form = form();
         EditText link = field(form, "Link de pareamento", "", false);
@@ -522,6 +571,9 @@ public final class OtgActivity extends Activity {
 
     private void manage() {
         choose("Gerenciar PCs", machines, host -> host.name, machine -> {
+            if(machine.account){
+                confirm("Sair da conta?",machine.remote,this::logout);return;
+            }
             if (machine.viaPhone) {
                 confirm("Remover " + machine.name + " deste aparelho?", "O cadastro no celular será preservado.", () -> {
                     client.forget(machine); machines.remove(machine); inventories.remove(machine.id); errors.remove(machine.id); render();
