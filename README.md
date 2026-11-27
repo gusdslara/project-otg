@@ -11,6 +11,10 @@ Encontre, inicie e controle sessões de **Claude Code, Codex e Google Antigravit
 
 As abas listam os projetos que têm sessões da IDE selecionada. **Nova sessão** permite escolher qualquer projeto cadastrado para iniciar sua primeira conversa naquela IDE. No detalhe, **Ver mensagens anteriores** percorre o histórico. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
 
+A sessão abre como um chat: mensagens em balões, campo fixo embaixo, texto do agente chegando ao vivo e uma linha por ferramenta usada (por exemplo `Bash: ls`). Perguntas e permissões aparecem como cartões dentro da conversa. Uma conversa do Claude Code **aberta no terminal do PC** não é retomada em paralelo: enviar dali cria uma **cópia** (fork) da conversa, que segue pelo OTG sem disputar o processo original.
+
+O host consulta `claude agents --json` uma única vez para todos os projetos e indexa o histórico local em cache; o Antigravity é atualizado em segundo plano a cada 5 minutos. Assim nenhuma ação remota espera a varredura completa, e o host atende vários pedidos do intermediador ao mesmo tempo.
+
 ## Onde a sessão roda
 
 O OTG inicia o processo do agente no PC escolhido, dentro da pasta local do projeto. O processo usa os arquivos, ferramentas e configurações disponíveis naquele PC e continua trabalhando se o celular ou relógio desconectar. Uma máquina desligada ou suspensa aparece como indisponível.

@@ -156,8 +156,10 @@ export async function connectRelay(
       connected = true
       delay = 500
       if (job) {
-        const result = await handler(job.request)
-        await post('result', { id: job.id, result })
+        // Answer jobs concurrently: a slow operation must not stall inventory or messages from other devices.
+        void handler(job.request)
+          .then(result => post('result', { id: job.id, result }))
+          .catch(() => {})
       }
     } catch (error) {
       if (signal.aborted) break

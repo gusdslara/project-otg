@@ -40,7 +40,7 @@ export function createHost(config: Data, store: Store) {
   const running = new Map<string, Active>()
   const pending = new Map<string, Pending>()
   let external = new Map<string, Data>()
-  let initialHistory: Promise<void> | undefined
+  const drafts = new Map<string, string>()
   let discoveryAt = 0
   let discovery: Promise<void> | undefined
 
@@ -64,58 +64,114 @@ export function createHost(config: Data, store: Store) {
     return row.sessionId ?? row.session_id ?? row.id
   }
 
-  function discover() {
-    if (discovery) return discovery
-    if (Date.now() - discoveryAt < 20_000) return Promise.resolve()
+  function record(target: Map<string, Data>, project: Project, agent: string, row: Data, status: string) {
+    const providerId = activeId(row)
+    if (typeof providerId !== 'string' || !providerId || providerId.length > 512) return
+    const entryId = externalId(project.id, agent, providerId)
+    const previous = target.get(entryId)
+    if (previous && status !== 'ativa fora do OTG') return
+    const title = previous?.title ?? (row.title || row.name || row.summary || row.customTitle)
+    target.set(entryId, {
+      id: entryId, project: project.id, agent, providerId, title: typeof title === 'string' ? title.slice(0, 240) : 'Sessão local',
+      approval: row.approval ?? previous?.approval, status, external: true,
+      updated: Math.max(previous?.updated ?? 0, new Date(row.updatedAt || row.lastModified || row.startedAt || 0).getTime() || 0),
+      ...(status === 'ativa fora do OTG' ? { live: row.status === 'busy' ? 'busy' : 'idle' } : {}),
+    })
+  }
+
+  function projectAt(cwd: unknown) {
+    if (typeof cwd !== 'string') return
+    let real: string
+    try { real = realpathSync(cwd) } catch { return }
+    for (const project of projects.values()) if (project.cwd === real) return project
+  }
+
+  // Live Claude processes: one global `claude agents --json` call, cached briefly.
+  let live: { at: number; rows: Data[] | null; pending?: Promise<Data[] | null> } = { at: 0, rows: null }
+  function liveClaude(maxAge = 15_000): Promise<Data[] | null> {
+    if (live.pending) return live.pending
+    if (live.at && Date.now() - live.at < maxAge) return Promise.resolve(live.rows)
+    const pending = activeClaude().catch(() => null).then(rows => {
+      live = { at: Date.now(), rows }
+      return rows
+    })
+    live = { ...live, pending }
+    return pending
+  }
+
+  // Local history indexes are fast to read; Antigravity needs a process per project, so it refreshes rarely in the background.
+  let history = new Map<string, Data>()
+  let historyAt = 0
+  let agy = new Map<string, Data>()
+  let agyAt = 0
+  let agyRunning = false
+  let closed = false
+
+  async function loadHistory() {
     const next = new Map<string, Data>()
-    function record(project: Project, agent: string, row: Data, status: string) {
-      const providerId = activeId(row)
-      if (typeof providerId !== 'string' || !providerId || providerId.length > 512) return
-      const entryId = externalId(project.id, agent, providerId)
-      if (next.has(entryId) && status !== 'ativa fora do OTG') return
-      const title = row.title || row.name || row.summary || row.customTitle
-      next.set(entryId, {
-        id: entryId, project: project.id, agent, providerId, title: typeof title === 'string' ? title.slice(0, 240) : 'Sessão local',
-        approval: row.approval, status, updated: new Date(row.updatedAt || row.lastModified || 0).getTime() || 0, external: true,
-      })
-    }
-    const {promise,resolve:historyReady} = Promise.withResolvers<void>()
-    initialHistory = promise
-    discovery = (async () => {
-      const owned = new Set(store.list().map(row => row.agent + ':' + row.providerId))
-      const sdk = await claudeSdk().catch(() => undefined)
-      const publish = () => {
-        external = new Map([...next].filter(([,row]) => !owned.has(row.agent + ':' + row.providerId)))
+    const sdk = await claudeSdk().catch(() => undefined)
+    await Promise.all([...projects.values()].map(async project => {
+      try {
+        for (const row of codexHistory(project.cwd)) record(next, project, 'codex', row, 'atividade desconhecida')
+      } catch { /* The local Codex index is optional. */ }
+      const saved = await sdk?.listSessions({ dir: project.cwd, limit: 100, includeWorktrees: false }).catch(() => [])
+      for (const row of saved ?? []) {
+        if (!row.cwd || realDirectoryMatches(row.cwd, project.cwd)) record(next, project, 'claude', row, 'atividade desconhecida')
       }
-      // Index history first so the inventory is available even when a live CLI is slow.
-      await Promise.all([...projects.values()].map(async project => {
-        try {
-          for (const row of codexHistory(project.cwd)) record(project, 'codex', row, 'atividade desconhecida')
-        } catch { /* The local Codex index is optional. */ }
-        const saved = await sdk?.listSessions({dir:project.cwd,limit:100,includeWorktrees:false}).catch(() => [])
-        for (const row of saved ?? []) {
-          if (!row.cwd || realDirectoryMatches(row.cwd,project.cwd)) record(project,'claude',row,'atividade desconhecida')
-        }
-      }))
-      publish()
-      historyReady()
-      for (const project of projects.values()) {
-        const [live, agy] = await Promise.allSettled([activeClaude(project.cwd), antigravityHistory(project.cwd)])
-        for (const row of live.status === 'fulfilled' ? live.value : []) {
-          if (!row.cwd || realDirectoryMatches(row.cwd,project.cwd)) record(project, 'claude', row, 'ativa fora do OTG')
-        }
-        if (live.status === 'fulfilled') {
-          for (const entry of next.values()) {
-            if (entry.project === project.id && entry.agent === 'claude' && entry.status === 'atividade desconhecida') entry.status = 'histórico local'
+    }))
+    return next
+  }
+
+  function refreshAntigravity() {
+    if (agyRunning) return
+    agyRunning = true
+    void (async () => {
+      const next = new Map<string, Data>()
+      const queue = [...projects.values()]
+      let missing = false
+      await Promise.all(Array.from({ length: 3 }, async () => {
+        for (let project = queue.shift(); project && !missing; project = queue.shift()) {
+          try {
+            for (const row of await antigravityHistory(project.cwd)) {
+              if (row.cwd && belongs(row.cwd, project)) record(next, project, 'antigravity', row, 'atividade desconhecida')
+            }
+          } catch (error) {
+            if (error instanceof Error && /abrir o Antigravity/.test(error.message)) missing = true
           }
         }
-        for (const row of agy.status === 'fulfilled' ? agy.value : []) {
-          if (row.cwd && belongs(row.cwd, project)) record(project, 'antigravity', row, 'atividade desconhecida')
-        }
+      }))
+      agy = next
+      agyAt = Date.now()
+      if (!closed) publish(live.rows)
+    })().catch(() => {}).finally(() => { agyRunning = false })
+  }
+
+  function publish(rows: Data[] | null) {
+    const next = new Map<string, Data>()
+    for (const [key, row] of history) {
+      next.set(key, row.agent === 'claude' ? { ...row, status: rows ? 'histórico local' : 'atividade desconhecida' } : { ...row })
+    }
+    for (const [key, row] of agy) if (!next.has(key)) next.set(key, row)
+    for (const row of rows ?? []) {
+      const project = projectAt(row.cwd)
+      if (project) record(next, project, 'claude', row, 'ativa fora do OTG')
+    }
+    const owned = new Set(store.list().map(row => row.agent + ':' + row.providerId))
+    external = new Map([...next].filter(([, row]) => !owned.has(row.agent + ':' + row.providerId)))
+  }
+
+  function discover(force = false) {
+    if (discovery) return discovery
+    if (!force && Date.now() - discoveryAt < 15_000) return Promise.resolve()
+    discovery = (async () => {
+      if (force || Date.now() - historyAt > 60_000) {
+        history = await loadHistory()
+        historyAt = Date.now()
       }
-      external = new Map([...next].filter(([, row]) => !owned.has(`${row.agent}:${row.providerId}`)))
+      publish(await liveClaude(force ? 0 : 15_000))
       discoveryAt = Date.now()
-    })().finally(() => { historyReady(); discovery = undefined })
+      if (!closed && Date.now() - agyAt > 300_000) refreshAntigravity()
+    })().finally(() => { discovery = undefined })
     return discovery
   }
 
@@ -214,16 +270,17 @@ export function createHost(config: Data, store: Store) {
     entry.finish({ answers: clean })
   }
 
-  async function run(session: Data, input: string, mode: 'normal' | 'resume') {
+  async function run(session: Data, input: string, mode: 'normal' | 'resume' | 'fork') {
     const project = projectFor(session.project)
-    if (running.has(session.id)) throw new HttpError(409, 'Já há uma execução em andamento.')
+    if (running.has(session.id)) throw new HttpError(409, 'Já há uma execução em andamento. Aguarde a resposta ou interrompa.')
     if (session.agent === 'claude') {
       await claudeSdk()
-      if (session.providerId) {
-        const active = await activeClaude(project.cwd).catch(() => {
-          throw new HttpError(503, 'Não foi possível conferir se este Claude Code já está rodando.')
-        })
-        if (active.some(row => activeId(row) === session.providerId)) throw new HttpError(409, 'Esta sessão já está rodando em outro processo.')
+      if (session.providerId && mode !== 'fork') {
+        const active = await liveClaude(0)
+        if (!active) throw new HttpError(503, 'Não foi possível conferir se este Claude Code já está rodando.')
+        if (active.some(row => activeId(row) === session.providerId)) {
+          throw new HttpError(409, 'Esta conversa está aberta no terminal do PC. Use “Continuar em cópia” para seguir daqui.')
+        }
       }
     }
     if (running.has(session.id)) throw new HttpError(409, 'Já há uma execução em andamento.')
@@ -232,7 +289,15 @@ export function createHost(config: Data, store: Store) {
     running.set(session.id, active)
     store.update(session.id, 'em execução')
     const signal = active.cancel.signal
-    const event = (role: string, text: string) => store.append(session.id, role, text)
+    const event = (role: string, text: string) => {
+      if (role === 'assistant') drafts.delete(session.id)
+      store.append(session.id, role, text)
+      store.update(session.id, store.get(session.id).status)
+    }
+    const draft = (text: string | null) => {
+      if (text) drafts.set(session.id, text.slice(-16_000))
+      else drafts.delete(session.id)
+    }
     const prompt: Parameters<typeof claudeTurn>[4] = data => ask(session.id, signal, data)
     const provider = (providerId: string) => {
       if (store.get(session.id).providerId !== providerId) store.update(session.id, store.get(session.id).status, providerId)
@@ -243,21 +308,25 @@ export function createHost(config: Data, store: Store) {
       try {
         if (session.agent === 'codex') {
           store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
-          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default')
+          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft)
         } else if (session.agent === 'claude') {
           store.setApproval(session.id,'default')
-          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'))
+          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), { draft, fork: mode === 'fork' })
         } else {
           let buffer = ''
           let role = 'assistant'
-          const flush = () => { event(role, buffer); buffer = '' }
+          const flush = () => { draft(null); event(role, buffer); buffer = '' }
           active.acp = new Acp(project.cwd, data => { flush(); return prompt(data) }, update => {
             if (['agent_message_chunk', 'user_message_chunk'].includes(update.sessionUpdate) && update.content?.type === 'text') {
               const nextRole = update.sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant'
               if (nextRole !== role) flush()
               role = nextRole
               buffer += update.content.text
+              if (role === 'assistant') draft(buffer)
               if (buffer.length >= 8000) flush()
+            } else if (update.sessionUpdate === 'tool_call' && typeof update.title === 'string') {
+              flush()
+              event('tool', update.title.slice(0, 220))
             }
           })
           try {
@@ -288,6 +357,7 @@ export function createHost(config: Data, store: Store) {
       } finally {
         if (signal.aborted) status = 'interrompida'
         for (const entry of pending.values()) if (entry.data.session === session.id) entry.finish({ cancelled: true })
+        drafts.delete(session.id)
         running.delete(session.id)
         store.update(session.id, status)
       }
@@ -320,22 +390,32 @@ export function createHost(config: Data, store: Store) {
       return reply({ session: store.get(session.id) }, 201)
     }
     if (request.path === '/v1/resume') {
+      const sessionId = id(data.session, 'Sessão')
       await discover()
-      const original = external.get(id(data.session, 'Sessão'))
+      let original = external.get(sessionId) ?? hooks().sessions.get(sessionId)
+      if (!original) {
+        await discover(true)
+        original = external.get(sessionId) ?? hooks().sessions.get(sessionId)
+      }
       if (!original) throw new HttpError(404, 'Histórico local não encontrado.')
-      if (hooks().sessions.has(original.id) || original.status === 'ativa fora do OTG') throw new HttpError(409, 'Esta sessão já está rodando fora do OTG.')
-      if (original.status === 'atividade desconhecida' && data.closedOnPc !== true) {
-        throw new HttpError(409, 'Confirme que a sessão original foi encerrada no PC.')
+      const fork = data.fork === true && original.agent === 'claude'
+      const liveHere = hooks().sessions.has(original.id) || original.status === 'ativa fora do OTG'
+      if (liveHere && !fork) {
+        throw new HttpError(409, original.agent === 'claude'
+          ? 'Esta conversa está aberta no terminal do PC. Use “Continuar em cópia” para seguir daqui.'
+          : 'Esta sessão já está rodando fora do OTG.')
       }
-      if (original.agent === 'claude' && original.status === 'atividade desconhecida') {
-        throw new HttpError(503, 'O Claude Code não conseguiu verificar o estado da sessão.')
+      if (!fork && original.status === 'atividade desconhecida') {
+        if (data.closedOnPc !== true) throw new HttpError(409, 'Confirme que a sessão original foi encerrada no PC.')
+        if (original.agent === 'claude' && !(await liveClaude(0))) throw new HttpError(503, 'O Claude Code não conseguiu verificar o estado da sessão.')
       }
-      const input=data.text ? string(data.text,'Mensagem',32_000) : ''
-      const history=original.agent==='antigravity'?[]:await transcript(original)
-      const existing=store.list().find(row=>row.agent===original.agent && row.providerId===original.providerId)
-      const session=existing || store.create(original.project,original.agent,original.title,original.providerId)
-      if(!existing)for(const entry of history)store.append(session.id,String(entry.role),String(entry.text))
-      if(!existing || input)await run(session,input,'resume')
+      const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
+      const history = original.agent === 'antigravity' ? [] : await transcript(original)
+      const existing = fork ? undefined : store.list().find(row => row.agent === original.agent && row.providerId === original.providerId)
+      const session = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId)
+      if (!existing) for (const entry of history) store.append(session.id, String(entry.role), String(entry.text))
+      if (!existing || input) await run(session, input, fork ? 'fork' : 'resume')
+      publish(live.rows)
       return reply({ session: store.get(session.id) })
     }
     if (request.path === '/v1/message') {
@@ -367,9 +447,8 @@ export function createHost(config: Data, store: Store) {
       }
       if (!authenticatedByRelay && !store.authorized(request.token)) throw new HttpError(401, 'Dispositivo não pareado.')
       if (request.method === 'GET' && request.path === '/v1/inventory') {
-        if (discoveryAt === 0 && !discovery) void discover()
-        else if (Date.now() - discoveryAt >= 20_000) void discover()
-        if (!discoveryAt) await initialHistory
+        const refreshing = discover()
+        if (!discoveryAt) await refreshing
         return reply({
           machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', voiceKind: store.setting('voiceKind') || config.voice?.kind, voiceModel: store.setting('voiceModel') || config.voice?.model,
             configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), projects: [...projects.values()].map(({ id, name }) => ({ id, name })),
@@ -387,7 +466,7 @@ export function createHost(config: Data, store: Store) {
         const chunks=[]
         for(const row of await transcript(session)){
           const text=String(row.text)
-          for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000)})
+          for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000),...(start?{part:true}:{})})
         }
         const end=Math.min(chunks.length,cursor===undefined?chunks.length:Number(cursor))
         let start=end,bytes=0
@@ -396,7 +475,8 @@ export function createHost(config: Data, store: Store) {
           if(bytes+size>40000)break
           bytes+=size;start--
         }
-        return reply({session,messages:chunks.slice(start,end),before:start||null,pending:allPending().filter(item=>item.data.session===sessionId).map(item=>item.data)})
+        return reply({session,messages:chunks.slice(start,end),before:start||null,running:running.has(sessionId),draft:drafts.get(sessionId) ?? null,
+          pending:allPending().filter(item=>item.data.session===sessionId).map(item=>item.data)})
       }
       if (request.method !== 'POST') throw new HttpError(404, 'Operação inexistente.')
       const data = object(request.body)
@@ -421,5 +501,5 @@ export function createHost(config: Data, store: Store) {
     }
   }
 
-  return { handle, close: () => { for (const active of running.values()) active.cancel.abort() } }
+  return { handle, close: () => { closed = true; for (const active of running.values()) active.cancel.abort() } }
 }

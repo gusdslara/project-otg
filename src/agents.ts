@@ -12,6 +12,13 @@ export const claudeSdk = () => import(sdkName).catch(() => {
 export type Project = { id: string; name: string; cwd: string }
 export type Ask = (data: Data) => Promise<Data>
 export type Event = (role: string, text: string) => void
+export type Draft = (text: string | null) => void
+
+export function toolSummary(name: string, input: Data = {}): string {
+  const detail = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt
+  const text = typeof detail === 'string' ? detail.replace(/\s+/g, ' ').trim() : ''
+  return (name + (text ? ': ' + text : '')).slice(0, 220)
+}
 
 export function agentEnv(): NodeJS.ProcessEnv {
   // Supply provider login and ordinary CLI settings while removing OTG and interpreter credentials.
@@ -22,8 +29,9 @@ export function agentEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-export async function activeClaude(cwd: string): Promise<Data[]> {
-  const { stdout } = await exec('claude', ['agents', '--json', '--cwd', cwd], { cwd, env: agentEnv(), timeout: 3500 })
+export async function activeClaude(): Promise<Data[]> {
+  // One global call is cheap (~1 s); per-project calls scaled linearly with the project list.
+  const { stdout } = await exec('claude', ['agents', '--json'], { env: agentEnv(), timeout: 10_000, maxBuffer: 8 * 1024 * 1024 })
   const rows = JSON.parse(stdout)
   if (!Array.isArray(rows)) throw new Error('Inventário do Claude inválido.')
   return rows
@@ -49,6 +57,7 @@ export async function claudeTurn(
   event: Event,
   provider: (id: string) => void,
   apiKey?: string,
+  extra: { draft?: Draft; fork?: boolean } = {},
 ) {
   const sdk = await claudeSdk()
   async function* messages() {
@@ -57,7 +66,8 @@ export async function claudeTurn(
   const query = sdk.query({
     prompt: messages(),
     options: {
-      cwd, resume: resume || undefined, abortController: signal,
+      cwd, resume: resume || undefined, forkSession: Boolean(resume && extra.fork), abortController: signal,
+      includePartialMessages: Boolean(extra.draft),
       env: { ...agentEnv(), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
       permissionMode: 'default', settingSources: ['user', 'project', 'local'],
       canUseTool: async (name: string, args: Data) => {
@@ -75,15 +85,29 @@ export async function claudeTurn(
       },
     },
   })
+  let draft = ''
   try {
     for await (const message of query) {
       if (message.session_id) provider(message.session_id)
-      if (message.type === 'assistant') {
-        for (const block of message.message.content) if (block.type === 'text') event('assistant', block.text)
+      if (message.type === 'stream_event') {
+        const delta = message.event?.delta
+        if (message.event?.type === 'content_block_delta' && delta?.type === 'text_delta' && typeof delta.text === 'string') {
+          draft += delta.text
+          extra.draft?.(draft)
+        } else if (message.event?.type === 'message_start') draft = ''
+      }
+      if (message.type === 'assistant' && !message.parent_tool_use_id) {
+        draft = ''
+        extra.draft?.(null)
+        for (const block of message.message.content) {
+          if (block.type === 'text') event('assistant', block.text)
+          else if (block.type === 'tool_use') event('tool', toolSummary(block.name, block.input))
+        }
       }
       if (message.type === 'result' && message.is_error) throw new Error('O Claude Code retornou um erro. Verifique a autenticação e as configurações do SDK no PC.')
     }
   } finally {
+    extra.draft?.(null)
     query.close()
   }
 }

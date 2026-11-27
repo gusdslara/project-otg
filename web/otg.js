@@ -76,10 +76,14 @@ async function api(path, data) {
   return json
 }
 
+let toastTimer
 async function run(action) {
   status.textContent = ''
   try { await action() }
-  catch (error) { status.textContent = error.message }
+  catch (error) {
+    status.textContent = error.message
+    status.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>status.classList.remove('show'),6000)
+  }
 }
 
 query('#direct').addEventListener('change', event => {
@@ -114,6 +118,7 @@ query('#refresh').addEventListener('click', () => run(refresh))
 
 async function refresh() {
   closeBoard()
+  if(!selected) leaveChat?.()
   query('#login').hidden = !passwordLogin || Boolean(client)
   query('#unlock').hidden = passwordLogin || Boolean(client?.token) || !localStorage.getItem(vaultName)
   query('#pair').hidden = passwordLogin || Boolean(client?.token) || !query('#unlock').hidden
@@ -151,112 +156,277 @@ async function refresh() {
     inventory.hidden = true
     await refresh()
   }))
-  if(!passwordLogin) inventory.append(leave)
-  inventory.append(settingsForm(data.settings))
-  inventory.append(button('Ditar ou digitar comando',() => run(() => command(data))))
   projectDashboard(data)
+  const more=node('details','','more')
+  more.append(node('summary','Mais opções'))
+  const tools=node('div','','more-body')
+  tools.append(button('Ditar ou digitar comando',() => run(() => command(data))),settingsForm(data.settings))
+  if(!passwordLogin) tools.append(leave)
+  more.append(tools)
+  inventory.append(more)
 
 }
+
+const icons = {
+  back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  send:'<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  tool:'<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  fork:'<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/>',
+  help:'<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  up:'<path d="m18 15-6-6-6 6"/>',
+  alert:'<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+}
+function icon(name) {
+  const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>','image/svg+xml').documentElement
+  return document.importNode(svg,true)
+}
+function iconButton(name,label,onClick,css='') {
+  const element=button('',onClick,'icon-button '+css)
+  element.append(icon(name))
+  element.setAttribute('aria-label',label)
+  element.title=label
+  return element
+}
+
+// Minimal, safe markdown: fenced code, inline code and bold. Builds DOM nodes; never uses innerHTML.
+function richText(text) {
+  const box=node('div','','rich')
+  const parts=String(text).split(/```[^\n]*\n?/)
+  parts.forEach((part,index)=>{
+    if(index%2){ const pre=node('pre','','code'); pre.append(node('code',part.replace(/\n$/,''))); box.append(pre); return }
+    if(!part) return
+    const para=node('p')
+    for(const token of part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)){
+      if(!token) continue
+      if(token.startsWith('`') && token.endsWith('`') && token.length>2) para.append(node('code',token.slice(1,-1)))
+      else if(token.startsWith('**') && token.endsWith('**') && token.length>4) para.append(node('strong',token.slice(2,-2)))
+      else para.append(document.createTextNode(token))
+    }
+    box.append(para)
+  })
+  return box
+}
+
+function sessionLabel(status){
+  return stateLabels[status] || status
+}
+
+function mergeMessages(messages){
+  const merged=[]
+  for(const message of messages){
+    const last=merged.at(-1)
+    if(message.part && last && last.role===message.role) last.text+=message.text
+    else merged.push({...message})
+  }
+  return merged
+}
+
+let chatTimer
+let chatView=0
+function leaveChat(){ clearTimeout(chatTimer); chatView++; document.body.classList.remove('chat-mode'); updateDetail=null }
 
 async function showSession(id,before=null) {
   const data = await api('sessions/' + id + (before===null?'':'/before/'+before))
+  leaveChat()
+  const view=chatView
   selected = id
   inventory.hidden = true
   detail.hidden = false
-  detail.replaceChildren(button('Voltar', () => run(() => { selected = null; return refresh() })), node('h2', data.session.title),
-    node('p', [data.session.status, data.session.approval && 'Aprovação · '+data.session.approval].filter(Boolean).join(' · '), 'meta'))
-  const questions=node('section')
-  detail.append(questions)
-  let pendingVersion
-  function renderQuestions(requests){
-    const version=JSON.stringify(requests)
-    if(version===pendingVersion)return
-    pendingVersion=version
-    questions.replaceChildren()
-    for(const request of requests)showPending(id,request,questions)
-  }
-  renderQuestions(data.pending)
-  if(!data.session.hook && data.session.status!=='ativa fora do OTG'){
-    const form = node('form')
-    const input = node('textarea')
-    input.placeholder = 'Mensagem para esta sessão'
-    input.setAttribute('aria-label', input.placeholder)
-    input.required = true
-    const send = node('button', 'Enviar', 'primary')
-    form.append(input, send)
-    form.addEventListener('submit', event => {
-      event.preventDefault()
-      send.disabled = true
-      void run(async () => {
-        try {
-          if(data.session.external){
-            if(data.session.status==='atividade desconhecida' && !confirm('Continuar esta conversa no PC pelo OTG? Confirme que nenhum turno está em execução na IDE.'))return
-            const result=await api('resume',{session:id,text:input.value,closedOnPc:true})
-            await showSession(result.session.id)
-          }else{await api('message',{session:id,text:input.value});await showSession(id)}
-        }
-        finally { send.disabled = false }
-      })
-    })
-    detail.append(form)
-    if (['em execução', 'aguardando'].includes(data.session.status)) detail.append(button('Interromper', () => run(async () => {
-      if (confirm('Interromper esta sessão?')) { await api('interrupt', { session: id }); await showSession(id) }
-    })))
-  }
-  if(data.before)detail.append(button('Ver mensagens anteriores',()=>run(()=>showSession(id,data.before))))
-  if(before!==null)detail.append(button('Voltar às mais recentes',()=>run(()=>showSession(id))))
-  const transcript=node('section')
-  detail.append(transcript)
-  let messageVersion
-  function renderTranscript(messages){
-    const version=JSON.stringify(messages)
-    if(version===messageVersion)return
-    messageVersion=version
-    transcript.replaceChildren()
-    for(const message of messages){
-      const card=node('article')
-      card.append(node('strong',message.role==='user'?'Você':message.role==='assistant'?'Agente':'Serviço'),node('pre',message.text))
-      transcript.append(card)
-    }
-  }
-  renderTranscript(data.messages)
-  updateDetail=next=>{
-    if(selected!==id || !transcript.isConnected)return
-    detail.querySelector('.meta').textContent=[next.session.status,next.session.approval && 'Aprovação · '+next.session.approval].filter(Boolean).join(' · ')
-    renderQuestions(next.pending)
-    if(before===null)renderTranscript(next.messages)
-  }
+  document.body.classList.add('chat-mode')
+  let session=data.session
+  const live=()=>session.status==='ativa fora do OTG' || session.hook
+  const forkMode=()=>session.external && live() && session.agent==='claude' && !session.hook
 
+  const title=node('h2',session.title)
+  const meta=node('p','','chat-meta')
+  const dot=node('span','','dot')
+  const metaText=node('span')
+  meta.append(dot,metaText)
+  const stop=iconButton('stop','Interromper execução',()=>run(async()=>{
+    if(!confirm('Interromper esta sessão?'))return
+    await api('interrupt',{session:id}); await poll()
+  }),'danger')
+  const heading=node('div','','chat-title'); heading.append(title,meta)
+  const bar=node('header','','chat-header')
+  bar.append(iconButton('back','Voltar',()=>run(()=>{ leaveChat(); selected=null; return refresh() })),heading,stop)
+
+  const feed=node('div','','chat-feed')
+  feed.setAttribute('role','log'); feed.setAttribute('aria-live','polite')
+  const list=node('div','','chat-list')
+  feed.append(list)
+
+  const composer=node('form','','composer')
+  const notice=node('p','','composer-note')
+  const input=node('textarea')
+  input.rows=1
+  input.setAttribute('aria-label','Mensagem')
+  input.enterKeyHint='send'
+  const send=iconButton('send','Enviar',null,'send')
+  send.type='submit'
+  const row=node('div','','composer-row'); row.append(input,send)
+  composer.append(notice,row)
+  const error=node('p','','composer-error'); error.hidden=true
+  composer.prepend(error)
+  detail.replaceChildren(bar,feed,composer)
+
+  const draftKey='otg-draft/'+id
+  try{ input.value=sessionStorage.getItem(draftKey)||'' }catch{}
+  const grow=()=>{ input.style.height='auto'; input.style.height=Math.min(input.scrollHeight,160)+'px'; send.disabled=sending || !input.value.trim() || blocked() }
+  let sending=false
+  let optimistic=null
+  let state=data
+  const blocked=()=>Boolean(state.running) || (session.hook)
+  input.addEventListener('input',()=>{ try{sessionStorage.setItem(draftKey,input.value)}catch{}; grow() })
+  input.addEventListener('keydown',e=>{
+    if(e.key==='Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover) and (pointer:fine)').matches){ e.preventDefault(); composer.requestSubmit() }
+  })
+
+  function nearBottom(){ return feed.scrollHeight-feed.scrollTop-feed.clientHeight<140 }
+  function bubble(message){
+    const role=message.role
+    if(role==='tool'){
+      const line=node('div','','msg tool'); line.append(icon('tool'),node('span',message.text)); return line
+    }
+    if(role==='system'){
+      const line=node('div','','msg system'); line.append(icon('alert'),node('span',message.text)); return line
+    }
+    const wrap=node('div','','msg '+(role==='user'?'user':'assistant'))
+    const body=node('div','','bubble')
+    body.append(role==='user'?node('p',message.text,'plain'):richText(message.text))
+    wrap.append(body)
+    if(message.sending) wrap.classList.add('sending')
+    return wrap
+  }
+  function renderFeed(next){
+    const stick=nearBottom()
+    const items=[]
+    if(next.before){
+      const older=button('',()=>run(()=>showSession(id,next.before)),'load-older')
+      older.append(icon('up'),node('span','Mensagens anteriores'))
+      items.push(older)
+    }
+    if(before!==null) items.push(button('Voltar às mais recentes',()=>run(()=>showSession(id)),'load-older'))
+    const messages=mergeMessages(next.messages)
+    if(!messages.length && !optimistic) items.push(node('p','Envie a primeira mensagem para começar.','chat-empty'))
+    for(const message of messages) items.push(bubble(message))
+    if(optimistic) items.push(bubble({role:'user',text:optimistic,sending:true}))
+    if(next.draft){
+      const streaming=bubble({role:'assistant',text:next.draft}); streaming.classList.add('streaming'); items.push(streaming)
+    } else if(next.running || optimistic){
+      const typing=node('div','','msg assistant'); const dots=node('div','','bubble typing'); dots.setAttribute('aria-label','Agente trabalhando')
+      dots.append(node('span'),node('span'),node('span')); typing.append(dots); items.push(typing)
+    }
+    for(const request of next.pending || []) items.push(pendingCard(id,request,poll))
+    list.replaceChildren(...items)
+    if(stick) feed.scrollTop=feed.scrollHeight
+  }
+  function renderChrome(next){
+    session=next.session
+    title.textContent=session.title
+    const running=next.running || ['em execução','aguardando'].includes(session.status) && !session.external
+    dot.className='dot '+(next.pending?.length?'warn':running?'busy':session.status==='erro'?'error':'idle')
+    const where=[client?.name,ideNames[session.agent]].filter(Boolean).join(' · ')
+    metaText.textContent=[sessionLabel(session.status),where].filter(Boolean).join(' · ')
+    stop.hidden=!next.running
+    composer.hidden=Boolean(session.hook)
+    if(session.hook) notice.textContent=''
+    else if(next.running) notice.textContent='O agente está respondendo. Aguarde ou interrompa.'
+    else if(forkMode()) notice.textContent='Aberta no terminal do PC. Enviar cria uma cópia desta conversa.'
+    else if(session.external) notice.textContent='Histórico do PC. Enviar continua esta conversa.'
+    else notice.textContent=''
+    notice.hidden=!notice.textContent
+    input.placeholder=forkMode()?'Continuar em cópia…':'Mensagem para '+(ideNames[session.agent]||'o agente')
+    send.replaceChildren(icon(forkMode()?'fork':'send'))
+    grow()
+  }
+  async function poll(){
+    clearTimeout(chatTimer)
+    if(view!==chatView) return
+    try{
+      const next=await api('sessions/'+id+(before===null?'':'/before/'+before))
+      if(view!==chatView) return
+      state=next
+      renderChrome(next)
+      if(before===null) renderFeed(next)
+    }catch{}
+    if(view===chatView) chatTimer=setTimeout(poll,state.running || state.pending?.length ? 1800 : 6000)
+  }
+  composer.addEventListener('submit',event=>{
+    event.preventDefault()
+    const text=input.value.trim()
+    if(!text || sending || blocked()) return
+    void (async()=>{
+      if(session.external && !forkMode() && session.status==='atividade desconhecida'
+        && !confirm('Continuar esta conversa no PC pelo OTG? Confirme que nenhum turno está em execução na IDE.')) return
+      sending=true; optimistic=text; error.hidden=true
+      input.value=''; try{sessionStorage.removeItem(draftKey)}catch{}; grow()
+      renderFeed({...state,running:true}); feed.scrollTop=feed.scrollHeight
+      try{
+        if(session.external){
+          const result=await api('resume',{session:id,text,closedOnPc:true,fork:forkMode()})
+          optimistic=null; sending=false
+          await showSession(result.session.id); return
+        }
+        await api('message',{session:id,text})
+        optimistic=null
+        await poll()
+      }catch(failure){
+        optimistic=null
+        input.value=text; try{sessionStorage.setItem(draftKey,text)}catch{}
+        error.textContent=failure.message || 'Falha ao enviar.'; error.hidden=false
+        renderFeed(state)
+      }finally{ sending=false; grow() }
+    })()
+  })
+
+  renderChrome(data)
+  renderFeed(data)
+  feed.scrollTop=feed.scrollHeight
+  if(before===null) chatTimer=setTimeout(poll,data.running?1800:6000)
+  updateDetail=null
+  if(matchMedia('(hover:hover) and (pointer:fine)').matches) input.focus()
 }
 
-function showPending(session, request, parent) {
-  const card = node('article')
-  card.append(node('h3', request.title || 'Pergunta'))
-  const decide = values => run(async () => { await api('decision', { pending: request.id, ...values }); await showSession(session) })
+function pendingCard(session, request, after) {
+  const card = node('article','','pending-card')
+  const head=node('div','','pending-head'); head.append(icon('help'),node('h3', request.title || 'Pergunta'))
+  card.append(head)
+  const decide = values => run(async () => { await api('decision', { pending: request.id, ...values }); await after() })
   if (request.kind === 'permission') {
-    card.append(node('pre', request.detail))
-    for (const option of request.options) card.append(button(option.label, () => decide({ option: option.id })))
-  } else if (request.kind === 'question') {
-    const form = node('form')
-    const fields = []
+    if(request.detail) card.append(node('pre', request.detail,'pending-detail'))
+    const actions=node('div','','actions')
+    for (const option of request.options) actions.append(button(option.label, () => decide({ option: option.id }), /allow|accept|aprov/i.test(option.id+option.label)?'primary':''))
+    actions.append(button('Negar pedido', () => decide({ cancelled: true }),'ghost'))
+    card.append(actions)
+    return card
+  }
+  const form = node('form')
+  const fields = []
+  if (request.kind === 'question') {
     for (const question of request.questions) {
-      const label = node('label', question.question)
-      const field = node('input')
-      field.placeholder = (question.options || []).map(option => option.label).join(' / ')
-      field.required = true
-      label.append(field)
-      form.append(label)
-      fields.push([question, field])
+      const group=node('fieldset')
+      group.append(node('legend',question.question))
+      const name='q'+Math.random().toString(36).slice(2)
+      const chips=node('div','','chips')
+      for(const option of question.options || []){
+        const label=node('label','','chip')
+        const radio=node('input'); radio.type=question.multiSelect?'checkbox':'radio'; radio.name=name; radio.value=option.label
+        label.append(radio,node('span',option.label))
+        if(option.description) label.title=option.description
+        chips.append(label)
+      }
+      const other=node('input'); other.placeholder=(question.options||[]).length?'Ou escreva outra resposta':'Sua resposta'
+      group.append(chips,other)
+      form.append(group)
+      fields.push(()=>{
+        if(other.value.trim()) return [question.question,other.value.trim()]
+        const picked=[...chips.querySelectorAll('input:checked')].map(i=>i.value)
+        if(!picked.length) throw Error('Responda a todas as perguntas.')
+        return [question.question,question.multiSelect?picked:picked[0]]
+      })
     }
-    form.append(node('button', 'Enviar resposta', 'primary'))
-    form.addEventListener('submit', event => {
-      event.preventDefault()
-      decide({ answers: Object.fromEntries(fields.map(([question, field]) => [question.question, field.value])) })
-    })
-    card.append(form)
   } else {
-    const form=node('form')
-    const fields=[]
     const schema=request.schema || {}
     for(const [key,prop] of Object.entries(schema.properties || {})){
       const label=node('label',prop.title || key)
@@ -267,19 +437,19 @@ function showPending(session, request, parent) {
         for(const choice of options) input.append(node('option',String(choice)))
       } else if(['integer','number'].includes(prop.type)) {input.type='number'; input.step=prop.type==='number'?'any':'1'}
       input.required=schema.required?.includes(key) || false
-      fields.push([key,prop.type,input]); label.append(input); form.append(label)
+      label.append(input); form.append(label)
+      fields.push(()=>input.value===''?null:[key,prop.type==='boolean'?input.value==='true':['integer','number'].includes(prop.type)?Number(input.value):input.value])
     }
-    form.append(node('button','Enviar resposta'))
-    form.onsubmit=e=>{
-      e.preventDefault()
-      const answers=Object.fromEntries(fields.filter(([, ,input])=>input.value!=='').map(([key,type,input])=>
-        [key,type==='boolean'?input.value==='true':['integer','number'].includes(type)?Number(input.value):input.value]))
-      decide({answers})
-    }
-    card.append(form)
   }
-  card.append(button(request.kind === 'permission' ? 'Negar pedido' : 'Cancelar pergunta', () => decide({ cancelled: true })))
-  parent.append(card)
+  const actions=node('div','','actions')
+  actions.append(node('button','Enviar resposta','primary'),button('Cancelar', () => decide({ cancelled: true }),'ghost'))
+  form.append(actions)
+  form.addEventListener('submit', event => {
+    event.preventDefault()
+    void run(async()=>{ await decide({ answers: Object.fromEntries(fields.map(f=>f()).filter(Boolean)) }) })
+  })
+  card.append(form)
+  return card
 }
 
 void run(async () => {
@@ -482,14 +652,16 @@ const previousStates = new Map()
 const notices = new Map()
 let updateDetail
 let updateDashboard
-const stateLabels = {'em execução':'Em andamento',aguardando:'Pendente',pronta:'Pronta',interrompida:'Interrompida',erro:'Erro'}
+const stateLabels = {'em execução':'Respondendo',aguardando:'Aguardando você',pronta:'Pronta',interrompida:'Interrompida',erro:'Erro',
+  'ativa fora do OTG':'Aberta no terminal','histórico local':'Histórico','atividade desconhecida':'Histórico'}
+const notifyStates = new Set(['em execução','aguardando','pronta','interrompida','erro'])
 
 function observeSessions(data) {
   const pc = data.machine.id
   const previous = previousStates.get(pc)
   const feed = notices.get(pc) || []
   for (const row of data.sessions) {
-    if(previous && stateLabels[row.status] && previous.get(row.id)!==row.status){
+    if(previous && notifyStates.has(row.status) && previous.get(row.id)!==row.status){
       const message=stateLabels[row.status]+' · '+row.title
       feed.unshift({message,id:row.id})
       if(localStorage.getItem('otg-notify')==='on' && window.Notification?.permission==='granted'){
@@ -557,7 +729,9 @@ function projectDashboard(data) {
       const shown=visibleRows.get(pageKey)||size
       for(const session of rows.slice(0,shown)){
         const row=button('',()=>run(()=>showSession(session.id)),'session-row')
-        row.append(node('span',session.title),node('small',stateLabels[session.status]||session.status,'state'))
+        const tone=session.status==='aguardando'?'warn':session.status==='em execução'?'busy':session.status==='erro'?'error':session.status==='ativa fora do OTG'?'live':'idle'
+        const label=node('span','','row-title'); label.append(node('span','','dot '+tone),node('span',session.title))
+        row.append(label,node('small',stateLabels[session.status]||session.status,'state'))
         body.append(row)
       }
       if(!rows.length)body.append(node('p','Nenhuma sessão nesta IDE.','meta'))
@@ -629,10 +803,6 @@ setInterval(async()=>{
     if(client!==current)return
     observeSessions(next)
     updateDashboard?.(next)
-    const id=selected
-    if(id){
-      const currentDetail=await api('sessions/'+id)
-      if(current===client && selected===id)updateDetail?.(currentDetail)
-    }
+
   }catch{}finally{checkingActivity=false}
 },8000)

@@ -16,15 +16,31 @@ import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.text.InputType;
+import android.graphics.drawable.RippleDrawable;
+import android.text.Editable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -43,11 +59,21 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 public final class OtgActivity extends Activity {
-    private static final int BACKGROUND = Color.rgb(18, 22, 25);
-    private static final int SURFACE = Color.rgb(32, 39, 43);
+    private static final int BACKGROUND = Color.rgb(14, 19, 21);
+    private static final int SURFACE = Color.rgb(26, 33, 36);
+    private static final int SURFACE_2 = Color.rgb(36, 45, 49);
+    private static final int BORDER = Color.rgb(48, 61, 64);
     private static final int TEXT = Color.rgb(235, 242, 240);
-    private static final int MUTED = Color.rgb(171, 189, 185);
+    private static final int MUTED = Color.rgb(160, 180, 176);
     private static final int ACCENT = Color.rgb(135, 227, 193);
+    private static final int ACCENT_INK = Color.rgb(12, 34, 27);
+    private static final int USER_BUBBLE = Color.rgb(25, 79, 63);
+    private static final int WARN = Color.rgb(240, 196, 92);
+    private static final int BUSY = Color.rgb(110, 181, 245);
+    private static final int DANGER = Color.rgb(240, 120, 110);
+    private static final int DANGER_BG = Color.rgb(62, 30, 30);
+    private static final Pattern FENCE = Pattern.compile("```[^\\n]*\\n?");
+    private static final Pattern INLINE = Pattern.compile("`[^`\\n]+`|\\*\\*[^*\\n]+\\*\\*");
     private static final int VOICE_REQUEST = 34;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -75,12 +101,25 @@ public final class OtgActivity extends Activity {
     private int historyBefore;
     private Consumer<String> speechResult;
     private NsdManager.DiscoveryListener discovery;
+    // Chat screen: built once per session; polls only replace the feed, never the composer.
+    private LinearLayout chatList, composer;
+    private ScrollView chatScroll;
+    private EditText chatInput;
+    private ImageButton chatSend, chatStop;
+    private TextView chatTitle, chatMeta, chatNote;
+    private String chatFor = "", feedVersion = "", optimistic;
+    private boolean sending;
+    private final Map<String, String> unsent = new HashMap<>();
+    private long inventoryAt;
     private final Runnable refreshLoop = new Runnable() {
         public void run() {
             if (!visible) return;
-            refresh();
-            if (!sessionId.isEmpty()) loadDetail(false, null);
-            ui.postDelayed(this, wear ? 9_000 : 6_000);
+            boolean chat = !sessionId.isEmpty();
+            if (!chat || System.currentTimeMillis() - inventoryAt > 10_000) { inventoryAt = System.currentTimeMillis(); refresh(); }
+            if (chat) loadDetail(false, null);
+            boolean active = chat && (sending || (detail != null && (detail.optBoolean("running")
+                || (detail.optJSONArray("pending") != null && detail.optJSONArray("pending").length() > 0))));
+            ui.postDelayed(this, active ? 2_000 : wear ? 9_000 : 6_000);
         }
     };
 
@@ -92,7 +131,10 @@ public final class OtgActivity extends Activity {
         favorites.addAll(getPreferences(MODE_PRIVATE).getStringSet("favorites", Set.of()));
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        // targetSdk 35 is edge-to-edge: draw behind the bars and pad with real insets (bars + keyboard).
+        getWindow().setDecorFitsSystemWindows(false);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     @Override protected void onResume() {
@@ -241,19 +283,43 @@ public final class OtgActivity extends Activity {
     }
 
     private void render() {
+        if (!sessionId.isEmpty()) { renderChat(); return; }
+        chatFor = ""; chatList = null;
         int offset = scroll == null ? 0 : scroll.getScrollY();
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BACKGROUND);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BACKGROUND);
+        scroll.setVerticalScrollBarEnabled(!wear);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(wear ? 22 : 20), dp(wear ? 24 : 22), dp(wear ? 22 : 20), dp(wear ? 28 : 22));
+        int side = wear ? roundInset() : dp(16);
+        content.setPadding(side, dp(wear ? 26 : 12), side, dp(wear ? 40 : 24));
         scroll.addView(content);
-        setContentView(scroll);
-        if (!sessionId.isEmpty()) renderDetail();
-        else renderHome();
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        insets(root);
+        setContentView(root);
+        renderHome();
         ScrollView rendered = scroll;
         if (offset != 0) rendered.post(() -> rendered.scrollTo(0, offset));
+        if (wear) rendered.requestFocus();
+    }
+
+    private int roundInset() {
+        return getResources().getConfiguration().isScreenRound()
+            ? Math.round(getResources().getDisplayMetrics().widthPixels * 0.09f) : dp(12);
+    }
+
+    private void insets(View root) {
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            if (ime.bottom > 0 && chatScroll != null) chatScroll.post(this::scrollToEnd);
+            return WindowInsets.CONSUMED;
+        });
+        root.requestApplyInsets();
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
@@ -274,39 +340,75 @@ public final class OtgActivity extends Activity {
         return super.dispatchTouchEvent(event);
     }
 
+    // ---------- Home ----------
+
     private void renderHome() {
-        heading(wear ? "OTG" : "Project OTG");
+        LinearLayout top = group(content, LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(wear ? "OTG" : "Project OTG", TEXT, wear ? 20 : 26);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        if (wear) { title.setGravity(Gravity.CENTER); top.setGravity(Gravity.CENTER); }
+        top.addView(title, new LinearLayout.LayoutParams(wear ? -2 : 0, -2, wear ? 0 : 1));
+        if (!wear) top.addView(iconButton("otg_more", "Mais opções", this::moreMenu, TEXT, Color.TRANSPARENT, 44));
         if (machines.isEmpty()) {
-            label(content,client.hasLogin()?"Nenhum PC cadastrado no servidor.":client.loginServer(),MUTED);
+            label(content,client.hasLogin()?"Nenhum PC cadastrado no servidor.":"Entre com a senha do site ou pareie um PC.",MUTED);
             button(content,"Entrar com a senha do site",this::loginDialog,true);
             if(client.hasLogin())button(content,"Sair da conta",this::logout,false);
             button(content,"Parear por código",this::pairDialog,false);
             companionButton();
             return;
         }
-        if(wear) {
-            LinearLayout tabs=group(content,LinearLayout.HORIZONTAL);
-            button(tabs,"‹",()->{ide=ideTabs.get((ideTabs.indexOf(ide)+2)%3);render();},false);
-            button(tabs,"›",()->{ide=ideTabs.get((ideTabs.indexOf(ide)+1)%3);render();},false);
-            button(content,agentName(ide),()->choose("IDE",ideTabs,OtgActivity::agentName,v->{ide=v;render();}),true);
+        if (wear) {
+            button(content, agentName(ide) + "  ›", () -> { ide = ideTabs.get((ideTabs.indexOf(ide) + 1) % 3); render(); }, false);
         } else {
-            LinearLayout tabs=group(content,LinearLayout.HORIZONTAL);
-            for(String id:ideTabs)button(tabs,id.equals("claude")?"Claude":agentName(id),()->{ide=id;render();},ide.equals(id));
+            LinearLayout tabs = segmented(content);
+            for (String id : ideTabs) segment(tabs, id.equals("claude") ? "Claude" : agentName(id), ide.equals(id), () -> { ide = id; render(); });
         }
-        button(content, page.equals("Pendências") ? "Ver projetos" : "Ver pendências", () -> {
-            page=page.equals("Pendências")?"Projetos":"Pendências";projectFilter="";render();
-        },false);
+        LinearLayout pages = segmented(content);
+        segment(pages, "Sessões", !page.equals("Pendências"), () -> { page = "Projetos"; projectFilter = ""; render(); });
+        segment(pages, "Pendências" + pendingCount(), page.equals("Pendências"), () -> { page = "Pendências"; projectFilter = ""; render(); });
+        if (!search.isEmpty()) button(content, "Busca: " + search + "  ✕", () -> { search = ""; render(); }, false);
         for (Client.Machine machine : machines) renderMachine(machine);
         if (page.equals("Pendências")) renderFavorites();
-        if (!page.equals("Pendências")) button(content, search.isEmpty() ? "Buscar sessões" : "Busca: " + search, this::searchDialog, false);
-        button(content, "Comando de voz", () -> speak(this::interpret), false);
-        button(content, SessionAlerts.enabled(this) ? "Desativar notificações" : "Ativar notificações", this::toggleAlerts,false);
-        button(content,client.hasLogin()?"Renovar login":"Entrar com a senha do site",this::loginDialog,false);
-        if(client.hasLogin())button(content,"Sair da conta",this::logout,false);
-        button(content,"Parear por código",this::pairDialog,false);
-        button(content, "Integrações e aprovações", () -> choose("Escolher PC", machines, m -> m.name, this::settings), false);
-        button(content, "Gerenciar PCs", this::manage, false);
-        companionButton();
+        if (wear) {
+            button(content, "Comando de voz", () -> speak(this::interpret), false);
+            button(content, "Mais opções", this::moreMenu, false);
+        }
+    }
+
+    private String pendingCount() {
+        int count = 0;
+        for (Client.Machine machine : machines) {
+            JSONArray pending = inventory(machine).optJSONArray("pending");
+            if (pending != null) count += pending.length();
+        }
+        return count == 0 ? "" : " · " + count;
+    }
+
+    private void moreMenu() {
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add("Comando de voz"); actions.add(() -> speak(this::interpret));
+        labels.add("Buscar sessões"); actions.add(this::searchDialog);
+        labels.add(SessionAlerts.enabled(this) ? "Desativar notificações" : "Ativar notificações"); actions.add(this::toggleAlerts);
+        labels.add(client.hasLogin() ? "Renovar login" : "Entrar com a senha do site"); actions.add(this::loginDialog);
+        if (client.hasLogin()) { labels.add("Sair da conta"); actions.add(this::logout); }
+        labels.add("Parear por código"); actions.add(this::pairDialog);
+        if (!machines.isEmpty()) {
+            labels.add("Integrações e aprovações"); actions.add(() -> choose("Escolher PC", machines, m -> m.name, this::settings));
+            labels.add("Gerenciar PCs"); actions.add(this::manage);
+        }
+        if (client.bridgeAvailable()) {
+            if (wear) { labels.add("Usar celular pareado"); actions.add(this::useCompanion); }
+            else {
+                boolean enabled = Client.phoneSharing(this);
+                labels.add(enabled ? "Desconectar relógio" : "Permitir relógio pareado");
+                actions.add(() -> confirm(enabled ? "Desconectar relógio?" : "Permitir relógio pareado?",
+                    enabled ? "O relógio deixará de usar a conexão deste celular." : "O relógio poderá operar os PCs pareados neste celular.",
+                    () -> { Client.phoneSharing(this, !enabled); render(); }));
+            }
+        }
+        new AlertDialog.Builder(this).setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run()).show();
     }
 
     private void toggleAlerts() {
@@ -322,21 +424,24 @@ public final class OtgActivity extends Activity {
         if(request==84 && grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED){SessionAlerts.enable(this,true);render();}
     }
 
+    private void useCompanion() {
+        run(() -> {
+            List<Client.Machine> paired = client.companionMachines();
+            for (Client.Machine machine : paired) {
+                boolean direct = client.machines().stream().anyMatch(pc -> pc.id.equals(machine.id) && !pc.viaPhone);
+                if (!direct) client.save(machine);
+            }
+            return client.machines();
+        }, paired -> {
+            machines.clear(); machines.addAll(paired); render(); refresh();
+            if (paired.isEmpty()) notifyUser("Pareie pelo menos um PC no celular.");
+        }, this::error);
+    }
+
     private void companionButton() {
         if (!client.bridgeAvailable()) return;
-        if (wear) {
-            button(content, "Usar celular pareado", () -> run(() -> {
-                List<Client.Machine> paired = client.companionMachines();
-                for (Client.Machine machine : paired) {
-                    boolean direct = client.machines().stream().anyMatch(pc -> pc.id.equals(machine.id) && !pc.viaPhone);
-                    if (!direct) client.save(machine);
-                }
-                return client.machines();
-            }, paired -> {
-                machines.clear(); machines.addAll(paired); render(); refresh();
-                if (paired.isEmpty()) notifyUser("Pareie pelo menos um PC no celular.");
-            }, this::error), false);
-        } else {
+        if (wear) button(content, "Usar celular pareado", this::useCompanion, false);
+        else {
             boolean enabled = Client.phoneSharing(this);
             button(content, enabled ? "Desconectar relógio" : "Permitir relógio pareado", () -> confirm(
                 enabled ? "Desconectar relógio?" : "Permitir relógio pareado?",
@@ -347,7 +452,7 @@ public final class OtgActivity extends Activity {
 
     private void renderFavorites() {
         if (favorites.isEmpty()) return;
-        label(content, "Favoritos", ACCENT).setTypeface(null, Typeface.BOLD);
+        sectionTitle(content, "Favoritos");
         for (Client.Machine machine : machines) for (JSONObject project : Client.list(inventory(machine).optJSONArray("projects"))) {
             if (favorites.contains(projectKey(machine, project))) {
                 button(content, project.optString("name") + " · " + machine.name, () -> chooseProject(machine, project), false);
@@ -358,8 +463,16 @@ public final class OtgActivity extends Activity {
     private void renderMachine(Client.Machine machine) {
         JSONObject data = inventory(machine);
         String problem = errors.get(machine.id);
-        TextView title = label(content, machine.name + (problem == null ? "" : " · Offline"), ACCENT);
-        title.setTypeface(null, Typeface.BOLD);
+        LinearLayout head = group(content, LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(10), 0, dp(2));
+        head.addView(dot(problem != null ? DANGER : inventories.containsKey(machine.id) ? ACCENT : MUTED));
+        TextView name = text(machine.name + (problem == null ? "" : " · offline"), MUTED, 13);
+        name.setPadding(dp(8), 0, 0, 0);
+        name.setTypeface(null, Typeface.BOLD);
+        name.setAllCaps(true);
+        name.setLetterSpacing(0.06f);
+        head.addView(name);
         if (problem != null) {
             label(content,problem,MUTED);
             if(machine.account && problem.startsWith("Sessão expirada")){
@@ -379,14 +492,15 @@ public final class OtgActivity extends Activity {
                 JSONObject session = find(sessions, entry.optString("session"));
                 if(session!=null && !ide.equals(session.optString("agent"))) continue;
                 matching++;
-                String name = session == null ? "" : projectName(machine, session.optString("project")) + " · ";
-                button(content, name + entry.optString("title"), () -> openSession(machine, entry.optString("session"), null), false);
+                String project = session == null ? "" : projectName(machine, session.optString("project"));
+                sessionRow(content, entry.optString("title"), project, WARN, () -> openSession(machine, entry.optString("session"), null));
             }
-            if(matching==0)label(content,"Nenhuma pendência nesta IDE",MUTED);
+            if(matching==0)label(content,"Nada aguardando resposta em " + agentName(ide) + ".",MUTED);
             return;
         }
         List<JSONObject> projectList=Client.list(data.optJSONArray("projects"));
-        button(content,"Nova sessão",()->choose("Escolher projeto",projectList,p->p.optString("name"),p->start(machine,p,ide,"")),false);
+        button(content,"Nova sessão",()->choose("Escolher projeto",projectList,p->p.optString("name"),p->start(machine,p,ide,"")),true);
+        int visibleProjects = 0;
         for(JSONObject project:projectList) {
             String key=projectKey(machine,project);
             if(!projectFilter.isEmpty() && !projectFilter.equals(key))continue;
@@ -396,79 +510,448 @@ public final class OtgActivity extends Activity {
                     && (search.isEmpty() || normalize(caption(machine,session)).contains(normalize(search))))rows.add(session);
             }
             if(rows.isEmpty())continue;
+            visibleProjects++;
             rows.sort((left,right)->Long.compare(right.optLong("updated"),left.optLong("updated")));
-            boolean open=expanded.contains(key) || !search.isEmpty();
-            button(content,(open?"▾ ":"▸ ")+project.optString("name")+" · "+rows.size(),()->{
-                if(!expanded.add(key))expanded.remove(key);render();
-            },false);
+            boolean open=expanded.contains(key) || !search.isEmpty() || !projectFilter.isEmpty();
+            LinearLayout card = card(content);
+            LinearLayout header = new LinearLayout(this);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setMinimumHeight(dp(48));
+            header.setPadding(dp(14), dp(4), dp(8), dp(4));
+            header.setBackground(ripple(Color.TRANSPARENT, 0, 14));
+            header.setOnClickListener(v -> { if(!expanded.add(key))expanded.remove(key); render(); });
+            TextView projectName = text(project.optString("name"), TEXT, wear ? 14 : 16);
+            projectName.setTypeface(null, Typeface.BOLD);
+            projectName.setSingleLine(true); projectName.setEllipsize(TextUtils.TruncateAt.END);
+            header.addView(projectName, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView count = text(String.valueOf(rows.size()), MUTED, 12);
+            count.setPadding(dp(8), dp(2), dp(8), dp(2));
+            count.setBackground(rounded(SURFACE_2, 0, 99));
+            header.addView(count);
+            ImageView chevron = new ImageView(this);
+            chevron.setImageResource(drawable(open ? "otg_chevron_down" : "otg_chevron_right"));
+            chevron.setImageTintList(ColorStateList.valueOf(MUTED));
+            header.addView(chevron, new LinearLayout.LayoutParams(dp(28), dp(20)));
+            card.addView(header);
             if(!open)continue;
-            LinearLayout panel=group(content,LinearLayout.VERTICAL);
-            panel.setPadding(dp(6),dp(4),dp(6),dp(10));
-            int limit=getPreferences(MODE_PRIVATE).getInt("limit/"+key,3);
+            LinearLayout panel=new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setPadding(dp(6),0,dp(6),dp(8));
+            card.addView(panel);
+            int limit=getPreferences(MODE_PRIVATE).getInt("limit/"+key,wear?3:5);
             String listKey=key+"/"+ide;
-            int count=shown.getOrDefault(listKey,limit);
-            for(JSONObject row:rows.subList(0,Math.min(count,rows.size()))) {
-                button(panel,row.optString("title")+"\n"+row.optString("status"),()->openSession(machine,row.optString("id"),null),false);
+            int count2=shown.getOrDefault(listKey,limit);
+            for(JSONObject row:rows.subList(0,Math.min(count2,rows.size()))) {
+                String status = row.optString("status");
+                sessionRow(panel, row.optString("title"), statusLabel(status), statusColor(status), () -> openSession(machine,row.optString("id"),null));
             }
-            if(rows.size()>count)button(panel,"Ver mais ("+(rows.size()-count)+")",()->{shown.put(listKey,count+limit);render();},false);
-            button(panel,"Escrever prompt",()->start(machine,project,ide,""),true);
-            button(panel,"Sessões por vez · "+limit,()->choose("Sessões por vez",List.of(3,5,10),String::valueOf,n->{
-                getPreferences(MODE_PRIVATE).edit().putInt("limit/"+key,n).apply();
-                for(String id:ideTabs)shown.remove(key+"/"+id);render();
-            }),false);
-            button(panel,"Opções do projeto",()->chooseProject(machine,project),false);
+            if(rows.size()>count2)button(panel,"Ver mais ("+(rows.size()-count2)+")",()->{shown.put(listKey,count2+limit);render();},false);
+            LinearLayout actions = group(panel, LinearLayout.HORIZONTAL);
+            button(actions,"Escrever prompt",()->start(machine,project,ide,""),true);
+            if (!wear) button(actions,"Opções",()->chooseProject(machine,project),false);
         }
+        if (visibleProjects == 0) label(content, search.isEmpty() ? "Nenhuma sessão de " + agentName(ide) + " ainda. Use Nova sessão." : "Nada encontrado.", MUTED);
         if(!projectFilter.isEmpty())button(content,"Todos os projetos",()->{projectFilter="";render();},false);
     }
 
-    private void renderDetail() {
-        button(content, "Voltar", this::back, false);
+    private void sessionRow(LinearLayout parent, String title, String subtitle, int tone, Runnable click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(wear ? 48 : 52));
+        row.setPadding(dp(10), dp(6), dp(10), dp(6));
+        row.setBackground(ripple(BACKGROUND, 0, 12));
+        row.setOnClickListener(v -> click.run());
+        row.addView(dot(tone));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(10), 0, 0, 0);
+        TextView main = text(title.isEmpty() ? "Sem título" : title, TEXT, wear ? 14 : 15);
+        main.setMaxLines(wear ? 2 : 1); main.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(main);
+        if (!subtitle.isEmpty()) texts.addView(text(subtitle, MUTED, 12));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, dp(3), 0, dp(3));
+        parent.addView(row, params);
+    }
+
+    // ---------- Chat ----------
+
+    private void renderChat() {
+        if (chatList == null || !sessionId.equals(chatFor)) buildChat();
+        updateChat();
+    }
+
+    private void buildChat() {
+        chatFor = sessionId; feedVersion = ""; optimistic = null; sending = false;
+        int side = wear ? roundInset() : dp(8);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BACKGROUND);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        int headerSide = wear && getResources().getConfiguration().isScreenRound() ? Math.round(getResources().getDisplayMetrics().widthPixels * 0.17f) : side;
+        header.setPadding(headerSide, dp(wear ? 16 : 6), headerSide, dp(wear ? 2 : 6));
+        if (!wear) header.addView(iconButton("otg_back", "Voltar", this::back, TEXT, Color.TRANSPARENT, 44));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(dp(wear ? 0 : 4), 0, dp(4), 0);
+        chatTitle = text("Sessão", TEXT, wear ? 13 : 16);
+        chatTitle.setTypeface(null, Typeface.BOLD);
+        chatTitle.setSingleLine(true); chatTitle.setEllipsize(TextUtils.TruncateAt.END);
+        chatMeta = text("Carregando…", MUTED, 12);
+        chatMeta.setSingleLine(true); chatMeta.setEllipsize(TextUtils.TruncateAt.END);
+        if (wear) { chatTitle.setGravity(Gravity.CENTER); chatMeta.setGravity(Gravity.CENTER); }
+        titles.addView(chatTitle); titles.addView(chatMeta);
+        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        chatStop = iconButton("otg_stop", "Interromper", () -> {
+            JSONObject session = detail == null ? null : detail.optJSONObject("session");
+            if (session != null) interrupt(selected, session);
+        }, DANGER, Color.TRANSPARENT, wear ? 36 : 44);
+        chatStop.setVisibility(View.GONE);
+        header.addView(chatStop);
+        root.addView(header);
+        View divider = new View(this); divider.setBackgroundColor(BORDER);
+        if (!wear) root.addView(divider, new LinearLayout.LayoutParams(-1, 1));
+
+        chatScroll = new ScrollView(this);
+        chatScroll.setFillViewport(true);
+        chatScroll.setVerticalScrollBarEnabled(!wear);
+        chatList = new LinearLayout(this);
+        chatList.setOrientation(LinearLayout.VERTICAL);
+        chatList.setPadding(side + dp(wear ? 0 : 4), dp(10), side + dp(wear ? 0 : 4), dp(10));
+        chatScroll.addView(chatList);
+        root.addView(chatScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        composer = new LinearLayout(this);
+        composer.setOrientation(LinearLayout.VERTICAL);
+        int composerSide = wear && getResources().getConfiguration().isScreenRound() ? Math.round(getResources().getDisplayMetrics().widthPixels * 0.13f) : side;
+        composer.setPadding(composerSide, dp(4), composerSide, dp(wear ? 22 : 8));
+        composer.setBackgroundColor(BACKGROUND);
+        chatNote = text("", MUTED, 12);
+        chatNote.setPadding(dp(6), 0, dp(6), dp(4));
+        chatNote.setVisibility(View.GONE);
+        composer.addView(chatNote);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.BOTTOM);
+        // Wear: the system keyboard already offers voice dictation, so the row keeps only input + send.
+        chatInput = new EditText(this);
+        chatInput.setTextColor(TEXT);
+        chatInput.setHintTextColor(MUTED);
+        chatInput.setTextSize(wear ? 13 : 16);
+        chatInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        chatInput.setMaxLines(wear ? 2 : 6);
+        chatInput.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        chatInput.setMinHeight(dp(wear ? 40 : 48));
+        chatInput.setPadding(dp(wear ? 12 : 16), dp(wear ? 8 : 10), dp(wear ? 12 : 16), dp(wear ? 8 : 10));
+        chatInput.setBackground(rounded(SURFACE, BORDER, 24));
+        chatInput.setText(unsent.getOrDefault(sessionId, ""));
+        chatInput.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable value) { unsent.put(chatFor, value.toString()); sendState(); }
+        });
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(0, -2, 1);
+        inputParams.setMargins(dp(wear ? 4 : 0), 0, dp(6), 0);
+        row.addView(chatInput, inputParams);
+        chatSend = iconButton("otg_send", "Enviar", this::sendChat, ACCENT_INK, ACCENT, wear ? 40 : 48);
+        row.addView(chatSend);
+        composer.addView(row);
+        root.addView(composer);
+        insets(root);
+        setContentView(root);
+        content = root;
+        if (wear) chatScroll.requestFocus();
+    }
+
+    private boolean forkMode(JSONObject session) {
+        return session.optBoolean("external") && !session.optBoolean("hook")
+            && "ativa fora do OTG".equals(session.optString("status")) && "claude".equals(session.optString("agent"));
+    }
+
+    private void sendState() {
+        if (chatSend == null) return;
+        boolean blocked = sending || detail == null || detail.optBoolean("running") || chatInput.getText().toString().trim().isEmpty();
+        chatSend.setEnabled(!blocked);
+        chatSend.setAlpha(blocked ? 0.4f : 1f);
+    }
+
+    private void updateChat() {
         JSONObject session = detail == null ? null : detail.optJSONObject("session");
+        String problem = selected == null ? null : errors.get(selected.id);
         if (session == null) {
-            heading("Sessão");
-            label(content, "Aguardando dados do PC…", MUTED);
-            button(content, "Atualizar", () -> loadDetail(true, null), false);
+            chatMeta.setText(problem == null ? "Carregando…" : problem);
+            sendState();
             return;
         }
-        heading(session.optString("title"));
-        label(content, selected.name + " · " + projectName(selected, session.optString("project")) + " · " + agentName(session.optString("agent")), MUTED);
-        label(content, session.optString("status"), ACCENT);
-        if (!session.isNull("approval")) label(content,"Aprovação · " + session.optString("approval"),MUTED);
-        String problem = errors.get(selected.id);
-        if (problem != null) label(content, "Sem atualização: " + problem, MUTED);
-        for (JSONObject pending : Client.list(detail.optJSONArray("pending"))) {
-            button(content, pending.optString("title", "Responder pergunta"), () -> showPending(pending, ""), true);
-        }
-        if (session.optBoolean("external")) {
-            if (session.optBoolean("hook")) {
-                label(content, "A resposta vai para a sessão aberta no terminal.", MUTED);
-            } else if (!"ativa fora do OTG".equals(session.optString("status"))) {
-                button(content,"Continuar conversa",()->composeMessage(selected,session,""),true);
-            } else {
-                label(content, "Detectada no PC. O controle ao vivo desta origem ainda está em validação.", MUTED);
-            }
-        } else {
-            button(content, "Mensagem", () -> composeMessage(selected, session, ""), true);
-            button(content, "Comando de voz", () -> speak(this::interpret), false);
-            if (List.of("aguardando", "em execução").contains(session.optString("status"))) {
-                button(content, "Interromper", () -> interrupt(selected, session), false);
-            }
-        }
-        if(detail.optInt("before")>0)button(content,"Ver mensagens anteriores",()->{historyBefore=detail.optInt("before");loadDetail(true,null);},false);
-        if(historyBefore>0)button(content,"Voltar às mais recentes",()->{historyBefore=0;loadDetail(true,null);},false);
-        for (JSONObject message : Client.list(detail.optJSONArray("messages"))) {
-            LinearLayout card = group(content, LinearLayout.VERTICAL);
-            card.setPadding(dp(12), dp(8), dp(12), dp(8));
-            card.setBackground(shape(SURFACE));
+        boolean running = detail.optBoolean("running");
+        String status = session.optString("status");
+        chatTitle.setText(session.optString("title"));
+        chatMeta.setText(problem != null ? "Sem conexão · " + problem
+            : statusLabel(status) + " · " + selected.name + " · " + agentName(session.optString("agent")));
+        chatMeta.setTextColor(problem != null ? DANGER : running ? BUSY : MUTED);
+        chatStop.setVisibility(running ? View.VISIBLE : View.GONE);
+        boolean hook = session.optBoolean("hook"), fork = forkMode(session);
+        composer.setVisibility(hook ? View.GONE : View.VISIBLE);
+        String note = running ? "O agente está respondendo…"
+            : fork ? "Aberta no terminal do PC. Enviar cria uma cópia desta conversa."
+            : session.optBoolean("external") ? "Histórico do PC. Enviar continua esta conversa." : "";
+        chatNote.setText(note);
+        chatNote.setVisibility(note.isEmpty() || wear && running ? View.GONE : View.VISIBLE);
+        chatInput.setHint(fork ? "Continuar em cópia…" : wear ? "Responder" : "Mensagem para " + agentName(session.optString("agent")));
+        chatSend.setImageResource(drawable(fork ? "otg_fork" : "otg_send"));
+        sendState();
+
+        String version = detail.toString() + "|" + optimistic;
+        if (version.equals(feedVersion)) return;
+        feedVersion = version;
+        boolean stick = nearEnd();
+        chatList.removeAllViews();
+        if (detail.optInt("before") > 0) button(chatList, "Mensagens anteriores", () -> { historyBefore = detail.optInt("before"); feedVersion = ""; loadDetail(true, null); }, false);
+        if (historyBefore > 0) button(chatList, "Voltar às mais recentes", () -> { historyBefore = 0; feedVersion = ""; loadDetail(true, null); }, false);
+        List<JSONObject> messages = Client.list(detail.optJSONArray("messages"));
+        String lastRole = null; StringBuilder merged = null; List<String[]> items = new ArrayList<>();
+        for (JSONObject message : messages) {
             String role = message.optString("role");
-            label(card, role.equals("user") ? "Você" : role.equals("assistant") ? "Agente" : "Serviço", ACCENT);
-            label(card, message.optString("text"), TEXT).setTextIsSelectable(!wear);
+            if (message.optBoolean("part") && merged != null && role.equals(lastRole)) { merged.append(message.optString("text")); continue; }
+            if (merged != null) items.add(new String[] { lastRole, merged.toString() });
+            lastRole = role; merged = new StringBuilder(message.optString("text"));
+        }
+        if (merged != null) items.add(new String[] { lastRole, merged.toString() });
+        if (items.isEmpty() && optimistic == null) {
+            TextView empty = text("Envie a primeira mensagem para começar.", MUTED, 14);
+            empty.setGravity(Gravity.CENTER); empty.setPadding(0, dp(40), 0, 0);
+            chatList.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+        }
+        for (String[] item : items) chatList.addView(bubble(item[0], item[1], false));
+        if (optimistic != null) chatList.addView(bubble("user", optimistic, true));
+        String draft = detail.isNull("draft") ? "" : detail.optString("draft");
+        if (!draft.isEmpty()) chatList.addView(bubble("assistant", draft + " ▍", false));
+        else if (running || optimistic != null) chatList.addView(bubble("assistant", "…", false));
+        for (JSONObject pending : Client.list(detail.optJSONArray("pending"))) chatList.addView(pendingCard(pending));
+        if (stick) chatScroll.post(this::scrollToEnd);
+    }
+
+    private boolean nearEnd() {
+        return chatScroll == null || chatList.getHeight() - (chatScroll.getScrollY() + chatScroll.getHeight()) < dp(160);
+    }
+
+    private void scrollToEnd() {
+        if (chatScroll != null && chatList != null) chatScroll.scrollTo(0, Math.max(0, chatList.getHeight() - chatScroll.getHeight()));
+    }
+
+    private View bubble(String role, String body, boolean pendingSend) {
+        int max = Math.round(getResources().getDisplayMetrics().widthPixels * (wear ? 0.86f : 0.8f));
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams outer = new LinearLayout.LayoutParams(-1, -2);
+        outer.setMargins(0, dp(role.equals("tool") ? 1 : 4), 0, dp(role.equals("tool") ? 1 : 4));
+        wrap.setLayoutParams(outer);
+        if (role.equals("tool")) {
+            wrap.setGravity(Gravity.CENTER_VERTICAL);
+            wrap.setPadding(dp(4), 0, dp(4), 0);
+            ImageView glyph = new ImageView(this);
+            glyph.setImageResource(drawable("otg_tool"));
+            glyph.setImageTintList(ColorStateList.valueOf(MUTED));
+            wrap.addView(glyph, new LinearLayout.LayoutParams(dp(14), dp(14)));
+            TextView line = text(body, MUTED, 12);
+            line.setTypeface(Typeface.MONOSPACE);
+            line.setSingleLine(true); line.setEllipsize(TextUtils.TruncateAt.END);
+            line.setPadding(dp(6), 0, 0, 0);
+            wrap.addView(line, new LinearLayout.LayoutParams(0, -2, 1));
+            return wrap;
+        }
+        if (role.equals("system")) {
+            TextView line = text(body, DANGER, 13);
+            line.setPadding(dp(12), dp(8), dp(12), dp(8));
+            line.setBackground(rounded(DANGER_BG, 0, 12));
+            wrap.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            return wrap;
+        }
+        boolean user = role.equals("user");
+        wrap.setGravity(user ? Gravity.END : Gravity.START);
+        LinearLayout bubble = new LinearLayout(this);
+        bubble.setOrientation(LinearLayout.VERTICAL);
+        bubble.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable shape = rounded(user ? USER_BUBBLE : SURFACE, user ? 0 : BORDER, 18);
+        float r = dp(18), small = dp(5);
+        shape.setCornerRadii(user ? new float[] { r, r, r, r, small, small, r, r } : new float[] { r, r, r, r, r, r, small, small });
+        bubble.setBackground(shape);
+        if (pendingSend) bubble.setAlpha(0.6f);
+        if (user) bubble.addView(messageText(body, max, false));
+        else {
+            Matcher fence = FENCE.matcher(body);
+            int at = 0; boolean code = false;
+            while (true) {
+                boolean found = fence.find();
+                String part = body.substring(at, found ? fence.start() : body.length());
+                if (!part.trim().isEmpty() || code) bubble.addView(code ? codeBlock(part, max) : messageText(part.replaceAll("^\\n+|\\n+$", ""), max, true));
+                if (!found) break;
+                at = fence.end(); code = !code;
+            }
+        }
+        wrap.addView(bubble, new LinearLayout.LayoutParams(-2, -2));
+        return wrap;
+    }
+
+    private TextView messageText(String body, int max, boolean rich) {
+        TextView view = text("", TEXT, wear ? 14 : 15);
+        view.setMaxWidth(max - dp(24));
+        view.setLineSpacing(0, 1.15f);
+        view.setTextIsSelectable(!wear);
+        if (!rich) { view.setText(body); return view; }
+        SpannableStringBuilder out = new SpannableStringBuilder();
+        Matcher inline = INLINE.matcher(body);
+        int at = 0;
+        while (inline.find()) {
+            out.append(body, at, inline.start());
+            String token = inline.group();
+            int start = out.length();
+            if (token.startsWith("**")) {
+                out.append(token, 2, token.length() - 2);
+                out.setSpan(new StyleSpan(Typeface.BOLD), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                out.append(token, 1, token.length() - 1);
+                out.setSpan(new TypefaceSpan("monospace"), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new BackgroundColorSpan(SURFACE_2), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            at = inline.end();
+        }
+        out.append(body, at, body.length());
+        view.setText(out);
+        return view;
+    }
+
+    private View codeBlock(String code, int max) {
+        TextView view = text(code.replaceAll("\\n+$", ""), TEXT, wear ? 12 : 13);
+        view.setTypeface(Typeface.MONOSPACE);
+        view.setMaxWidth(max - dp(24));
+        view.setTextIsSelectable(!wear);
+        view.setPadding(dp(10), dp(8), dp(10), dp(8));
+        view.setBackground(rounded(BACKGROUND, BORDER, 10));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.setMargins(0, dp(6), 0, dp(6));
+        view.setLayoutParams(params);
+        return view;
+    }
+
+    private View pendingCard(JSONObject pending) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(rounded(SURFACE, WARN, 14));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, dp(8), 0, dp(8));
+        card.setLayoutParams(params);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView glyph = new ImageView(this);
+        glyph.setImageResource(drawable("otg_help"));
+        glyph.setImageTintList(ColorStateList.valueOf(WARN));
+        head.addView(glyph, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView title = text(pending.optString("title", "Pergunta"), TEXT, 15);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setPadding(dp(8), 0, 0, 0);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(head);
+        String id = pending.optString("id");
+        Client.Machine machine = selected;
+        Consumer<JSONObject> decide = data -> post(machine, "/v1/decision", data, result -> { feedVersion = ""; loadDetail(false, null); });
+        String kind = pending.optString("kind");
+        if (kind.equals("permission")) {
+            if (!pending.optString("detail").isEmpty()) {
+                TextView detailView = text(pending.optString("detail"), MUTED, 12);
+                detailView.setTypeface(Typeface.MONOSPACE);
+                detailView.setMaxLines(wear ? 4 : 8); detailView.setEllipsize(TextUtils.TruncateAt.END);
+                detailView.setPadding(0, dp(6), 0, dp(4));
+                card.addView(detailView);
+            }
+            for (JSONObject option : Client.list(pending.optJSONArray("options"))) {
+                boolean allow = (option.optString("id") + option.optString("label")).toLowerCase(Locale.ROOT).matches(".*(allow|accept|aprov).*");
+                button(card, option.optString("label"), () -> decide.accept(Client.json("pending", id, "option", option.optString("id"))), allow);
+            }
+            button(card, "Negar pedido", () -> decide.accept(Client.json("pending", id, "cancelled", true)), false);
+            return card;
+        }
+        List<JSONObject> questions = Client.list(pending.optJSONArray("questions"));
+        if (kind.equals("question") && questions.size() == 1 && !questions.get(0).optBoolean("multiSelect")) {
+            JSONObject question = questions.get(0);
+            if (!question.optString("question").equals(pending.optString("title"))) label(card, question.optString("question"), TEXT);
+            for (JSONObject option : Client.list(question.optJSONArray("options"))) {
+                String label = option.optString("label");
+                button(card, label, () -> decide.accept(Client.json("pending", id, "answers", Client.json(question.optString("question"), label))), false);
+            }
+            button(card, "Outra resposta", () -> showPending(pending, ""), false);
+        } else button(card, "Responder", () -> showPending(pending, ""), true);
+        return card;
+    }
+
+    private void sendChat() {
+        JSONObject session = detail == null ? null : detail.optJSONObject("session");
+        String text = chatInput.getText().toString().trim();
+        if (session == null || text.isEmpty() || sending || detail.optBoolean("running")) return;
+        boolean external = session.optBoolean("external"), fork = forkMode(session);
+        Client.Machine machine = selected;
+        String id = sessionId;
+        Runnable go = () -> {
+            sending = true; optimistic = text;
+            chatInput.setText(""); unsent.remove(id);
+            updateChat(); chatScroll.post(this::scrollToEnd);
+            JSONObject body = external
+                ? Client.json("session", id, "text", text, "closedOnPc", true, "fork", fork)
+                : Client.json("session", id, "text", text);
+            run(() -> client.post(machine, external ? "/v1/resume" : "/v1/message", body), result -> {
+                sending = false;
+                if (wear) getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+                if (external) { optimistic = null; openSession(machine, result.optJSONObject("session").optString("id"), null); return; }
+                if (!id.equals(sessionId)) return;
+                try { detail.put("running", true); } catch (Exception ignored) {}
+                optimistic = null; feedVersion = "";
+                updateChat();
+                loadDetail(false, null);
+            }, failure -> {
+                sending = false; optimistic = null;
+                if (id.equals(sessionId) && chatInput != null) { chatInput.setText(text); chatInput.setSelection(text.length()); }
+                feedVersion = "";
+                if (id.equals(sessionId)) updateChat();
+                error(failure);
+            });
+        };
+        if (external && !fork && "atividade desconhecida".equals(session.optString("status"))) {
+            confirm("Continuar conversa", "Confirme que nenhum turno está em execução na IDE.", go);
+        } else go.run();
+    }
+
+    private static String statusLabel(String status) {
+        switch (status) {
+            case "em execução": return "Respondendo";
+            case "aguardando": return "Aguardando você";
+            case "pronta": return "Pronta";
+            case "interrompida": return "Interrompida";
+            case "erro": return "Erro";
+            case "ativa fora do OTG": return "Aberta no terminal";
+            case "histórico local": case "atividade desconhecida": return "Histórico";
+            default: return status;
+        }
+    }
+
+    private static int statusColor(String status) {
+        switch (status) {
+            case "em execução": return BUSY;
+            case "aguardando": return WARN;
+            case "erro": return DANGER;
+            case "ativa fora do OTG": return ACCENT;
+            default: return MUTED;
         }
     }
 
     private void back() {
-        sessionId = ""; detail = null; selected = null; detailLoading = false;
-        scroll.scrollTo(0, 0);
+        sessionId = ""; detail = null; selected = null; detailLoading = false; chatList = null; chatScroll = null;
         render(); refresh();
     }
 
@@ -478,8 +961,7 @@ public final class OtgActivity extends Activity {
     }
 
     private void openSession(Client.Machine machine, String id, Consumer<JSONObject> after) {
-        historyBefore=0; selected = machine; sessionId = id; detail = null; detailLoading = false;
-        scroll.scrollTo(0, 0);
+        historyBefore=0; selected = machine; sessionId = id; detail = null; detailLoading = false; chatList = null;
         loadDetail(true, after);
         render();
     }
@@ -597,11 +1079,16 @@ public final class OtgActivity extends Activity {
     private void chooseProject(Client.Machine machine, JSONObject project) {
         String key = projectKey(machine, project);
         String[] options = {"Ver sessões", "Novo Claude Code", "Novo Antigravity", "Novo Codex", "GitHub",
-            favorites.contains(key) ? "Remover favorito" : "Adicionar aos favoritos"};
+            favorites.contains(key) ? "Remover favorito" : "Adicionar aos favoritos", "Sessões por vez"};
         new AlertDialog.Builder(this).setTitle(project.optString("name")).setItems(options, (d, which) -> {
             if (which == 0) showProject(machine, project);
             else if (which <= 3) start(machine, project, List.of("claude","antigravity","codex").get(which-1), "");
             else if (which == 4) githubMenu(machine, project);
+            else if (which == 6) choose("Sessões por vez", List.of(3, 5, 10), String::valueOf, n -> {
+                getPreferences(MODE_PRIVATE).edit().putInt("limit/" + key, n).apply();
+                for (String tab : ideTabs) shown.remove(key + "/" + tab);
+                render();
+            });
             else {
                 if (!favorites.add(key)) favorites.remove(key);
                 getPreferences(MODE_PRIVATE).edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
@@ -716,7 +1203,7 @@ public final class OtgActivity extends Activity {
 
     private void showProject(Client.Machine machine, JSONObject project) {
         page = "Projetos"; search = ""; projectFilter = projectKey(machine, project); expanded.add(projectFilter);
-        sessionId = ""; selected = null; detail = null; scroll.scrollTo(0, 0); render();
+        sessionId = ""; selected = null; detail = null; chatList = null; if (scroll != null) scroll.scrollTo(0, 0); render();
     }
 
     private void start(Client.Machine machine, JSONObject project, String agent, String draft) {
@@ -726,6 +1213,10 @@ public final class OtgActivity extends Activity {
     }
 
     private void composeMessage(Client.Machine machine, JSONObject session, String draft) {
+        if (chatInput != null && session.optString("id").equals(sessionId)) {
+            chatInput.setText(draft); chatInput.setSelection(draft.length()); chatInput.requestFocus();
+            return;
+        }
         compose("Mensagem", machine.name + " · " + session.optString("title"), draft, "Enviar", input -> {
             if (input.trim().isEmpty()) { notifyUser("Escreva uma mensagem."); return; }
             if(session.optBoolean("external")){
@@ -753,10 +1244,8 @@ public final class OtgActivity extends Activity {
     }
 
     private void post(Client.Machine machine, String path, JSONObject data, Consumer<JSONObject> success) {
-        notifyUser("Enviando…");
         run(() -> client.post(machine, path, data), result -> {
-            notifyUser("Confirmado pelo PC");
-            if (wear) content.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+            if (wear) getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
             success.accept(result);
         }, this::error);
     }
@@ -1030,35 +1519,114 @@ public final class OtgActivity extends Activity {
         return row;
     }
 
-    private void heading(String text) {
-        TextView label = label(content, text, TEXT);
-        label.setTextSize(wear ? 23 : 31); label.setTypeface(null, Typeface.BOLD);
+    private TextView text(String value, int color, float size) {
+        TextView label = new TextView(this);
+        label.setText(value); label.setTextColor(color); label.setTextSize(size);
+        return label;
     }
 
-    private TextView label(LinearLayout parent, String text, int color) {
-        TextView label = new TextView(this); label.setText(text); label.setTextColor(color);
-        label.setTextSize(wear ? 14 : 16); label.setPadding(0, dp(6), 0, dp(6));
+    private void heading(String value) {
+        TextView label = label(content, value, TEXT);
+        label.setTextSize(wear ? 20 : 24); label.setTypeface(null, Typeface.BOLD);
+    }
+
+    private void sectionTitle(LinearLayout parent, String value) {
+        TextView label = label(parent, value, MUTED);
+        label.setTextSize(13); label.setTypeface(null, Typeface.BOLD); label.setAllCaps(true);
+        label.setPadding(0, dp(14), 0, dp(4));
+    }
+
+    private TextView label(LinearLayout parent, String value, int color) {
+        TextView label = text(value, color, wear ? 14 : 15);
+        label.setPadding(0, dp(6), 0, dp(6));
         parent.addView(label);
         return label;
     }
 
-    private void button(LinearLayout parent, String text, Runnable click, boolean accent) {
+    private void button(LinearLayout parent, String value, Runnable click, boolean accent) {
         Button button = new Button(this);
-        button.setText(text); button.setAllCaps(false); button.setTextSize(wear ? 14 : 15);
+        button.setText(value); button.setAllCaps(false); button.setTextSize(wear ? 14 : 15);
         button.setMinHeight(dp(48)); button.setMinimumHeight(dp(48)); button.setSingleLine(false);
-        button.setGravity(Gravity.CENTER); button.setTextColor(accent ? BACKGROUND : TEXT);
-        button.setBackgroundTintList(ColorStateList.valueOf(accent ? ACCENT : SURFACE));
+        button.setStateListAnimator(null);
+        button.setPadding(dp(14), dp(8), dp(14), dp(8));
+        button.setGravity(Gravity.CENTER); button.setTextColor(accent ? ACCENT_INK : TEXT);
+        if (accent) button.setTypeface(null, Typeface.BOLD);
+        button.setBackground(ripple(accent ? ACCENT : SURFACE_2, accent ? 0 : BORDER, 14));
         button.setOnClickListener(view -> click.run());
         boolean horizontal = parent.getOrientation() == LinearLayout.HORIZONTAL;
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(horizontal ? 0 : -1, -2, horizontal ? 1 : 0);
-        params.setMargins(horizontal ? dp(2) : 0, dp(2), horizontal ? dp(2) : 0, dp(2));
+        params.setMargins(horizontal ? dp(3) : 0, dp(4), horizontal ? dp(3) : 0, dp(4));
         parent.addView(button, params);
     }
 
-    private GradientDrawable shape(int color) {
-        GradientDrawable background = new GradientDrawable(); background.setColor(color); background.setCornerRadius(dp(14));
+    private ImageButton iconButton(String icon, String description, Runnable click, int tint, int background, int size) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(drawable(icon));
+        button.setImageTintList(ColorStateList.valueOf(tint));
+        button.setScaleType(ImageView.ScaleType.CENTER);
+        button.setContentDescription(description);
+        button.setTooltipText(description);
+        button.setBackground(ripple(background, 0, size / 2));
+        button.setOnClickListener(view -> click.run());
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
+        return button;
+    }
+
+    private LinearLayout segmented(LinearLayout parent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(dp(4), dp(4), dp(4), dp(4));
+        row.setBackground(rounded(SURFACE, BORDER, 16));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, dp(6), 0, dp(4));
+        parent.addView(row, params);
+        return row;
+    }
+
+    private void segment(LinearLayout row, String value, boolean active, Runnable click) {
+        TextView item = text(value, active ? ACCENT_INK : TEXT, wear ? 13 : 14);
+        item.setGravity(Gravity.CENTER);
+        item.setMinHeight(dp(40));
+        item.setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+        item.setBackground(ripple(active ? ACCENT : Color.TRANSPARENT, 0, 12));
+        item.setOnClickListener(view -> click.run());
+        row.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(SURFACE, BORDER, 16));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(0, dp(5), 0, dp(5));
+        parent.addView(card, params);
+        return card;
+    }
+
+    private View dot(int color) {
+        View dot = new View(this);
+        dot.setBackground(rounded(color, 0, 99));
+        dot.setLayoutParams(new LinearLayout.LayoutParams(dp(8), dp(8)));
+        return dot;
+    }
+
+    private int drawable(String name) {
+        return getResources().getIdentifier(name, "drawable", getPackageName());
+    }
+
+    private GradientDrawable rounded(int color, int stroke, int radius) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color); background.setCornerRadius(dp(radius));
+        if (stroke != 0) background.setStroke(Math.max(1, dp(1)), stroke);
         return background;
     }
+
+    private RippleDrawable ripple(int color, int stroke, int radius) {
+        GradientDrawable mask = rounded(Color.WHITE, 0, radius);
+        return new RippleDrawable(ColorStateList.valueOf(Color.argb(48, 255, 255, 255)), rounded(color, stroke, radius), mask);
+    }
+
+    private GradientDrawable shape(int color) { return rounded(color, 0, 14); }
 
     private String projectName(Client.Machine machine, String id) {
         JSONObject project = find(Client.list(inventory(machine).optJSONArray("projects")), id);

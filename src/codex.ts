@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { agentEnv, type Ask, type Event } from './agents.ts'
+import { agentEnv, toolSummary, type Ask, type Draft, type Event } from './agents.ts'
 import type { Data } from './common.ts'
 
 export function codexHistory(cwd: string): Data[] {
@@ -16,7 +16,7 @@ export function codexHistory(cwd: string): Data[] {
 }
 
 export async function codexTurn(cwd: string, text: string, thread: string | null, signal: AbortSignal,
-  ask: Ask, event: Event, provider: (id: string) => void, policy: string) {
+  ask: Ask, event: Event, provider: (id: string) => void, policy: string, draft?: Draft) {
   const child = spawn('codex', ['app-server','--listen','stdio://'], { cwd, env: agentEnv(), stdio: 'pipe' })
   child.stderr.resume()
   const calls = new Map<number, ReturnType<typeof Promise.withResolvers<Data>>>()
@@ -25,6 +25,7 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
   stopped.promise.catch(() => {})
   completed.promise.catch(() => {})
   let next = 0
+  let drafting = ''
   const send = (msg: Data) => child.stdin.write(JSON.stringify(msg) + '\n')
   function call(method: string, params: Data) {
     const id = ++next
@@ -52,7 +53,17 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
         const answers = Object.fromEntries(p.questions.map((q: Data) => [q.id,{answers:answer.answers?.[q.question] ? [answer.answers[q.question]] : []}]))
         send({id:msg.id,result:{answers}})
       } else send({id:msg.id,error:{code:-32601,message:'Solicitação não suportada'}})
-    } else if (msg.method === 'item/completed' && p.item?.type === 'agentMessage') event('assistant',p.item.text)
+    } else if (msg.method === 'item/agentMessage/delta' && typeof p.delta === 'string') {
+      drafting += p.delta
+      draft?.(drafting)
+    } else if (msg.method === 'item/started' && p.item?.type === 'commandExecution') event('tool',toolSummary('Comando',{command:p.item.command}))
+    else if (msg.method === 'item/started' && p.item?.type === 'fileChange') event('tool',toolSummary('Editar',{path:(p.item.changes ?? []).map((c: Data) => c.path).join(', ')}))
+    else if (msg.method === 'item/started' && p.item?.type === 'mcpToolCall') event('tool',toolSummary(String(p.item.tool ?? 'Ferramenta')))
+    else if (msg.method === 'item/completed' && p.item?.type === 'agentMessage') {
+      drafting = ''
+      draft?.(null)
+      event('assistant',p.item.text)
+    }
     else if (msg.method === 'turn/completed') {
       if (p.turn.status === 'completed') completed.resolve()
       else completed.reject(new Error(p.turn.error?.message || 'Turno do Codex interrompido.'))
@@ -75,6 +86,7 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     await call('turn/start',{threadId:result.thread.id,input:[{type:'text',text,text_elements:[]}]})
     await Promise.race([completed.promise, stopped.promise])
   } finally {
+    draft?.(null)
     signal.removeEventListener('abort',stop)
     child.kill()
   }
