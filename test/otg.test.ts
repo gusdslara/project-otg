@@ -143,8 +143,8 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     assert.equal(pending, true)
     const detail = (await app.host.handle(get('/v1/sessions/' + session.id, token))).body
     const request = detail.pending[0]
-    assert.deepEqual(request.options.map((option: Data) => option.id), ['once'])
-    assert.equal((await app.host.handle(post('/v1/decision', { pending: request.id, option: 'always' }, token))).status, 400)
+    assert.deepEqual(request.options.map((option: Data) => [option.id, option.kind]), [['once', 'once'], ['otg_session', 'session'], ['always', 'always']])
+    assert.equal((await app.host.handle(post('/v1/decision', { pending: request.id, option: 'outra' }, token))).status, 400)
     assert.equal((await app.host.handle(post('/v1/decision', { pending: request.id, option: 'once' }, token))).status, 200)
     await until(() => app.store.get(session.id).status === 'pronta' ? true : undefined)
     assert.equal(app.store.messages(session.id).at(-1)?.text, 'Permissão recebida.')
@@ -252,6 +252,21 @@ test('login web lista os PCs com uma senha e encerra o acesso ao sair', async ()
   assert.equal((await relay(post('/v1/logout',{},login.body.token))).status,200)
 })
 
+test('quadro GitHub é atendido pela VPS com o PC offline, e issues continuam no PC', async () => {
+  const { scryptSync } = await import('node:crypto')
+  const salt = 'otg-test'
+  const password = secret()
+  const calls: unknown[] = []
+  const relay = createRelay({trabalho:digest(secret())}, undefined, { salt, hash:scryptSync(password,salt,32).toString('hex') },
+    async data => { calls.push(data); return { items: [] } })
+  const login = await relay(post('/v1/login',{password}))
+  assert.deepEqual((await relay(post('/pc/trabalho/v1/github',{action:'boards'},login.body.token))).body,{items:[]})
+  assert.deepEqual(calls,[{action:'boards'}])
+  await assert.rejects(relay(post('/pc/trabalho/v1/github',{action:'issues',project:'p'},login.body.token)), /PC offline/)
+  await assert.rejects(relay(post('/pc/trabalho/v1/github',{action:'boards'},'estranho')), /PC offline|não pareado/)
+  assert.equal(calls.length,1)
+})
+
 test('histórico paginado preserva mensagens antigas e o texto de mensagens longas', async () => {
   const app=workspace()
   try {
@@ -271,4 +286,16 @@ test('histórico paginado preserva mensagens antigas e o texto de mensagens long
     }
     assert.equal(chunks.join(''),expected.join(''))
   } finally { app.close() }
+})
+
+test('permissões oferecem os três escopos e o inventário entrega o pedido completo', async () => {
+  const { claudeOptions, claudeUpdates } = await import('../src/agents.ts')
+  assert.deepEqual(claudeOptions().map(option => option.kind), ['once', 'session', 'always', 'deny'])
+  assert.deepEqual(claudeOptions(false).map(option => option.kind), ['once', 'deny'])
+  assert.deepEqual(claudeUpdates('Bash', { command: 'npm test' }, undefined, 'allow'), [])
+  assert.deepEqual(claudeUpdates('Bash', { command: 'npm test' }, undefined, 'allow_session'),
+    [{ type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName: 'Bash', ruleContent: 'npm test' }] }])
+  const suggested = [{ type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName: 'Bash', ruleContent: 'npm test:*' }] }]
+  assert.equal(claudeUpdates('Bash', { command: 'npm test' }, suggested, 'allow_always')[0].destination, 'localSettings')
+  assert.equal(claudeUpdates('Bash', { command: 'npm test' }, suggested, 'allow_always')[0].rules[0].ruleContent, 'npm test:*')
 })

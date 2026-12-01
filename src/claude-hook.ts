@@ -4,6 +4,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { isAbsolute, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { object, type Data } from './common.ts'
+import { claudeOptions, claudeUpdates, toolSummary } from './agents.ts'
 import { Store } from './store.ts'
 
 const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
@@ -39,9 +40,9 @@ export async function claudeHook(config: Data, store: Store, input: Data): Promi
 
   const args = object(input.tool_input)
   const question = input.tool_name === 'AskUserQuestion'
-  const data = question ? { kind: 'question', questions: args.questions ?? [] } : {
-    kind: 'permission', title: input.tool_name, detail: JSON.stringify(args),
-    options: [{ id: 'allow', label: 'Aprovar uma vez' }, { id: 'deny', label: 'Negar' }],
+  const data = question ? { kind: 'question', title: 'Pergunta do Claude', questions: args.questions ?? [] } : {
+    kind: 'permission', title: 'Claude quer usar ' + input.tool_name, tool: input.tool_name,
+    summary: toolSummary(input.tool_name, args), detail: JSON.stringify(args, null, 2), options: claudeOptions(),
   }
   const id = randomUUID()
   const expiry = Date.now() + 85_000
@@ -55,8 +56,10 @@ export async function claudeHook(config: Data, store: Store, input: Data): Promi
       const result = store.hookResult(id)
       if (result) {
         const decision = result.cancelled && question ? null
-          : result.option === 'allow' || (question && result.answers)
-            ? { behavior: 'allow', updatedInput: question ? { ...args, answers: result.answers } : args }
+          : question && result.answers ? { behavior: 'allow', updatedInput: { ...args, answers: result.answers } }
+          : !question && String(result.option ?? '').startsWith('allow') ? (updates => ({
+              behavior: 'allow', updatedInput: args, ...(updates.length ? { updatedPermissions: updates } : {}),
+            }))(claudeUpdates(input.tool_name, args, input.permission_suggestions, result.option))
             : { behavior: 'deny', message: 'Permissão negada pelo usuário no OTG.' }
         return decision ? { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } } : {}
       }

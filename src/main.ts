@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { X509Certificate } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { digest, id, object, publicUrl, secret, serve, string, type Data } from './common.ts'
+import { createGithub } from './github-api.ts'
 import { createHost } from './host.ts'
 import { connectRelay, createRelay } from './relay.ts'
 import { Store } from './store.ts'
@@ -64,7 +65,8 @@ async function boot() {
   }
   const data = config()
   if (mode === 'relay') {
-    const server = serve(bindOptions(data), createRelay(object(data.hosts), undefined, data.webPassword))
+    const server = serve(bindOptions(data), createRelay(object(data.hosts), undefined, data.webPassword,
+      data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined))
     server.on('listening', () => console.log('Intermediador OTG disponível.'))
     return
   }

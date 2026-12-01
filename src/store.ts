@@ -35,6 +35,10 @@ export class Store {
     if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'approval')) {
       this.db.exec('ALTER TABLE sessions ADD COLUMN approval TEXT')
     }
+    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'finished')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN finished INTEGER')
+      this.db.exec('ALTER TABLE messages ADD COLUMN at INTEGER')
+    }
   }
 
   setApproval(id: string, approval: string) {
@@ -67,11 +71,15 @@ export class Store {
   }
 
   list(): Data[] {
-    return this.db.prepare('SELECT * FROM sessions ORDER BY updated DESC').all()
+    return this.db.prepare(`SELECT sessions.*,
+      (SELECT MAX(at) FROM messages WHERE session = sessions.id AND role = 'assistant') AS answered
+      FROM sessions ORDER BY updated DESC`).all()
   }
 
   get(id: string): Data {
-    const session = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)
+    const session = this.db.prepare(`SELECT sessions.*,
+      (SELECT MAX(at) FROM messages WHERE session = sessions.id AND role = 'assistant') AS answered
+      FROM sessions WHERE id = ?`).get(id)
     if (!session) throw new HttpError(404, 'Sessão não encontrada.')
     return session
   }
@@ -81,14 +89,18 @@ export class Store {
       .run(status, providerId, Date.now(), id)
   }
 
-  append(session: string, role: string, text: string) {
+  finish(id: string, status: string) {
+    this.db.prepare('UPDATE sessions SET status = ?, updated = ?, finished = ? WHERE id = ?').run(status, Date.now(), Date.now(), id)
+  }
+
+  append(session: string, role: string, text: string, at: number | null = Date.now()) {
     if (!text.trim()) return
-    this.db.prepare('INSERT INTO messages (session, role, text) VALUES (?, ?, ?)').run(session, role, text)
+    this.db.prepare('INSERT INTO messages (session, role, text, at) VALUES (?, ?, ?, ?)').run(session, role, text, at)
   }
 
   messages(session: string) {
     return this.db.prepare(`
-      SELECT sequence, role, text FROM messages WHERE session = ? ORDER BY sequence
+      SELECT sequence, role, text, at FROM messages WHERE session = ? ORDER BY sequence
     `).all(session)
   }
 

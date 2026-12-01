@@ -15,7 +15,8 @@ type Machine = {
   pairingAttempts: number
 }
 
-export function createRelay(credentials: Record<string, string>, timing = { poll: 12_000, job: 22_000, online: 28_000 }, webPassword?: {salt:string,hash:string}) {
+export function createRelay(credentials: Record<string, string>, timing = { poll: 12_000, job: 22_000, online: 28_000 }, webPassword?: {salt:string,hash:string},
+  github?: (data: Data) => Promise<Data>) {
   const sessions = new Map<string,number>()
   let windowStart = Date.now()
   let attempts = 0
@@ -97,8 +98,12 @@ export function createRelay(credentials: Record<string, string>, timing = { poll
     const allowed = (method === 'GET' && /^v1\/(inventory|sessions\/[a-z0-9._-]+(?:\/before\/\d{1,10})?)$/i.test(action))
       || (method === 'POST' && /^v1\/(pair|start|resume|message|decision|interrupt|settings|github|command|revoke)$/.test(action))
     if (!allowed) throw new HttpError(404, 'Operação desconhecida.')
+    const authorized = signedIn || Boolean(token && machine.devices.has(digest(token)))
+    // Boards belong to the GitHub account, so the relay answers them itself, whichever PC is selected and even when it is offline.
+    // Issues carry a project and still go to the PC that owns the repository folders.
+    if (github && authorized && action === 'v1/github' && body?.project === undefined) return reply(await github(object(body)))
     if (Date.now() - machine.seen > timing.online) throw new HttpError(503, 'PC offline.')
-    if (!signedIn && action !== 'v1/pair' && (!token || !machine.devices.has(digest(token)))) throw new HttpError(401, 'Dispositivo não pareado.')
+    if (!authorized && action !== 'v1/pair') throw new HttpError(401, 'Dispositivo não pareado.')
     if (action === 'v1/pair') {
       if (typeof body?.code !== 'string' || !/^[0-9a-f]{12}$/i.test(body.code)) throw new HttpError(400, 'Código de pareamento inválido.')
       const minute = Math.floor(Date.now() / 60_000)

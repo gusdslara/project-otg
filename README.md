@@ -9,9 +9,25 @@ Encontre, inicie e controle sessões de **Claude Code, Codex e Google Antigravit
 3. Em `projects`, informe o ID, o nome e a pasta real de cada projeto nesse computador. Inclua a pasta em que o Codex Desktop ou Claude foi aberto. Configure `database` com um caminho absoluto gravável pelo usuário do host.
 4. Execute `node src/main.ts host ~/.config/project-otg/host.json` no repositório. Confirme no console web que o PC aparece online e abra uma sessão. Para iniciar após o login no Linux, adapte `deploy/otg-host.service` ao caminho do clone, ao Node e ao PATH das CLIs instaladas.
 
-As abas listam os projetos que têm sessões da IDE selecionada. **Nova sessão** permite escolher qualquer projeto cadastrado para iniciar sua primeira conversa naquela IDE. No detalhe, **Ver mensagens anteriores** percorre o histórico. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
+O console web usa a largura toda: à esquerda ficam o PC, a busca, o filtro por agente e as sessões agrupadas por projeto; à direita, a **Visão geral** ou a conversa aberta. No celular as mesmas áreas viram uma coluna. A lista atualiza sozinha (a cada 5 s, ou 2,5 s quando há algo em andamento) e o rodapé mostra quando foi a última sincronização. **Nova** abre uma sessão em qualquer projeto cadastrado, com Claude, Codex ou Antigravity. **Ajustes** reúne integrações, notificações e o acesso (Sair, Bloquear, Desparear).
 
-A sessão abre como um chat: mensagens em balões, campo fixo embaixo, texto do agente chegando ao vivo e uma linha por ferramenta usada (por exemplo `Bash: ls`). Perguntas e permissões aparecem como cartões dentro da conversa. Uma conversa do Claude Code **aberta no terminal do PC** não é retomada em paralelo: enviar dali cria uma **cópia** (fork) da conversa, que segue pelo OTG sem disputar o processo original.
+A **Visão geral** começa por **Precisa de você**: perguntas e pedidos de permissão de qualquer sessão do PC podem ser respondidos ali, sem abrir a conversa. Depois vêm **Em andamento** (o que cada agente está fazendo agora: pensando, executando uma ferramenta, escrevendo, com o tempo decorrido), **Últimas respostas** (com a hora em que o agente respondeu e o aviso “Acabou de terminar” nos dois primeiros minutos) e os projetos.
+
+A sessão abre como um chat: mensagens com horário, texto do agente chegando ao vivo, as ferramentas usadas agrupadas em uma linha expansível e uma linha de atividade enquanto o agente trabalha. Perguntas aparecem como botões: uma pergunta de escolha única é respondida com um toque. Pedidos de permissão oferecem, para os três agentes, **Permitir desta vez**, **Permitir nesta conversa**, **Permitir sempre** e **Negar**:
+
+| Agente | Nesta conversa | Sempre |
+| --- | --- | --- |
+| Claude Code | Regra de sessão do SDK; o host a reaplica nos próximos turnos da mesma conversa. | Regra gravada em `.claude/settings.local.json` do projeto (a sugestão do próprio Claude Code). |
+| Codex | `acceptForSession`; o host repete a aprovação para o mesmo comando nos próximos turnos. | Emenda de execpolicy proposta pelo Codex. A opção só aparece quando o Codex a propõe. |
+| Antigravity | A opção do próprio agente; se ele não oferecer, o host lembra a aprovação para a mesma ação. | A opção `allow_always` do agente. |
+
+Uma conversa do Claude Code **aberta no terminal do PC** não é retomada em paralelo: enviar dali cria uma **cópia** (fork) da conversa, que segue pelo OTG sem disputar o processo original. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
+
+### GitHub
+
+O **Quadro GitHub** é o GitHub Projects da conta do `gh` do PC e vale para todos os projetos; ele abre pelo menu lateral, sem escolher projeto, e os cards podem ser filtrados por repositório. Organizações donas de algum repositório cadastrado também têm seus quadros listados. As **issues** são do repositório `origin` do projeto; uma pasta que só agrupa clones usa os repositórios das subpastas, e uma pasta sem GitHub mostra apenas o quadro. O token do `gh` precisa do escopo `project`: rode `gh auth refresh -s project` no PC, ou salve em Ajustes um token com `repo` e `project`.
+
+Com `githubToken` no `relay.json` da VPS (token com escopos `project` e `repo`), o próprio intermediador atende o quadro pela API do GitHub: ver, mover e criar cards funciona pelo web, Android e Wear OS com qualquer PC selecionado, inclusive com todos desligados. As issues continuam sendo atendidas pelo PC que tem a pasta do projeto. No acesso direto pela LAN, sem passar pela VPS, o quadro usa o `gh` do PC.
 
 O host consulta `claude agents --json` uma única vez para todos os projetos e indexa o histórico local em cache; o Antigravity é atualizado em segundo plano a cada 5 minutos. Assim nenhuma ação remota espera a varredura completa, e o host atende vários pedidos do intermediador ao mesmo tempo.
 

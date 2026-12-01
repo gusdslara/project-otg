@@ -47,7 +47,32 @@ public final class SessionAlerts extends JobService {
                 .setContentIntent(tap).setAutoCancel(true).build();
             manager.notify(machine.id+"/"+id,1,notification);
         }
-        prefs.edit().putString(machine.id,current.toString()).apply();
+        // Questions and permission requests: one notification per new pending id, with what is being asked.
+        JSONObject known;
+        try { known=new JSONObject(prefs.getString(machine.id+"#pending","{}")); } catch(Exception invalid){known=new JSONObject();}
+        JSONObject waiting=new JSONObject();
+        for(JSONObject item:Client.list(snapshot.optJSONArray("pending"))) {
+            String id=item.optString("id"),session=item.optString("session");
+            if(id.isEmpty())continue;
+            try {waiting.put(id,1);}catch(Exception invalid){continue;}
+            if(!baseline || known.has(id) || session.isEmpty())continue;
+            String body=item.optString("summary");
+            if(body.isEmpty()){
+                org.json.JSONArray questions=item.optJSONArray("questions");
+                JSONObject first=questions==null?null:questions.optJSONObject(0);
+                body=first==null?"":first.optString("question");
+            }
+            String title=item.optString("title");
+            if(title.isEmpty())title="permission".equals(item.optString("kind"))?"Pedido de permissão":"Pergunta";
+            Intent launch=new Intent(c,OtgActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            launch.setData(new android.net.Uri.Builder().scheme("otg-session").authority("open").appendPath(machine.id).appendPath(session).build());
+            PendingIntent tap=PendingIntent.getActivity(c,0,launch,PendingIntent.FLAG_IMMUTABLE);
+            Notification notification=new Notification.Builder(c,"activity").setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(machine.name+" · "+title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
+                .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(tap).setAutoCancel(true).build();
+            manager.notify(machine.id+"/"+session,2,notification);
+        }
+        prefs.edit().putString(machine.id,current.toString()).putString(machine.id+"#pending",waiting.toString()).apply();
     }
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private Future<?> task;

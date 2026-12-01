@@ -1,9 +1,10 @@
 import { codexHistory, codexMessages, codexTurn } from './codex.ts'
-import { github } from './integrations.ts'
+import { github, repositories } from './integrations.ts'
+import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { relative, isAbsolute } from 'node:path'
-import { Acp, activeClaude, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn, type Project } from './agents.ts'
+import { Acp, activeClaude, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn, type Grants, type Project } from './agents.ts'
 import { digest, errorReply, HttpError, id, object, reply, string, type Data, type Request, type Reply } from './common.ts'
 import { Store } from './store.ts'
 import { interpret } from './voice.ts'
@@ -41,6 +42,22 @@ export function createHost(config: Data, store: Store) {
   const pending = new Map<string, Pending>()
   let external = new Map<string, Data>()
   const drafts = new Map<string, string>()
+  const activity = new Map<string, Data>()
+  const repos = new Map<string, string[]>()
+  for (const project of projects.values()) {
+    void repositories(project.cwd).then(found => repos.set(project.id, found)).catch(() => {})
+  }
+
+  // Approvals given "for this conversation" survive between turns and host restarts.
+  function grantsFor(sessionId: string): Grants {
+    const name = 'grants:' + sessionId
+    const read = (): string[] => { try { return JSON.parse(store.setting(name) || '[]') } catch { return [] } }
+    return {
+      has: key => read().includes(key),
+      list: read,
+      add: key => { const keys = read(); if (!keys.includes(key) && keys.length < 200) store.configure(name, JSON.stringify([...keys, key.slice(0, 2000)])) },
+    }
+  }
   let discoveryAt = 0
   let discovery: Promise<void> | undefined
 
@@ -193,7 +210,7 @@ export function createHost(config: Data, store: Store) {
       const session = externalId(row.project, 'claude', row.providerId)
       const existing = external.get(session)
       sessions.set(session, { id: session, project: row.project, agent: 'claude', providerId: row.providerId,
-        title: existing?.title ?? 'Claude Code no terminal', status: 'aguardando', external: true, hook: true })
+        title: existing?.title ?? 'Claude Code no terminal', status: 'aguardando', external: true, hook: true, updated: existing?.updated ?? Date.now() })
       requests.set(row.id, { data: { ...constrain(row.data), session, id: row.id, expiry: row.expiry },
         finish: result => store.resolveHook(row.id, result) })
     }
@@ -289,6 +306,12 @@ export function createHost(config: Data, store: Store) {
     running.set(session.id, active)
     store.update(session.id, 'em execução')
     const signal = active.cancel.signal
+    const working = (phase: string, label = '') => {
+      const current = activity.get(session.id)
+      if (current?.phase !== phase || current.label !== label) activity.set(session.id, { phase, label: label.slice(0, 220), since: Date.now() })
+    }
+    working('starting')
+    const grants = grantsFor(session.id)
     const event = (role: string, text: string) => {
       if (role === 'assistant') drafts.delete(session.id)
       store.append(session.id, role, text)
@@ -308,10 +331,10 @@ export function createHost(config: Data, store: Store) {
       try {
         if (session.agent === 'codex') {
           store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
-          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft)
+          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { activity: working, grants })
         } else if (session.agent === 'claude') {
           store.setApproval(session.id,'default')
-          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), { draft, fork: mode === 'fork' })
+          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), { draft, fork: mode === 'fork', activity: working, grants })
         } else {
           let buffer = ''
           let role = 'assistant'
@@ -322,13 +345,16 @@ export function createHost(config: Data, store: Store) {
               if (nextRole !== role) flush()
               role = nextRole
               buffer += update.content.text
-              if (role === 'assistant') draft(buffer)
+              if (role === 'assistant') { draft(buffer); working('writing') }
               if (buffer.length >= 8000) flush()
             } else if (update.sessionUpdate === 'tool_call' && typeof update.title === 'string') {
               flush()
               event('tool', update.title.slice(0, 220))
+              working('tool', update.title)
+            } else if (update.sessionUpdate === 'agent_thought_chunk' || (update.sessionUpdate === 'tool_call_update' && ['completed', 'failed'].includes(update.status))) {
+              working('thinking')
             }
-          })
+          }, grants)
           try {
             const setup = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
             await active.acp.initialize(setup, true)
@@ -343,6 +369,7 @@ export function createHost(config: Data, store: Store) {
               session.providerId = string(created.sessionId, 'ID de sessão ACP', 512)
               provider(session.providerId)
             }
+            working('thinking')
             if (input) await active.acp.call('session/prompt', {
               sessionId: session.providerId, prompt: [{ type: 'text', text: input }],
             }, signal)
@@ -358,10 +385,27 @@ export function createHost(config: Data, store: Store) {
         if (signal.aborted) status = 'interrompida'
         for (const entry of pending.values()) if (entry.data.session === session.id) entry.finish({ cancelled: true })
         drafts.delete(session.id)
+        activity.delete(session.id)
         running.delete(session.id)
-        store.update(session.id, status)
+        store.finish(session.id, status)
       }
     })()
+  }
+
+  // Boards belong to the GitHub account, so they work without a project; issues need the project's repositories.
+  function githubCall(data: Data) {
+    return github(data.project === undefined ? homedir() : projectFor(data.project).cwd, data, store.setting('githubToken'), data.project === undefined)
+  }
+
+  function decorate(row: Data) {
+    const state = activity.get(row.id)
+    return state ? { ...row, activity: state } : row
+  }
+
+  function pendingView(data: Data, brief: boolean) {
+    const title = String(data.title ?? data.questions?.[0]?.question ?? 'Pergunta')
+    if (!brief || data.kind !== 'permission' || typeof data.detail !== 'string' || data.detail.length <= 1200) return { ...data, title }
+    return { ...data, title, detail: data.detail.slice(0, 1200) + '\n…' }
   }
 
   function serialized(body: Data, request: Request) {
@@ -378,7 +422,7 @@ export function createHost(config: Data, store: Store) {
       store.configure(key, data.value.trim())
       return reply({ ok: true })
     }
-    if (request.path === '/v1/github') return reply(await github(projectFor(data.project).cwd, data, store.setting('githubToken')))
+    if (request.path === '/v1/github') return reply(await githubCall(data))
     if (request.path === '/v1/start') {
       const project = projectFor(data.project)
       const agent = string(data.agent, 'Agente')
@@ -413,7 +457,7 @@ export function createHost(config: Data, store: Store) {
       const history = original.agent === 'antigravity' ? [] : await transcript(original)
       const existing = fork ? undefined : store.list().find(row => row.agent === original.agent && row.providerId === original.providerId)
       const session = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId)
-      if (!existing) for (const entry of history) store.append(session.id, String(entry.role), String(entry.text))
+      if (!existing) for (const entry of history) store.append(session.id, String(entry.role), String(entry.text), null)
       if (!existing || input) await run(session, input, fork ? 'fork' : 'resume')
       publish(live.rows)
       return reply({ session: store.get(session.id) })
@@ -441,6 +485,7 @@ export function createHost(config: Data, store: Store) {
   async function handle(request: Request, authenticatedByRelay = false): Promise<Reply> {
     try {
       if (request.method === 'GET' && request.path === '/health') return reply({ ok: true })
+      if (request.method === 'GET' && request.path === '/v1/access') return reply({ passwordLogin: false })
       if (request.method === 'POST' && request.path === '/v1/pair') {
         const body = object(request.body)
         return reply({ token: store.pair(string(body.code, 'Código', 100), string(body.name, 'Dispositivo', 100)), machine })
@@ -451,22 +496,21 @@ export function createHost(config: Data, store: Store) {
         if (!discoveryAt) await refreshing
         return reply({
           machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', voiceKind: store.setting('voiceKind') || config.voice?.kind, voiceModel: store.setting('voiceModel') || config.voice?.model,
-            configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), projects: [...projects.values()].map(({ id, name }) => ({ id, name })),
-          sessions: [...store.list(), ...new Map([...external, ...hooks().sessions]).values()].filter(row => projects.has(row.project)),
-          pending: allPending().map(({ data }) => ({
-            id: data.id, title: String(data.title ?? data.questions?.[0]?.question ?? 'Pergunta'), session: data.session, kind: data.kind, expiry: data.expiry,
-          })),
+            configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), now: Date.now(),
+          projects: [...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [] })),
+          sessions: [...store.list().map(decorate), ...new Map([...external, ...hooks().sessions]).values()].filter(row => projects.has(row.project)),
+          pending: allPending().map(({ data }) => pendingView(data, true)),
         })
       }
       const detailRoute=/^\/v1\/sessions\/([a-z0-9._-]+)(?:\/before\/(\d{1,10}))?$/i.exec(request.path)
       if(request.method==='GET' && detailRoute){
         const [,sessionId,cursor]=detailRoute
-        const session=hooks().sessions.get(sessionId) ?? external.get(sessionId) ?? store.get(sessionId)
+        const session=hooks().sessions.get(sessionId) ?? external.get(sessionId) ?? decorate(store.get(sessionId))
         projectFor(session.project)
         const chunks=[]
         for(const row of await transcript(session)){
           const text=String(row.text)
-          for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000),...(start?{part:true}:{})})
+          for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000),...(start?{part:true}:{}),...(row.at?{at:row.at}:{})})
         }
         const end=Math.min(chunks.length,cursor===undefined?chunks.length:Number(cursor))
         let start=end,bytes=0
@@ -475,12 +519,12 @@ export function createHost(config: Data, store: Store) {
           if(bytes+size>40000)break
           bytes+=size;start--
         }
-        return reply({session,messages:chunks.slice(start,end),before:start||null,running:running.has(sessionId),draft:drafts.get(sessionId) ?? null,
-          pending:allPending().filter(item=>item.data.session===sessionId).map(item=>item.data)})
+        return reply({session,messages:chunks.slice(start,end),before:start||null,running:running.has(sessionId),draft:drafts.get(sessionId) ?? null,now:Date.now(),
+          activity:activity.get(sessionId) ?? null,pending:allPending().filter(item=>item.data.session===sessionId).map(item=>pendingView(item.data,false))})
       }
       if (request.method !== 'POST') throw new HttpError(404, 'Operação inexistente.')
       const data = object(request.body)
-      if (request.path === '/v1/github' && ['issues','boards','cards'].includes(data.action)) return reply(await github(projectFor(data.project).cwd, data, store.setting('githubToken')))
+      if (request.path === '/v1/github' && ['issues','boards','cards'].includes(data.action)) return reply(await githubCall(data))
       if (request.path === '/v1/command') {
         const kind = store.setting('voiceKind') || config.voice?.kind
         const model = store.setting('voiceModel') || config.voice?.model

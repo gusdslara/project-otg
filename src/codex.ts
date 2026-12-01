@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { agentEnv, toolSummary, type Ask, type Draft, type Event } from './agents.ts'
+import { agentEnv, toolSummary, type Activity, type Ask, type Draft, type Event, type Grants } from './agents.ts'
 import type { Data } from './common.ts'
 
 export function codexHistory(cwd: string): Data[] {
@@ -16,7 +16,7 @@ export function codexHistory(cwd: string): Data[] {
 }
 
 export async function codexTurn(cwd: string, text: string, thread: string | null, signal: AbortSignal,
-  ask: Ask, event: Event, provider: (id: string) => void, policy: string, draft?: Draft) {
+  ask: Ask, event: Event, provider: (id: string) => void, policy: string, draft?: Draft, extra: { activity?: Activity; grants?: Grants } = {}) {
   const child = spawn('codex', ['app-server','--listen','stdio://'], { cwd, env: agentEnv(), stdio: 'pipe' })
   child.stderr.resume()
   const calls = new Map<number, ReturnType<typeof Promise.withResolvers<Data>>>()
@@ -45,20 +45,39 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     const p = msg.params ?? {}
     if (msg.id != null) {
       if (['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(msg.method)) {
-        const answer = await ask({ kind:'permission', title:'Permissão do Codex', detail:JSON.stringify(p),
-          options:[{id:'accept',label:'Aprovar uma vez'},{id:'decline',label:'Negar'}] })
-        send({id:msg.id,result:{decision:answer.option === 'accept' ? 'accept' : 'decline'}})
+        const command = msg.method === 'item/commandExecution/requestApproval'
+        const signature = command ? 'codex:cmd:' + String(p.command ?? '') : 'codex:file:' + String(p.grantRoot ?? '')
+        if (extra.grants?.has(signature)) { send({id:msg.id,result:{decision:'acceptForSession'}}); return }
+        const amendment = command && Array.isArray(p.proposedExecpolicyAmendment) && p.proposedExecpolicyAmendment.length
+          && p.proposedExecpolicyAmendment.every((part: unknown) => typeof part === 'string') ? p.proposedExecpolicyAmendment as string[] : null
+        const answer = await ask({ kind:'permission', tool: command ? 'Comando' : 'Editar arquivos',
+          title: command ? 'Codex quer executar um comando' : 'Codex quer alterar arquivos',
+          summary: String(command ? p.command ?? '' : p.reason ?? p.grantRoot ?? '').slice(0,220), detail:JSON.stringify(p,null,2),
+          options:[{id:'accept',kind:'once',label:'Permitir desta vez'},{id:'acceptForSession',kind:'session',label:'Permitir nesta conversa'},
+            ...(amendment ? [{id:'always',kind:'always',label:('Permitir sempre ' + amendment.join(' ')).slice(0,80)}] : []),
+            {id:'decline',kind:'deny',label:'Negar'}] })
+        if (answer.option === 'acceptForSession') extra.grants?.add(signature)
+        send({id:msg.id,result:{decision: answer.option === 'always' && amendment ? {acceptWithExecpolicyAmendment:{execpolicy_amendment:amendment}}
+          : ['accept','acceptForSession'].includes(answer.option) ? answer.option : 'decline'}})
       } else if (msg.method === 'item/tool/requestUserInput') {
         const answer = await ask({kind:'question', title:'Pergunta do Codex', questions:p.questions.map((q: Data) => ({...q,options:q.options ?? []}))})
-        const answers = Object.fromEntries(p.questions.map((q: Data) => [q.id,{answers:answer.answers?.[q.question] ? [answer.answers[q.question]] : []}]))
+        const answers = Object.fromEntries(p.questions.map((q: Data) => [q.id,{answers:answer.answers?.[q.question] ? [answer.answers[q.question]].flat() : []}]))
         send({id:msg.id,result:{answers}})
       } else send({id:msg.id,error:{code:-32601,message:'Solicitação não suportada'}})
     } else if (msg.method === 'item/agentMessage/delta' && typeof p.delta === 'string') {
+      if (!drafting) extra.activity?.('writing')
       drafting += p.delta
       draft?.(drafting)
-    } else if (msg.method === 'item/started' && p.item?.type === 'commandExecution') event('tool',toolSummary('Comando',{command:p.item.command}))
-    else if (msg.method === 'item/started' && p.item?.type === 'fileChange') event('tool',toolSummary('Editar',{path:(p.item.changes ?? []).map((c: Data) => c.path).join(', ')}))
-    else if (msg.method === 'item/started' && p.item?.type === 'mcpToolCall') event('tool',toolSummary(String(p.item.tool ?? 'Ferramenta')))
+    } else if (msg.method === 'turn/started' || (msg.method === 'item/started' && p.item?.type === 'reasoning')) extra.activity?.('thinking')
+    else if (msg.method === 'item/started' && ['commandExecution','fileChange','mcpToolCall','webSearch'].includes(p.item?.type)) {
+      const item = p.item
+      const summary = item.type === 'commandExecution' ? toolSummary('Comando',{command:item.command})
+        : item.type === 'fileChange' ? toolSummary('Editar',{path:(item.changes ?? []).map((c: Data) => c.path).join(', ')})
+        : item.type === 'webSearch' ? toolSummary('Busca na web',{query:item.query}) : toolSummary(String(item.tool ?? 'Ferramenta'))
+      event('tool',summary)
+      extra.activity?.('tool',summary)
+    }
+    else if (msg.method === 'item/completed' && ['commandExecution','fileChange','mcpToolCall','webSearch'].includes(p.item?.type)) extra.activity?.('thinking')
     else if (msg.method === 'item/completed' && p.item?.type === 'agentMessage') {
       drafting = ''
       draft?.(null)
@@ -77,6 +96,7 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
   createInterface({input:child.stdout}).on('line', line => {
     try { void receive(JSON.parse(line)).catch(stop) } catch { stop() }
   })
+  extra.activity?.('starting')
   try {
     await call('initialize',{clientInfo:{name:'project_otg',version:'0.1.0'},capabilities:{experimentalApi:true}})
     send({method:'initialized'})

@@ -1,808 +1,1376 @@
-const query = selector => document.querySelector(selector)
-const status = query('#status')
-const inventory = query('#inventory')
-const detail = query('#session')
+// Project OTG web console. Plain DOM, no innerHTML: every node is built from text.
+const $ = selector => document.querySelector(selector)
+
+function h(tag, props = {}, ...children) {
+  const element = document.createElement(tag)
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null) continue
+    if (key === 'class') element.className = value
+    else if (key === 'text') element.textContent = value
+    else if (key === 'data') Object.assign(element.dataset, value)
+    else if (key.startsWith('on')) element.addEventListener(key.slice(2), value)
+    else if (key in element && !key.includes('-')) element[key] = value
+    else element.setAttribute(key, value)
+  }
+  for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) element.append(child)
+  return element
+}
+
+const icons = {
+  back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  tool: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  fork: '<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  chevron: '<path d="m9 18 6-6-6-6"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  settings: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  home: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  kanban: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7"/><path d="M12 7v4"/><path d="M16 7v9"/>',
+  check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+  pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  issue: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
+  command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+}
+function icon(name, css = '') {
+  const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>', 'image/svg+xml').documentElement
+  const copy = document.importNode(svg, true)
+  copy.setAttribute('class', 'icon ' + css)
+  return copy
+}
+const button = (label, onclick, css = '', glyph) => h('button', { type: 'button', class: css, onclick }, glyph ? icon(glyph) : null, label ? h('span', { text: label }) : null)
+function iconButton(name, label, onclick, css = '') {
+  return h('button', { type: 'button', class: 'icon-button ' + css, onclick, title: label, 'aria-label': label }, icon(name))
+}
+
+// ---------- time ----------
+let skew = 0
+const now = () => Date.now() + skew
+const pad = value => String(value).padStart(2, '0')
+const clock = at => { const d = new Date(at); return pad(d.getHours()) + ':' + pad(d.getMinutes()) }
+const dayKey = at => { const d = new Date(at); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) }
+function dayName(at) {
+  const key = dayKey(at)
+  if (key === dayKey(Date.now())) return 'hoje'
+  if (key === dayKey(Date.now() - 86_400_000)) return 'ontem'
+  const d = new Date(at)
+  return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + (d.getFullYear() === new Date().getFullYear() ? '' : '/' + d.getFullYear())
+}
+const when = at => dayName(at) + ' às ' + clock(at)
+function ago(at) {
+  const seconds = Math.max(0, Math.round((now() - at) / 1000))
+  if (seconds < 45) return 'agora'
+  if (seconds < 3600) return 'há ' + Math.round(seconds / 60) + ' min'
+  if (seconds < 6 * 3600) return 'há ' + Math.round(seconds / 3600) + ' h'
+  return when(at)
+}
+function elapsed(since) {
+  const seconds = Math.max(0, Math.floor((now() - since) / 1000))
+  return seconds < 60 ? seconds + ' s' : Math.floor(seconds / 60) + ' min ' + pad(seconds % 60) + ' s'
+}
+function remaining(until) {
+  const seconds = Math.max(0, Math.floor((until - now()) / 1000))
+  return Math.floor(seconds / 60) + ':' + pad(seconds % 60)
+}
+setInterval(() => {
+  for (const element of document.querySelectorAll('[data-since]')) element.textContent = elapsed(Number(element.dataset.since))
+  for (const element of document.querySelectorAll('[data-until]')) element.textContent = 'expira em ' + remaining(Number(element.dataset.until))
+  updateSync()
+}, 1000)
+
+// ---------- state ----------
+const ideNames = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }
+const vaultName = 'otg-vault'
 let client
 let passwordLogin = false
 let devices = []
 let unlockedKey, unlockedSalt
+let data = null
+let view = { name: 'home' }
+let agentFilter = 'all'
+let searchTerm = ''
+let showAllProjects = false
+const groupOpen = new Map()
+const groupLimit = new Map()
+const badges = new Map()
+const previousStates = new Map()
 sessionStorage.removeItem('otg-device')
-const vaultName = 'otg-vault'
+
 const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0))
 async function vaultKey(password, salt) {
   const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
-  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'}, material,
-    {name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256' }, material,
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 async function saveDevice(password) {
   const salt = unlockedSalt || crypto.getRandomValues(new Uint8Array(16))
-  const key = unlockedKey || await vaultKey(password,salt)
+  const key = unlockedKey || await vaultKey(password, salt)
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const bytes = await crypto.subtle.encrypt({name:'AES-GCM',iv}, key,new TextEncoder().encode(JSON.stringify(devices)))
-  unlockedKey=key; unlockedSalt=salt
-  localStorage.setItem(vaultName,JSON.stringify({salt:encode(salt),iv:encode(iv),data:encode(bytes)}))
-}
-query('#unlock-form').onsubmit = event => {
-  event.preventDefault()
-  void run(async () => {
-    const vault = JSON.parse(localStorage.getItem(vaultName))
-    const field = query('#unlock-password')
-    try {
-      const key = await vaultKey(field.value, decode(vault.salt))
-      const saved = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(vault.iv)}, key, decode(vault.data))))
-      devices=Array.isArray(saved)?saved:[saved]
-      client=devices[0]
-      unlockedKey=key; unlockedSalt=decode(vault.salt)
-    } catch { throw Error('Senha incorreta ou pareamento local indisponível.') }
-    finally { field.value = '' }
-    await refresh()
-  })
-}
-let boardTimer
-let boardView = 0
-function closeBoard() { clearTimeout(boardTimer); boardView++ }
-
-let selected
-
-function node(tag, text, css) {
-  const element = document.createElement(tag)
-  if (text) element.textContent = text
-  if (css) element.className = css
-  return element
+  const bytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(devices)))
+  unlockedKey = key; unlockedSalt = salt
+  localStorage.setItem(vaultName, JSON.stringify({ salt: encode(salt), iv: encode(iv), data: encode(bytes) }))
 }
 
-function button(text, onClick, css) {
-  const element = node('button', text, css)
-  element.type = 'button'
-  element.addEventListener('click', onClick)
-  return element
-}
-
-async function api(path, data) {
+async function request(device, path, body) {
   const headers = { Accept: 'application/json' }
-  if (client?.token) headers.Authorization = 'Bearer ' + client.token
-  if (data) {
+  if (device?.token) headers.Authorization = 'Bearer ' + device.token
+  if (body) {
     headers['Content-Type'] = 'application/json'
     headers['Idempotency-Key'] = crypto.randomUUID()
   }
-  const result = await fetch((client?.prefix || '') + '/v1/' + path, {
-    method: data ? 'POST' : 'GET', headers,
-    body: data ? JSON.stringify(data) : undefined,
-    signal: AbortSignal.timeout(26_000),
-  })
-  const json = await result.json()
-  if (!result.ok) throw new Error(json.error || 'PC indisponível.')
+  let result
+  try {
+    result = await fetch((device?.prefix || '') + '/v1/' + path, {
+      method: body ? 'POST' : 'GET', headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(26_000),
+    })
+  } catch { throw Object.assign(new Error('Sem conexão com o OTG.'), { status: 0 }) }
+  const json = await result.json().catch(() => ({}))
+  if (!result.ok) throw Object.assign(new Error(json.error || 'PC indisponível.'), { status: result.status })
   return json
 }
+const api = (path, body) => request(client, path, body)
 
-let toastTimer
+// ---------- toasts and dialogs ----------
+function toast(message, tone = 'info', action) {
+  const item = h('div', { class: 'toast ' + tone, role: tone === 'error' ? 'alert' : 'status' },
+    icon(tone === 'error' ? 'alert' : tone === 'warn' ? 'help' : 'check'), h('span', { text: message }))
+  if (action) item.append(button(action.label, () => { item.remove(); action.run() }, 'link'))
+  item.append(iconButton('close', 'Fechar aviso', () => item.remove(), 'small'))
+  $('#toasts').append(item)
+  while ($('#toasts').children.length > 4) $('#toasts').firstElementChild.remove()
+  setTimeout(() => item.remove(), tone === 'error' ? 9000 : 6000)
+}
 async function run(action) {
-  status.textContent = ''
-  try { await action() }
-  catch (error) {
-    status.textContent = error.message
-    status.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>status.classList.remove('show'),6000)
-  }
+  try { return await action() }
+  catch (error) { toast(error.message || 'Falha inesperada.', 'error') }
 }
 
-query('#direct').addEventListener('change', event => {
-  query('#machine-field').hidden = event.target.checked
-  query('#machine').required = !event.target.checked
-})
+function openDialog(title, css = '') {
+  const dialog = h('dialog', { class: 'sheet ' + css })
+  const body = h('div', { class: 'sheet-body' })
+  dialog.append(h('header', { class: 'sheet-head' }, h('h2', { text: title }), iconButton('close', 'Fechar', () => dialog.close())), body)
+  dialog.addEventListener('close', () => dialog.remove())
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close() })
+  document.body.append(dialog)
+  dialog.showModal()
+  return { dialog, body }
+}
+function textDialog({ title, label, value = '', multiline = false, confirm = 'Confirmar', hint }) {
+  return new Promise(resolve => {
+    const { dialog, body } = openDialog(title)
+    const input = multiline ? h('textarea', { rows: 5, value }) : h('input', { value })
+    let answer = null
+    const form = h('form', { onsubmit: event => { event.preventDefault(); if (input.value.trim()) { answer = input.value.trim(); dialog.close() } } },
+      h('label', {}, label, input), hint ? h('p', { class: 'hint', text: hint }) : null,
+      h('div', { class: 'row end' }, button('Cancelar', () => dialog.close(), 'ghost'), h('button', { class: 'primary', text: confirm })))
+    body.append(form)
+    dialog.addEventListener('close', () => resolve(answer))
+    input.focus(); input.select?.()
+  })
+}
+function confirmDialog(title, message, confirm = 'Confirmar', danger = false) {
+  return new Promise(resolve => {
+    const { dialog, body } = openDialog(title)
+    let answer = false
+    body.append(h('p', { text: message }), h('div', { class: 'row end' },
+      button('Cancelar', () => dialog.close(), 'ghost'), button(confirm, () => { answer = true; dialog.close() }, danger ? 'danger solid' : 'primary')))
+    dialog.addEventListener('close', () => resolve(answer))
+  })
+}
+function chooseDialog(title, values, label) {
+  return new Promise(resolve => {
+    const { dialog, body } = openDialog(title)
+    let answer = null
+    const list = h('div', { class: 'choice-list' })
+    for (const value of values) list.append(button(label(value), () => { answer = value; dialog.close() }, 'choice'))
+    body.append(list)
+    dialog.addEventListener('close', () => resolve(answer))
+  })
+}
 
-query('#pair-form').addEventListener('submit', event => {
+// ---------- access ----------
+$('#unlock-form').onsubmit = event => {
   event.preventDefault()
   void run(async () => {
-    const prefix = query('#direct').checked ? '' : '/pc/' + encodeURIComponent(query('#machine').value)
-    if(devices.some(d=>d.prefix===prefix)) throw Error('Este PC já está pareado.')
-    const previous=client
-    client = { prefix }
+    const vault = JSON.parse(localStorage.getItem(vaultName))
+    const field = $('#unlock-password')
     try {
-      const result = await api('pair', { code: query('#code').value, name: 'Navegador' })
-      client.token = result.token
-      client.name = result.machine.name
-      devices.push(client)
-      await saveDevice(query('#password').value)
-      query('#password').value = ''
-      query('#code').value = ''
-      await refresh()
-    } catch (error) {
-      if (!client.token) client = previous
-      throw error
-    }
+      const key = await vaultKey(field.value, decode(vault.salt))
+      const saved = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(vault.iv) }, key, decode(vault.data))))
+      devices = Array.isArray(saved) ? saved : [saved]
+      client = devices[0]
+      unlockedKey = key; unlockedSalt = decode(vault.salt)
+    } catch { throw Error('Senha incorreta ou pareamento local indisponível.') }
+    finally { field.value = '' }
+    await enter()
+  })
+}
+$('#direct').addEventListener('change', event => {
+  $('#machine-field').hidden = event.target.checked
+  $('#machine').required = !event.target.checked
+})
+$('#pair-cancel').onclick = () => { addingPc = false; void enter() }
+$('#pair-form').addEventListener('submit', event => {
+  event.preventDefault()
+  void run(async () => {
+    const prefix = $('#direct').checked ? '' : '/pc/' + encodeURIComponent($('#machine').value)
+    if (devices.some(d => d.prefix === prefix)) throw Error('Este PC já está pareado.')
+    const device = { prefix }
+    const result = await request(device, 'pair', { code: $('#code').value, name: 'Navegador' })
+    device.token = result.token
+    device.name = result.machine.name
+    devices.push(device)
+    client = device
+    await saveDevice($('#password').value)
+    $('#password').value = ''
+    $('#code').value = ''
+    addingPc = false
+    await enter()
   })
 })
-
-query('#refresh').addEventListener('click', () => run(refresh))
-
-async function refresh() {
-  closeBoard()
-  if(!selected) leaveChat?.()
-  query('#login').hidden = !passwordLogin || Boolean(client)
-  query('#unlock').hidden = passwordLogin || Boolean(client?.token) || !localStorage.getItem(vaultName)
-  query('#pair').hidden = passwordLogin || Boolean(client?.token) || !query('#unlock').hidden
-  query('#refresh').hidden = !client?.token
-  if (!client?.token) return
-  const current=client
-  inventory.hidden=Boolean(selected)
-  if(!selected){
-    const bar=node('div','','actions')
-    for(const device of devices) bar.append(button(device.name || device.prefix || 'PC local',()=>run(async()=>{
-      client=device; selected=null; await refresh()
-    }),device===client?'primary':''))
-    if(passwordLogin) bar.append(button('Sair',()=>run(async()=>{ await fetch('/v1/logout',{method:'POST',headers:{Authorization:'Bearer '+client.token}});location.reload() })))
-    else bar.append(button('Adicionar PC',()=>{
-      query('#pair').hidden=false
-      query('#password').required=false
-      query('#password').parentElement.hidden=true
-      query('#pair').scrollIntoView()
-    }),button('Bloquear',()=>location.reload()))
-    inventory.replaceChildren(bar)
-  }
-  const data = await api('inventory')
-  if(current!==client)return
-  inventory.hidden = Boolean(selected)
-  detail.hidden = !selected
-  if (selected) return showSession(selected)
-  inventory.append(node('h2', data.machine.name))
-  const leave = button('Desparear este PC', () => run(async () => {
-    if(!confirm('Desparear este navegador do PC '+data.machine.name+'?')) return
-    await api('revoke', {})
-    devices=devices.filter(d=>d!==client)
-    client=devices[0]
-    if(devices.length) await saveDevice()
-    else {localStorage.removeItem(vaultName);location.reload();return}
-    inventory.hidden = true
-    await refresh()
-  }))
-  projectDashboard(data)
-  const more=node('details','','more')
-  more.append(node('summary','Mais opções'))
-  const tools=node('div','','more-body')
-  tools.append(button('Ditar ou digitar comando',() => run(() => command(data))),settingsForm(data.settings))
-  if(!passwordLogin) tools.append(leave)
-  more.append(tools)
-  inventory.append(more)
-
-}
-
-const icons = {
-  back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
-  send:'<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
-  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
-  tool:'<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
-  fork:'<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/>',
-  help:'<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
-  up:'<path d="m18 15-6-6-6 6"/>',
-  alert:'<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
-}
-function icon(name) {
-  const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>','image/svg+xml').documentElement
-  return document.importNode(svg,true)
-}
-function iconButton(name,label,onClick,css='') {
-  const element=button('',onClick,'icon-button '+css)
-  element.append(icon(name))
-  element.setAttribute('aria-label',label)
-  element.title=label
-  return element
-}
-
-// Minimal, safe markdown: fenced code, inline code and bold. Builds DOM nodes; never uses innerHTML.
-function richText(text) {
-  const box=node('div','','rich')
-  const parts=String(text).split(/```[^\n]*\n?/)
-  parts.forEach((part,index)=>{
-    if(index%2){ const pre=node('pre','','code'); pre.append(node('code',part.replace(/\n$/,''))); box.append(pre); return }
-    if(!part) return
-    const para=node('p')
-    for(const token of part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)){
-      if(!token) continue
-      if(token.startsWith('`') && token.endsWith('`') && token.length>2) para.append(node('code',token.slice(1,-1)))
-      else if(token.startsWith('**') && token.endsWith('**') && token.length>4) para.append(node('strong',token.slice(2,-2)))
-      else para.append(document.createTextNode(token))
-    }
-    box.append(para)
+$('#login-form').onsubmit = event => {
+  event.preventDefault()
+  void run(async () => {
+    const field = $('#site-password')
+    const password = field.value
+    field.value = ''
+    const response = await fetch('/v1/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
+    const result = await response.json()
+    if (!response.ok) throw Error(result.error || 'Falha ao entrar')
+    devices = result.machines.map(m => ({ name: m.id, prefix: '/pc/' + encodeURIComponent(m.id), token: result.token, online: m.online }))
+    client = devices.find(m => m.online) || devices[0]
+    if (!client) throw Error('Nenhum PC cadastrado na VPS.')
+    await enter()
   })
-  return box
 }
 
-function sessionLabel(status){
-  return stateLabels[status] || status
+let addingPc = false
+async function enter() {
+  const signedIn = Boolean(client?.token) && !addingPc
+  $('#auth').hidden = signedIn
+  $('#app').hidden = !signedIn
+  $('#login').hidden = !passwordLogin || signedIn
+  $('#unlock').hidden = passwordLogin || Boolean(client?.token) || !localStorage.getItem(vaultName)
+  $('#pair').hidden = passwordLogin || (Boolean(client?.token) && !addingPc) || !$('#unlock').hidden
+  $('#password-field').hidden = addingPc
+  $('#password').required = !addingPc
+  $('#pair-cancel').hidden = !addingPc
+  if (!signedIn) { clearTimeout(pollTimer); return }
+  data = null
+  buildShell()
+  await tick()
+  route()
+}
+function switchDevice(device) {
+  if (device === client) return
+  closeChat(); closeBoard()
+  client = device
+  data = null
+  if (location.hash) history.replaceState(null, '', location.pathname)
+  view = { name: 'home' }
+  void enter()
+}
+function sessionExpired() {
+  toast('Sessão expirada. Entre novamente.', 'error')
+  setTimeout(() => location.reload(), 1200)
 }
 
-function mergeMessages(messages){
-  const merged=[]
-  for(const message of messages){
-    const last=merged.at(-1)
-    if(message.part && last && last.role===message.role) last.text+=message.text
-    else merged.push({...message})
+// ---------- polling ----------
+let pollTimer
+let lastSync = 0
+let syncError = ''
+async function tick() {
+  clearTimeout(pollTimer)
+  const current = client
+  if (!current?.token) return
+  try {
+    const next = await api('inventory')
+    if (client !== current) return
+    lastSync = Date.now(); syncError = ''
+    apply(next)
+  } catch (error) {
+    if (client !== current) return
+    syncError = error.status === 503 ? 'PC offline' : error.message
+    if (error.status === 401) return passwordLogin ? sessionExpired() : toast('Este navegador não está mais pareado com o PC.', 'error')
+    if (!data) renderOffline()
   }
-  return merged
+  updateSync()
+  const active = data && (data.pending.length || data.sessions.some(s => s.activity || s.status === 'em execução' || s.live === 'busy'))
+  pollTimer = setTimeout(tick, document.hidden ? 15000 : active ? 2500 : 5000)
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && client?.token && !$('#app').hidden) void tick() })
+
+// Other PCs are checked rarely, only to show what needs attention there.
+setInterval(async () => {
+  for (const device of devices) {
+    if (device === client || !device.token) continue
+    try {
+      const other = await request(device, 'inventory')
+      badges.set(device, { pending: other.pending.length, running: other.sessions.filter(s => s.activity || s.status === 'em execução').length, online: true })
+    } catch { badges.set(device, { pending: 0, running: 0, online: false }) }
+  }
+  if (devices.length > 1) renderHead()
+}, 20000)
+
+function apply(next) {
+  skew = typeof next.now === 'number' ? next.now - Date.now() : 0
+  observe(next)
+  data = next
+  client.name = next.machine.name
+  renderHead()
+  renderSide()
+  renderOverview()
 }
 
-let chatTimer
-let chatView=0
-function leaveChat(){ clearTimeout(chatTimer); chatView++; document.body.classList.remove('chat-mode'); updateDetail=null }
+function observe(next) {
+  const pc = next.machine.id
+  const previous = previousStates.get(pc)
+  const states = new Map()
+  const pendingBy = new Set(next.pending.map(p => p.session))
+  for (const row of next.sessions) {
+    const state = pendingBy.has(row.id) ? 'aguardando' : row.status
+    states.set(row.id, state)
+    if (!previous || previous.get(row.id) === state || row.external && !row.hook) continue
+    const open = view.name === 'chat' && view.id === row.id && !document.hidden
+    const text = state === 'aguardando' ? 'Precisa de você' : state === 'pronta' ? 'Terminou' : state === 'erro' ? 'Falhou' : state === 'interrompida' ? 'Interrompida' : null
+    if (!text || previous.get(row.id) === undefined && state !== 'aguardando') continue
+    if (!open) toast(text + ' · ' + row.title, state === 'erro' ? 'error' : state === 'aguardando' ? 'warn' : 'info', { label: 'Abrir', run: () => go('#/s/' + row.id) })
+    if (localStorage.getItem('otg-notify') === 'on' && window.Notification?.permission === 'granted' && (document.hidden || !open)) {
+      try { new Notification('Project OTG · ' + next.machine.name, { body: text + ' · ' + row.title, tag: pc + row.id }) } catch {}
+    }
+  }
+  previousStates.set(pc, states)
+}
 
-async function showSession(id,before=null) {
-  const data = await api('sessions/' + id + (before===null?'':'/before/'+before))
-  leaveChat()
-  const view=chatView
-  selected = id
-  inventory.hidden = true
-  detail.hidden = false
-  document.body.classList.add('chat-mode')
-  let session=data.session
-  const live=()=>session.status==='ativa fora do OTG' || session.hook
-  const forkMode=()=>session.external && live() && session.agent==='claude' && !session.hook
+// ---------- session description ----------
+const phaseText = { starting: 'Iniciando', thinking: 'Pensando', tool: 'Executando', writing: 'Escrevendo' }
+const phaseIcon = { starting: 'clock', thinking: 'sparkles', tool: 'tool', writing: 'pencil' }
+function describe(session, activity = session.activity, pending = data?.pending.some(p => p.session === session.id)) {
+  if (pending || session.status === 'aguardando') return { tone: 'warn', icon: 'help', label: 'Aguardando você' }
+  if (activity) {
+    return { tone: 'busy', icon: phaseIcon[activity.phase] || 'sparkles', since: activity.since,
+      label: (phaseText[activity.phase] || 'Trabalhando') + (activity.phase === 'tool' && activity.label ? ' · ' + activity.label : '…') }
+  }
+  if (session.status === 'em execução') return { tone: 'busy', icon: 'sparkles', label: 'Trabalhando…' }
+  if (session.status === 'ativa fora do OTG') {
+    return session.live === 'busy' ? { tone: 'busy', icon: 'tool', label: 'Trabalhando no terminal do PC' } : { tone: 'live', icon: 'monitor', label: 'Aberta no terminal do PC' }
+  }
+  const at = session.finished || session.answered || session.updated
+  if (session.status === 'erro') return { tone: 'error', icon: 'alert', label: 'Falhou' + (at ? ' ' + when(at) : ''), at }
+  if (session.status === 'interrompida') return { tone: 'idle', icon: 'stop', label: 'Interrompida' + (at ? ' ' + when(at) : ''), at }
+  if (session.status === 'pronta') {
+    if (session.finished && now() - session.finished < 120_000) return { tone: 'done', icon: 'check', label: 'Acabou de terminar', at: session.finished }
+    const answered = session.answered || session.finished
+    return { tone: 'idle', icon: 'check', label: answered ? 'Respondeu ' + when(answered) : 'Pronta', at: answered }
+  }
+  return { tone: 'idle', icon: 'clock', label: session.updated ? 'Última atividade ' + when(session.updated) : 'Histórico do PC', at: session.updated }
+}
+function statusLine(info, css = 'status') {
+  const line = h('span', { class: css + ' ' + info.tone }, h('span', { class: 'dot ' + info.tone }), h('span', { class: 'status-text', text: info.label }))
+  if (info.since) line.append(h('span', { class: 'timer', data: { since: info.since }, text: elapsed(info.since) }))
+  return line
+}
+const projectName = id => data?.projects.find(p => p.id === id)?.name || id
+const sessionCaption = session => [projectName(session.project), ideNames[session.agent]].filter(Boolean).join(' · ')
+const busy = session => Boolean(session.activity) || session.status === 'em execução' || session.live === 'busy'
 
-  const title=node('h2',session.title)
-  const meta=node('p','','chat-meta')
-  const dot=node('span','','dot')
-  const metaText=node('span')
-  meta.append(dot,metaText)
-  const stop=iconButton('stop','Interromper execução',()=>run(async()=>{
-    if(!confirm('Interromper esta sessão?'))return
-    await api('interrupt',{session:id}); await poll()
-  }),'danger')
-  const heading=node('div','','chat-title'); heading.append(title,meta)
-  const bar=node('header','','chat-header')
-  bar.append(iconButton('back','Voltar',()=>run(()=>{ leaveChat(); selected=null; return refresh() })),heading,stop)
+// ---------- routing ----------
+function go(hash) {
+  if (location.hash === hash || (!hash && !location.hash)) return route()
+  if (hash) location.hash = hash
+  else { history.pushState(null, '', location.pathname); route() }
+}
+window.addEventListener('hashchange', route)
+window.addEventListener('popstate', route)
+function route() {
+  if (!client?.token || $('#app').hidden) return
+  const [, kind, id] = /^#\/(s|issues|quadro)(?:\/(.+))?$/.exec(location.hash) || []
+  if (kind === 's' && id) {
+    if (view.name === 'chat' && view.id === id) return
+    view = { name: 'chat', id }
+    closeBoard()
+    void openChat(id)
+  } else if (kind === 'quadro') {
+    view = { name: 'board' }
+    closeChat()
+    void openBoard()
+  } else if (kind === 'issues' && id) {
+    view = { name: 'issues', id }
+    closeChat()
+    void openIssues(decodeURIComponent(id))
+  } else {
+    view = { name: 'home' }
+    closeChat(); closeBoard()
+    renderOverview(true)
+  }
+  $('#app').dataset.view = view.name === 'home' ? 'home' : 'detail'
+  for (const pane of ['overview', 'chat', 'board']) $('#' + pane).hidden = pane !== (view.name === 'home' ? 'overview' : view.name === 'chat' ? 'chat' : 'board')
+  renderSide(true)
+}
 
-  const feed=node('div','','chat-feed')
-  feed.setAttribute('role','log'); feed.setAttribute('aria-live','polite')
-  const list=node('div','','chat-list')
-  feed.append(list)
+// ---------- shell ----------
+let headSig = ''
+let sideSig = ''
+let overviewSig = ''
+let searchInput
+function buildShell() {
+  headSig = sideSig = overviewSig = ''
+  searchInput = h('input', { type: 'search', placeholder: 'Buscar sessão ou projeto', 'aria-label': 'Buscar sessão ou projeto', value: searchTerm,
+    oninput: () => { searchTerm = searchInput.value.trim(); renderSide(); renderOverview() } })
+  $('#side-head').replaceChildren(
+    h('div', { class: 'head-row' },
+      h('button', { type: 'button', class: 'brand', onclick: () => go(''), title: 'Visão geral' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), h('strong', { text: 'Project OTG' })),
+      h('div', { id: 'pc-slot', class: 'pc-slot' }),
+      iconButton('settings', 'Ajustes', () => run(settingsDialog), 'head-settings')),
+    h('div', { class: 'head-row' },
+      h('label', { class: 'search' }, icon('search'), searchInput),
+      button('Nova', () => newSession(), 'primary compact', 'plus')),
+    h('div', { class: 'tabs', id: 'agent-tabs', role: 'tablist', 'aria-label': 'Agente' }))
+  $('#side-foot').replaceChildren(
+    h('span', { class: 'sync', id: 'sync' }, h('span', { class: 'dot' }), h('span', { id: 'sync-text', text: 'Conectando…' })),
+    iconButton('command', 'Comando rápido', () => run(command)),
+    iconButton('settings', 'Ajustes', () => run(settingsDialog)))
+  $('#side-body').replaceChildren()
+  $('#overview').replaceChildren(h('div', { class: 'skeleton-list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })))
+}
 
-  const composer=node('form','','composer')
-  const notice=node('p','','composer-note')
-  const input=node('textarea')
-  input.rows=1
-  input.setAttribute('aria-label','Mensagem')
-  input.enterKeyHint='send'
-  const send=iconButton('send','Enviar',null,'send')
-  send.type='submit'
-  const row=node('div','','composer-row'); row.append(input,send)
-  composer.append(notice,row)
-  const error=node('p','','composer-error'); error.hidden=true
-  composer.prepend(error)
-  detail.replaceChildren(bar,feed,composer)
+function updateSync() {
+  const text = $('#sync-text')
+  if (!text) return
+  const stale = Date.now() - lastSync
+  const state = syncError ? 'error' : stale > 20000 ? 'warn' : 'ok'
+  $('#sync').className = 'sync ' + state
+  text.textContent = syncError ? syncError + ' · tentando de novo' : stale < 8000 ? 'Atualizado agora' : 'Atualizado há ' + Math.round(stale / 1000) + ' s'
+}
 
-  const draftKey='otg-draft/'+id
-  try{ input.value=sessionStorage.getItem(draftKey)||'' }catch{}
-  const grow=()=>{ input.style.height='auto'; input.style.height=Math.min(input.scrollHeight,160)+'px'; send.disabled=sending || !input.value.trim() || blocked() }
-  let sending=false
-  let optimistic=null
-  let state=data
-  const blocked=()=>Boolean(state.running) || (session.hook)
-  input.addEventListener('input',()=>{ try{sessionStorage.setItem(draftKey,input.value)}catch{}; grow() })
-  input.addEventListener('keydown',e=>{
-    if(e.key==='Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover) and (pointer:fine)').matches){ e.preventDefault(); composer.requestSubmit() }
+function renderOffline() {
+  renderHead()
+  $('#side-body').replaceChildren()
+  $('#overview').replaceChildren(emptyState('monitor', (client.name || 'PC') + ' está offline',
+    'O OTG continua tentando conectar. Ligue o PC ou escolha outro.', devices.length > 1 ? null : undefined))
+}
+
+function renderHead() {
+  const tabs = [['all', 'Todas'], ...Object.entries(ideNames)]
+  const sig = JSON.stringify([devices.map(d => [d.name, d.prefix, d === client, d.online, badges.get(d)]), agentFilter,
+    data && tabs.map(([id]) => data.sessions.filter(s => (id === 'all' || s.agent === id) && busy(s)).length)])
+  if (sig === headSig) return
+  headSig = sig
+  const slot = $('#pc-slot')
+  const label = [h('span', { class: 'dot ' + (syncError ? 'error' : 'live') }), h('span', { class: 'pc-name', text: client.name || client.prefix || 'PC local' })]
+  if (devices.length < 2) slot.replaceChildren(h('span', { class: 'pc-current' }, label))
+  else {
+    const menu = h('details', { class: 'menu' })
+    const attention = devices.filter(d => d !== client).reduce((sum, d) => sum + (badges.get(d)?.pending || 0), 0)
+    menu.append(h('summary', { class: 'pc-current', 'aria-label': 'Trocar de PC' }, label, attention ? h('span', { class: 'badge warn', text: String(attention) }) : null, icon('chevron', 'turn')))
+    const list = h('div', { class: 'menu-list', role: 'menu' })
+    for (const device of devices) {
+      const badge = badges.get(device)
+      const offline = device !== client && (badge ? !badge.online : device.online === false)
+      list.append(h('button', { type: 'button', role: 'menuitem', class: device === client ? 'current' : '', onclick: () => { menu.open = false; switchDevice(device) } },
+        h('span', { class: 'dot ' + (offline ? 'idle' : 'live') }), h('span', { class: 'grow', text: device.name || device.prefix || 'PC local' }),
+        offline ? h('small', { text: 'offline' }) : null,
+        badge?.pending ? h('span', { class: 'badge warn', text: String(badge.pending) }) : null,
+        badge?.running ? h('span', { class: 'badge busy', text: String(badge.running) }) : null))
+    }
+    menu.append(list)
+    slot.replaceChildren(menu)
+  }
+  const bar = $('#agent-tabs')
+  bar.replaceChildren()
+  for (const [id, name] of tabs) {
+    const working = data ? data.sessions.filter(s => (id === 'all' || s.agent === id) && busy(s)).length : 0
+    bar.append(h('button', { type: 'button', role: 'tab', 'aria-selected': String(agentFilter === id), class: agentFilter === id ? 'active' : '',
+      onclick: () => { agentFilter = id; renderHead(); renderSide(); renderOverview() } }, h('span', { text: name }), working ? h('span', { class: 'dot busy' }) : null))
+  }
+}
+document.addEventListener('click', event => {
+  for (const menu of document.querySelectorAll('details.menu[open]')) if (!menu.contains(event.target)) menu.open = false
+})
+
+const matches = (session, term) => !term || (session.title + ' ' + projectName(session.project) + ' ' + ideNames[session.agent]).toLocaleLowerCase().includes(term)
+function visibleSessions() {
+  const term = searchTerm.toLocaleLowerCase()
+  return data.sessions.filter(s => (agentFilter === 'all' || s.agent === agentFilter) && matches(s, term))
+}
+
+function sessionRow(session, withProject = false) {
+  const info = describe(session)
+  const current = view.name === 'chat' && view.id === session.id
+  return h('a', { class: 'session-row' + (current ? ' current' : ''), href: '#/s/' + session.id, 'aria-current': current ? 'page' : null },
+    h('span', { class: 'agent-tag ' + session.agent, title: ideNames[session.agent], text: ideNames[session.agent].slice(0, 2) }),
+    h('span', { class: 'row-main' },
+      h('span', { class: 'row-title', text: session.title }),
+      h('span', { class: 'row-sub' }, statusLine(info), withProject ? h('span', { class: 'row-project', text: projectName(session.project) }) : null)))
+}
+
+function renderSide(force = false) {
+  if (!data) return
+  const rows = visibleSessions()
+  const pc = data.machine.id
+  const sig = JSON.stringify([rows.map(s => [s.id, s.title, s.status, s.activity, s.live, s.finished, s.answered]), data.pending.map(p => p.id),
+    view, searchTerm, agentFilter, [...groupOpen], [...groupLimit], Math.floor(now() / 30000)])
+  if (!force && sig === sideSig) return
+  sideSig = sig
+  const body = $('#side-body')
+  const items = [
+    h('a', { class: 'nav-item' + (view.name === 'home' ? ' current' : ''), href: '#' , onclick: event => { event.preventDefault(); go('') } },
+      icon('home'), h('span', { class: 'grow', text: 'Visão geral' }), data.pending.length ? h('span', { class: 'badge warn', text: String(data.pending.length) }) : null),
+    h('a', { class: 'nav-item' + (view.name === 'board' ? ' current' : ''), href: '#/quadro' }, icon('kanban'), h('span', { class: 'grow', text: 'Quadro GitHub' })),
+  ]
+  const groups = new Map()
+  for (const session of rows) {
+    if (!groups.has(session.project)) groups.set(session.project, [])
+    groups.get(session.project).push(session)
+  }
+  const recent = list => Math.max(...list.map(s => Number(s.updated || 0)))
+  const ordered = [...groups].sort((a, b) => recent(b[1]) - recent(a[1]))
+  items.push(h('div', { class: 'side-label', text: searchTerm ? 'Resultados' : 'Projetos com sessões' }))
+  ordered.forEach(([project, list], index) => {
+    const key = pc + '/' + project
+    list.sort((a, b) => Number(busy(b)) - Number(busy(a)) || Number(b.updated || 0) - Number(a.updated || 0))
+    const attention = list.some(s => busy(s) || data.pending.some(p => p.session === s.id) || (view.name === 'chat' && view.id === s.id))
+    const open = Boolean(searchTerm) || (groupOpen.has(key) ? groupOpen.get(key) : attention || index < 2)
+    const limit = groupLimit.get(key) || 5
+    const group = h('details', { class: 'group', open })
+    group.addEventListener('toggle', () => { if (group.isConnected && !searchTerm) { groupOpen.set(key, group.open); sideSig = '' } })
+    const working = list.filter(busy).length
+    group.append(h('summary', {}, icon('chevron', 'turn'), h('span', { class: 'grow group-name', text: projectName(project) }),
+      working ? h('span', { class: 'badge busy', text: String(working) }) : null, h('span', { class: 'count', text: String(list.length) })))
+    const box = h('div', { class: 'group-rows' })
+    for (const session of list.slice(0, limit)) box.append(sessionRow(session))
+    if (list.length > limit) box.append(button('Mostrar mais ' + Math.min(10, list.length - limit), () => { groupLimit.set(key, limit + 10); renderSide() }, 'link more'))
+    group.append(box)
+    items.push(group)
+  })
+  if (!ordered.length) items.push(h('p', { class: 'hint pad', text: searchTerm ? 'Nada encontrado para “' + searchTerm + '”.' : 'Nenhuma sessão ainda. Use “Nova” para começar.' }))
+  const top = body.scrollTop
+  body.replaceChildren(...items)
+  body.scrollTop = top
+}
+
+function emptyState(glyph, title, text, action) {
+  return h('div', { class: 'empty' }, icon(glyph), h('strong', { text: title }), text ? h('p', { text }) : null, action || null)
+}
+
+// Reuses nodes by key so open cards, typed answers and scroll position survive every refresh.
+function syncList(parent, items, keyOf, create, update) {
+  const existing = new Map()
+  for (const child of [...parent.children]) existing.set(child.dataset.key, child)
+  const seen = new Set()
+  let cursor = parent.firstElementChild
+  for (const item of items) {
+    const key = String(keyOf(item))
+    seen.add(key)
+    let element = existing.get(key)
+    if (!element) { element = create(item); element.dataset.key = key }
+    update?.(element, item)
+    if (element === cursor) cursor = cursor.nextElementSibling
+    else parent.insertBefore(element, cursor)
+  }
+  for (const [key, element] of existing) if (!seen.has(key)) element.remove()
+}
+
+// ---------- overview ----------
+let overviewParts
+function renderOverview(force = false) {
+  if (!data || view.name !== 'home') return
+  const pane = $('#overview')
+  if (!overviewParts || !overviewParts.root.isConnected) {
+    overviewParts = {
+      root: h('div', { class: 'overview-inner' }),
+      header: h('header', { class: 'page-head' }),
+      stats: h('div', { class: 'stats' }),
+      pendingTitle: h('h2', { class: 'section-title' }, icon('help'), h('span', { text: 'Precisa de você' })),
+      pending: h('div', { class: 'ask-grid' }),
+      rest: h('div', { class: 'overview-rest' }),
+    }
+    overviewParts.root.append(overviewParts.header, overviewParts.stats, overviewParts.pendingTitle, overviewParts.pending, overviewParts.rest)
+    pane.replaceChildren(overviewParts.root)
+    force = true
+  }
+  const parts = overviewParts
+  const sessions = visibleSessions()
+  const ids = new Set(sessions.map(s => s.id))
+  const pending = data.pending.filter(p => ids.has(p.session) || !data.sessions.some(s => s.id === p.session))
+  parts.pendingTitle.hidden = parts.pending.hidden = !pending.length
+  syncList(parts.pending, pending, p => p.id, p => {
+    const session = data.sessions.find(s => s.id === p.session)
+    return pendingCard(p, { after: tick, session })
   })
 
-  function nearBottom(){ return feed.scrollHeight-feed.scrollTop-feed.clientHeight<140 }
-  function bubble(message){
-    const role=message.role
-    if(role==='tool'){
-      const line=node('div','','msg tool'); line.append(icon('tool'),node('span',message.text)); return line
-    }
-    if(role==='system'){
-      const line=node('div','','msg system'); line.append(icon('alert'),node('span',message.text)); return line
-    }
-    const wrap=node('div','','msg '+(role==='user'?'user':'assistant'))
-    const body=node('div','','bubble')
-    body.append(role==='user'?node('p',message.text,'plain'):richText(message.text))
-    wrap.append(body)
-    if(message.sending) wrap.classList.add('sending')
-    return wrap
-  }
-  function renderFeed(next){
-    const stick=nearBottom()
-    const items=[]
-    if(next.before){
-      const older=button('',()=>run(()=>showSession(id,next.before)),'load-older')
-      older.append(icon('up'),node('span','Mensagens anteriores'))
-      items.push(older)
-    }
-    if(before!==null) items.push(button('Voltar às mais recentes',()=>run(()=>showSession(id)),'load-older'))
-    const messages=mergeMessages(next.messages)
-    if(!messages.length && !optimistic) items.push(node('p','Envie a primeira mensagem para começar.','chat-empty'))
-    for(const message of messages) items.push(bubble(message))
-    if(optimistic) items.push(bubble({role:'user',text:optimistic,sending:true}))
-    if(next.draft){
-      const streaming=bubble({role:'assistant',text:next.draft}); streaming.classList.add('streaming'); items.push(streaming)
-    } else if(next.running || optimistic){
-      const typing=node('div','','msg assistant'); const dots=node('div','','bubble typing'); dots.setAttribute('aria-label','Agente trabalhando')
-      dots.append(node('span'),node('span'),node('span')); typing.append(dots); items.push(typing)
-    }
-    for(const request of next.pending || []) items.push(pendingCard(id,request,poll))
-    list.replaceChildren(...items)
-    if(stick) feed.scrollTop=feed.scrollHeight
-  }
-  function renderChrome(next){
-    session=next.session
-    title.textContent=session.title
-    const running=next.running || ['em execução','aguardando'].includes(session.status) && !session.external
-    dot.className='dot '+(next.pending?.length?'warn':running?'busy':session.status==='erro'?'error':'idle')
-    const where=[client?.name,ideNames[session.agent]].filter(Boolean).join(' · ')
-    metaText.textContent=[sessionLabel(session.status),where].filter(Boolean).join(' · ')
-    stop.hidden=!next.running
-    composer.hidden=Boolean(session.hook)
-    if(session.hook) notice.textContent=''
-    else if(next.running) notice.textContent='O agente está respondendo. Aguarde ou interrompa.'
-    else if(forkMode()) notice.textContent='Aberta no terminal do PC. Enviar cria uma cópia desta conversa.'
-    else if(session.external) notice.textContent='Histórico do PC. Enviar continua esta conversa.'
-    else notice.textContent=''
-    notice.hidden=!notice.textContent
-    input.placeholder=forkMode()?'Continuar em cópia…':'Mensagem para '+(ideNames[session.agent]||'o agente')
-    send.replaceChildren(icon(forkMode()?'fork':'send'))
-    grow()
-  }
-  async function poll(){
-    clearTimeout(chatTimer)
-    if(view!==chatView) return
-    try{
-      const next=await api('sessions/'+id+(before===null?'':'/before/'+before))
-      if(view!==chatView) return
-      state=next
-      renderChrome(next)
-      if(before===null) renderFeed(next)
-    }catch{}
-    if(view===chatView) chatTimer=setTimeout(poll,state.running || state.pending?.length ? 1800 : 6000)
-  }
-  composer.addEventListener('submit',event=>{
-    event.preventDefault()
-    const text=input.value.trim()
-    if(!text || sending || blocked()) return
-    void (async()=>{
-      if(session.external && !forkMode() && session.status==='atividade desconhecida'
-        && !confirm('Continuar esta conversa no PC pelo OTG? Confirme que nenhum turno está em execução na IDE.')) return
-      sending=true; optimistic=text; error.hidden=true
-      input.value=''; try{sessionStorage.removeItem(draftKey)}catch{}; grow()
-      renderFeed({...state,running:true}); feed.scrollTop=feed.scrollHeight
-      try{
-        if(session.external){
-          const result=await api('resume',{session:id,text,closedOnPc:true,fork:forkMode()})
-          optimistic=null; sending=false
-          await showSession(result.session.id); return
-        }
-        await api('message',{session:id,text})
-        optimistic=null
-        await poll()
-      }catch(failure){
-        optimistic=null
-        input.value=text; try{sessionStorage.setItem(draftKey,text)}catch{}
-        error.textContent=failure.message || 'Falha ao enviar.'; error.hidden=false
-        renderFeed(state)
-      }finally{ sending=false; grow() }
-    })()
-  })
+  const running = sessions.filter(s => busy(s) && !data.pending.some(p => p.session === s.id))
+  const today = dayKey(Date.now())
+  const finished = sessions.filter(s => !busy(s) && (s.finished || s.answered)).sort((a, b) => Number(b.finished || b.answered) - Number(a.finished || a.answered))
+  const doneToday = finished.filter(s => dayKey(s.finished || s.answered) === today).length
+  const term = searchTerm.toLocaleLowerCase()
+  const sig = JSON.stringify([running.map(s => [s.id, s.title, s.activity, s.live]), finished.slice(0, 8).map(s => [s.id, s.title, s.status, s.finished, s.answered]),
+    pending.length, doneToday, data.projects, term, agentFilter, showAllProjects, data.machine, Math.floor(now() / 30000), sessions.length])
+  if (!force && sig === overviewSig) return
+  overviewSig = sig
 
-  renderChrome(data)
-  renderFeed(data)
-  feed.scrollTop=feed.scrollHeight
-  if(before===null) chatTimer=setTimeout(poll,data.running?1800:6000)
-  updateDetail=null
-  if(matchMedia('(hover:hover) and (pointer:fine)').matches) input.focus()
+  parts.header.replaceChildren(
+    h('div', {}, h('h1', { text: data.machine.name }), h('p', { class: 'hint', text: data.projects.length + ' projetos · ' + data.sessions.length + ' sessões neste PC' })),
+    h('div', { class: 'row' }, button('Quadro GitHub', () => go('#/quadro'), '', 'kanban'), button('Nova sessão', () => newSession(), 'primary', 'plus')))
+  const stat = (tone, glyph, value, label) => h('div', { class: 'stat ' + tone }, icon(glyph), h('strong', { text: String(value) }), h('span', { text: label }))
+  parts.stats.replaceChildren(stat(pending.length ? 'warn' : 'idle', 'help', pending.length, 'precisam de você'),
+    stat(running.length ? 'busy' : 'idle', 'sparkles', running.length, 'em andamento'), stat('idle', 'check', doneToday, 'concluídas hoje'))
+
+  const blocks = []
+  const runningBox = h('section', { class: 'card-section' }, h('h2', { class: 'section-title' }, icon('sparkles'), h('span', { text: 'Em andamento' })))
+  if (running.length) runningBox.append(h('div', { class: 'row-list' }, running.map(s => sessionRow(s, true))))
+  else runningBox.append(h('p', { class: 'hint', text: 'Nenhum agente trabalhando agora.' }))
+  const recentBox = h('section', { class: 'card-section' }, h('h2', { class: 'section-title' }, icon('clock'), h('span', { text: 'Últimas respostas' })))
+  if (finished.length) recentBox.append(h('div', { class: 'row-list' }, finished.slice(0, 8).map(s => sessionRow(s, true))))
+  else recentBox.append(h('p', { class: 'hint', text: 'As conversas concluídas pelo OTG aparecem aqui com a hora da resposta.' }))
+  blocks.push(h('div', { class: 'two-col' }, runningBox, recentBox))
+
+  const stamp = new Map()
+  for (const session of data.sessions) stamp.set(session.project, Math.max(stamp.get(session.project) || 0, Number(session.updated || 0)))
+  const projects = data.projects.filter(p => !term || p.name.toLocaleLowerCase().includes(term) || (p.repos || []).some(r => r.toLocaleLowerCase().includes(term)))
+    .sort((a, b) => (stamp.get(b.id) || 0) - (stamp.get(a.id) || 0) || a.name.localeCompare(b.name))
+  const shown = showAllProjects || term ? projects : projects.slice(0, 8)
+  const grid = h('div', { class: 'project-grid' })
+  for (const project of shown) {
+    const mine = data.sessions.filter(s => s.project === project.id)
+    const working = mine.filter(busy).length
+    const repos = project.repos || []
+    grid.append(h('article', { class: 'project-card' },
+      h('div', { class: 'project-top' }, icon('folder'), h('strong', { text: project.name }), working ? h('span', { class: 'badge busy', text: working + ' ativa' + (working > 1 ? 's' : '') }) : null),
+      h('p', { class: 'hint', text: (repos.length === 1 ? repos[0] : repos.length ? repos.length + ' repositórios' : 'Sem repositório GitHub') + ' · ' + mine.length + (mine.length === 1 ? ' sessão' : ' sessões') + (stamp.get(project.id) ? ' · ' + ago(stamp.get(project.id)) : '') }),
+      h('div', { class: 'row' }, button('Nova sessão', () => newSession({ project: project.id }), 'tonal compact', 'plus'),
+        repos.length ? button('Issues', () => go('#/issues/' + encodeURIComponent(project.id)), 'ghost compact', 'issue') : null)))
+  }
+  const projectBox = h('section', {}, h('h2', { class: 'section-title' }, icon('folder'), h('span', { text: 'Projetos' }), h('span', { class: 'count', text: String(projects.length) })), grid)
+  if (!shown.length) projectBox.append(h('p', { class: 'hint', text: 'Nenhum projeto encontrado.' }))
+  if (projects.length > shown.length) projectBox.append(button('Ver todos os ' + projects.length + ' projetos', () => { showAllProjects = true; renderOverview() }, 'link'))
+  blocks.push(projectBox)
+  parts.rest.replaceChildren(...blocks)
 }
 
-function pendingCard(session, request, after) {
-  const card = node('article','','pending-card')
-  const head=node('div','','pending-head'); head.append(icon('help'),node('h3', request.title || 'Pergunta'))
-  card.append(head)
-  const decide = values => run(async () => { await api('decision', { pending: request.id, ...values }); await after() })
-  if (request.kind === 'permission') {
-    if(request.detail) card.append(node('pre', request.detail,'pending-detail'))
-    const actions=node('div','','actions')
-    for (const option of request.options) actions.append(button(option.label, () => decide({ option: option.id }), /allow|accept|aprov/i.test(option.id+option.label)?'primary':''))
-    actions.append(button('Negar pedido', () => decide({ cancelled: true }),'ghost'))
+// ---------- questions and permissions ----------
+function pendingCard(request, { after, session } = {}) {
+  const permission = request.kind === 'permission'
+  const card = h('article', { class: 'ask ' + (permission ? 'permission' : 'question') })
+  const controls = []
+  const track = element => { controls.push(element); return element }
+  const decide = async values => {
+    for (const control of controls) control.disabled = true
+    card.classList.add('sending')
+    try {
+      await api('decision', { pending: request.id, ...values })
+      card.classList.add('answered')
+      await after?.()
+    } catch (error) {
+      card.classList.remove('sending')
+      for (const control of controls) control.disabled = false
+      toast(error.message, 'error')
+    }
+  }
+  card.append(h('header', { class: 'ask-head' }, icon(permission ? 'shield' : 'help'),
+    h('h3', { text: permission ? request.title || 'Permissão' : request.title && request.title !== request.questions?.[0]?.question ? request.title : 'Pergunta' }),
+    request.expiry ? h('span', { class: 'ask-expiry', data: { until: request.expiry }, text: 'expira em ' + remaining(request.expiry) }) : null))
+  if (session) card.append(h('a', { class: 'ask-caption', href: '#/s/' + session.id, text: session.title + ' · ' + sessionCaption(session) }))
+
+  if (!request.options && !request.questions && !request.schema) {
+    // A PC running an older OTG lists the request without its choices; the conversation still has them.
+    card.append(h('div', { class: 'ask-actions' }, button('Responder na conversa', () => go('#/s/' + request.session), 'primary')))
+    return card
+  }
+  if (permission) {
+    if (request.summary) card.append(h('pre', { class: 'ask-summary', text: request.summary }))
+    if (request.detail && request.detail !== request.summary) {
+      card.append(h('details', { class: 'ask-detail' }, h('summary', { text: 'Ver detalhes' }), h('pre', { text: request.detail })))
+    }
+    const options = request.options || []
+    if (!options.length) card.append(h('p', { class: 'hint', text: 'Sem opções de aprovação por aqui. Você pode negar o pedido ou revisar no PC.' }))
+    const actions = h('div', { class: 'ask-actions' })
+    const style = { once: 'primary', session: 'tonal', always: 'tonal', deny: 'danger' }
+    for (const option of options) actions.append(track(button(option.label, () => decide({ option: option.id }), style[option.kind] || (/allow|accept|aprov|permit/i.test(option.id + option.label) ? 'primary' : ''))))
+    if (!options.some(option => option.kind === 'deny' || /deny|decline|reject|negar/i.test(option.id))) actions.append(track(button('Negar', () => decide({ cancelled: true }), 'danger')))
     card.append(actions)
     return card
   }
-  const form = node('form')
-  const fields = []
+
   if (request.kind === 'question') {
-    for (const question of request.questions) {
-      const group=node('fieldset')
-      group.append(node('legend',question.question))
-      const name='q'+Math.random().toString(36).slice(2)
-      const chips=node('div','','chips')
-      for(const option of question.options || []){
-        const label=node('label','','chip')
-        const radio=node('input'); radio.type=question.multiSelect?'checkbox':'radio'; radio.name=name; radio.value=option.label
-        label.append(radio,node('span',option.label))
-        if(option.description) label.title=option.description
-        chips.append(label)
+    const questions = request.questions || []
+    const instant = questions.length === 1 && !questions[0].multiSelect
+    const readers = []
+    for (const question of questions) {
+      const block = h('div', { class: 'ask-question' })
+      if (question.header) block.append(h('span', { class: 'chip-label', text: question.header }))
+      block.append(h('p', { class: 'ask-text', text: question.question }))
+      const picked = new Set()
+      const options = h('div', { class: 'ask-options' })
+      const other = track(h('input', { placeholder: (question.options || []).length ? 'Outra resposta…' : 'Sua resposta', 'aria-label': 'Outra resposta' }))
+      for (const option of question.options || []) {
+        const choice = track(h('button', { type: 'button', class: 'option', 'aria-pressed': 'false' },
+          h('strong', { text: option.label }), option.description ? h('small', { text: option.description }) : null))
+        choice.onclick = () => {
+          if (instant) return decide({ answers: { [question.question]: option.label } })
+          if (!question.multiSelect) { picked.clear(); for (const sibling of options.children) sibling.setAttribute('aria-pressed', 'false') }
+          if (picked.has(option.label)) picked.delete(option.label); else picked.add(option.label)
+          choice.setAttribute('aria-pressed', String(picked.has(option.label)))
+          other.value = ''
+        }
+        options.append(choice)
       }
-      const other=node('input'); other.placeholder=(question.options||[]).length?'Ou escreva outra resposta':'Sua resposta'
-      group.append(chips,other)
-      form.append(group)
-      fields.push(()=>{
-        if(other.value.trim()) return [question.question,other.value.trim()]
-        const picked=[...chips.querySelectorAll('input:checked')].map(i=>i.value)
-        if(!picked.length) throw Error('Responda a todas as perguntas.')
-        return [question.question,question.multiSelect?picked:picked[0]]
-      })
+      block.append(options)
+      const read = () => {
+        if (other.value.trim()) return other.value.trim()
+        if (!picked.size) throw Error('Responda a todas as perguntas.')
+        return question.multiSelect ? [...picked] : [...picked][0]
+      }
+      if (instant) {
+        block.append(h('form', { class: 'ask-other', onsubmit: event => { event.preventDefault(); if (other.value.trim()) void decide({ answers: { [question.question]: other.value.trim() } }) } },
+          other, track(h('button', { class: 'icon-button send', title: 'Enviar resposta', 'aria-label': 'Enviar resposta' }, icon('send')))))
+      } else block.append(other)
+      readers.push([question.question, read])
+      card.append(block)
     }
-  } else {
-    const schema=request.schema || {}
-    for(const [key,prop] of Object.entries(schema.properties || {})){
-      const label=node('label',prop.title || key)
-      const input=prop.enum || prop.type==='boolean' ? node('select'):node('input')
-      const options=prop.enum || (prop.type==='boolean' ? [true,false] : [])
-      if(options.length) {
-        input.append(node('option',''))
-        for(const choice of options) input.append(node('option',String(choice)))
-      } else if(['integer','number'].includes(prop.type)) {input.type='number'; input.step=prop.type==='number'?'any':'1'}
-      input.required=schema.required?.includes(key) || false
-      label.append(input); form.append(label)
-      fields.push(()=>input.value===''?null:[key,prop.type==='boolean'?input.value==='true':['integer','number'].includes(prop.type)?Number(input.value):input.value])
-    }
+    const actions = h('div', { class: 'ask-actions' })
+    if (!instant) actions.append(track(button('Enviar resposta', () => run(async () => decide({ answers: Object.fromEntries(readers.map(([name, read]) => [name, read()])) })), 'primary')))
+    actions.append(track(button('Dispensar', () => decide({ cancelled: true }), 'ghost')))
+    card.append(actions)
+    return card
   }
-  const actions=node('div','','actions')
-  actions.append(node('button','Enviar resposta','primary'),button('Cancelar', () => decide({ cancelled: true }),'ghost'))
-  form.append(actions)
-  form.addEventListener('submit', event => {
-    event.preventDefault()
-    void run(async()=>{ await decide({ answers: Object.fromEntries(fields.map(f=>f()).filter(Boolean)) }) })
-  })
+
+  const schema = request.schema || {}
+  const fields = []
+  const form = h('form', { class: 'ask-form' })
+  for (const [key, prop] of Object.entries(schema.properties || {})) {
+    const choices = prop.enum || (prop.type === 'boolean' ? [true, false] : [])
+    const input = track(choices.length ? h('select', {}, h('option', { text: '' }), choices.map(choice => h('option', { text: String(choice) }))) : h('input', {}))
+    if (!choices.length && ['integer', 'number'].includes(prop.type)) { input.type = 'number'; input.step = prop.type === 'number' ? 'any' : '1' }
+    input.required = schema.required?.includes(key) || false
+    form.append(h('label', {}, prop.title || key, input))
+    fields.push(() => input.value === '' ? null : [key, prop.type === 'boolean' ? input.value === 'true' : ['integer', 'number'].includes(prop.type) ? Number(input.value) : input.value])
+  }
+  form.append(h('div', { class: 'ask-actions' }, track(h('button', { class: 'primary', text: 'Enviar resposta' })), track(button('Dispensar', () => decide({ cancelled: true }), 'ghost'))))
+  form.addEventListener('submit', event => { event.preventDefault(); void decide({ answers: Object.fromEntries(fields.map(f => f()).filter(Boolean)) }) })
   card.append(form)
   return card
 }
 
-void run(async () => {
-  const response = await fetch('/v1/access')
-  if (response.ok) passwordLogin = (await response.json()).passwordLogin === true
-  await refresh()
-})
-query('#login-form').onsubmit = event => {
-  event.preventDefault()
-  void run(async () => {
-    const field=query('#site-password')
-    const password=field.value
-    field.value=''
-    const response=await fetch('/v1/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})})
-    const result=await response.json()
-    if(!response.ok) throw Error(result.error || 'Falha ao entrar')
-    devices=result.machines.map(m=>({name:m.id+(m.online?'':' · offline'),prefix:'/pc/'+encodeURIComponent(m.id),token:result.token,online:m.online}))
-    client=devices.find(m=>m.online) || devices[0]
-    if(!client) throw Error('Nenhum PC cadastrado na VPS.')
-    await refresh()
-  })
-}
-
-function settingsForm(settings = {}) {
-  const box = node('details')
-  box.append(node('summary','Integrações e aprovação'))
-  const form = node('form')
-  const key = node('select')
-  const labels = {geminiKey:'Chave Gemini', openaiKey:'Chave OpenAI', claudeKey:'Chave Claude', githubToken:'Token GitHub',
-    voiceKind:'IA de voz (gemini ou openai)', voiceModel:'Modelo de voz', codexPolicy:'Aprovação Codex (review ou default)'}
-  for (const [id,name] of Object.entries(labels)) {
-    const item = node('option',name + (settings.configured?.includes(id) ? ' · configurada' : ''))
-    item.value = id
-    key.append(item)
+// ---------- rich text ----------
+function inline(target, text) {
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>)\]]+)/
+  for (const token of text.split(pattern)) {
+    if (!token) continue
+    const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token)
+    if (token.startsWith('`') && token.endsWith('`') && token.length > 2) target.append(h('code', { text: token.slice(1, -1) }))
+    else if (token.startsWith('**') && token.endsWith('**') && token.length > 4) target.append(h('strong', { text: token.slice(2, -2) }))
+    else if (link) target.append(h('a', { href: link[2], target: '_blank', rel: 'noopener noreferrer', text: link[1] }))
+    else if (/^https?:\/\//.test(token)) target.append(h('a', { href: token, target: '_blank', rel: 'noopener noreferrer', text: token }))
+    else target.append(document.createTextNode(token))
   }
-  const input = node('input')
-  input.autocomplete = 'off'
-  key.onchange = () => {input.type = /Key$|Token$/.test(key.value) ? 'password':'text'; input.value = settings[key.value] || ''}
-  key.onchange()
-  form.append(key,input,node('button','Salvar no PC'))
-  form.onsubmit = e => { e.preventDefault(); void run(async () => { await api('settings',{key:key.value,value:input.value}); input.value=''; await refresh() }) }
-  box.append(form)
+}
+function richText(text) {
+  const box = h('div', { class: 'rich' })
+  String(text).split(/```/).forEach((part, index) => {
+    if (index % 2) {
+      const newline = part.indexOf('\n')
+      const language = newline >= 0 && /^[\w+#.-]{0,20}$/.test(part.slice(0, newline).trim()) ? part.slice(0, newline).trim() : ''
+      const code = (language || newline === 0 ? part.slice(newline + 1) : part).replace(/\n$/, '')
+      const copy = iconButton('copy', 'Copiar código', () => navigator.clipboard?.writeText(code).then(() => toast('Código copiado.')), 'small')
+      box.append(h('div', { class: 'code' }, h('div', { class: 'code-head' }, h('span', { text: language || 'código' }), copy), h('pre', {}, h('code', { text: code }))))
+      return
+    }
+    let list = null
+    let paragraph = null
+    for (const line of part.split('\n')) {
+      const heading = /^(#{1,4})\s+(.*)$/.exec(line)
+      const item = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line)
+      if (!line.trim()) { list = paragraph = null; continue }
+      if (heading) { const title = h('h4'); inline(title, heading[2]); box.append(title); list = paragraph = null; continue }
+      if (item) {
+        if (!list) { list = h(/^\s*\d/.test(line) ? 'ol' : 'ul'); box.append(list) }
+        const entry = h('li'); inline(entry, item[1]); list.append(entry); paragraph = null; continue
+      }
+      if (!paragraph) { paragraph = h('p'); box.append(paragraph); list = null }
+      else paragraph.append(document.createTextNode('\n'))
+      inline(paragraph, line)
+    }
+  })
   return box
 }
 
-async function githubProject(project) {
-  closeBoard()
-  const view = boardView
-  const github = (action,args={}) => api('github',{project:project.id,action,...args})
-  const issues = await github('issues')
-  if (view !== boardView) return
-  const panel = node('section')
-  inventory.replaceChildren(button('Voltar',() => run(refresh)),node('h2',issues.repo),panel)
-  const edit = async (action,args,title='') => {
-    const value = prompt('Título',title)
-    if (value?.trim()) await github(action,{...args,title:value})
-    await githubProject(project)
-  }
-  function sessionActions(item) {
-    const actions = node('div','','actions')
-    for (const agent of ['claude','codex','antigravity']) actions.append(button(agent,() => run(async () => {
-      const text = prompt('Mensagem inicial',item.title + ' ' + (item.content?.url || item.url || ''))
-      if (text?.trim()) {closeBoard(); await showSession((await api('start',{project:project.id,agent,text})).session.id)}
-    })))
-    return actions
-  }
-  panel.append(button('Nova issue',() => run(() => edit('create',{}))),button('Quadros GitHub Projects',() => run(async () => {
-    const boards = await github('boards')
-    if (view !== boardView) return
-    panel.replaceChildren(node('h3','Quadros'))
-    for (const b of boards.items) panel.append(button(b.title,() => run(() => openBoard(b))))
-  })))
-  for (const issue of issues.items) {
-    const row = node('article')
-    row.append(node('strong','#'+issue.number+' '+issue.title), node('span',issue.labels.map(l=>l.name).join(' · ')),
-      button('Editar título',() => run(() => edit('update',{number:issue.number},issue.title))),sessionActions(issue))
-    panel.append(row)
-  }
-  async function openBoard(board) {
-    closeBoard()
-    const version = boardView
-    const args = {board:board.number}
-    const columns = node('div','','columns')
-    panel.replaceChildren(node('h3',board.title),button('Novo card',() => run(async () => {
-      const title = prompt('Título do card')
-      if (title?.trim()) { await github('draft',{...args,title}); await openBoard(board) }
-    })),columns)
-    async function update() {
-      if (version !== boardView) return
-      try {
-        const {items,statuses} = await github('cards',args)
-        if (version !== boardView) return
-        const groups = new Map(statuses.map(s=>[s.name,[]]))
-        for (const item of items) {
-          const key = item.status || 'Sem status'
-          if (!groups.has(key)) groups.set(key,[])
-          groups.get(key).push(item)
-        }
-        columns.replaceChildren()
-        for (const [name,cards] of groups) {
-          const column = node('section')
-          column.append(node('h3',name+' · '+cards.length))
-          for (const item of cards) {
-            const card = node('article')
-            card.append(node('strong',item.title),sessionActions(item))
-            const move = node('select')
-            move.setAttribute('aria-label','Mover '+item.title)
-            move.append(node('option','Mover para…'))
-            for (const s of statuses) {const opt=node('option',s.name); opt.value=s.id; move.append(opt)}
-            move.onchange = () => run(async()=>{ if(move.selectedIndex>0){await github('move',{...args,item:item.id,status:move.value}); await openBoard(board)} })
-            card.append(move); column.append(card)
-          }
-          columns.append(column)
-        }
-      } finally { if (version === boardView) boardTimer=setTimeout(()=>run(update),8000) }
-    }
-    await update()
-  }
+// ---------- chat ----------
+let chat = null
+function closeChat() {
+  if (!chat) return
+  chat.dead = true
+  clearTimeout(chat.timer)
+  chat = null
 }
 
-async function command(data) {
-  const text = prompt('Digite ou use o ditado do teclado')
-  if (!text?.trim()) return
-  const intent = await api('command',{text})
-  function select(values, term, key) {
-    const matches = values.filter(item=>!term || [item.id,item[key]].some(v=>String(v).toLowerCase().includes(term.toLowerCase())))
-    if (matches.length===1) return matches[0]
-    if (!matches.length) throw Error('Nenhum resultado para o comando.')
-    const index = prompt(matches.map((m,i)=>(i+1)+'. '+m[key]).join('\n')+'\nEscolha o número')
-    if (!index || !matches[Number(index)-1]) throw Error('Seleção cancelada.')
-    return matches[Number(index)-1]
-  }
-  if (intent.machine && ![data.machine.id,data.machine.name].some(n=>n.toLowerCase().includes(intent.machine.toLowerCase()))) throw Error('O PC pareado é '+data.machine.name)
-  if (intent.action==='unknown') throw Error('Comando não identificado.')
-  if (intent.action==='list_pending') { await refresh(); return }
-  if (['open_project','start','issue_create','issue_update','card_create','issue_start','card_start','card_move'].includes(intent.action)) {
-    const project = select(data.projects,intent.project,'name')
-    if (intent.action==='open_project') {
-      const card=document.getElementById('project-'+project.id)
-      if(card){card.open=true;card.scrollIntoView()}
-      return
-    }
-    if (['issue_start','card_start','card_move'].includes(intent.action)) {
-      const github=(action,options={})=>api('github',{project:project.id,action,...options})
-      let item
-      if(intent.action==='issue_start') {
-        const issues=await github('issues')
-        const number=String(intent.session || '').replace(/^#/,'')
-        item=issues.items.find(i=>String(i.number)===number) || select(issues.items,intent.session,'title')
-      } else {
-        const board=select((await github('boards')).items,null,'title')
-        const cards=await github('cards',{board:board.number})
-        item=select(cards.items,intent.session,'title')
-        if(intent.action==='card_move'){
-          const status=select(cards.statuses,intent.text,'name')
-          if(confirm(item.title+' → '+status.name+'?')) await github('move',{board:board.number,item:item.id,status:status.id})
-          return
-        }
-      }
-      intent.text=item.title+' '+(item.content?.url || item.url || '')
-      intent.action='start'
-    }
-    if (intent.action==='start') {
-      const agent = intent.agent || prompt('Agente local: claude, codex ou antigravity','codex')
-      if (!['claude','codex','antigravity'].includes(agent)) return
-      const initial=prompt('Iniciar '+agent+' em '+project.name,intent.text || '')
-      if(initial!==null) await showSession((await api('start',{project:project.id,agent,text:initial})).session.id)
-      return
-    }
-    const title=prompt('Confirmar título em '+project.name,intent.text || '')
-    if(!title?.trim()) return
-    const args={project:project.id,title}
-    if(intent.action==='card_create'){
-      const boards=await api('github',{project:project.id,action:'boards'})
-      args.board=select(boards.items,null,'title').number
-      args.action='draft'
-    } else if(intent.action==='issue_update'){
-      args.number=Number(String(intent.session || '').replace(/^#/,'')); args.action='update'
-      if(!Number.isSafeInteger(args.number)||args.number<1) throw Error('Informe o número da issue.')
-    } else args.action='create'
-    if(confirm('Salvar no GitHub em '+project.name+'?')) await api('github',args)
-    await githubProject(project)
+async function openChat(id, before = null) {
+  closeChat()
+  const ctl = chat = { id, before, dead: false, timer: 0 }
+  const pane = $('#chat')
+  const home = () => go('')
+  pane.replaceChildren(h('header', { class: 'chat-header' }, iconButton('back', 'Voltar', home, 'back')), h('div', { class: 'skeleton-list pad' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton short' }), h('div', { class: 'skeleton' })))
+  const path = () => 'sessions/' + id + (ctl.before === null ? '' : '/before/' + ctl.before)
+  let state
+  try { state = await api(path()) }
+  catch (error) {
+    if (ctl.dead) return
+    pane.replaceChildren(h('header', { class: 'chat-header' }, iconButton('back', 'Voltar', home, 'back')),
+      emptyState('alert', 'Não foi possível abrir a conversa', error.message, button('Tentar de novo', () => openChat(id, before), 'primary')))
     return
   }
-  const session=select(data.sessions.filter(s=>!intent.agent||s.agent===intent.agent),intent.session,'title')
-  await showSession(session.id)
-  if(intent.action==='message'){
-    const draft=prompt('Enviar para '+session.title,intent.text || '')
-    if(draft?.trim()){await api('message',{session:session.id,text:draft});await showSession(session.id)}
-  } else if(intent.action==='interrupt' && confirm('Interromper '+session.title+'?')){
-    await api('interrupt',{session:session.id});await showSession(session.id)
-  }
-}
+  if (ctl.dead) return
+  let session = state.session
+  const live = () => session.status === 'ativa fora do OTG' || session.hook
+  const forkMode = () => session.external && live() && session.agent === 'claude' && !session.hook
 
-const ideNames = {claude:'Claude',codex:'Codex',antigravity:'Antigravity'}
-let activeIde = 'claude'
-const expandedProjects = new Set()
-const visibleRows = new Map()
-const previousStates = new Map()
-const notices = new Map()
-let updateDetail
-let updateDashboard
-const stateLabels = {'em execução':'Respondendo',aguardando:'Aguardando você',pronta:'Pronta',interrompida:'Interrompida',erro:'Erro',
-  'ativa fora do OTG':'Aberta no terminal','histórico local':'Histórico','atividade desconhecida':'Histórico'}
-const notifyStates = new Set(['em execução','aguardando','pronta','interrompida','erro'])
+  const title = h('h2')
+  const statusSlot = h('span', { class: 'chat-status' })
+  const meta = h('span', { class: 'chat-where' })
+  const answered = h('span', { class: 'chat-answered' })
+  const stop = button('Interromper', () => run(async () => {
+    if (!await confirmDialog('Interromper esta sessão?', 'O agente para o que está fazendo agora. A conversa continua disponível.', 'Interromper', true)) return
+    await api('interrupt', { session: id }); await poll()
+  }), 'danger compact', 'stop')
+  const header = h('header', { class: 'chat-header' }, iconButton('back', 'Voltar', home, 'back'),
+    h('div', { class: 'chat-title' }, title, h('div', { class: 'chat-meta' }, statusSlot, meta)), answered, stop)
 
-function observeSessions(data) {
-  const pc = data.machine.id
-  const previous = previousStates.get(pc)
-  const feed = notices.get(pc) || []
-  for (const row of data.sessions) {
-    if(previous && notifyStates.has(row.status) && previous.get(row.id)!==row.status){
-      const message=stateLabels[row.status]+' · '+row.title
-      feed.unshift({message,id:row.id})
-      if(localStorage.getItem('otg-notify')==='on' && window.Notification?.permission==='granted'){
-        try { new Notification('Project OTG · '+data.machine.name,{body:message,tag:pc+row.id}) } catch {}
-      }
-    }
-  }
-  previousStates.set(pc,new Map(data.sessions.map(s=>[s.id,s.status])))
-  notices.set(pc,feed.slice(0,12))
-}
+  const list = h('div', { class: 'chat-list' })
+  const feed = h('div', { class: 'chat-feed', role: 'log', 'aria-live': 'polite' }, list)
+  const jump = iconButton('down', 'Ir para o fim', () => { feed.scrollTo({ top: feed.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, 'jump')
+  jump.hidden = true
+  const dock = h('div', { class: 'ask-dock' })
+  const note = h('p', { class: 'composer-note' })
+  const error = h('p', { class: 'composer-error', hidden: true })
+  const input = h('textarea', { rows: 1, 'aria-label': 'Mensagem', enterKeyHint: 'send' })
+  const send = h('button', { class: 'icon-button send', title: 'Enviar', 'aria-label': 'Enviar' }, icon('send'))
+  const composer = h('form', { class: 'composer' }, error, note, h('div', { class: 'composer-row' }, input, send))
+  const column = h('div', { class: 'chat-body' }, feed, jump)
+  pane.replaceChildren(header, column, h('div', { class: 'chat-bottom' }, dock, composer))
 
-function projectDashboard(data) {
-  const pc = data.machine.id
-  observeSessions(data)
-  const dashboard=node('section','','dashboard')
-  const tabs=node('nav','','ide-tabs')
-  tabs.setAttribute('aria-label','IDE')
-  const search=node('input')
-  search.type='search'
-  search.placeholder='Buscar sessão ou projeto'
-  search.setAttribute('aria-label',search.placeholder)
-  const projects=node('div','','project-list')
-  const activity=node('details','','activity')
-  const pending=node('section')
-  const create=button('Nova sessão',()=>{
-    const dialog=node('dialog'),list=node('section')
-    list.append(node('h2','Escolher projeto'))
-    for(const p of data.projects)list.append(button(p.name,()=>{dialog.close();composePrompt(p,activeIde)}))
-    list.append(button('Cancelar',()=>dialog.close()));dialog.append(list);document.body.append(dialog)
-    dialog.onclose=()=>dialog.remove();dialog.showModal()
+  const draftKey = 'otg-draft/' + id
+  try { input.value = sessionStorage.getItem(draftKey) || '' } catch {}
+  let sending = false
+  let optimistic = null
+  const blocked = () => Boolean(state.running) || Boolean(session.hook)
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px'; send.disabled = sending || !input.value.trim() || blocked() }
+  const desktop = matchMedia('(hover:hover) and (pointer:fine)')
+  input.addEventListener('input', () => { try { sessionStorage.setItem(draftKey, input.value) } catch {}; grow() })
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && desktop.matches) { event.preventDefault(); composer.requestSubmit() }
   })
-  dashboard.append(tabs,pending,search,create,projects,activity)
-  inventory.append(dashboard)
-  function renderRows(){
-    tabs.replaceChildren()
-    for(const [id,name] of Object.entries(ideNames)){
-      const tab=button(name,()=>{activeIde=id;renderRows()},activeIde===id?'primary':'')
-      tab.setAttribute('aria-pressed',String(activeIde===id))
-      tabs.append(tab)
+  const nearBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 160
+  const toBottom = () => { feed.scrollTop = feed.scrollHeight; jump.hidden = true; jump.classList.remove('fresh') }
+  feed.addEventListener('scroll', () => { jump.hidden = nearBottom(); if (jump.hidden) jump.classList.remove('fresh') }, { passive: true })
+
+  function create(item) {
+    if (item.kind === 'older') return button('Mensagens anteriores', () => run(() => openChat(id, item.before)), 'link load-older', 'up')
+    if (item.kind === 'latest') return button('Voltar às mais recentes', () => run(() => openChat(id)), 'link load-older', 'down')
+    if (item.kind === 'day') return h('div', { class: 'day', text: dayName(item.at) })
+    if (item.kind === 'empty') return h('div', {}, emptyState('sparkles', 'Conversa vazia', 'Envie a primeira mensagem para começar.'))
+    if (item.kind === 'tools') return h('details', { class: 'tools' })
+    if (item.kind === 'act') return h('div', { class: 'activity-line' })
+    if (item.kind === 'fin') return h('div', { class: 'finish-line' })
+    return h('div', { class: 'msg ' + item.role })
+  }
+  function update(element, item) {
+    const sig = JSON.stringify(item)
+    if (element.itemSig === sig) return
+    element.itemSig = sig
+    if (item.kind === 'tools') {
+      const last = item.lines.at(-1)
+      element.replaceChildren(h('summary', {}, icon('tool'), h('span', { class: 'tool-last', text: last }),
+        item.lines.length > 1 ? h('span', { class: 'count', text: item.lines.length + ' ações' }) : null))
+      if (item.lines.length > 1) element.append(h('ol', {}, item.lines.map(line => h('li', { text: line }))))
+      element.classList.toggle('single', item.lines.length < 2)
+    } else if (item.kind === 'act') {
+      element.replaceChildren(h('span', { class: 'spinner', 'aria-hidden': 'true' }), icon(phaseIcon[item.phase] || 'sparkles'),
+        h('span', { class: 'activity-text', text: (phaseText[item.phase] || 'Trabalhando') + (item.phase === 'tool' && item.label ? ' · ' + item.label : '…') }),
+        h('span', { class: 'timer', data: { since: item.since }, text: elapsed(item.since) }))
+    } else if (item.kind === 'fin') {
+      const failed = item.status === 'erro'
+      element.className = 'finish-line ' + (failed ? 'error' : item.status === 'interrompida' ? 'idle' : 'done')
+      element.replaceChildren(icon(failed ? 'alert' : item.status === 'interrompida' ? 'stop' : 'check'),
+        h('span', { text: (failed ? 'Falhou ' : item.status === 'interrompida' ? 'Interrompida ' : 'Concluída ') + when(item.at) }))
+    } else if (item.kind === 'msg') {
+      element.className = 'msg ' + item.role + (item.sending ? ' sending' : '') + (item.streaming ? ' streaming' : '')
+      const body = item.role === 'system' ? h('div', { class: 'bubble' }, icon('alert'), h('span', { text: item.text }))
+        : h('div', { class: 'bubble' }, item.role === 'user' ? h('p', { class: 'plain', text: item.text }) : richText(item.text))
+      element.replaceChildren(body)
+      if (item.at) element.append(h('time', { class: 'msg-time', text: clock(item.at), title: when(item.at) }))
     }
-    pending.replaceChildren()
-    const requests=data.pending.filter(p=>data.sessions.some(s=>s.id===p.session && s.agent===activeIde))
-    pending.hidden=!requests.length
-    if(requests.length)pending.append(node('h3','Aguardando resposta'))
-    for(const p of requests)pending.append(button(p.title,()=>run(()=>showSession(p.session)),'primary'))
-    projects.replaceChildren()
-    const term=search.value.trim().toLocaleLowerCase()
-    for(const project of data.projects){
-      if(!data.sessions.some(s=>s.project===project.id && s.agent===activeIde))continue
-      const key=pc+'/'+project.id
-      const pageKey=key+'/'+activeIde
-      const rows=data.sessions.filter(s=>s.project===project.id && s.agent===activeIde &&
-        (!term || (s.title+' '+project.name).toLocaleLowerCase().includes(term)))
-        .sort((a,b)=>Number(b.updated||0)-Number(a.updated||0))
-      if(term && !rows.length && !project.name.toLocaleLowerCase().includes(term)) continue
-      const panel=node('details','','project-panel')
-      panel.id='project-'+project.id
-      panel.open=expandedProjects.has(key) || Boolean(term)
-      panel.ontoggle=()=>{if(panel.isConnected && !term){if(panel.open)expandedProjects.add(key);else expandedProjects.delete(key)}}
-      const summary=node('summary')
-      summary.append(node('strong',project.name),node('span',String(rows.length),'count'))
-      const body=node('div','','project-body')
-      const limitKey='otg-limit/'+key
-      const size=Number(localStorage.getItem(limitKey))||3
-      const shown=visibleRows.get(pageKey)||size
-      for(const session of rows.slice(0,shown)){
-        const row=button('',()=>run(()=>showSession(session.id)),'session-row')
-        const tone=session.status==='aguardando'?'warn':session.status==='em execução'?'busy':session.status==='erro'?'error':session.status==='ativa fora do OTG'?'live':'idle'
-        const label=node('span','','row-title'); label.append(node('span','','dot '+tone),node('span',session.title))
-        row.append(label,node('small',stateLabels[session.status]||session.status,'state'))
-        body.append(row)
+  }
+
+  function renderFeed(next) {
+    const stick = nearBottom()
+    const height = feed.scrollHeight
+    const items = []
+    if (next.before) items.push({ key: 'older', kind: 'older', before: next.before })
+    if (ctl.before !== null) items.push({ key: 'latest', kind: 'latest' })
+    const merged = []
+    next.messages.forEach((message, index) => {
+      const last = merged.at(-1)
+      if (message.part && last && last.role === message.role) last.text += message.text
+      else merged.push({ ...message, index: (next.before || 0) + index })
+    })
+    let day = null
+    for (const message of merged) {
+      if (message.at && dayKey(message.at) !== day) { day = dayKey(message.at); items.push({ key: 'day' + day, kind: 'day', at: message.at }) }
+      const last = items.at(-1)
+      if (message.role === 'tool') {
+        if (last?.kind === 'tools') last.lines.push(message.text)
+        else items.push({ key: 't' + message.index, kind: 'tools', lines: [message.text] })
+      } else items.push({ key: 'm' + message.index, kind: 'msg', role: ['user', 'system'].includes(message.role) ? message.role : 'assistant', text: message.text, at: message.at })
+    }
+    if (!merged.length && !optimistic) items.push({ key: 'empty', kind: 'empty' })
+    if (optimistic) items.push({ key: 'optimistic', kind: 'msg', role: 'user', text: optimistic, sending: true })
+    if (next.draft) items.push({ key: 'draft', kind: 'msg', role: 'assistant', text: next.draft, streaming: true })
+    const working = next.running || optimistic
+    if (working && !next.pending?.length) {
+      const activity = next.activity || { phase: 'starting', label: '', since: ctl.startedAt || (ctl.startedAt = now()) }
+      items.push({ key: 'activity', kind: 'act', phase: activity.phase, label: activity.label, since: activity.since })
+    } else if (!working && ctl.before === null && session.finished && !session.external) {
+      items.push({ key: 'finish', kind: 'fin', at: session.finished, status: session.status })
+    }
+    if (!working) ctl.startedAt = 0
+    syncList(list, items, item => item.key, create, update)
+    syncList(dock, ctl.before === null ? next.pending || [] : [], request => request.id, request => pendingCard(request, { after: poll }))
+    if (stick) toBottom()
+    else if (feed.scrollHeight > height) { jump.hidden = false; jump.classList.add('fresh') }
+  }
+
+  function renderChrome(next) {
+    session = next.session
+    title.textContent = session.title
+    document.title = session.title + ' · Project OTG'
+    const info = describe(session, next.activity || session.activity, Boolean(next.pending?.length))
+    const sig = JSON.stringify([info.tone, info.label, info.since])
+    if (statusSlot.dataset.sig !== sig) { statusSlot.dataset.sig = sig; statusSlot.replaceChildren(statusLine(info)) }
+    meta.textContent = [client?.name, sessionCaption(session)].filter(Boolean).join(' · ')
+    const last = session.answered || session.finished
+    answered.textContent = last ? 'Última resposta ' + when(last) : ''
+    answered.hidden = !last || Boolean(next.running)
+    stop.hidden = !next.running
+    composer.hidden = Boolean(session.hook)
+    note.textContent = session.hook ? '' : next.running ? 'O agente está trabalhando. Aguarde a resposta ou interrompa.'
+      : forkMode() ? 'Aberta no terminal do PC. Enviar cria uma cópia desta conversa.'
+      : session.external ? 'Histórico do PC. Enviar continua esta conversa pelo OTG.' : ''
+    note.hidden = !note.textContent
+    input.placeholder = forkMode() ? 'Continuar em uma cópia…' : 'Mensagem para ' + (ideNames[session.agent] || 'o agente')
+    send.replaceChildren(icon(forkMode() ? 'fork' : 'send'))
+    grow()
+  }
+
+  async function poll() {
+    clearTimeout(ctl.timer)
+    if (ctl.dead) return
+    try {
+      const next = await api(path())
+      if (ctl.dead) return
+      if (typeof next.now === 'number') skew = next.now - Date.now()
+      state = next
+      renderChrome(next)
+      renderFeed(next)
+    } catch {}
+    if (!ctl.dead) ctl.timer = setTimeout(poll, state.running || state.pending?.length ? 1200 : session.live === 'busy' ? 3000 : 5000)
+  }
+
+  composer.addEventListener('submit', event => {
+    event.preventDefault()
+    const text = input.value.trim()
+    if (!text || sending || blocked()) return
+    void (async () => {
+      if (session.external && !forkMode() && session.status === 'atividade desconhecida'
+        && !await confirmDialog('Continuar pelo OTG?', 'Confirme que nenhum turno desta conversa está em execução na IDE ou no terminal do PC.', 'Continuar')) return
+      sending = true; optimistic = text; error.hidden = true
+      input.value = ''; try { sessionStorage.removeItem(draftKey) } catch {}; grow()
+      renderFeed({ ...state, running: true }); toBottom()
+      try {
+        if (session.external) {
+          const result = await api('resume', { session: id, text, closedOnPc: true, fork: forkMode() })
+          optimistic = null; sending = false
+          history.replaceState(null, '', '#/s/' + result.session.id)
+          view = { name: 'chat', id: result.session.id }
+          void tick()
+          await openChat(result.session.id)
+          return
+        }
+        await api('message', { session: id, text })
+        optimistic = null
+        await poll()
+      } catch (failure) {
+        optimistic = null
+        input.value = text; try { sessionStorage.setItem(draftKey, text) } catch {}
+        error.textContent = failure.message || 'Falha ao enviar.'; error.hidden = false
+        renderFeed(state)
+      } finally { sending = false; grow() }
+    })()
+  })
+
+  renderChrome(state)
+  renderFeed(state)
+  toBottom()
+  ctl.poll = poll
+  if (before === null) ctl.timer = setTimeout(poll, state.running ? 1200 : 4000)
+  if (desktop.matches) input.focus()
+}
+
+// ---------- new session ----------
+function newSession({ project, agent, text = '' } = {}) {
+  if (!data) return
+  const { dialog, body } = openDialog('Nova sessão', 'wide')
+  let chosen = agent || (agentFilter === 'all' ? localStorage.getItem('otg-agent') || 'claude' : agentFilter)
+  const select = h('select', {}, [...data.projects].sort((a, b) => a.name.localeCompare(b.name)).map(p => h('option', { value: p.id, text: p.name, selected: p.id === project })))
+  const agents = h('div', { class: 'tabs', role: 'radiogroup', 'aria-label': 'Agente' })
+  const paint = () => {
+    agents.replaceChildren(...Object.entries(ideNames).map(([id, name]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(chosen === id),
+      class: chosen === id ? 'active' : '', onclick: () => { chosen = id; paint() } }, h('span', { text: name }))))
+  }
+  paint()
+  const input = h('textarea', { rows: 6, value: text, placeholder: 'O que você quer fazer neste projeto?', required: true, 'aria-label': 'Prompt' })
+  const output = h('p', { class: 'composer-error', hidden: true })
+  const send = h('button', { class: 'primary' }, icon('send'), h('span', { text: 'Iniciar sessão' }))
+  const form = h('form', { onsubmit: event => {
+    event.preventDefault()
+    if (!input.value.trim()) return
+    send.disabled = true; output.hidden = true
+    void (async () => {
+      try {
+        const result = await api('start', { project: select.value, agent: chosen, text: input.value })
+        localStorage.setItem('otg-agent', chosen)
+        dialog.close()
+        void tick()
+        go('#/s/' + result.session.id)
+      } catch (error) { output.textContent = error.message; output.hidden = false }
+      finally { send.disabled = false }
+    })()
+  } }, h('label', {}, 'Projeto', select), h('div', { class: 'field' }, h('span', { text: 'Agente' }), agents), h('label', {}, 'Prompt', input), output,
+    h('div', { class: 'row end' }, button('Cancelar', () => dialog.close(), 'ghost'), send))
+  input.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) form.requestSubmit() })
+  body.append(form)
+  input.focus()
+}
+
+// ---------- settings ----------
+async function settingsDialog() {
+  const { dialog, body } = openDialog('Ajustes', 'wide')
+  const settings = data?.settings || {}
+  const save = (key, value) => run(async () => { await api('settings', { key, value }); toast('Salvo no PC.'); await tick() })
+
+  const secrets = { githubToken: 'Token GitHub (escopos repo e project)', claudeKey: 'Chave Claude', geminiKey: 'Chave Gemini', openaiKey: 'Chave OpenAI' }
+  const keys = h('section', { class: 'settings-section' }, h('h3', { text: 'Integrações deste PC' }),
+    h('p', { class: 'hint', text: 'As chaves ficam guardadas no PC ' + (data?.machine.name || '') + ' e nunca voltam para o navegador.' }))
+  for (const [key, label] of Object.entries(secrets)) {
+    const input = h('input', { type: 'password', autocomplete: 'off', placeholder: settings.configured?.includes(key) ? 'Configurada · digite para trocar' : 'Não configurada' })
+    keys.append(h('form', { class: 'setting-row', onsubmit: event => { event.preventDefault(); void save(key, input.value).then(() => { input.value = '' }) } },
+      h('label', {}, label, input), h('button', { class: 'tonal compact', text: 'Salvar' })))
+  }
+  const choice = (key, label, options, current) => {
+    const select = h('select', { onchange: () => save(key, select.value) }, options.map(([value, text]) => h('option', { value, text, selected: value === current })))
+    return h('label', {}, label, select)
+  }
+  const model = h('input', { value: settings.voiceModel || '', placeholder: 'ex.: gemini-flash-latest' })
+  const behaviour = h('section', { class: 'settings-section' }, h('h3', { text: 'Comportamento' }),
+    choice('codexPolicy', 'Aprovação do Codex', [['default', 'Pedir quando necessário'], ['review', 'Revisar cada comando']], settings.codexPolicy || 'default'),
+    choice('voiceKind', 'IA do comando rápido', [['gemini', 'Gemini'], ['openai', 'OpenAI']], settings.voiceKind || 'gemini'),
+    h('form', { class: 'setting-row', onsubmit: event => { event.preventDefault(); void save('voiceModel', model.value) } }, h('label', {}, 'Modelo do comando rápido', model), h('button', { class: 'tonal compact', text: 'Salvar' })))
+
+  const notify = h('section', { class: 'settings-section' }, h('h3', { text: 'Notificações' }))
+  const paintNotify = () => {
+    const on = localStorage.getItem('otg-notify') === 'on' && window.Notification?.permission === 'granted'
+    notify.replaceChildren(h('h3', { text: 'Notificações' }), h('p', { class: 'hint', text: 'Avisa neste navegador quando uma sessão termina ou precisa de você.' }),
+      window.Notification ? button(on ? 'Desativar notificações' : 'Ativar notificações', () => run(async () => {
+        if (on) localStorage.removeItem('otg-notify')
+        else if (await Notification.requestPermission() === 'granted') localStorage.setItem('otg-notify', 'on')
+        else throw Error('As notificações estão bloqueadas neste navegador.')
+        paintNotify()
+      }), on ? '' : 'tonal') : h('p', { class: 'hint', text: 'Este navegador não oferece notificações.' }))
+  }
+  paintNotify()
+
+  const account = h('section', { class: 'settings-section' }, h('h3', { text: 'Acesso' }))
+  if (passwordLogin) {
+    account.append(h('p', { class: 'hint', text: 'Você entrou com a senha do site. Sair encerra o acesso neste navegador.' }),
+      button('Sair', () => run(async () => {
+        if (!await confirmDialog('Sair do OTG?', 'Você precisará da senha para entrar de novo neste navegador.', 'Sair')) return
+        await fetch('/v1/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + client.token } }).catch(() => {})
+        location.reload()
+      }), 'danger', 'logout'))
+  } else {
+    account.append(h('div', { class: 'row' },
+      button('Adicionar PC', () => { dialog.close(); addingPc = true; void enter() }, '', 'plus'),
+      button('Bloquear navegador', () => location.reload(), '', 'lock'),
+      button('Desparear este PC', () => run(async () => {
+        if (!await confirmDialog('Desparear ' + (data?.machine.name || 'este PC') + '?', 'Este navegador perde o acesso a esse PC até um novo pareamento.', 'Desparear', true)) return
+        await api('revoke', {})
+        devices = devices.filter(d => d !== client)
+        client = devices[0]
+        if (devices.length) await saveDevice()
+        else { localStorage.removeItem(vaultName); location.reload(); return }
+        dialog.close()
+        await enter()
+      }), 'danger')))
+  }
+  body.append(keys, behaviour, notify, account)
+}
+
+// ---------- GitHub ----------
+let boardCtl = null
+function closeBoard() {
+  if (!boardCtl) return
+  boardCtl.dead = true
+  clearTimeout(boardCtl.timer)
+  boardCtl = null
+}
+// A host that predates account boards demands a project: lend it one whose repository lives on GitHub.
+// Boards belong to the GitHub account, not to one PC: when the selected PC cannot serve them
+// (offline, outdated host, GitHub CLI without access), any other paired PC answers instead.
+let boardDevice
+async function github(action, args = {}) {
+  const body = { action, ...args }
+  if (args.project) return api('github', body)
+  const order = [...new Set([boardDevice, client, ...devices].filter(device => device?.token))]
+  let first
+  for (const device of order) {
+    try {
+      const result = await request(device, 'github', body)
+      boardDevice = device
+      return result
+    } catch (error) { first ??= error }
+  }
+  // Last resort for a host that predates account boards and demands a project.
+  const project = data.projects.find(p => p.repos?.length) || data.projects[0]
+  if (first.status !== 400 || !/^Projeto inv/.test(first.message) || !project) throw first
+  return api('github', { ...body, project: project.id })
+}
+const projectForRepo = repo => data?.projects.find(p => (p.repos || []).includes(repo))
+function cardRepo(item) {
+  const repo = item.content?.repository || item.repository || ''
+  return String(repo).replace(/^https:\/\/github\.com\//, '')
+}
+function paneHead(title, subtitle, ...actions) {
+  return h('header', { class: 'page-head' }, h('div', { class: 'row' }, iconButton('back', 'Voltar', () => go(''), 'back'),
+    h('div', {}, h('h1', { text: title }), subtitle ? h('p', { class: 'hint', text: subtitle }) : null)), h('div', { class: 'row' }, actions))
+}
+
+async function openBoard() {
+  closeBoard()
+  const ctl = boardCtl = { dead: false, timer: 0 }
+  const pane = $('#board')
+  const content = h('div', { class: 'board-content' }, h('div', { class: 'skeleton-list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })))
+  const headSlot = h('div')
+  pane.replaceChildren(h('div', { class: 'board-inner' }, headSlot, content))
+  headSlot.replaceChildren(paneHead('Quadro GitHub', 'GitHub Projects da sua conta'))
+  let boards
+  try { boards = (await github('boards')).items }
+  catch (error) {
+    if (ctl.dead) return
+    content.replaceChildren(emptyState('kanban', 'Não foi possível abrir os quadros', error.message, button('Tentar de novo', () => openBoard(), 'primary')))
+    return
+  }
+  if (ctl.dead) return
+  if (!boards.length) { content.replaceChildren(emptyState('kanban', 'Nenhum quadro nesta conta', 'Crie um GitHub Project na sua conta para acompanhar os projetos por aqui.')); return }
+  const storeKey = 'otg-board/' + data.machine.id
+  let board = boards.find(b => b.owner + '/' + b.number === localStorage.getItem(storeKey)) || boards[0]
+  let repoFilter = ''
+  let signature = ''
+  const columns = h('div', { class: 'columns' })
+  content.replaceChildren(columns)
+  const args = () => ({ board: board.number, owner: board.owner })
+
+  function head(repos = []) {
+    const picker = boards.length > 1 ? h('select', { 'aria-label': 'Quadro', onchange: event => {
+      board = boards[event.target.selectedIndex]; localStorage.setItem(storeKey, board.owner + '/' + board.number); signature = ''; repoFilter = ''
+      columns.replaceChildren(h('div', { class: 'skeleton' })); void load()
+    } }, boards.map(b => h('option', { text: b.title + ' · ' + b.owner, selected: b === board }))) : null
+    const filter = repos.length > 1 ? h('select', { 'aria-label': 'Repositório', onchange: event => { repoFilter = event.target.value; signature = ''; void load() } },
+      h('option', { value: '', text: 'Todos os repositórios' }), repos.map(repo => h('option', { value: repo, text: repo, selected: repo === repoFilter }))) : null
+    headSlot.replaceChildren(paneHead(board.title, 'GitHub Projects · ' + board.owner, filter, picker,
+      button('Novo card', () => run(async () => {
+        const title = await textDialog({ title: 'Novo card em ' + board.title, label: 'Título', confirm: 'Criar card' })
+        if (title) { await github('draft', { ...args(), title }); signature = ''; await load() }
+      }), 'primary', 'plus')))
+  }
+
+  async function load() {
+    clearTimeout(ctl.timer)
+    if (ctl.dead) return
+    try {
+      const { items, statuses } = await github('cards', args())
+      if (ctl.dead) return
+      const repos = [...new Set(items.map(cardRepo).filter(Boolean))].sort()
+      const next = JSON.stringify([items, statuses, repoFilter, board.id])
+      if (next !== signature) {
+        signature = next
+        head(repos)
+        const groups = new Map(statuses.map(status => [status.name, []]))
+        for (const item of items) {
+          if (repoFilter && cardRepo(item) !== repoFilter) continue
+          const key = item.status || 'Sem status'
+          if (!groups.has(key)) groups.set(key, [])
+          groups.get(key).push(item)
+        }
+        const scroll = columns.scrollLeft
+        columns.replaceChildren()
+        for (const [name, cards] of groups) {
+          const column = h('section', { class: 'column' }, h('h2', {}, h('span', { text: name }), h('span', { class: 'count', text: String(cards.length) })))
+          const stack = h('div', { class: 'column-cards' })
+          for (const item of cards) {
+            const repo = cardRepo(item)
+            const move = h('select', { 'aria-label': 'Mover ' + item.title }, h('option', { text: 'Mover para…' }), statuses.map(status => h('option', { value: status.id, text: status.name })))
+            move.onchange = () => run(async () => { if (move.selectedIndex > 0) { await github('move', { ...args(), item: item.id, status: move.value }); signature = ''; await load() } })
+            const url = item.content?.url || ''
+            stack.append(h('article', { class: 'kanban-card' },
+              h('strong', { text: item.title }),
+              h('p', { class: 'hint', text: repo ? repo + (item.content?.number ? ' #' + item.content.number : '') : 'Rascunho' }),
+              h('div', { class: 'row' }, move, button('Iniciar sessão', () => newSession({ project: projectForRepo(repo)?.id, text: (item.title + ' ' + url).trim() }), 'tonal compact', 'sparkles'))))
+          }
+          if (!cards.length) stack.append(h('p', { class: 'hint', text: 'Vazio' }))
+          column.append(stack)
+          columns.append(column)
+        }
+        columns.scrollLeft = scroll
       }
-      if(!rows.length)body.append(node('p','Nenhuma sessão nesta IDE.','meta'))
-      if(rows.length>shown) body.append(button('Ver mais ('+(rows.length-shown)+')',()=>{expandedProjects.add(key);visibleRows.set(pageKey,shown+size);renderRows()}))
-      const actions=node('div','','actions')
-      actions.append(button('Escrever prompt',()=>composePrompt(project,activeIde),'primary'),button('Issues e quadros',()=>run(()=>githubProject(project))))
-      const label=node('label','Sessões por vez')
-      const limit=node('select')
-      for(const n of [3,5,10])limit.append(node('option',String(n)))
-      limit.value=String(size)
-      limit.onchange=()=>{localStorage.setItem(limitKey,limit.value);for(const id of Object.keys(ideNames))visibleRows.delete(key+'/'+id);expandedProjects.add(key);renderRows()}
-      label.append(limit); actions.append(label);body.append(actions); panel.append(summary,body);projects.append(panel)
+    } catch (error) {
+      if (ctl.dead) return
+      if (!signature) columns.replaceChildren(emptyState('kanban', 'Não foi possível carregar o quadro', error.message, button('Tentar de novo', () => load(), 'primary')))
     }
-    if(!projects.children.length) projects.append(node('p','Nenhum projeto encontrado.','meta'))
-    const changes=notices.get(pc)||[]
-    activity.replaceChildren(node('summary','Atividade · '+changes.length))
-    for(const item of changes) activity.append(button(item.message,()=>run(()=>showSession(item.id))))
-    if(!changes.length)activity.append(node('p','As mudanças de estado das sessões aparecem aqui.','meta'))
-    if(window.Notification) activity.append(button(localStorage.getItem('otg-notify')==='on'?'Desativar notificações':'Ativar notificações',()=>run(async()=>{
-      if(localStorage.getItem('otg-notify')==='on')localStorage.removeItem('otg-notify')
-      else if(await Notification.requestPermission()==='granted')localStorage.setItem('otg-notify','on')
-      else throw Error('Notificações desativadas no navegador.')
-      renderRows()
-    })))
+    if (!ctl.dead) ctl.timer = setTimeout(load, 15000)
   }
-  let start
-  dashboard.ontouchstart=e=>{start=e.touches.length===1 && !e.target.closest('input,select,textarea') ? e.touches[0]:null}
-  dashboard.ontouchend=e=>{
-    if(!start)return
-    const dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY
-    start=null
-    if(Math.abs(dx)<65 || Math.abs(dx)<2*Math.abs(dy))return
-    const ids=Object.keys(ideNames)
-    activeIde=ids[Math.max(0,Math.min(2,ids.indexOf(activeIde)+(dx<0?1:-1)))];renderRows()
-  }
-  search.oninput=renderRows
-  renderRows()
-  updateDashboard=next=>{
-    if(!dashboard.isConnected || next.machine.id!==pc)return
-    if(JSON.stringify(data.sessions)!==JSON.stringify(next.sessions) || JSON.stringify(data.projects)!==JSON.stringify(next.projects) || JSON.stringify(data.pending)!==JSON.stringify(next.pending)){
-      Object.assign(data,next);renderRows()
-    }
-  }
+  head()
+  await load()
 }
 
-function composePrompt(project,agent){
-  const dialog=node('dialog'),form=node('form'),input=node('textarea')
-  input.placeholder='O que você quer fazer neste projeto?';input.required=true
-  input.setAttribute('aria-label','Prompt')
-  const send=node('button','Iniciar sessão','primary')
-  form.append(node('h2',project.name),node('small',ideNames[agent]),input,send,button('Cancelar',()=>dialog.close()))
-  form.onsubmit=e=>{e.preventDefault();void run(async()=>{
-    if(!input.value.trim())return
-    send.disabled=true
-    try{const result=await api('start',{project:project.id,agent,text:input.value});dialog.close();await showSession(result.session.id)}
-    catch(error){const msg=form.querySelector('output')||form.appendChild(node('output'));msg.textContent=error.message}
-    finally{send.disabled=false}
-  })}
-  dialog.append(form);document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.showModal();input.focus()
+async function openIssues(projectId) {
+  closeBoard()
+  const ctl = boardCtl = { dead: false, timer: 0 }
+  const pane = $('#board')
+  const project = data?.projects.find(p => p.id === projectId)
+  const content = h('div', { class: 'board-content' }, h('div', { class: 'skeleton-list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })))
+  const headSlot = h('div', {}, paneHead('Issues · ' + (project?.name || projectId), ''))
+  pane.replaceChildren(h('div', { class: 'board-inner narrow' }, headSlot, content))
+  const call = (action, args = {}) => github(action, { project: projectId, ...args })
+  async function load() {
+    let issues
+    try { issues = await call('issues') }
+    catch (error) {
+      if (!ctl.dead) content.replaceChildren(emptyState('issue', 'Não foi possível carregar as issues', error.message, button('Abrir quadro da conta', () => go('#/quadro'), 'tonal', 'kanban')))
+      return
+    }
+    if (ctl.dead) return
+    const repos = issues.repos || [issues.repo]
+    const pickRepo = async () => repos.length > 1 ? chooseDialog('Em qual repositório?', repos, repo => repo) : repos[0]
+    headSlot.replaceChildren(paneHead('Issues · ' + (project?.name || projectId), repos.join(' · '),
+      button('Quadro', () => go('#/quadro'), '', 'kanban'),
+      button('Nova issue', () => run(async () => {
+        const repo = await pickRepo()
+        if (!repo) return
+        const title = await textDialog({ title: 'Nova issue em ' + repo, label: 'Título', confirm: 'Criar issue' })
+        if (title) { await call('create', { repo, title }); await load() }
+      }), 'primary', 'plus')))
+    const rows = h('div', { class: 'issue-list' })
+    for (const issue of issues.items) {
+      rows.append(h('article', { class: 'issue-row' },
+        h('div', { class: 'grow' },
+          h('strong', { text: issue.title }),
+          h('p', { class: 'hint', text: [(repos.length > 1 ? issue.repo : '') + ' #' + issue.number, ...(issue.labels || []).map(label => label.name)].join(' · ').trim() })),
+        h('div', { class: 'row' },
+          button('Renomear', () => run(async () => {
+            const title = await textDialog({ title: 'Renomear issue #' + issue.number, label: 'Título', value: issue.title, confirm: 'Salvar' })
+            if (title) { await call('update', { repo: issue.repo, number: issue.number, title }); await load() }
+          }), 'ghost compact', 'pencil'),
+          button('Iniciar sessão', () => newSession({ project: projectId, text: issue.title + ' ' + issue.url }), 'tonal compact', 'sparkles'))))
+    }
+    if (!issues.items.length) rows.append(emptyState('issue', 'Nenhuma issue aberta', 'Crie uma issue para começar uma sessão a partir dela.'))
+    content.replaceChildren(rows)
+  }
+  await load()
 }
 
-let checkingActivity=false
-setInterval(async()=>{
-  const current=client
-  if(!current?.token || checkingActivity)return
-  checkingActivity=true
-  try{
-    const next=await api('inventory')
-    if(client!==current)return
-    observeSessions(next)
-    updateDashboard?.(next)
+// ---------- quick command ----------
+async function command() {
+  if (!data) return
+  const text = await textDialog({ title: 'Comando rápido', label: 'O que você quer fazer?', multiline: true, confirm: 'Interpretar',
+    hint: 'Ex.: “abrir o projeto OTG”, “iniciar Codex no site com: corrigir o menu”. Você pode usar o ditado do teclado.' })
+  if (!text) return
+  const intent = await api('command', { text })
+  async function select(values, term, key, title = 'Escolha') {
+    const found = values.filter(item => !term || [item.id, item[key]].some(v => String(v).toLowerCase().includes(String(term).toLowerCase())))
+    if (found.length === 1) return found[0]
+    if (!found.length) throw Error('Nenhum resultado para o comando.')
+    const picked = await chooseDialog(title, found.slice(0, 30), item => item[key])
+    if (!picked) throw Error('Seleção cancelada.')
+    return picked
+  }
+  if (intent.machine && ![data.machine.id, data.machine.name].some(n => n.toLowerCase().includes(intent.machine.toLowerCase()))) throw Error('O PC selecionado é ' + data.machine.name + '.')
+  if (intent.action === 'unknown') throw Error('Comando não identificado.')
+  if (intent.action === 'list_pending') return go('')
+  if (['open_project', 'start', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move'].includes(intent.action)) {
+    const project = await select(data.projects, intent.project, 'name', 'Qual projeto?')
+    if (intent.action === 'open_project') { searchInput.value = searchTerm = project.name; go(''); renderSide(); renderOverview(); return }
+    const call = (action, options = {}) => github(action, { project: project.id, ...options })
+    if (['issue_start', 'card_start', 'card_move', 'card_create'].includes(intent.action)) {
+      if (intent.action === 'issue_start') {
+        const issues = await call('issues')
+        const number = String(intent.session || '').replace(/^#/, '')
+        const item = issues.items.find(i => String(i.number) === number) || await select(issues.items, intent.session, 'title', 'Qual issue?')
+        return newSession({ project: project.id, agent: intent.agent, text: item.title + ' ' + item.url })
+      }
+      const board = await select((await github('boards')).items, null, 'title', 'Qual quadro?')
+      const where = { board: board.number, owner: board.owner }
+      if (intent.action === 'card_create') {
+        const title = await textDialog({ title: 'Novo card em ' + board.title, label: 'Título', value: intent.text || '', confirm: 'Criar card' })
+        if (title) await github('draft', { ...where, title })
+        return go('#/quadro')
+      }
+      const cards = await github('cards', where)
+      const item = await select(cards.items, intent.session, 'title', 'Qual card?')
+      if (intent.action === 'card_move') {
+        const status = await select(cards.statuses, intent.text, 'name', 'Mover para')
+        if (await confirmDialog('Mover card?', item.title + ' → ' + status.name, 'Mover')) await github('move', { ...where, item: item.id, status: status.id })
+        return go('#/quadro')
+      }
+      return newSession({ project: project.id, agent: intent.agent, text: (item.title + ' ' + (item.content?.url || '')).trim() })
+    }
+    if (intent.action === 'start') return newSession({ project: project.id, agent: intent.agent, text: intent.text || '' })
+    const title = await textDialog({ title: (intent.action === 'issue_update' ? 'Renomear issue em ' : 'Nova issue em ') + project.name, label: 'Título', value: intent.text || '', confirm: 'Salvar no GitHub' })
+    if (!title) return
+    if (intent.action === 'issue_update') {
+      const number = Number(String(intent.session || '').replace(/^#/, ''))
+      if (!Number.isSafeInteger(number) || number < 1) throw Error('Informe o número da issue.')
+      await call('update', { number, title })
+    } else await call('create', { title })
+    return go('#/issues/' + encodeURIComponent(project.id))
+  }
+  const session = await select(data.sessions.filter(s => !intent.agent || s.agent === intent.agent), intent.session, 'title', 'Qual sessão?')
+  if (intent.action === 'message' && intent.text) { try { sessionStorage.setItem('otg-draft/' + session.id, intent.text) } catch {} }
+  go('#/s/' + session.id)
+  if (intent.action === 'interrupt' && await confirmDialog('Interromper?', session.title, 'Interromper', true)) await api('interrupt', { session: session.id })
+}
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && client?.token && !$('#app').hidden) { event.preventDefault(); searchInput?.focus() }
+})
 
-  }catch{}finally{checkingActivity=false}
-},8000)
+// ---------- start ----------
+void run(async () => {
+  const response = await fetch('/v1/access').catch(() => null)
+  if (response?.ok) passwordLogin = (await response.json()).passwordLogin === true
+  await enter()
+})

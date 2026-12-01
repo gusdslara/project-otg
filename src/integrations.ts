@@ -1,42 +1,104 @@
 import { execFile } from 'node:child_process'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { HttpError, string, type Data } from './common.ts'
 const exec = promisify(execFile)
 
-export async function github(cwd: string, data: Data, token?: string) {
-  const remote = await exec('git', ['remote', 'get-url', 'origin'], { cwd }).catch(() => ({ stdout: '' }))
-  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.stdout.trim())
-  if (!match) throw new HttpError(404, 'O projeto precisa de um origin no github.com.')
-  const [, owner, name] = match
-  const repo = owner + '/' + name
+const remotePattern = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/
+
+async function origin(cwd: string) {
+  // Only a repository rooted at this folder counts: a parent repository must not lend its origin to a plain subfolder.
+  const top = await exec('git', ['rev-parse', '--show-prefix'], { cwd, timeout: 4000 }).catch(() => null)
+  if (!top || top.stdout.trim()) return
+  const remote = await exec('git', ['remote', 'get-url', 'origin'], { cwd, timeout: 4000 }).catch(() => ({ stdout: '' }))
+  const match = remotePattern.exec(remote.stdout.trim())
+  return match ? match[1] + '/' + match[2] : undefined
+}
+
+/** GitHub repositories of a project: its own origin, or the repositories cloned directly inside a plain folder. */
+export async function repositories(cwd: string): Promise<string[]> {
+  const own = await origin(cwd)
+  if (own) return [own]
+  let folders: string[] = []
+  try {
+    folders = readdirSync(cwd, { withFileTypes: true }).filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+      .map(entry => entry.name).slice(0, 60)
+  } catch { /* An unreadable folder simply has no repositories. */ }
+  const nested = await Promise.all(folders.map(name => origin(join(cwd, name))))
+  return [...new Set(nested.filter((repo): repo is string => Boolean(repo)))].slice(0, 20)
+}
+
+function failure(error: unknown): HttpError {
+  const text = String((error as Data)?.stderr ?? '') + String((error as Data)?.message ?? '')
+  if ((error as Data)?.code === 'ENOENT') return new HttpError(503, 'Instale o GitHub CLI (gh) neste PC para usar issues e quadros.')
+  if (/read:project|required scopes|INSUFFICIENT_SCOPES|scope/i.test(text) && /project/i.test(text)) {
+    return new HttpError(403, 'O GitHub CLI deste PC não tem a permissão Projects. No PC, rode “gh auth refresh -s project”, ou salve nas integrações do OTG um token com os escopos repo e project.')
+  }
+  if (/gh auth login|not logged in|authentication|HTTP 401|Bad credentials/i.test(text)) {
+    return new HttpError(401, 'O GitHub CLI deste PC não está autenticado. Rode “gh auth login” no PC ou salve um token nas integrações do OTG.')
+  }
+  if (/Could not resolve|HTTP 404|not found/i.test(text)) return new HttpError(404, 'O GitHub não encontrou este repositório ou quadro com a conta do PC.')
+  if (/has disabled issues|issues are disabled/i.test(text)) return new HttpError(409, 'As issues estão desativadas neste repositório.')
+  if ((error as Data)?.killed) return new HttpError(504, 'O GitHub demorou demais para responder.')
+  return new HttpError(502, 'O GitHub recusou a operação.')
+}
+
+export async function github(cwd: string, data: Data, token?: string, account = false) {
   async function gh(args: string[]) {
     try {
-      return (await exec('gh', args, { cwd, timeout: 14000, maxBuffer: 2_000_000,
+      return (await exec('gh', args, { cwd, timeout: 14000, maxBuffer: 4_000_000,
         env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_HOST: 'github.com', ...(token ? { GH_TOKEN: token } : {}) } })).stdout.trim()
-    } catch { throw new HttpError(502, 'GitHub recusou a operação. Verifique o token, o acesso ao repositório e a permissão Projects.') }
+    } catch (error) { throw failure(error) }
   }
-  if (data.action === 'issues') return { repo, items: JSON.parse(await gh(['issue','list','--repo',repo,'--limit','100','--json','number,title,url,labels,state'])) }
-  if (data.action === 'boards') return { repo, items: JSON.parse(await gh(['project','list','--owner',owner,'--format','json'])).projects }
+  const repos = account ? [] : await repositories(cwd)
+  const owner = data.owner === undefined ? '@me' : string(data.owner, 'Dono do quadro', 64)
+  if (owner !== '@me' && !/^[\w.-]+$/.test(owner)) throw new HttpError(400, 'Dono do quadro inválido.')
+
+  if (data.action === 'boards') {
+    // The account's boards serve every project; organisations that own a project repository contribute theirs too.
+    const owners = ['@me', ...new Set(repos.map(repo => repo.split('/')[0]))]
+    const lists = await Promise.allSettled(owners.map(async name =>
+      (JSON.parse(await gh(['project', 'list', '--owner', name, '--format', 'json'])).projects as Data[])
+        .filter(board => !board.closed).map(board => ({ ...board, owner: board.owner?.login ?? name }))))
+    if (lists[0].status === 'rejected') throw lists[0].reason
+    const seen = new Set<string>()
+    const items = lists.flatMap(list => list.status === 'fulfilled' ? list.value : []).filter(board => !seen.has(board.id) && seen.add(board.id))
+    return { repos, items }
+  }
   if (data.action === 'cards' || data.action === 'move') {
-    if (!Number.isSafeInteger(data.board) || data.board < 1) throw new HttpError(400,'Quadro inválido.')
-    const args = [String(data.board),'--owner',owner,'--format','json']
-    const [rows, fields] = await Promise.all([gh(['project','item-list',...args,'--limit','100']),gh(['project','field-list',...args])])
+    if (!Number.isSafeInteger(data.board) || data.board < 1) throw new HttpError(400, 'Quadro inválido.')
+    const args = [String(data.board), '--owner', owner, '--format', 'json']
+    const [rows, fields] = await Promise.all([gh(['project', 'item-list', ...args, '--limit', '200']), gh(['project', 'field-list', ...args])])
     const items = JSON.parse(rows).items as Data[]
     const status = (JSON.parse(fields).fields as Data[]).find(f => f.name === 'Status' && Array.isArray(f.options))
     const statuses = (status?.options ?? []) as Data[]
-    if (data.action === 'cards') return { repo, items, statuses }
-    if (!status || !items.some(i => i.id === data.item) || !statuses.some(s => s.id === data.status)) throw new HttpError(400,'Card ou status inválido neste quadro.')
-    const boardId = JSON.parse(await gh(['project','view',...args])).id
-    await gh(['project','item-edit','--project-id',boardId,'--id',data.item,'--field-id',status.id,'--single-select-option-id',data.status])
-    return {ok:true}
+    if (data.action === 'cards') return { repos, items, statuses }
+    if (!status || !items.some(i => i.id === data.item) || !statuses.some(s => s.id === data.status)) throw new HttpError(400, 'Card ou status inválido neste quadro.')
+    const boardId = JSON.parse(await gh(['project', 'view', ...args])).id
+    await gh(['project', 'item-edit', '--project-id', boardId, '--id', data.item, '--field-id', status.id, '--single-select-option-id', data.status])
+    return { ok: true }
   }
-  const title = string(data.title,'Título',256)
-  if (data.action === 'create') return { url: await gh(['issue','create','--repo',repo,'--title',title,'--body', '']) }
+  if (data.action === 'draft') {
+    if (!Number.isSafeInteger(data.board) || data.board < 1) throw new HttpError(400, 'Quadro inválido.')
+    const title = string(data.title, 'Título', 256)
+    return { item: JSON.parse(await gh(['project', 'item-create', String(data.board), '--owner', owner, '--title', title, '--format', 'json'])) }
+  }
+
+  if (!repos.length) throw new HttpError(404, 'Esta pasta não é um repositório do GitHub. Os quadros da conta continuam disponíveis.')
+  if (data.action === 'issues') {
+    const lists = await Promise.allSettled(repos.map(async repo =>
+      (JSON.parse(await gh(['issue', 'list', '--repo', repo, '--limit', repos.length > 1 ? '30' : '100', '--json', 'number,title,url,labels,state,updatedAt'])) as Data[])
+        .map(issue => ({ ...issue, repo }))))
+    if (lists.every(list => list.status === 'rejected')) throw (lists[0] as PromiseRejectedResult).reason
+    return { repo: repos[0], repos, items: lists.flatMap(list => list.status === 'fulfilled' ? list.value : []) }
+  }
+  const repo = data.repo === undefined ? repos[0] : repos.find(name => name === data.repo)
+  if (!repo) throw new HttpError(400, 'Repositório fora deste projeto.')
+  const title = string(data.title, 'Título', 256)
+  if (data.action === 'create') return { url: await gh(['issue', 'create', '--repo', repo, '--title', title, '--body', typeof data.body === 'string' ? data.body.slice(0, 8000) : '']) }
   if (data.action === 'update' && Number.isSafeInteger(data.number) && data.number > 0) {
-    return { url: await gh(['issue','edit',String(data.number),'--repo',repo,'--title',title]) }
+    return { url: await gh(['issue', 'edit', String(data.number), '--repo', repo, '--title', title]) }
   }
-  if (data.action === 'draft' && Number.isSafeInteger(data.board) && data.board > 0) {
-    return { item: JSON.parse(await gh(['project','item-create',String(data.board),'--owner',owner,'--title',title,'--format','json'])) }
-  }
-  throw new HttpError(400,'Ação GitHub inválida.')
+  throw new HttpError(400, 'Ação GitHub inválida.')
 }
