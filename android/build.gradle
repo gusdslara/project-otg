@@ -17,12 +17,31 @@ android {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
     }
+    // Release: chave estável fora do repo (OTG_SIGNING_PROPERTIES ou ~/dev/keystores/project-otg/release.properties),
+    // exigida pela atualização automática (apps.gustavolara.pro aceita só a mesma assinatura).
+    def otgSigning = new Properties()
+    def otgSigningFile = file(System.getenv('OTG_SIGNING_PROPERTIES') ?: "${System.getProperty('user.home')}/dev/keystores/project-otg/release.properties")
+    if (otgSigningFile.isFile()) otgSigningFile.withInputStream { otgSigning.load(it) }
     signingConfigs {
         debug {
             storeFile file('build/debug.keystore')
             storePassword 'android'
             keyAlias 'androiddebugkey'
             keyPassword 'android'
+        }
+        if (otgSigning.storeFile) {
+            release {
+                storeFile file(otgSigning.storeFile)
+                storePassword otgSigning.storePassword
+                keyAlias otgSigning.keyAlias
+                keyPassword otgSigning.keyPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig otgSigning.storeFile ? signingConfigs.release : signingConfigs.debug
         }
     }
     flavorDimensions 'device'
