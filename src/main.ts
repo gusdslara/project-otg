@@ -5,6 +5,7 @@ import { digest, id, object, publicUrl, secret, serve, string, type Data } from 
 import { createGithub } from './github-api.ts'
 import { createHost } from './host.ts'
 import { connectRelay, createRelay } from './relay.ts'
+import { attachWearPhoneRelay } from './wearphone-relay.ts'
 import { Store } from './store.ts'
 import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
 
@@ -67,6 +68,7 @@ async function boot() {
   if (mode === 'relay') {
     const server = serve(bindOptions(data), createRelay(object(data.hosts), undefined, data.webPassword,
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined))
+    attachWearPhoneRelay(server, data.wearphone === undefined ? undefined : object(data.wearphone))
     server.on('listening', () => console.log('Intermediador OTG disponível.'))
     return
   }

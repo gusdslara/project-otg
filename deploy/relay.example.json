@@ -4,5 +4,9 @@
   "hosts": {
     "casa": "SUBSTITUA_PELO_HASH_DA_CASA",
     "trabalho": "SUBSTITUA_PELO_HASH_DO_TRABALHO"
+  },
+  "wearphone": {
+    "enabled": true,
+    "maxRooms": 64
   }
 }
