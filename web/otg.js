@@ -457,7 +457,7 @@ function buildShell() {
     oninput: () => { searchTerm = searchInput.value.trim(); renderSide(); renderOverview() } })
   $('#side-head').replaceChildren(
     h('div', { class: 'head-row' },
-      h('button', { type: 'button', class: 'brand', onclick: () => go(''), title: 'Visão geral' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), h('strong', { text: 'Project OTG' })),
+      h('button', { type: 'button', class: 'brand', onclick: () => go(''), title: 'Visão geral' }, h('img', { class: 'brand-mark', src: '/favicon.svg', alt: '', width: 30, height: 30 }), h('strong', { text: 'Projetos OTG' })),
       h('div', { id: 'pc-slot', class: 'pc-slot' }),
       iconButton('settings', 'Ajustes', () => run(settingsDialog), 'head-settings')),
     h('div', { class: 'head-row' },
