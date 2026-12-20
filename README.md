@@ -1,4 +1,4 @@
-# project-otg
+# Project OTG
 
 Encontre, inicie e controle sessões de **Claude Code, Codex e Google Antigravity que executam no seu PC**, de casa ou do trabalho. Android e Wear OS oferecem as mesmas ações principais por botão ou comando de voz em português. O console web complementar pode ser aberto no endereço do host ou da VPS.
 
@@ -59,9 +59,9 @@ Há dois campos de entrada. **Mensagem** recebe o texto digitado ou ditado pelo 
 
 | Você diz | Você também pode tocar em | Resultado |
 | --- | --- | --- |
-| “Abra o projeto OTG no PC de casa” | Projetos → OTG → Casa | Abre o projeto e mostra as sessões dele. |
-| “Inicie um Claude no OTG e peça para revisar os testes” | Nova sessão → Claude Code | Mostra o PC, o projeto e a mensagem inicial para envio. |
-| “No projeto OTG, diga ao Antigravity para revisar o login” | Sessão → Mensagem | Mostra a sessão e preserva o texto a enviar. Se houver duas sessões possíveis, pede para escolher. |
+| “Abra o Project OTG no PC de casa” | Projetos → Project OTG → Casa | Abre o projeto e mostra as sessões dele. |
+| “Inicie um Claude no Project OTG e peça para revisar os testes” | Nova sessão → Claude Code | Mostra o PC, o projeto e a mensagem inicial para envio. |
+| “No Project OTG, diga ao Antigravity para revisar o login” | Sessão → Mensagem | Mostra a sessão e preserva o texto a enviar. Se houver duas sessões possíveis, pede para escolher. |
 | “Quais projetos estão esperando resposta ou permissão?” | Pendências | Lista as pendências conhecidas por máquina e projeto, indicando PCs sem conexão. |
 | “Responda opção dois no OTG” | Pergunta → opção | Mostra a pergunta e a opção escolhida antes de enviar. |
 | “Aprove a permissão no Antigravity do trabalho” | Pendência → Aprovar ou Negar | Abre o pedido específico para revisar e confirmar. |

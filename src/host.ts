@@ -4,7 +4,10 @@ import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { relative, isAbsolute } from 'node:path'
-import { Acp, activeClaude, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn, type Grants, type Project } from './agents.ts'
+import {
+  Acp, activeClaude, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn,
+  configureAcpSession, detectAgents, extractSubagents, toolSummary, type Grants, type Project, type SubagentInfo,
+} from './agents.ts'
 import { digest, errorReply, HttpError, id, object, reply, string, type Data, type Request, type Reply } from './common.ts'
 import { Store } from './store.ts'
 import { interpret } from './voice.ts'
@@ -13,6 +16,51 @@ import { createDns } from './dns.ts'
 
 type Pending = { data: Data; finish: (result: Data) => void }
 type Active = { cancel: AbortController; acp?: Acp }
+
+const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+const MODEL_RE = /^[a-z0-9._:/ -]{1,80}$/i
+
+function parseExecutionOptions(data: Data): {
+  model?: string
+  effort?: string
+  hasModel: boolean
+  hasEffort: boolean
+} {
+  let hasModel = false
+  let model: string | undefined
+  if (Object.hasOwn(data, 'model')) {
+    hasModel = true
+    if (data.model !== null && data.model !== undefined) {
+      if (typeof data.model !== 'string') throw new HttpError(400, 'Modelo inválido.')
+      const trimmed = data.model.trim()
+      if (!trimmed || trimmed.startsWith('-') || !MODEL_RE.test(trimmed)) {
+        throw new HttpError(400, 'Modelo inválido.')
+      }
+      model = trimmed.toLowerCase() === 'default' ? undefined : trimmed
+    }
+  }
+  let hasEffort = false
+  let effort: string | undefined
+  if (Object.hasOwn(data, 'effort')) {
+    hasEffort = true
+    if (data.effort !== null && data.effort !== undefined) {
+      if (typeof data.effort !== 'string' || !EFFORTS.has(data.effort)) {
+        throw new HttpError(400, 'Esforço inválido.')
+      }
+      effort = data.effort
+    }
+  }
+  return { model, effort, hasModel, hasEffort }
+}
+
+function sessionState(status: string, isRunning: boolean): string {
+  if (status === 'aguardando') return 'waiting_input'
+  if (status === 'em execução' || isRunning) return 'running'
+  if (status === 'erro') return 'error'
+  if (status === 'interrompida') return 'interrupted'
+  if (status === 'pronta') return 'completed'
+  return 'idle'
+}
 
 function realDirectoryMatches(cwd: string, expected: string) {
   try { return realpathSync(cwd) === expected } catch { return false }
@@ -47,6 +95,7 @@ export function createHost(config: Data, store: Store) {
   let external = new Map<string, Data>()
   const drafts = new Map<string, string>()
   const activity = new Map<string, Data>()
+  const completedTools = new Map<string, Set<string>>()
   const repos = new Map<string, string[]>()
   for (const project of projects.values()) {
     void repositories(project.cwd).then(found => repos.set(project.id, found)).catch(() => {})
@@ -316,10 +365,11 @@ export function createHost(config: Data, store: Store) {
     }
     working('starting')
     const grants = grantsFor(session.id)
-    const event = (role: string, text: string) => {
+    const event = (role: string, text: string): number | undefined => {
       if (role === 'assistant') drafts.delete(session.id)
-      store.append(session.id, role, text)
+      const seq = store.append(session.id, role, text)
       store.update(session.id, store.get(session.id).status)
+      return seq
     }
     const draft = (text: string | null) => {
       if (text) drafts.set(session.id, text.slice(-16_000))
@@ -329,16 +379,35 @@ export function createHost(config: Data, store: Store) {
     const provider = (providerId: string) => {
       if (store.get(session.id).providerId !== providerId) store.update(session.id, store.get(session.id).status, providerId)
     }
+    const model = typeof session.model === 'string' && session.model ? session.model : undefined
+    const effort = typeof session.effort === 'string' && session.effort ? session.effort : undefined
+    const toolCallIds = new Map<string, string>()
+    const markToolDone = (toolUseId: string) => {
+      const subId = toolCallIds.get(toolUseId)
+      if (!subId) return
+      const doneSet = completedTools.get(session.id) ?? new Set<string>()
+      doneSet.add(subId)
+      completedTools.set(session.id, doneSet)
+    }
 
     void (async () => {
       let status = 'pronta'
       try {
         if (session.agent === 'codex') {
           store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
-          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { activity: working, grants })
+          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { activity: working, grants, model, effort })
         } else if (session.agent === 'claude') {
           store.setApproval(session.id,'default')
-          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), { draft, fork: mode === 'fork', activity: working, grants })
+          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
+            draft,
+            fork: mode === 'fork',
+            activity: working,
+            grants,
+            model,
+            effort,
+            onToolUse: (toolUseId, seq) => { if (seq) toolCallIds.set(toolUseId, 'sub-' + seq) },
+            onToolDone: markToolDone,
+          })
         } else {
           let buffer = ''
           let role = 'assistant'
@@ -351,11 +420,20 @@ export function createHost(config: Data, store: Store) {
               buffer += update.content.text
               if (role === 'assistant') { draft(buffer); working('writing') }
               if (buffer.length >= 8000) flush()
-            } else if (update.sessionUpdate === 'tool_call' && typeof update.title === 'string') {
-              flush()
-              event('tool', update.title.slice(0, 220))
-              working('tool', update.title)
+            } else if (update.sessionUpdate === 'tool_call') {
+              const rawTitle = typeof update.title === 'string' ? update.title : typeof update.kind === 'string' ? update.kind : ''
+              const rawInput = update.rawInput && typeof update.rawInput === 'object' ? update.rawInput as Data : undefined
+              const toolText = rawInput && /^(invoke_subagent|subagent|agent|task)$/i.test(rawTitle.trim())
+                ? toolSummary(rawTitle.trim(), rawInput)
+                : rawTitle
+              if (toolText) {
+                flush()
+                const seq = event('tool', toolText.slice(0, 220))
+                if (typeof update.toolCallId === 'string' && seq) toolCallIds.set(update.toolCallId, 'sub-' + seq)
+                working('tool', toolText)
+              }
             } else if (update.sessionUpdate === 'agent_thought_chunk' || (update.sessionUpdate === 'tool_call_update' && ['completed', 'failed'].includes(update.status))) {
+              if (update.sessionUpdate === 'tool_call_update' && typeof update.toolCallId === 'string') markToolDone(update.toolCallId)
               working('thinking')
             }
           }, grants)
@@ -367,11 +445,13 @@ export function createHost(config: Data, store: Store) {
               const method = mode === 'resume' && active.acp.capabilities.loadSession ? 'session/load' : 'session/resume'
               const resumed = await active.acp.call(method, { ...params, sessionId: session.providerId }, setup)
               if (resumed?.modes?.currentModeId) store.setApproval(session.id,resumed.modes.currentModeId)
+              await configureAcpSession(active.acp, session.providerId, resumed, model, effort, setup)
             } else {
               const created = await active.acp.call('session/new', params, setup)
               if (created.modes?.currentModeId) store.setApproval(session.id,created.modes.currentModeId)
               session.providerId = string(created.sessionId, 'ID de sessão ACP', 512)
               provider(session.providerId)
+              await configureAcpSession(active.acp, session.providerId, created, model, effort, setup)
             }
             working('thinking')
             if (input) await active.acp.call('session/prompt', {
@@ -390,6 +470,7 @@ export function createHost(config: Data, store: Store) {
         for (const entry of pending.values()) if (entry.data.session === session.id) entry.finish({ cancelled: true })
         drafts.delete(session.id)
         activity.delete(session.id)
+        completedTools.delete(session.id)
         running.delete(session.id)
         store.finish(session.id, status)
       }
@@ -401,9 +482,28 @@ export function createHost(config: Data, store: Store) {
     return github(data.project === undefined ? homedir() : projectFor(data.project).cwd, data, store.setting('githubToken'), data.project === undefined)
   }
 
-  function decorate(row: Data) {
-    const state = activity.get(row.id)
-    return state ? { ...row, activity: state } : row
+  function subagentsFor(sessionId: string, messages?: Data[]): SubagentInfo[] {
+    const isRunning = running.has(sessionId)
+    const rows = messages ?? (store.hasToolMessages(sessionId) ? store.messages(sessionId) : [])
+    const extracted = extractSubagents(rows, isRunning)
+    const doneIds = completedTools.get(sessionId)
+    if (!isRunning || !doneIds?.size) return extracted
+    return extracted.map(item => doneIds.has(item.id) ? { ...item, status: 'done' } : item)
+  }
+
+  function decorate(row: Data, includeSubagents = false, messages?: Data[]) {
+    const isRunning = running.has(row.id)
+    const state = activity.get(row.id) ?? (isRunning ? { phase: 'starting', label: '', since: row.updated || Date.now() } : undefined)
+    const subagents = (includeSubagents || store.hasToolMessages(row.id)) ? subagentsFor(row.id, messages) : []
+    return {
+      ...row,
+      model: row.model ?? null,
+      effort: row.effort ?? null,
+      state: sessionState(String(row.status), isRunning),
+      subagentsCount: subagents.length,
+      ...(includeSubagents ? { subagents } : {}),
+      ...(state ? { activity: state } : {}),
+    }
   }
 
   function pendingView(data: Data, brief: boolean) {
@@ -432,13 +532,16 @@ export function createHost(config: Data, store: Store) {
       const agent = string(data.agent, 'Agente')
       if (!['claude', 'codex', 'antigravity'].includes(agent)) throw new HttpError(400, 'Agente desconhecido.')
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
+      const { model, effort } = parseExecutionOptions(data)
       if (agent === 'claude') await claudeSdk()
       const session = store.create(project.id, agent, input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'))
-      await run(session, input, 'normal')
-      return reply({ session: store.get(session.id) }, 201)
+      if (model !== undefined || effort !== undefined) store.setExecutionOptions(session.id, model ?? null, effort ?? null)
+      await run(store.get(session.id), input, 'normal')
+      return reply({ session: decorate(store.get(session.id)) }, 201)
     }
     if (request.path === '/v1/resume') {
       const sessionId = id(data.session, 'Sessão')
+      const { model, effort, hasModel, hasEffort } = parseExecutionOptions(data)
       await discover()
       let original = external.get(sessionId) ?? hooks().sessions.get(sessionId)
       if (!original) {
@@ -462,14 +565,31 @@ export function createHost(config: Data, store: Store) {
       const existing = fork ? undefined : store.list().find(row => row.agent === original.agent && row.providerId === original.providerId)
       const session = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId)
       if (!existing) for (const entry of history) store.append(session.id, String(entry.role), String(entry.text), null)
-      if (!existing || input) await run(session, input, fork ? 'fork' : 'resume')
+      if (hasModel || hasEffort) {
+        store.setExecutionOptions(
+          session.id,
+          hasModel ? (model ?? null) : (session.model ?? null),
+          hasEffort ? (effort ?? null) : (session.effort ?? null),
+        )
+      }
+      const fresh = store.get(session.id)
+      if (!existing || input) await run(fresh, input, fork ? 'fork' : 'resume')
       publish(live.rows)
-      return reply({ session: store.get(session.id) })
+      return reply({ session: decorate(store.get(session.id)) })
     }
     if (request.path === '/v1/message') {
       const session = store.get(id(data.session, 'Sessão'))
-      await run(session, string(data.text, 'Mensagem', 32_000), 'normal')
-      return reply({ session: store.get(session.id) }, 202)
+      const text = string(data.text, 'Mensagem', 32_000)
+      const { model, effort, hasModel, hasEffort } = parseExecutionOptions(data)
+      if (hasModel || hasEffort) {
+        store.setExecutionOptions(
+          session.id,
+          hasModel ? (model ?? null) : (session.model ?? null),
+          hasEffort ? (effort ?? null) : (session.effort ?? null),
+        )
+      }
+      await run(store.get(session.id), text, 'normal')
+      return reply({ session: decorate(store.get(session.id)) }, 202)
     }
     if (request.path === '/v1/decision') {
       decision(data)
@@ -499,22 +619,48 @@ export function createHost(config: Data, store: Store) {
       if (request.method === 'GET' && request.path === '/v1/dns') return reply(await dns.status())
       if (request.method === 'GET' && request.path === '/v1/inventory') {
         const refreshing = discover()
-        if (!discoveryAt) await refreshing
+        const [agents] = await Promise.all([
+          detectAgents(),
+          discoveryAt ? Promise.resolve() : refreshing,
+        ])
+        const externalSessions = [...new Map([...external, ...hooks().sessions]).values()]
+          .filter(row => projects.has(row.project))
+          .map(row => ({
+            ...row,
+            model: row.model ?? null,
+            effort: row.effort ?? null,
+            state: sessionState(String(row.status), row.live === 'busy'),
+            subagentsCount: 0,
+          }))
         return reply({
           machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', voiceKind: store.setting('voiceKind') || config.voice?.kind, voiceModel: store.setting('voiceModel') || config.voice?.model,
             configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), now: Date.now(),
+          agents,
           projects: [...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [] })),
-          sessions: [...store.list().map(decorate), ...new Map([...external, ...hooks().sessions]).values()].filter(row => projects.has(row.project)),
+          sessions: [...store.list().filter(row => projects.has(row.project)).map(row => decorate(row)), ...externalSessions],
           pending: allPending().map(({ data }) => pendingView(data, true)),
         })
       }
       const detailRoute=/^\/v1\/sessions\/([a-z0-9._-]+)(?:\/before\/(\d{1,10}))?$/i.exec(request.path)
       if(request.method==='GET' && detailRoute){
         const [,sessionId,cursor]=detailRoute
-        const session=hooks().sessions.get(sessionId) ?? external.get(sessionId) ?? decorate(store.get(sessionId))
-        projectFor(session.project)
+        const externalSession = hooks().sessions.get(sessionId) ?? external.get(sessionId)
+        const rawSession = externalSession ?? store.get(sessionId)
+        projectFor(rawSession.project)
+        const transcriptRows = await transcript(rawSession)
+        const extSubagents = externalSession ? extractSubagents(transcriptRows, false) : undefined
+        const session = externalSession
+          ? {
+              ...externalSession,
+              model: externalSession.model ?? null,
+              effort: externalSession.effort ?? null,
+              state: sessionState(String(externalSession.status), externalSession.live === 'busy'),
+              subagents: extSubagents,
+              subagentsCount: extSubagents!.length,
+            }
+          : decorate(rawSession, true, transcriptRows)
         const chunks=[]
-        for(const row of await transcript(session)){
+        for(const row of transcriptRows){
           const text=String(row.text)
           for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000),...(start?{part:true}:{}),...(row.at?{at:row.at}:{})})
         }

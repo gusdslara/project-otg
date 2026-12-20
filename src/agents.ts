@@ -1,4 +1,6 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { homedir } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { HttpError, type Data } from './common.ts'
@@ -11,12 +13,39 @@ export const claudeSdk = () => import(sdkName).catch(() => {
 
 export type Project = { id: string; name: string; cwd: string }
 export type Ask = (data: Data) => Promise<Data>
-export type Event = (role: string, text: string) => void
+export type Event = (role: string, text: string) => void | number
 export type Draft = (text: string | null) => void
 export type Activity = (phase: 'thinking' | 'tool' | 'writing' | 'starting', label?: string) => void
 // Approvals remembered for one OTG conversation. Each agent turn starts a new process, so the host keeps them.
 export type Grants = { has: (key: string) => boolean; add: (key: string) => void; list: () => string[] }
-export type Extra = { draft?: Draft; fork?: boolean; activity?: Activity; grants?: Grants }
+export type Extra = {
+  draft?: Draft
+  fork?: boolean
+  activity?: Activity
+  grants?: Grants
+  model?: string
+  effort?: string
+  onToolUse?: (toolUseId: string, sequence: number | undefined) => void
+  onToolDone?: (toolUseId: string) => void
+}
+
+export type AgentModelOption = { id: string; label: string }
+export type AgentCapability = {
+  id: 'claude' | 'antigravity' | 'codex'
+  name: string
+  available: boolean
+  version: string | null
+  models: AgentModelOption[]
+  efforts: string[]
+}
+
+export type SubagentInfo = {
+  id: string
+  role: string
+  status: 'running' | 'done'
+  prompt?: string
+  summary?: string
+}
 
 const ruleText = (rule: Data) => String(rule.toolName) + (rule.ruleContent ? '(' + rule.ruleContent + ')' : '')
 
@@ -52,6 +81,15 @@ function remember(grants: Grants | undefined, updates: Data[]) {
 }
 
 export function toolSummary(name: string, input: Data = {}): string {
+  if (/^(invoke_subagent|subagent|agent|task)$/i.test(name)) {
+    const role = input.Role ?? input.role ?? input.subagent_type ?? input.name
+    const prompt = input.description ?? input.prompt ?? input.Prompt
+    const roleText = typeof role === 'string' ? role.replace(/\s+/g, ' ').trim() : ''
+    const promptText = typeof prompt === 'string' ? prompt.replace(/\s+/g, ' ').trim() : ''
+    if (roleText && promptText) return `${name}: (${roleText}) ${promptText}`.slice(0, 220)
+    if (roleText) return `${name}: ${roleText}`.slice(0, 220)
+    if (promptText) return `${name}: ${promptText}`.slice(0, 220)
+  }
   const detail = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt
   const text = typeof detail === 'string' ? detail.replace(/\s+/g, ' ').trim() : ''
   return (name + (text ? ': ' + text : '')).slice(0, 220)
@@ -63,7 +101,184 @@ export function agentEnv(): NodeJS.ProcessEnv {
   for (const key of Object.keys(env)) {
     if (key.startsWith('OTG_') || key === 'CLAUDECODE') delete env[key]
   }
+  const localBin = join(homedir(), '.local', 'bin')
+  const parts = (env.PATH ?? '').split(delimiter).filter(Boolean)
+  if (!parts.includes(localBin)) parts.push(localBin)
+  env.PATH = parts.join(delimiter)
   return env
+}
+
+const AGENT_SPECS: Array<{
+  id: AgentCapability['id']
+  name: string
+  binary: string
+  models: AgentModelOption[]
+  efforts: string[]
+}> = [
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    binary: 'claude',
+    models: [
+      { id: 'default', label: 'Padrão' },
+      { id: 'claude-opus-4-7', label: 'Opus 4.7' },
+      { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
+      { id: 'claude-haiku-4-5', label: 'Haiku 4.5' },
+    ],
+    efforts: ['low', 'medium', 'high', 'max'],
+  },
+  {
+    id: 'antigravity',
+    name: 'Antigravity (AGY)',
+    binary: 'agy',
+    models: [
+      { id: 'default', label: 'Padrão' },
+      { id: 'neon', label: 'Neon (Pro)' },
+      { id: 'carbon', label: 'Carbon' },
+      { id: 'helium', label: 'Helium' },
+      { id: 'hydrogen', label: 'Hydrogen (Rápido)' },
+    ],
+    efforts: ['low', 'medium', 'high', 'xhigh'],
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    binary: 'codex',
+    models: [
+      { id: 'default', label: 'Padrão' },
+      { id: 'gpt-5.4', label: 'GPT-5.4' },
+      { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
+      { id: 'o3', label: 'o3' },
+    ],
+    efforts: ['low', 'medium', 'high'],
+  },
+]
+
+const AGENT_CACHE_TTL_MS = 60_000
+const AGENT_PROBE_TIMEOUT_MS = 2_500
+let agentCache: { at: number; pathKey: string; result: AgentCapability[] } | null = null
+let agentProbe: { pathKey: string; promise: Promise<AgentCapability[]> } | null = null
+
+async function probeCliVersion(binary: string, env: NodeJS.ProcessEnv): Promise<{ available: boolean; version: string | null }> {
+  try {
+    const { stdout, stderr } = await exec(binary, ['--version'], { env, timeout: AGENT_PROBE_TIMEOUT_MS, maxBuffer: 256 * 1024 })
+    const raw = (stdout || stderr || '').trim()
+    const firstLine = raw.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? ''
+    return { available: true, version: firstLine ? firstLine.slice(0, 120) : null }
+  } catch {
+    return { available: false, version: null }
+  }
+}
+
+export function clearAgentCache() {
+  agentCache = null
+}
+
+/** Detect locally installed agent CLIs (Claude Code, Antigravity, Codex) with a 60s cache. */
+export async function detectAgents(force = false): Promise<AgentCapability[]> {
+  const env = agentEnv()
+  const pathKey = env.PATH ?? ''
+  if (!force && agentCache && agentCache.pathKey === pathKey && Date.now() - agentCache.at < AGENT_CACHE_TTL_MS) {
+    return agentCache.result.map(item => ({ ...item, models: item.models.map(m => ({ ...m })), efforts: [...item.efforts] }))
+  }
+  if (!force && agentProbe && agentProbe.pathKey === pathKey) {
+    return agentProbe.promise
+  }
+  const promise = Promise.all(AGENT_SPECS.map(async spec => {
+    const probe = await probeCliVersion(spec.binary, env)
+    return {
+      id: spec.id,
+      name: spec.name,
+      available: probe.available,
+      version: probe.version,
+      models: spec.models.map(m => ({ ...m })),
+      efforts: [...spec.efforts],
+    }
+  })).then(result => {
+    agentCache = { at: Date.now(), pathKey, result }
+    return result.map(item => ({ ...item, models: item.models.map(m => ({ ...m })), efforts: [...item.efforts] }))
+  }).finally(() => {
+    if (agentProbe?.promise === promise) agentProbe = null
+  })
+  agentProbe = { pathKey, promise }
+  return promise
+}
+
+const SUBAGENT_TOOL_RE = /^(invoke_subagent|subagent|agent|task)(?:\s*[:\-–]\s*|\s+|(?=\()|$)(.*)$/i
+
+function parseSubagentDetail(toolName: string, rawDetail: string): { role: string; prompt?: string; summary?: string } {
+  const detail = rawDetail.replace(/\s+/g, ' ').trim()
+  if (!detail) return { role: toolName }
+
+  if (detail.startsWith('{') && detail.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(detail) as Data
+      const roleVal = parsed.Role ?? parsed.role ?? parsed.subagent_type ?? parsed.name
+      const promptVal = parsed.Prompt ?? parsed.prompt ?? parsed.description
+      const role = typeof roleVal === 'string' && roleVal.trim() ? roleVal.trim().slice(0, 80) : toolName
+      const prompt = typeof promptVal === 'string' && promptVal.trim() ? promptVal.trim().slice(0, 300) : undefined
+      return { role, ...(prompt ? { prompt } : {}), summary: (prompt ? `${role}: ${prompt}` : role).slice(0, 220) }
+    } catch { /* fall through to text parsing */ }
+  }
+
+  const paren = /^\(([^)]{1,80})\)\s*(.*)$/.exec(detail)
+  if (paren) {
+    const role = paren[1].trim() || toolName
+    const rest = paren[2].trim()
+    return { role, ...(rest ? { prompt: rest.slice(0, 300) } : {}), summary: detail.slice(0, 220) }
+  }
+
+  const kv = /^role\s*[:=]\s*([^,;|]+?)(?:\s*[,;|]\s*prompt\s*[:=]\s*(.+))?$/i.exec(detail)
+  if (kv) {
+    const role = kv[1].trim().slice(0, 80) || toolName
+    const rest = kv[2]?.trim()
+    return { role, ...(rest ? { prompt: rest.slice(0, 300) } : {}), summary: detail.slice(0, 220) }
+  }
+
+  const split = /^([^:\-–]{2,60}?)\s*(?::|—|–|\s-\s)\s+(.+)$/.exec(detail)
+  if (split) {
+    const role = split[1].trim()
+    const rest = split[2].trim()
+    return { role, ...(rest ? { prompt: rest.slice(0, 300) } : {}), summary: detail.slice(0, 220) }
+  }
+
+  return { role: detail.slice(0, 80), prompt: detail.slice(0, 300), summary: detail.slice(0, 220) }
+}
+
+/** Extract subagent invocations from session messages/tool calls. */
+export function extractSubagents(
+  messages: Array<{ sequence?: number; role: string; text: string }>,
+  isRunning: boolean,
+): SubagentInfo[] {
+  const result: SubagentInfo[] = []
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i]
+    if (msg.role !== 'tool') continue
+    const trimmed = String(msg.text ?? '').trim()
+    const match = SUBAGENT_TOOL_RE.exec(trimmed)
+    if (!match) continue
+    const toolName = match[1]
+    const rawDetail = match[2] ?? ''
+    const { role, prompt, summary } = parseSubagentDetail(toolName, rawDetail)
+    let done = !isRunning
+    if (!done) {
+      for (let j = i + 1; j < messages.length; j++) {
+        const next = messages[j]
+        if (next.role !== 'tool' || !SUBAGENT_TOOL_RE.test(String(next.text ?? '').trim())) {
+          done = true
+          break
+        }
+      }
+    }
+    result.push({
+      id: 'sub-' + (msg.sequence ?? i + 1),
+      role,
+      status: done ? 'done' : 'running',
+      ...(prompt ? { prompt } : {}),
+      ...(summary ? { summary } : {}),
+    })
+  }
+  return result
 }
 
 export async function activeClaude(): Promise<Data[]> {
@@ -111,6 +326,8 @@ export async function claudeTurn(
     options: {
       cwd, resume: resume || undefined, forkSession: Boolean(resume && extra.fork), abortController: signal,
       includePartialMessages: Boolean(extra.draft || extra.activity),
+      ...(extra.model ? { model: extra.model } : {}),
+      ...(extra.effort ? { effort: extra.effort } : {}),
       ...(allowedTools.length ? { allowedTools } : {}),
       ...(directories.length ? { additionalDirectories: directories } : {}),
       env: { ...agentEnv(), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
@@ -156,12 +373,22 @@ export async function claudeTurn(
           if (block.type === 'text') event('assistant', block.text)
           else if (block.type === 'tool_use') {
             const summary = toolSummary(block.name, block.input)
-            event('tool', summary)
+            const seq = event('tool', summary)
+            if (typeof block.id === 'string') extra.onToolUse?.(block.id, typeof seq === 'number' ? seq : undefined)
             extra.activity?.('tool', summary)
           }
         }
       }
-      if (message.type === 'user' && !message.parent_tool_use_id) extra.activity?.('thinking')
+      if (message.type === 'user' && !message.parent_tool_use_id) {
+        if (Array.isArray(message.message?.content)) {
+          for (const block of message.message.content) {
+            if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+              extra.onToolDone?.(block.tool_use_id)
+            }
+          }
+        }
+        extra.activity?.('thinking')
+      }
       if (message.type === 'result' && message.is_error) throw new Error('O Claude Code retornou um erro. Verifique a autenticação e as configurações do SDK no PC.')
     }
   } finally {
@@ -348,4 +575,69 @@ export async function antigravityMessages(cwd:string, session:string) {
     await acp.call('session/load',{cwd,sessionId:session,mcpServers:[]},signal)
     return messages
   }finally{acp.close()}
+}
+
+/** Safely apply requested model and effort on an ACP session, falling back if unsupported. */
+export async function configureAcpSession(
+  acp: Acp,
+  sessionId: string,
+  sessionInfo: Data | undefined,
+  model: string | undefined,
+  effort: string | undefined,
+  signal: AbortSignal,
+) {
+  if (!model && !effort) return
+  const callSignal = AbortSignal.any([signal, AbortSignal.timeout(2500)])
+  const configOptions = Array.isArray(sessionInfo?.configOptions) ? sessionInfo.configOptions as Data[] : []
+
+  const pickOption = (options: Data[], target: string): string | undefined => {
+    const lower = target.toLowerCase()
+    const exact = options.find(opt => String(opt.value ?? '').toLowerCase() === lower)
+    if (exact) return String(exact.value)
+    const partial = options.find(opt => {
+      const val = String(opt.value ?? '').toLowerCase()
+      const name = String(opt.name ?? '').toLowerCase()
+      return val.includes(lower) || name.includes(lower)
+    })
+    return partial ? String(partial.value) : undefined
+  }
+
+  let appliedModel = false
+  if (model) {
+    const modelOpt = configOptions.find(opt => opt.id === 'model' || opt.category === 'model')
+    if (modelOpt) {
+      const resolved = Array.isArray(modelOpt.options) ? (pickOption(modelOpt.options, model) ?? model) : model
+      try {
+        await acp.call('session/set_config_option', { sessionId, configId: String(modelOpt.id), value: resolved }, callSignal)
+        appliedModel = true
+      } catch { /* fallback to session/set_model */ }
+    }
+    if (!appliedModel) {
+      const available = Array.isArray(sessionInfo?.models?.availableModels) ? sessionInfo.models.availableModels as Data[] : []
+      const effortLower = effort?.toLowerCase()
+      const lower = model.toLowerCase()
+      const matched = available.find(m => String(m.modelId ?? '').toLowerCase() === lower)
+        ?? (effortLower ? available.find(m => {
+          const modelId = String(m.modelId ?? '').toLowerCase()
+          return modelId.includes(lower) && modelId.endsWith('-' + effortLower)
+        }) : undefined)
+        ?? available.find(m => String(m.modelId ?? '').toLowerCase().includes(lower) || String(m.name ?? '').toLowerCase().includes(lower))
+      const modelId = matched ? String(matched.modelId) : model
+      try {
+        await acp.call('session/set_model', { sessionId, modelId }, callSignal)
+      } catch { /* ignore when server does not support model selection */ }
+    }
+  }
+
+  if (effort) {
+    const thoughtOpt = configOptions.find(opt => ['thought_level', 'reasoning_effort', 'effort'].includes(String(opt.id)) || opt.category === 'thought_level')
+    if (thoughtOpt) {
+      const options = Array.isArray(thoughtOpt.options) ? thoughtOpt.options as Data[] : []
+      const fallbackEffort = effort === 'max' && !options.some(o => o.value === 'max') && options.some(o => o.value === 'xhigh') ? 'xhigh' : effort
+      const resolved = options.length ? (pickOption(options, fallbackEffort) ?? fallbackEffort) : fallbackEffort
+      try {
+        await acp.call('session/set_config_option', { sessionId, configId: String(thoughtOpt.id), value: resolved }, callSignal)
+      } catch { /* ignore when server does not support effort selection */ }
+    }
+  }
 }

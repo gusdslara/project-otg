@@ -15,6 +15,8 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
 
     const expected: Array<[string, string]> = [
       ['/', 'text/html; charset=utf-8'],
+      ['/otg.js', 'text/javascript; charset=utf-8'],
+      ['/otg.css', 'text/css; charset=utf-8'],
       ['/favicon.svg', 'image/svg+xml; charset=utf-8'],
       ['/favicon.ico', 'image/x-icon'],
       ['/manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
@@ -39,11 +41,29 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
     }
 
     const html = bodies.get('/')!.toString('utf8')
-    assert.match(html, /<title>Projetos OTG<\/title>/)
+    assert.match(html, /<title>Project OTG<\/title>/)
+    assert.match(html, /<meta name="apple-mobile-web-app-title" content="Project OTG">/)
+    assert.match(html, /<strong>Project OTG<\/strong>/)
+    assert.doesNotMatch(html, /projetos otg/i)
     assert.match(html, /href="\/favicon\.svg"/)
     assert.match(html, /href="\/favicon\.ico"/)
     assert.match(html, /href="\/apple-touch-icon\.png"/)
     assert.match(html, /href="\/manifest\.webmanifest"/)
+
+    const js = bodies.get('/otg.js')!.toString('utf8')
+    assert.match(js, /Project OTG/)
+    assert.doesNotMatch(js, /projetos otg|projeto otg/i)
+    assert.doesNotMatch(js, /\.(?:innerHTML|outerHTML)\b|insertAdjacentHTML/)
+    assert.match(js, /O que vamos construir agora\?/)
+    assert.match(js, /Subagentes/)
+    assert.match(js, /code-block/)
+    assert.match(js, /não instalado neste PC/)
+
+    const css = bodies.get('/otg.css')!.toString('utf8')
+    assert.match(css, /\.quick-composer/)
+    assert.match(css, /\.subagents-panel/)
+    assert.match(css, /\.code-block/)
+    assert.match(css, /prefers-reduced-motion/)
 
     const svg = bodies.get('/favicon.svg')!.toString('utf8')
     assert.match(svg, /<svg\b/)
@@ -57,8 +77,8 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
     }
 
     const manifest = JSON.parse(bodies.get('/manifest.webmanifest')!.toString('utf8'))
-    assert.equal(manifest.name, 'Projetos OTG')
-    assert.equal(manifest.short_name, 'Projetos OTG')
+    assert.equal(manifest.name, 'Project OTG')
+    assert.equal(manifest.short_name, 'Project OTG')
     assert.equal(manifest.start_url, '/')
     assert.equal(manifest.display, 'standalone')
     assert.ok(Array.isArray(manifest.icons))

@@ -32,17 +32,28 @@ export class Store {
         providerId TEXT NOT NULL, expiry INTEGER NOT NULL, data TEXT NOT NULL, result TEXT
       );
     ` )
-    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'approval')) {
+    const columns = this.db.prepare('PRAGMA table_info(sessions)').all().map(column => String(column.name))
+    if (!columns.includes('approval')) {
       this.db.exec('ALTER TABLE sessions ADD COLUMN approval TEXT')
     }
-    if (!this.db.prepare('PRAGMA table_info(sessions)').all().some(column => column.name === 'finished')) {
+    if (!columns.includes('finished')) {
       this.db.exec('ALTER TABLE sessions ADD COLUMN finished INTEGER')
       this.db.exec('ALTER TABLE messages ADD COLUMN at INTEGER')
+    }
+    if (!columns.includes('model')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN model TEXT')
+    }
+    if (!columns.includes('effort')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN effort TEXT')
     }
   }
 
   setApproval(id: string, approval: string) {
     this.db.prepare('UPDATE sessions SET approval=? WHERE id=?').run(approval,id)
+  }
+
+  setExecutionOptions(id: string, model: string | null, effort: string | null) {
+    this.db.prepare('UPDATE sessions SET model = ?, effort = ? WHERE id = ?').run(model, effort, id)
   }
 
   setting(name: string): string | undefined {
@@ -93,9 +104,14 @@ export class Store {
     this.db.prepare('UPDATE sessions SET status = ?, updated = ?, finished = ? WHERE id = ?').run(status, Date.now(), Date.now(), id)
   }
 
-  append(session: string, role: string, text: string, at: number | null = Date.now()) {
-    if (!text.trim()) return
-    this.db.prepare('INSERT INTO messages (session, role, text, at) VALUES (?, ?, ?, ?)').run(session, role, text, at)
+  append(session: string, role: string, text: string, at: number | null = Date.now()): number | undefined {
+    if (!text.trim()) return undefined
+    const info = this.db.prepare('INSERT INTO messages (session, role, text, at) VALUES (?, ?, ?, ?)').run(session, role, text, at)
+    return Number(info.lastInsertRowid)
+  }
+
+  hasToolMessages(session: string): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM messages WHERE session = ? AND role = 'tool' LIMIT 1").get(session))
   }
 
   messages(session: string) {

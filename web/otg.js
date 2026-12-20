@@ -52,6 +52,9 @@ const icons = {
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
+  zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
 }
 function icon(name, css = '') {
   const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>', 'image/svg+xml').documentElement
@@ -101,6 +104,156 @@ setInterval(() => {
 
 // ---------- state ----------
 const ideNames = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' }
+const agentFullNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
+const DEFAULT_AGENTS = [
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    available: true,
+    version: '',
+    models: [
+      { id: 'claude-opus-4-7', label: 'Opus 4.7' },
+      { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
+      { id: 'claude-haiku-4-5', label: 'Haiku 4.5' },
+    ],
+    defaultModel: 'claude-sonnet-4-6',
+    efforts: [
+      { id: 'low', label: 'Low' },
+      { id: 'medium', label: 'Medium' },
+      { id: 'high', label: 'High' },
+      { id: 'max', label: 'Max' },
+    ],
+    defaultEffort: 'high',
+  },
+  {
+    id: 'antigravity',
+    name: 'Antigravity',
+    available: true,
+    version: '',
+    models: [
+      { id: 'neon', label: 'Neon' },
+      { id: 'carbon', label: 'Carbon' },
+      { id: 'helium', label: 'Helium' },
+      { id: 'hydrogen', label: 'Hydrogen' },
+    ],
+    defaultModel: 'neon',
+    efforts: [
+      { id: 'low', label: 'Low' },
+      { id: 'medium', label: 'Medium' },
+      { id: 'high', label: 'High' },
+      { id: 'xhigh', label: 'XHigh' },
+    ],
+    defaultEffort: 'high',
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    available: true,
+    version: '',
+    models: [
+      { id: 'gpt-5.4', label: 'GPT-5.4' },
+      { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
+      { id: 'o3', label: 'o3' },
+    ],
+    defaultModel: 'gpt-5.4',
+    efforts: [
+      { id: 'low', label: 'Low' },
+      { id: 'medium', label: 'Medium' },
+      { id: 'high', label: 'High' },
+    ],
+    defaultEffort: 'medium',
+  },
+]
+
+function formatModelLabel(id) {
+  const raw = String(id || '').trim()
+  if (!raw) return ''
+  const known = {
+    default: 'Padrão',
+    'claude-opus-4-7': 'Opus 4.7',
+    'claude-sonnet-4-6': 'Sonnet 4.6',
+    'claude-haiku-4-5': 'Haiku 4.5',
+    'gpt-5.4': 'GPT-5.4',
+    'gpt-5.3-codex': 'GPT-5.3 Codex',
+    codex: 'Codex',
+    o3: 'o3',
+    neon: 'Neon',
+    carbon: 'Carbon',
+    helium: 'Helium',
+    hydrogen: 'Hydrogen',
+  }
+  if (known[raw.toLowerCase()]) return known[raw.toLowerCase()]
+  if (/[A-Z\s]/.test(raw)) return raw
+  return raw.replace(/^claude-/, '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+}
+
+function formatEffortLabel(id) {
+  const raw = String(id || '').trim()
+  if (!raw) return ''
+  const known = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' }
+  return known[raw.toLowerCase()] || raw
+}
+
+function normalizeChoiceList(items, formatter) {
+  if (!Array.isArray(items) || !items.length) return []
+  return items.map(item => {
+    if (typeof item === 'string') return { id: item, label: formatter(item) }
+    const id = String(item?.id ?? item?.value ?? item?.name ?? '').trim()
+    const label = String(item?.label ?? item?.name ?? formatter(id)).trim() || id
+    return { id, label, default: Boolean(item?.default) }
+  }).filter(item => item.id)
+}
+
+function resolveAgents(inv = data) {
+  const defaults = new Map(DEFAULT_AGENTS.map(item => [item.id, item]))
+  const incoming = new Map()
+  if (Array.isArray(inv?.agents)) {
+    for (const item of inv.agents) {
+      const id = String(item?.id ?? item?.agent ?? '').trim()
+      if (id) incoming.set(id, item)
+    }
+  } else if (inv?.agents && typeof inv.agents === 'object') {
+    for (const [id, item] of Object.entries(inv.agents)) {
+      if (item && typeof item === 'object') incoming.set(id, item)
+    }
+  }
+  const order = [...new Set([...DEFAULT_AGENTS.map(item => item.id), ...incoming.keys()])]
+  return order.map(id => {
+    const def = defaults.get(id)
+    const raw = incoming.get(id) || {}
+    const models = normalizeChoiceList(raw.models, formatModelLabel)
+    const finalModels = models.length ? models : (def?.models || [])
+    const efforts = normalizeChoiceList(raw.efforts, formatEffortLabel)
+    const finalEfforts = efforts.length ? efforts : (def?.efforts || [])
+    const version = typeof raw.version === 'string' ? raw.version.trim() : ''
+    const available = raw.available !== undefined ? Boolean(raw.available) : (def?.available ?? true)
+    const defaultModel = String(raw.defaultModel || finalModels.find(m => m.default)?.id || def?.defaultModel || finalModels[0]?.id || '')
+    const defaultEffort = String(raw.defaultEffort || finalEfforts.find(e => e.default)?.id || def?.defaultEffort || finalEfforts[0]?.id || '')
+    return {
+      id,
+      name: String(raw.name || def?.name || agentFullNames[id] || ideNames[id] || id),
+      available,
+      version,
+      models: finalModels,
+      defaultModel,
+      efforts: finalEfforts,
+      defaultEffort,
+    }
+  })
+}
+
+function agentTooltip(agentInfo) {
+  if (!agentInfo) return ''
+  if (!agentInfo.available) return agentInfo.name + ' — não instalado neste PC'
+  return agentInfo.version ? agentInfo.name + ' · v' + agentInfo.version.replace(/^v/i, '') : agentInfo.name
+}
+
+function pickInitialAgent(agents, preferredId) {
+  const preferred = agents.find(a => a.id === preferredId)
+  if (preferred?.available) return preferred.id
+  return agents.find(a => a.available)?.id || agents[0]?.id || 'claude'
+}
+
 const vaultName = 'otg-vault'
 let client
 let passwordLogin = false
@@ -370,12 +523,12 @@ function observe(next) {
 const phaseText = { starting: 'Iniciando', thinking: 'Pensando', tool: 'Executando', writing: 'Escrevendo' }
 const phaseIcon = { starting: 'clock', thinking: 'sparkles', tool: 'tool', writing: 'pencil' }
 function describe(session, activity = session.activity, pending = data?.pending.some(p => p.session === session.id)) {
-  if (pending || session.status === 'aguardando') return { tone: 'warn', icon: 'help', label: 'Aguardando você' }
+  if (pending || session.status === 'aguardando') return { tone: 'warn', icon: 'help', label: 'Aguardando você', badge: 'Precisa de você' }
   if (activity) {
     return { tone: 'busy', icon: phaseIcon[activity.phase] || 'sparkles', since: activity.since,
       label: (phaseText[activity.phase] || 'Trabalhando') + (activity.phase === 'tool' && activity.label ? ' · ' + activity.label : '…') }
   }
-  if (session.status === 'em execução') return { tone: 'busy', icon: 'sparkles', label: 'Trabalhando…' }
+  if (session.status === 'em execução') return { tone: 'busy', icon: 'sparkles', since: session.started || session.updated, label: 'Trabalhando…' }
   if (session.status === 'ativa fora do OTG') {
     return session.live === 'busy' ? { tone: 'busy', icon: 'tool', label: 'Trabalhando no terminal do PC' } : { tone: 'live', icon: 'monitor', label: 'Aberta no terminal do PC' }
   }
@@ -383,14 +536,21 @@ function describe(session, activity = session.activity, pending = data?.pending.
   if (session.status === 'erro') return { tone: 'error', icon: 'alert', label: 'Falhou' + (at ? ' ' + when(at) : ''), at }
   if (session.status === 'interrompida') return { tone: 'idle', icon: 'stop', label: 'Interrompida' + (at ? ' ' + when(at) : ''), at }
   if (session.status === 'pronta') {
-    if (session.finished && now() - session.finished < 120_000) return { tone: 'done', icon: 'check', label: 'Acabou de terminar', at: session.finished }
-    const answered = session.answered || session.finished
-    return { tone: 'idle', icon: 'check', label: answered ? 'Respondeu ' + when(answered) : 'Pronta', at: answered }
+    const recent = session.finished && now() - session.finished < 120_000
+    const answered = session.finished || session.answered
+    const timeText = answered ? (dayKey(answered) === dayKey(Date.now()) ? clock(answered) : when(answered)) : ''
+    return { tone: 'done', icon: 'check', badge: 'Concluída', label: recent ? 'agora · ' + timeText : timeText, at: answered }
   }
   return { tone: 'idle', icon: 'clock', label: session.updated ? 'Última atividade ' + when(session.updated) : 'Histórico do PC', at: session.updated }
 }
 function statusLine(info, css = 'status') {
-  const line = h('span', { class: css + ' ' + info.tone }, h('span', { class: 'dot ' + info.tone }), h('span', { class: 'status-text', text: info.label }))
+  const line = h('span', { class: css + ' ' + info.tone })
+  if (info.badge && info.tone === 'done') {
+    line.append(h('span', { class: 'badge done', text: info.badge }))
+    if (info.label) line.append(h('span', { class: 'status-text', text: info.label }))
+  } else {
+    line.append(h('span', { class: 'dot ' + info.tone }), h('span', { class: 'status-text', text: info.label }))
+  }
   if (info.since) line.append(h('span', { class: 'timer', data: { since: info.since }, text: elapsed(info.since) }))
   return line
 }
@@ -457,7 +617,7 @@ function buildShell() {
     oninput: () => { searchTerm = searchInput.value.trim(); renderSide(); renderOverview() } })
   $('#side-head').replaceChildren(
     h('div', { class: 'head-row' },
-      h('button', { type: 'button', class: 'brand', onclick: () => go(''), title: 'Visão geral' }, h('img', { class: 'brand-mark', src: '/favicon.svg', alt: '', width: 30, height: 30 }), h('strong', { text: 'Projetos OTG' })),
+      h('button', { type: 'button', class: 'brand', onclick: () => go(''), title: 'Visão geral' }, h('img', { class: 'brand-mark', src: '/favicon.svg', alt: '', width: 30, height: 30 }), h('strong', { text: 'Project OTG' })),
       h('div', { id: 'pc-slot', class: 'pc-slot' }),
       iconButton('settings', 'Ajustes', () => run(settingsDialog), 'head-settings')),
     h('div', { class: 'head-row' },
@@ -535,10 +695,14 @@ function visibleSessions() {
 function sessionRow(session, withProject = false) {
   const info = describe(session)
   const current = view.name === 'chat' && view.id === session.id
-  return h('a', { class: 'session-row' + (current ? ' current' : ''), href: '#/s/' + session.id, 'aria-current': current ? 'page' : null },
-    h('span', { class: 'agent-tag ' + session.agent, title: ideNames[session.agent], text: ideNames[session.agent].slice(0, 2) }),
+  const toneClass = info.tone === 'warn' ? ' is-warn' : info.tone === 'busy' ? ' is-busy' : info.tone === 'done' ? ' is-done' : ''
+  const agentName = agentFullNames[session.agent] || ideNames[session.agent] || session.agent
+  return h('a', { class: 'session-row' + (current ? ' current' : '') + toneClass, href: '#/s/' + session.id, 'aria-current': current ? 'page' : null },
+    h('span', { class: 'agent-tag ' + session.agent, title: agentName, text: (ideNames[session.agent] || session.agent || '?').slice(0, 2) }),
     h('span', { class: 'row-main' },
-      h('span', { class: 'row-title', text: session.title }),
+      h('span', { class: 'row-top' },
+        h('span', { class: 'row-title', text: session.title }),
+        info.tone === 'warn' ? h('span', { class: 'badge warn row-badge', text: withProject ? 'Precisa de você' : 'Aguardando' }) : null),
       h('span', { class: 'row-sub' }, statusLine(info), withProject ? h('span', { class: 'row-project', text: projectName(session.project) }) : null)))
 }
 
@@ -546,7 +710,7 @@ function renderSide(force = false) {
   if (!data) return
   const rows = visibleSessions()
   const pc = data.machine.id
-  const sig = JSON.stringify([rows.map(s => [s.id, s.title, s.status, s.activity, s.live, s.finished, s.answered]), data.pending.map(p => p.id),
+  const sig = JSON.stringify([rows.map(s => [s.id, s.title, s.status, s.activity, s.live, s.finished, s.answered, s.started]), data.pending.map(p => [p.id, p.session]),
     view, searchTerm, agentFilter, [...groupOpen], [...groupLimit], Math.floor(now() / 30000)])
   if (!force && sig === sideSig) return
   sideSig = sig
@@ -557,6 +721,8 @@ function renderSide(force = false) {
     h('a', { class: 'nav-item' + (view.name === 'runtime' ? ' current' : ''), href: '#/servidores' }, icon('server'), h('span', { class: 'grow', text: 'Servidores' })),
     h('a', { class: 'nav-item' + (view.name === 'board' ? ' current' : ''), href: '#/quadro' }, icon('kanban'), h('span', { class: 'grow', text: 'Quadro GitHub' })),
   ]
+  const pendingSessions = new Set(data.pending.map(p => p.session))
+  const isWaiting = s => pendingSessions.has(s.id) || s.status === 'aguardando'
   const groups = new Map()
   for (const session of rows) {
     if (!groups.has(session.project)) groups.set(session.project, [])
@@ -567,14 +733,16 @@ function renderSide(force = false) {
   items.push(h('div', { class: 'side-label', text: searchTerm ? 'Resultados' : 'Projetos com sessões' }))
   ordered.forEach(([project, list], index) => {
     const key = pc + '/' + project
-    list.sort((a, b) => Number(busy(b)) - Number(busy(a)) || Number(b.updated || 0) - Number(a.updated || 0))
-    const attention = list.some(s => busy(s) || data.pending.some(p => p.session === s.id) || (view.name === 'chat' && view.id === s.id))
+    list.sort((a, b) => Number(isWaiting(b)) - Number(isWaiting(a)) || Number(busy(b)) - Number(busy(a)) || Number(b.updated || 0) - Number(a.updated || 0))
+    const attention = list.some(s => busy(s) || isWaiting(s) || (view.name === 'chat' && view.id === s.id))
     const open = Boolean(searchTerm) || (groupOpen.has(key) ? groupOpen.get(key) : attention || index < 2)
     const limit = groupLimit.get(key) || 5
     const group = h('details', { class: 'group', open })
     group.addEventListener('toggle', () => { if (group.isConnected && !searchTerm) { groupOpen.set(key, group.open); sideSig = '' } })
-    const working = list.filter(busy).length
+    const waiting = list.filter(isWaiting).length
+    const working = list.filter(s => busy(s) && !isWaiting(s)).length
     group.append(h('summary', {}, icon('chevron', 'turn'), h('span', { class: 'grow group-name', text: projectName(project) }),
+      waiting ? h('span', { class: 'badge warn', text: String(waiting) }) : null,
       working ? h('span', { class: 'badge busy', text: String(working) }) : null, h('span', { class: 'count', text: String(list.length) })))
     const box = h('div', { class: 'group-rows' })
     for (const session of list.slice(0, limit)) box.append(sessionRow(session))
@@ -611,6 +779,189 @@ function syncList(parent, items, keyOf, create, update) {
 }
 
 // ---------- overview ----------
+function createQuickComposer() {
+  const isMac = /mac/i.test(navigator.platform || '')
+  const draftKey = 'otg-quick-draft'
+  const projectSelect = h('select', { 'aria-label': 'Projeto' })
+  const agentDot = h('span', { class: 'agent-dot' })
+  const agentSelect = h('select', { 'aria-label': 'Agente' })
+  const modelSelect = h('select', { 'aria-label': 'Modelo' })
+  const effortSelect = h('select', { 'aria-label': 'Esforço' })
+
+  const projectPill = h('label', { class: 'pill-picker', title: 'Projeto' }, icon('folder'), projectSelect)
+  const agentPill = h('label', { class: 'pill-picker', title: 'Agente' }, agentDot, agentSelect)
+  const modelPill = h('label', { class: 'pill-picker', title: 'Modelo' }, icon('cpu'), modelSelect)
+  const effortPill = h('label', { class: 'pill-picker', title: 'Esforço' }, icon('zap'), effortSelect)
+
+  const input = h('textarea', {
+    class: 'quick-composer-input',
+    rows: 2,
+    placeholder: 'O que vamos construir agora? Descreva a tarefa, bug ou feature…',
+    'aria-label': 'O que vamos construir agora?',
+  })
+  try { input.value = sessionStorage.getItem(draftKey) || '' } catch {}
+  const error = h('p', { class: 'composer-error', hidden: true })
+  const sendBtn = h('button', { type: 'submit', class: 'primary quick-send', title: 'Iniciar conversa', 'aria-label': 'Iniciar conversa' },
+    icon('send'), h('span', { text: 'Iniciar' }))
+
+  let agents = []
+  let lastSig = ''
+  let sending = false
+
+  const selectedAgent = () => agents.find(a => a.id === agentSelect.value) || agents[0]
+
+  function updateButton() {
+    const ag = selectedAgent()
+    const hasProject = Boolean(projectSelect.value)
+    const hasAgent = Boolean(ag && ag.available)
+    sendBtn.disabled = sending || !input.value.trim() || !hasProject || !hasAgent
+  }
+
+  function grow() {
+    input.style.height = 'auto'
+    input.style.height = Math.min(Math.max(input.scrollHeight, 62), 220) + 'px'
+    updateButton()
+  }
+
+  function syncModelsAndEfforts(preferredModel, preferredEffort) {
+    const ag = selectedAgent()
+    agentDot.className = 'agent-dot ' + (ag?.id || '')
+    agentPill.title = agentTooltip(ag)
+    const savedModel = preferredModel || localStorage.getItem('otg-model/' + ag?.id) || ag?.defaultModel
+    const models = ag?.models || []
+    modelSelect.replaceChildren(...(models.length
+      ? models.map(m => h('option', { value: m.id, text: m.label }))
+      : [h('option', { value: '', text: 'Padrão' })]))
+    if (models.some(m => m.id === savedModel)) modelSelect.value = savedModel
+    else if (ag?.defaultModel && models.some(m => m.id === ag.defaultModel)) modelSelect.value = ag.defaultModel
+    modelPill.hidden = !models.length
+
+    const savedEffort = preferredEffort || localStorage.getItem('otg-effort/' + ag?.id) || ag?.defaultEffort
+    const efforts = ag?.efforts || []
+    effortSelect.replaceChildren(...(efforts.length
+      ? efforts.map(e => h('option', { value: e.id, text: e.label }))
+      : [h('option', { value: '', text: 'Padrão' })]))
+    if (efforts.some(e => e.id === savedEffort)) effortSelect.value = savedEffort
+    else if (ag?.defaultEffort && efforts.some(e => e.id === ag.defaultEffort)) effortSelect.value = ag.defaultEffort
+    effortPill.hidden = !efforts.length
+    updateButton()
+  }
+
+  projectSelect.addEventListener('change', () => {
+    if (projectSelect.value) localStorage.setItem('otg-last-project', projectSelect.value)
+    updateButton()
+  })
+  agentSelect.addEventListener('change', () => {
+    localStorage.setItem('otg-agent', agentSelect.value)
+    syncModelsAndEfforts()
+  })
+  modelSelect.addEventListener('change', () => {
+    if (agentSelect.value && modelSelect.value) localStorage.setItem('otg-model/' + agentSelect.value, modelSelect.value)
+  })
+  effortSelect.addEventListener('change', () => {
+    if (agentSelect.value && effortSelect.value) localStorage.setItem('otg-effort/' + agentSelect.value, effortSelect.value)
+  })
+  input.addEventListener('input', () => {
+    try { sessionStorage.setItem(draftKey, input.value) } catch {}
+    grow()
+  })
+
+  const form = h('form', {
+    class: 'quick-composer-form',
+    onsubmit: event => {
+      event.preventDefault()
+      const text = input.value.trim()
+      const ag = selectedAgent()
+      if (!text || !projectSelect.value || !ag?.available || sending) return
+      sending = true
+      error.hidden = true
+      updateButton()
+      void (async () => {
+        try {
+          const payload = { project: projectSelect.value, agent: ag.id, text }
+          if (modelSelect.value) payload.model = modelSelect.value
+          if (effortSelect.value) payload.effort = effortSelect.value
+          const result = await api('start', payload)
+          localStorage.setItem('otg-last-project', projectSelect.value)
+          localStorage.setItem('otg-agent', ag.id)
+          if (modelSelect.value) localStorage.setItem('otg-model/' + ag.id, modelSelect.value)
+          if (effortSelect.value) localStorage.setItem('otg-effort/' + ag.id, effortSelect.value)
+          input.value = ''
+          try { sessionStorage.removeItem(draftKey) } catch {}
+          grow()
+          void tick()
+          go('#/s/' + result.session.id)
+        } catch (err) {
+          error.textContent = err.message || 'Falha ao iniciar sessão.'
+          error.hidden = false
+        } finally {
+          sending = false
+          updateButton()
+        }
+      })()
+    },
+  },
+    h('div', { class: 'quick-composer-head' },
+      h('span', { class: 'quick-composer-title' }, icon('sparkles'), h('span', { text: 'O que vamos construir agora?' })),
+      h('span', { class: 'quick-composer-kbd', text: (isMac ? '⌘' : 'Ctrl') + '+Enter para enviar' })),
+    input,
+    error,
+    h('div', { class: 'quick-composer-bar' },
+      h('div', { class: 'pill-controls' }, projectPill, agentPill, modelPill, effortPill),
+      sendBtn))
+
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+      event.preventDefault()
+      form.requestSubmit()
+    }
+  })
+
+  const root = h('section', { class: 'quick-composer card-section', 'aria-label': 'Iniciar nova conversa' }, form)
+
+  function sync(inv) {
+    if (!inv) return
+    const nextAgents = resolveAgents(inv)
+    const projects = [...(inv.projects || [])].sort((a, b) => a.name.localeCompare(b.name))
+    const sig = JSON.stringify([inv.machine?.id, projects.map(p => [p.id, p.name]), nextAgents])
+    if (sig === lastSig) return
+    lastSig = sig
+
+    const prevProject = projectSelect.value || localStorage.getItem('otg-last-project') || ''
+    projectSelect.replaceChildren(...(projects.length
+      ? projects.map(p => h('option', { value: p.id, text: p.name }))
+      : [h('option', { value: '', text: 'Nenhum projeto cadastrado' })]))
+    if (projects.some(p => p.id === prevProject)) projectSelect.value = prevProject
+    else if (projects[0]) projectSelect.value = projects[0].id
+
+    const prevAgent = agentSelect.value || (agentFilter !== 'all' ? agentFilter : localStorage.getItem('otg-agent')) || 'claude'
+    const prevModel = modelSelect.value
+    const prevEffort = effortSelect.value
+    agents = nextAgents
+    agentSelect.replaceChildren(...agents.map(ag => h('option', {
+      value: ag.id,
+      disabled: !ag.available,
+      title: agentTooltip(ag),
+      text: !ag.available
+        ? ag.name + ' (não instalado neste PC)'
+        : ag.version ? ag.name + ' · v' + ag.version.replace(/^v/i, '') : ag.name,
+    })))
+    const chosenAgent = pickInitialAgent(agents, prevAgent)
+    agentSelect.value = chosenAgent
+    if (!agents.some(a => a.available)) {
+      error.textContent = 'Nenhum agente instalado neste PC.'
+      error.hidden = false
+    } else if (error.textContent === 'Nenhum agente instalado neste PC.') {
+      error.hidden = true
+    }
+    if (chosenAgent === prevAgent) syncModelsAndEfforts(prevModel, prevEffort)
+    else syncModelsAndEfforts()
+    grow()
+  }
+
+  return { root, sync }
+}
+
 let overviewParts
 function renderOverview(force = false) {
   if (!data || view.name !== 'home') return
@@ -619,16 +970,18 @@ function renderOverview(force = false) {
     overviewParts = {
       root: h('div', { class: 'overview-inner' }),
       header: h('header', { class: 'page-head' }),
+      composer: createQuickComposer(),
       stats: h('div', { class: 'stats' }),
       pendingTitle: h('h2', { class: 'section-title' }, icon('help'), h('span', { text: 'Precisa de você' })),
       pending: h('div', { class: 'ask-grid' }),
       rest: h('div', { class: 'overview-rest' }),
     }
-    overviewParts.root.append(overviewParts.header, overviewParts.stats, overviewParts.pendingTitle, overviewParts.pending, overviewParts.rest)
+    overviewParts.root.append(overviewParts.header, overviewParts.composer.root, overviewParts.stats, overviewParts.pendingTitle, overviewParts.pending, overviewParts.rest)
     pane.replaceChildren(overviewParts.root)
     force = true
   }
   const parts = overviewParts
+  parts.composer.sync(data)
   const sessions = visibleSessions()
   const ids = new Set(sessions.map(s => s.id))
   const pending = data.pending.filter(p => ids.has(p.session) || !data.sessions.some(s => s.id === p.session))
@@ -643,8 +996,8 @@ function renderOverview(force = false) {
   const finished = sessions.filter(s => !busy(s) && (s.finished || s.answered)).sort((a, b) => Number(b.finished || b.answered) - Number(a.finished || a.answered))
   const doneToday = finished.filter(s => dayKey(s.finished || s.answered) === today).length
   const term = searchTerm.toLocaleLowerCase()
-  const sig = JSON.stringify([running.map(s => [s.id, s.title, s.activity, s.live]), finished.slice(0, 8).map(s => [s.id, s.title, s.status, s.finished, s.answered]),
-    pending.length, doneToday, data.projects, term, agentFilter, showAllProjects, data.machine, Math.floor(now() / 30000), sessions.length])
+  const sig = JSON.stringify([running.map(s => [s.id, s.title, s.activity, s.live, s.started]), finished.slice(0, 8).map(s => [s.id, s.title, s.status, s.finished, s.answered]),
+    pending.length, doneToday, data.projects, data.agents, term, agentFilter, showAllProjects, data.machine, Math.floor(now() / 30000), sessions.length])
   if (!force && sig === overviewSig) return
   overviewSig = sig
 
@@ -793,44 +1146,107 @@ function pendingCard(request, { after, session } = {}) {
 
 // ---------- rich text ----------
 function inline(target, text) {
-  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>)\]]+)/
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*?\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>)\]]+)/
   for (const token of text.split(pattern)) {
     if (!token) continue
     const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token)
     if (token.startsWith('`') && token.endsWith('`') && token.length > 2) target.append(h('code', { text: token.slice(1, -1) }))
     else if (token.startsWith('**') && token.endsWith('**') && token.length > 4) target.append(h('strong', { text: token.slice(2, -2) }))
+    else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) target.append(h('em', { text: token.slice(1, -1) }))
     else if (link) target.append(h('a', { href: link[2], target: '_blank', rel: 'noopener noreferrer', text: link[1] }))
     else if (/^https?:\/\//.test(token)) target.append(h('a', { href: token, target: '_blank', rel: 'noopener noreferrer', text: token }))
     else target.append(document.createTextNode(token))
   }
 }
+
+function makeCodeBlock(language, code) {
+  const copyLabel = h('span', { text: 'Copiar' })
+  let resetTimer = 0
+  const copyBtn = h('button', {
+    type: 'button',
+    class: 'code-copy',
+    title: 'Copiar código',
+    'aria-label': 'Copiar código',
+    onclick: () => {
+      const confirm = () => {
+        copyLabel.textContent = 'Copiado!'
+        copyBtn.classList.add('copied')
+        clearTimeout(resetTimer)
+        resetTimer = setTimeout(() => {
+          copyLabel.textContent = 'Copiar'
+          copyBtn.classList.remove('copied')
+        }, 1800)
+      }
+      if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(code).then(confirm).catch(() => toast('Não foi possível copiar.', 'error'))
+      else toast('Área de transferência indisponível.', 'warn')
+    },
+  }, icon('copy'), copyLabel)
+  return h('div', { class: 'code-block' },
+    h('div', { class: 'code-block-head' },
+      h('span', { class: 'code-lang', text: language || 'código' }),
+      copyBtn),
+    h('pre', {}, h('code', { text: code })))
+}
+
 function richText(text) {
   const box = h('div', { class: 'rich' })
-  String(text).split(/```/).forEach((part, index) => {
-    if (index % 2) {
-      const newline = part.indexOf('\n')
-      const language = newline >= 0 && /^[\w+#.-]{0,20}$/.test(part.slice(0, newline).trim()) ? part.slice(0, newline).trim() : ''
-      const code = (language || newline === 0 ? part.slice(newline + 1) : part).replace(/\n$/, '')
-      const copy = iconButton('copy', 'Copiar código', () => navigator.clipboard?.writeText(code).then(() => toast('Código copiado.')), 'small')
-      box.append(h('div', { class: 'code' }, h('div', { class: 'code-head' }, h('span', { text: language || 'código' }), copy), h('pre', {}, h('code', { text: code }))))
-      return
-    }
+  const lines = String(text ?? '').split('\n')
+  let inCode = false
+  let codeLang = ''
+  let codeLines = []
+  let textLines = []
+
+  const flushText = () => {
+    if (!textLines.length) return
     let list = null
     let paragraph = null
-    for (const line of part.split('\n')) {
+    let quote = null
+    for (const line of textLines) {
       const heading = /^(#{1,4})\s+(.*)$/.exec(line)
+      const quoted = /^>\s?(.*)$/.exec(line)
+      const hr = /^(?:---|\*\*\*|___)\s*$/.test(line.trim())
       const item = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line)
-      if (!line.trim()) { list = paragraph = null; continue }
-      if (heading) { const title = h('h4'); inline(title, heading[2]); box.append(title); list = paragraph = null; continue }
+      if (!line.trim()) { list = paragraph = quote = null; continue }
+      if (hr) { box.append(h('hr')); list = paragraph = quote = null; continue }
+      if (heading) { const title = h('h4'); inline(title, heading[2]); box.append(title); list = paragraph = quote = null; continue }
+      if (quoted) {
+        if (!quote) { quote = h('blockquote', { class: 'rich-quote' }); box.append(quote); list = paragraph = null }
+        else quote.append(document.createTextNode('\n'))
+        inline(quote, quoted[1])
+        continue
+      }
       if (item) {
         if (!list) { list = h(/^\s*\d/.test(line) ? 'ol' : 'ul'); box.append(list) }
-        const entry = h('li'); inline(entry, item[1]); list.append(entry); paragraph = null; continue
+        const entry = h('li'); inline(entry, item[1]); list.append(entry); paragraph = quote = null; continue
       }
-      if (!paragraph) { paragraph = h('p'); box.append(paragraph); list = null }
+      if (!paragraph) { paragraph = h('p'); box.append(paragraph); list = quote = null }
       else paragraph.append(document.createTextNode('\n'))
       inline(paragraph, line)
     }
-  })
+    textLines = []
+  }
+
+  for (const line of lines) {
+    const fence = /^\s*```([\w+#.-]*)\s*$/.exec(line)
+    if (fence && !inCode) {
+      flushText()
+      inCode = true
+      codeLang = fence[1] || ''
+      codeLines = []
+      continue
+    }
+    if (inCode && /^\s*```\s*$/.test(line)) {
+      box.append(makeCodeBlock(codeLang, codeLines.join('\n')))
+      inCode = false
+      codeLang = ''
+      codeLines = []
+      continue
+    }
+    if (inCode) codeLines.push(line)
+    else textLines.push(line)
+  }
+  if (inCode) box.append(makeCodeBlock(codeLang, codeLines.join('\n')))
+  else flushText()
   return box
 }
 
@@ -865,6 +1281,7 @@ async function openChat(id, before = null) {
 
   const title = h('h2')
   const statusSlot = h('span', { class: 'chat-status' })
+  const pillsSlot = h('span', { class: 'chat-pills' })
   const meta = h('span', { class: 'chat-where' })
   const answered = h('span', { class: 'chat-answered' })
   const stop = button('Interromper', () => run(async () => {
@@ -872,8 +1289,9 @@ async function openChat(id, before = null) {
     await api('interrupt', { session: id }); await poll()
   }), 'danger compact', 'stop')
   const header = h('header', { class: 'chat-header' }, iconButton('back', 'Voltar', home, 'back'),
-    h('div', { class: 'chat-title' }, title, h('div', { class: 'chat-meta' }, statusSlot, meta)), answered, stop)
+    h('div', { class: 'chat-title' }, title, h('div', { class: 'chat-meta' }, statusSlot, pillsSlot, meta)), answered, stop)
 
+  const subagentsSlot = h('div', { class: 'subagents-slot', hidden: true })
   const list = h('div', { class: 'chat-list' })
   const feed = h('div', { class: 'chat-feed', role: 'log', 'aria-live': 'polite' }, list)
   const jump = iconButton('down', 'Ir para o fim', () => { feed.scrollTo({ top: feed.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }, 'jump')
@@ -884,8 +1302,65 @@ async function openChat(id, before = null) {
   const input = h('textarea', { rows: 1, 'aria-label': 'Mensagem', enterKeyHint: 'send' })
   const send = h('button', { class: 'icon-button send', title: 'Enviar', 'aria-label': 'Enviar' }, icon('send'))
   const composer = h('form', { class: 'composer' }, error, note, h('div', { class: 'composer-row' }, input, send))
-  const column = h('div', { class: 'chat-body' }, feed, jump)
+  const column = h('div', { class: 'chat-body' }, subagentsSlot, feed, jump)
   pane.replaceChildren(header, column, h('div', { class: 'chat-bottom' }, dock, composer))
+
+  let subagentsOpen = false
+  let subagentsSig = ''
+  function renderSubagents(next) {
+    const subagents = Array.isArray(next.subagents) ? next.subagents : Array.isArray(next.session?.subagents) ? next.session.subagents : []
+    const rawCount = Number(next.subagentsCount ?? next.session?.subagentsCount ?? subagents.length ?? 0)
+    const total = Math.max(rawCount, subagents.length)
+    if (!total) {
+      subagentsSlot.hidden = true
+      subagentsSig = ''
+      return
+    }
+    subagentsSlot.hidden = false
+    const sig = JSON.stringify([total, subagents])
+    if (sig === subagentsSig) return
+    subagentsSig = sig
+
+    const isWorking = sa => ['running', 'busy', 'working', 'em execução', 'active', 'pending'].includes(String(sa?.status || sa?.state || '').toLowerCase())
+    const isFailed = sa => ['error', 'erro', 'failed'].includes(String(sa?.status || sa?.state || '').toLowerCase())
+    const workingCount = subagents.filter(isWorking).length
+
+    const details = h('details', { class: 'subagents-panel', open: subagentsOpen })
+    details.addEventListener('toggle', () => { subagentsOpen = details.open })
+    const summary = h('summary', { class: 'subagents-summary' },
+      icon('layers'),
+      h('span', { class: 'subagents-title', text: `Subagentes (${total})` }),
+      workingCount
+        ? h('span', { class: 'badge busy', text: workingCount + ' trabalhando' })
+        : subagents.length ? h('span', { class: 'badge done', text: 'Concluídos' }) : null,
+      icon('chevron', 'turn'))
+    details.append(summary)
+
+    const body = h('div', { class: 'subagents-list' })
+    if (subagents.length) {
+      for (const sa of subagents) {
+        const working = isWorking(sa)
+        const failed = isFailed(sa)
+        const badgeClass = working ? 'busy' : failed ? 'error' : 'done'
+        const badgeText = working ? 'Trabalhando' : failed ? 'Falhou' : 'Concluído'
+        const role = sa.role || sa.name || sa.type || 'Subagente'
+        const text = sa.summary || sa.prompt || sa.task || sa.description || sa.result || ''
+        const since = working ? Number(sa.startedAt || sa.since || 0) : 0
+        body.append(h('article', { class: 'subagent-item' },
+          h('div', { class: 'subagent-item-head' },
+            h('span', { class: 'dot ' + (working ? 'busy' : failed ? 'error' : 'done') }),
+            h('strong', { class: 'subagent-role', text: role }),
+            sa.model ? h('span', { class: 'session-pill model', text: formatModelLabel(sa.model) }) : null,
+            h('span', { class: 'badge ' + badgeClass, text: badgeText }),
+            since ? h('span', { class: 'timer', data: { since }, text: elapsed(since) }) : null),
+          text ? h('p', { class: 'subagent-text', text }) : null))
+      }
+    } else {
+      body.append(h('p', { class: 'hint', text: `${total} subagente${total > 1 ? 's' : ''} vinculado${total > 1 ? 's' : ''} a esta sessão.` }))
+    }
+    details.append(body)
+    subagentsSlot.replaceChildren(details)
+  }
 
   const draftKey = 'otg-draft/' + id
   try { input.value = sessionStorage.getItem(draftKey) || '' } catch {}
@@ -918,9 +1393,11 @@ async function openChat(id, before = null) {
     element.itemSig = sig
     if (item.kind === 'tools') {
       const last = item.lines.at(-1)
-      element.replaceChildren(h('summary', {}, icon('tool'), h('span', { class: 'tool-last', text: last }),
-        item.lines.length > 1 ? h('span', { class: 'count', text: item.lines.length + ' ações' }) : null))
-      if (item.lines.length > 1) element.append(h('ol', {}, item.lines.map(line => h('li', { text: line }))))
+      element.replaceChildren(h('summary', {}, icon('tool'),
+        h('span', { class: 'tool-count', text: item.lines.length > 1 ? item.lines.length + ' ações' : '1 ação' }),
+        h('span', { class: 'tool-last', text: last }),
+        item.lines.length > 1 ? icon('chevron', 'turn') : null))
+      if (item.lines.length > 1) element.append(h('ol', { class: 'tool-list' }, item.lines.map(line => h('li', { text: line }))))
       element.classList.toggle('single', item.lines.length < 2)
     } else if (item.kind === 'act') {
       element.replaceChildren(h('span', { class: 'spinner', 'aria-hidden': 'true' }), icon(phaseIcon[item.phase] || 'sparkles'),
@@ -935,8 +1412,14 @@ async function openChat(id, before = null) {
       element.className = 'msg ' + item.role + (item.sending ? ' sending' : '') + (item.streaming ? ' streaming' : '')
       const body = item.role === 'system' ? h('div', { class: 'bubble' }, icon('alert'), h('span', { text: item.text }))
         : h('div', { class: 'bubble' }, item.role === 'user' ? h('p', { class: 'plain', text: item.text }) : richText(item.text))
-      element.replaceChildren(body)
-      if (item.at) element.append(h('time', { class: 'msg-time', text: clock(item.at), title: when(item.at) }))
+      const foot = h('div', { class: 'msg-foot' })
+      if (item.at) foot.append(h('time', { class: 'msg-time', text: clock(item.at), title: when(item.at) }))
+      if (item.role === 'assistant' && !item.streaming && item.text) {
+        foot.append(iconButton('copy', 'Copiar resposta', () => {
+          navigator.clipboard?.writeText(item.text).then(() => toast('Resposta copiada.')).catch(() => {})
+        }, 'small msg-copy'))
+      }
+      element.replaceChildren(body, foot.childNodes.length ? foot : null)
     }
   }
 
@@ -985,7 +1468,17 @@ async function openChat(id, before = null) {
     const info = describe(session, next.activity || session.activity, Boolean(next.pending?.length))
     const sig = JSON.stringify([info.tone, info.label, info.since])
     if (statusSlot.dataset.sig !== sig) { statusSlot.dataset.sig = sig; statusSlot.replaceChildren(statusLine(info)) }
-    meta.textContent = [client?.name, sessionCaption(session)].filter(Boolean).join(' · ')
+    const pillsSig = JSON.stringify([session.agent, session.model, session.effort])
+    if (pillsSlot.dataset.sig !== pillsSig) {
+      pillsSlot.dataset.sig = pillsSig
+      const pills = []
+      if (session.agent) pills.push(h('span', { class: 'session-pill agent ' + session.agent, text: agentFullNames[session.agent] || ideNames[session.agent] || session.agent }))
+      if (session.model) pills.push(h('span', { class: 'session-pill model', title: session.model, text: formatModelLabel(session.model) }))
+      if (session.effort) pills.push(h('span', { class: 'session-pill effort', text: 'Esforço ' + formatEffortLabel(session.effort) }))
+      pillsSlot.replaceChildren(...pills)
+    }
+    meta.textContent = [client?.name, projectName(session.project)].filter(Boolean).join(' · ')
+    renderSubagents(next)
     const last = session.answered || session.finished
     answered.textContent = last ? 'Última resposta ' + when(last) : ''
     answered.hidden = !last || Boolean(next.running)
@@ -1058,32 +1551,93 @@ async function openChat(id, before = null) {
 function newSession({ project, agent, text = '' } = {}) {
   if (!data) return
   const { dialog, body } = openDialog('Nova sessão', 'wide')
-  let chosen = agent || (agentFilter === 'all' ? localStorage.getItem('otg-agent') || 'claude' : agentFilter)
-  const select = h('select', {}, [...data.projects].sort((a, b) => a.name.localeCompare(b.name)).map(p => h('option', { value: p.id, text: p.name, selected: p.id === project })))
-  const agents = h('div', { class: 'tabs', role: 'radiogroup', 'aria-label': 'Agente' })
+  const agentsList = resolveAgents(data)
+  let chosen = pickInitialAgent(agentsList, agent || (agentFilter === 'all' ? localStorage.getItem('otg-agent') || 'claude' : agentFilter))
+  const sortedProjects = [...data.projects].sort((a, b) => a.name.localeCompare(b.name))
+  const preferredProject = project || localStorage.getItem('otg-last-project')
+  const select = h('select', {}, sortedProjects.length
+    ? sortedProjects.map(p => h('option', { value: p.id, text: p.name, selected: p.id === preferredProject }))
+    : [h('option', { value: '', text: 'Nenhum projeto cadastrado' })])
+  const agentsGroup = h('div', { class: 'tabs agent-tabs-dialog', role: 'radiogroup', 'aria-label': 'Agente' })
+  const modelSelect = h('select', { 'aria-label': 'Modelo' })
+  const effortSelect = h('select', { 'aria-label': 'Esforço' })
+  const modelField = h('label', {}, 'Modelo', modelSelect)
+  const effortField = h('label', {}, 'Esforço', effortSelect)
+
+  const syncModelEffort = () => {
+    const ag = agentsList.find(a => a.id === chosen) || agentsList[0]
+    const models = ag?.models || []
+    const savedModel = localStorage.getItem('otg-model/' + ag?.id) || ag?.defaultModel
+    modelSelect.replaceChildren(...(models.length
+      ? models.map(m => h('option', { value: m.id, text: m.label }))
+      : [h('option', { value: '', text: 'Padrão' })]))
+    if (models.some(m => m.id === savedModel)) modelSelect.value = savedModel
+    else if (ag?.defaultModel && models.some(m => m.id === ag.defaultModel)) modelSelect.value = ag.defaultModel
+    modelField.hidden = !models.length
+
+    const efforts = ag?.efforts || []
+    const savedEffort = localStorage.getItem('otg-effort/' + ag?.id) || ag?.defaultEffort
+    effortSelect.replaceChildren(...(efforts.length
+      ? efforts.map(e => h('option', { value: e.id, text: e.label }))
+      : [h('option', { value: '', text: 'Padrão' })]))
+    if (efforts.some(e => e.id === savedEffort)) effortSelect.value = savedEffort
+    else if (ag?.defaultEffort && efforts.some(e => e.id === ag.defaultEffort)) effortSelect.value = ag.defaultEffort
+    effortField.hidden = !efforts.length
+  }
+
   const paint = () => {
-    agents.replaceChildren(...Object.entries(ideNames).map(([id, name]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(chosen === id),
-      class: chosen === id ? 'active' : '', onclick: () => { chosen = id; paint() } }, h('span', { text: name }))))
+    agentsGroup.replaceChildren(...agentsList.map(ag => h('button', {
+      type: 'button',
+      role: 'radio',
+      disabled: !ag.available,
+      title: agentTooltip(ag),
+      'aria-checked': String(chosen === ag.id),
+      class: (chosen === ag.id ? 'active' : '') + (!ag.available ? ' unavailable' : ''),
+      onclick: () => {
+        if (!ag.available) return
+        chosen = ag.id
+        paint()
+        syncModelEffort()
+      },
+    },
+    h('span', { text: ag.name }),
+    !ag.available ? h('small', { class: 'agent-ver', text: 'não instalado' })
+      : ag.version ? h('small', { class: 'agent-ver', text: 'v' + ag.version.replace(/^v/i, '') }) : null)))
   }
   paint()
+  syncModelEffort()
+
   const input = h('textarea', { rows: 6, value: text, placeholder: 'O que você quer fazer neste projeto?', required: true, 'aria-label': 'Prompt' })
   const output = h('p', { class: 'composer-error', hidden: true })
-  const send = h('button', { class: 'primary' }, icon('send'), h('span', { text: 'Iniciar sessão' }))
+  const hasAnyAvailable = agentsList.some(a => a.available)
+  if (!hasAnyAvailable) {
+    output.textContent = 'Nenhum agente instalado neste PC.'
+    output.hidden = false
+  }
+  const send = h('button', { class: 'primary', disabled: !hasAnyAvailable || !sortedProjects.length }, icon('send'), h('span', { text: 'Iniciar sessão' }))
   const form = h('form', { onsubmit: event => {
     event.preventDefault()
-    if (!input.value.trim()) return
+    if (!input.value.trim() || !select.value || !hasAnyAvailable) return
     send.disabled = true; output.hidden = true
     void (async () => {
       try {
-        const result = await api('start', { project: select.value, agent: chosen, text: input.value })
+        const payload = { project: select.value, agent: chosen, text: input.value.trim() }
+        if (modelSelect.value) payload.model = modelSelect.value
+        if (effortSelect.value) payload.effort = effortSelect.value
+        const result = await api('start', payload)
+        localStorage.setItem('otg-last-project', select.value)
         localStorage.setItem('otg-agent', chosen)
+        if (modelSelect.value) localStorage.setItem('otg-model/' + chosen, modelSelect.value)
+        if (effortSelect.value) localStorage.setItem('otg-effort/' + chosen, effortSelect.value)
         dialog.close()
         void tick()
         go('#/s/' + result.session.id)
       } catch (error) { output.textContent = error.message; output.hidden = false }
-      finally { send.disabled = false }
+      finally { send.disabled = !hasAnyAvailable || !sortedProjects.length }
     })()
-  } }, h('label', {}, 'Projeto', select), h('div', { class: 'field' }, h('span', { text: 'Agente' }), agents), h('label', {}, 'Prompt', input), output,
+  } }, h('label', {}, 'Projeto', select), h('div', { class: 'field' }, h('span', { text: 'Agente' }), agentsGroup),
+    h('div', { class: 'two-field-row' }, modelField, effortField),
+    h('label', {}, 'Prompt', input), output,
     h('div', { class: 'row end' }, button('Cancelar', () => dialog.close(), 'ghost'), send))
   input.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) form.requestSubmit() })
   body.append(form)
@@ -1949,7 +2503,7 @@ async function openRuntime() {
 async function command() {
   if (!data) return
   const text = await textDialog({ title: 'Comando rápido', label: 'O que você quer fazer?', multiline: true, confirm: 'Interpretar',
-    hint: 'Ex.: “abrir o projeto OTG”, “iniciar Codex no site com: corrigir o menu”. Você pode usar o ditado do teclado.' })
+    hint: 'Ex.: “abrir o Project OTG”, “iniciar Codex no site com: corrigir o menu”. Você pode usar o ditado do teclado.' })
   if (!text) return
   const intent = await api('command', { text })
   async function select(values, term, key, title = 'Escolha') {

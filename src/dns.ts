@@ -201,12 +201,14 @@ function normalizeIpv6(addr: string): string {
   return addr.toLowerCase()
 }
 
-function parseDevProxyRoutes(stdout: string): LocalRoute[] {
+function parseDevProxyRoutes(stdout: string, fallbackDomain?: string): LocalRoute[] {
   const trimmed = stdout.trim()
   if (!trimmed) return []
   try {
     const parsed = JSON.parse(trimmed) as Data
-    const domain = typeof parsed.domain === 'string' && parsed.domain.trim() ? parsed.domain.trim() : 'dev.gustavolara.pro'
+    const domain = typeof parsed.domain === 'string' && parsed.domain.trim()
+      ? parsed.domain.trim()
+      : (fallbackDomain?.trim() || process.env.OTG_DEV_PROXY_DOMAIN?.trim() || 'localhost')
     const rawItems = Array.isArray(parsed.services)
       ? parsed.services
       : Array.isArray(parsed.routes)
@@ -328,19 +330,36 @@ export function createDns(store: Store, options: DnsOptions = {}) {
     return true
   }
 
-  async function readDevProxyRoutes(): Promise<LocalRoute[]> {
-    if (!findBinary('dev-proxy')) return []
+  async function readDevProxyOutput(): Promise<string> {
+    if (!findBinary('dev-proxy')) return ''
     try {
       const { stdout } = await exec('dev-proxy', ['status', '--json'], { timeout: 3000, maxBuffer: 512 * 1024 })
-      return parseDevProxyRoutes(stdout)
+      return stdout
     } catch {
       try {
         const { stdout } = await exec('dev-proxy', ['status'], { timeout: 3000, maxBuffer: 512 * 1024 })
-        return parseDevProxyRoutes(stdout)
+        return stdout
       } catch {
-        return []
+        return ''
       }
     }
+  }
+
+  async function readDevProxyRoutes(): Promise<LocalRoute[]> {
+    const stdout = await readDevProxyOutput()
+    return parseDevProxyRoutes(stdout, getSetting('devProxyDomain'))
+  }
+
+  async function readDevProxyDomain(): Promise<string | undefined> {
+    const stdout = (await readDevProxyOutput()).trim()
+    if (!stdout) return undefined
+    try {
+      const parsed = JSON.parse(stdout) as Data
+      if (typeof parsed.domain === 'string' && parsed.domain.trim()) return parsed.domain.trim()
+    } catch {
+      // Ignore non-JSON status output.
+    }
+    return undefined
   }
 
   async function status() {
@@ -384,6 +403,13 @@ export function createDns(store: Store, options: DnsOptions = {}) {
       }
       const trimmed = data.defaultTargetIp.trim()
       setSetting('defaultTargetIp', trimmed ? validateDefaultTargetIp(trimmed) : '')
+    }
+    if (data.devProxyDomain !== undefined) {
+      if (typeof data.devProxyDomain !== 'string' || data.devProxyDomain.length > 253) {
+        throw new HttpError(400, 'Domínio do dev-proxy inválido.')
+      }
+      const trimmed = data.devProxyDomain.trim()
+      setSetting('devProxyDomain', trimmed ? validateDomain(trimmed) : '')
     }
     return status()
   }
@@ -681,7 +707,11 @@ export function createDns(store: Store, options: DnsOptions = {}) {
         })
         const output = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n')
         const urlMatch = /https?:\/\/[^\s"'<>]+/i.exec(output)
-        const url = urlMatch?.[0] ?? `https://${slug}.dev.gustavolara.pro`
+        let url = urlMatch?.[0]
+        if (!url) {
+          const domain = getSetting('devProxyDomain') || process.env.OTG_DEV_PROXY_DOMAIN?.trim() || (await readDevProxyDomain())
+          url = domain ? `https://${slug}.${domain}` : `http://${slug}.localhost:${port}`
+        }
         return { ok: true, mode: 'dev-proxy', slug, port, url, ...(output ? { output } : {}) }
       } catch (error) {
         const err = error as { stderr?: string; stdout?: string; message?: string }

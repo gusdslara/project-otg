@@ -16,8 +16,12 @@ export function codexHistory(cwd: string): Data[] {
 }
 
 export async function codexTurn(cwd: string, text: string, thread: string | null, signal: AbortSignal,
-  ask: Ask, event: Event, provider: (id: string) => void, policy: string, draft?: Draft, extra: { activity?: Activity; grants?: Grants } = {}) {
-  const child = spawn('codex', ['app-server','--listen','stdio://'], { cwd, env: agentEnv(), stdio: 'pipe' })
+  ask: Ask, event: Event, provider: (id: string) => void, policy: string, draft?: Draft, extra: { activity?: Activity; grants?: Grants; model?: string; effort?: string } = {}) {
+  const args: string[] = []
+  if (extra.model) args.push('-m', extra.model)
+  if (extra.effort) args.push('-c', `model_reasoning_effort=${extra.effort}`)
+  args.push('app-server', '--listen', 'stdio://')
+  const child = spawn('codex', args, { cwd, env: agentEnv(), stdio: 'pipe' })
   child.stderr.resume()
   const calls = new Map<number, ReturnType<typeof Promise.withResolvers<Data>>>()
   const completed = Promise.withResolvers<void>()

@@ -1,6 +1,6 @@
 {
-  "name": "Projetos OTG",
-  "short_name": "Projetos OTG",
+  "name": "Project OTG",
+  "short_name": "Project OTG",
   "description": "Controle e orquestre sessões de vários projetos e agentes (Claude, Codex, Antigravity) remotamente.",
   "start_url": "/",
   "display": "standalone",
