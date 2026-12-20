@@ -66,15 +66,16 @@ async function parseBody(req: IncomingMessage): Promise<Data | undefined> {
 }
 
 const webAssets = new Map([
-  ['/', ['index.html', 'text/html']],
-  ['/otg.css', ['otg.css', 'text/css']],
-  ['/otg.js', ['otg.js', 'text/javascript']],
-  ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
-  ['/favicon.ico', ['favicon.ico', 'image/x-icon']],
-  ['/apple-touch-icon.png', ['apple-touch-icon.png', 'image/png']],
-  ['/icon-192.png', ['icon-192.png', 'image/png']],
-  ['/icon-512.png', ['icon-512.png', 'image/png']],
-  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/', ['../web/index.html', 'text/html']],
+  ['/otg.css', ['../web/otg.css', 'text/css']],
+  ['/otg.js', ['../web/otg.js', 'text/javascript']],
+  ['/favicon.svg', ['../web/favicon.svg', 'image/svg+xml']],
+  ['/favicon.ico', ['../web/favicon.ico', 'image/x-icon']],
+  ['/apple-touch-icon.png', ['../web/apple-touch-icon.png', 'image/png']],
+  ['/icon-192.png', ['../web/icon-192.png', 'image/png']],
+  ['/icon-512.png', ['../web/icon-512.png', 'image/png']],
+  ['/manifest.webmanifest', ['../web/manifest.webmanifest', 'application/manifest+json']],
+  ['/install.sh', ['../scripts/install-host.sh', 'text/x-shellscript']],
 ])
 
 const isTextAsset = (media: string) =>
@@ -91,7 +92,7 @@ export function serve(
       const asset = address.web && req.method === 'GET' ? webAssets.get(path) : undefined
       if (asset) {
         const [file, media] = asset
-        const content = readFileSync(new URL('../web/' + file, import.meta.url))
+        const content = readFileSync(new URL(file, import.meta.url))
         res.writeHead(200, {
           'Content-Type': isTextAsset(media) ? media + '; charset=utf-8' : media,
           'Cache-Control': 'no-store',

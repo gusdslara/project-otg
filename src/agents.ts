@@ -101,9 +101,16 @@ export function agentEnv(): NodeJS.ProcessEnv {
   for (const key of Object.keys(env)) {
     if (key.startsWith('OTG_') || key === 'CLAUDECODE') delete env[key]
   }
-  const localBin = join(homedir(), '.local', 'bin')
+  const extraBins = [
+    join(homedir(), '.local', 'bin'),
+    join(homedir(), '.npm-global', 'bin'),
+    join(homedir(), '.bun', 'bin'),
+    ...(env.PREFIX ? [join(env.PREFIX, 'bin')] : []),
+  ]
   const parts = (env.PATH ?? '').split(delimiter).filter(Boolean)
-  if (!parts.includes(localBin)) parts.push(localBin)
+  for (const bin of extraBins) {
+    if (!parts.includes(bin)) parts.push(bin)
+  }
   env.PATH = parts.join(delimiter)
   return env
 }
@@ -155,7 +162,7 @@ const AGENT_SPECS: Array<{
 ]
 
 const AGENT_CACHE_TTL_MS = 60_000
-const AGENT_PROBE_TIMEOUT_MS = 2_500
+const AGENT_PROBE_TIMEOUT_MS = 5_000
 let agentCache: { at: number; pathKey: string; result: AgentCapability[] } | null = null
 let agentProbe: { pathKey: string; promise: Promise<AgentCapability[]> } | null = null
 
@@ -546,7 +553,7 @@ export class Acp {
 
 export async function antigravityHistory(cwd: string) {
   const acp = new Acp(cwd, async () => ({ cancelled: true }), () => {})
-  const signal = AbortSignal.timeout(4000)
+  const signal = AbortSignal.timeout(8000)
   try {
     await acp.initialize(signal)
     if (!acp.capabilities.sessionCapabilities?.list) return []

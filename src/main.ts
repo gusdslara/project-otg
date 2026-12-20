@@ -8,6 +8,7 @@ import { connectRelay, createRelay } from './relay.ts'
 import { attachWearPhoneRelay } from './wearphone-relay.ts'
 import { Store } from './store.ts'
 import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
+import { runSetup } from './setup.ts'
 
 process.umask(0o077)
 const [mode, file] = process.argv.slice(2)
@@ -60,8 +61,9 @@ function pairing(data: Data, store: Store) {
 
 async function boot() {
   if (mode === 'host-token') return registerHostToken()
+  if (mode === 'setup') return runSetup(process.argv.slice(3))
   if (!['host', 'relay', 'pair', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: npm run otg -- host|relay|pair|revoke-all CONFIG.json. Gere credenciais com npm run otg -- host-token.')
+    console.log('Uso: npm run otg -- host|relay|setup|pair|revoke-all CONFIG.json. Gere credenciais com npm run otg -- host-token.')
     return
   }
   const data = config()

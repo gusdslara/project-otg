@@ -2,9 +2,33 @@
 
 Encontre, inicie e controle sessões de **Claude Code, Codex e Google Antigravity que executam no seu PC**, de casa ou do trabalho. Android e Wear OS oferecem as mesmas ações principais por botão ou comando de voz em português. O console web complementar pode ser aberto no endereço do host ou da VPS.
 
-## Conectar um segundo PC a uma VPS existente
+## Instalar e adicionar um novo host (Linux, Trabalho ou Termux no Android)
 
-1. No segundo PC, faça o clone ou atualize a branch `main` e execute `npm ci` com Node.js 24 ou superior.
+### Forma rápida (1 comando)
+
+Com o host já cadastrado no `relay.json` da VPS (ou gerando um token novo automaticamente), rode na máquina ou no Termux:
+
+```bash
+curl -fsSL https://projetos.gustavolara.pro/install.sh | bash -s -- \
+  --id trabalho \
+  --name "PC Trabalho" \
+  --token "SEU_TOKEN_AQUI"
+```
+
+- **Termux (Android)** — mesmo sem Claude Code, funciona direto com **Antigravity (`agy`)** sem precisar instalar `@anthropic-ai/claude-agent-sdk`:
+  ```bash
+  curl -fsSL https://projetos.gustavolara.pro/install.sh | bash -s -- \
+    --id termux \
+    --name "Celular (Termux)" \
+    --token "SEU_TOKEN_AQUI"
+  ```
+  O instalador detecta o Termux, instala `git` e `nodejs` se faltarem, pula o SDK opcional do Claude, cria `~/.config/project-otg/host.json` (`chmod 600`) e registra o comando `otg-host` (`start | stop | restart | status | logs`), além de integrar com `termux-services` (`sv`) ou `~/.termux/boot` quando presentes.
+- **Linux (systemd)** — cria e ativa `~/.config/systemd/user/otg-host.service` automaticamente com o `PATH` real das CLIs encontradas.
+- Para escolher pastas específicas, passe `--dir ~/caminho/do/projeto` (pode repetir). Se omitir `--token`, o assistente gera um novo e imprime o hash para colar em `hosts` no `relay.json`.
+
+### Forma manual
+
+1. No segundo PC, faça o clone ou atualize a branch `main` e execute `npm ci` com Node.js 24 ou superior (em máquinas só com `agy`/`codex`, `npm ci` é opcional).
 2. Copie por um canal privado o arquivo de credencial preparado para esse PC. Para o cadastro `casa`, o arquivo deve ter `id` igual a `casa` e o token correspondente ao hash da VPS. No Linux, salve-o em `~/.config/project-otg/host.json` com permissão `600`.
 3. Em `projects`, informe o ID, o nome e a pasta real de cada projeto nesse computador. Inclua a pasta em que o Codex Desktop ou Claude foi aberto. Configure `database` com um caminho absoluto gravável pelo usuário do host.
 4. Execute `node src/main.ts host ~/.config/project-otg/host.json` no repositório. Confirme no console web que o PC aparece online e abra uma sessão. Para iniciar após o login no Linux, adapte `deploy/otg-host.service` ao caminho do clone, ao Node e ao PATH das CLIs instaladas.
