@@ -95,8 +95,8 @@ export function createRelay(credentials: Record<string, string>, timing = { poll
       }
       throw new HttpError(404, 'Operação desconhecida.')
     }
-    const allowed = (method === 'GET' && /^v1\/(inventory|sessions\/[a-z0-9._-]+(?:\/before\/\d{1,10})?)$/i.test(action))
-      || (method === 'POST' && /^v1\/(pair|start|resume|message|decision|interrupt|settings|github|command|revoke)$/.test(action))
+    const allowed = (method === 'GET' && /^v1\/(inventory|runtime|dns|sessions\/[a-z0-9._-]+(?:\/before\/\d{1,10})?)$/i.test(action))
+      || (method === 'POST' && /^v1\/(pair|start|resume|message|decision|interrupt|settings|github|command|revoke|runtime|dns)$/.test(action))
     if (!allowed) throw new HttpError(404, 'Operação desconhecida.')
     const authorized = signedIn || Boolean(token && machine.devices.has(digest(token)))
     // Boards belong to the GitHub account, so the relay answers them itself, whichever PC is selected and even when it is offline.

@@ -166,7 +166,7 @@ test('HTTP local encaminha um pareamento e reutiliza a mesma máquina', { skip: 
     const consolePage = await fetch(url)
     assert.equal(consolePage.status, 200)
     assert.match(consolePage.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/)
-    assert.match(await consolePage.text(), /Project OTG/)
+    assert.match(await consolePage.text(), /Projetos OTG/)
     const code = app.store.issuePairing()
     const sendPair = () => fetch(url + '/pc/casa/v1/pair', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },

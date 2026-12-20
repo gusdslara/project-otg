@@ -1,22 +1,83 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Antigravity arch frames the terminal prompt. -->
-    <path android:pathData="M29,62 C38,61 39,47 44,37 C47,31 50,28 54,28 C59,28 62,33 65,40 L71,53"
-        android:fillColor="@android:color/transparent" android:strokeWidth="5.6" android:strokeLineCap="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient android:startX="28" android:startY="61" android:endX="68" android:endY="37"
-                android:startColor="#63DABA" android:centerColor="#69ACFF" android:endColor="#B89CFF" />
-        </aapt:attr>
-    </path>
-    <!-- Codex prompt and cursor. -->
-    <path android:pathData="M44,54 L52,61 L44,68 M54,70 L64,70"
-        android:fillColor="@android:color/transparent" android:strokeColor="#F1FAFF"
-        android:strokeWidth="4.4" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <!-- Claude sunburst at the end of the arch. -->
-    <group android:translateX="72" android:translateY="55">
-        <path android:fillColor="#FFAA83"
-            android:pathData="M-1,-10 L1,-10 L1.3,-3.5 L5.9,-8.2 L7.2,-6.8 L3.1,-2.1 L9.4,-3.1 L9.9,-1.1 L3.6,0.6 L9,3.7 L8,5.5 L2.3,2.8 L4.5,9 L2.5,9.7 L0,3.6 L-2.5,9.6 L-4.4,8.9 L-2.7,2.7 L-8.5,5.7 L-9.4,3.8 L-3.7,0.5 L-10,-0.8 L-9.6,-2.9 L-3.3,-2 L-7.6,-6.6 L-6.1,-8.1 L-1.5,-3.5 Z" />
-    </group>
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Orbital constellation ring -->
+    <path
+        android:pathData="M33.5,58.5 a20.5,20.5 0 1,0 41,0 a20.5,20.5 0 1,0 -41,0"
+        android:fillColor="#00000000"
+        android:strokeColor="#263333"
+        android:strokeWidth="1.6" />
+
+    <!-- Orchestration links from central hub to 3 project/agent nodes -->
+    <path
+        android:pathData="M54,58.5 L54,38 M54,58.5 L36.2,68.8 M54,58.5 L71.8,68.8"
+        android:fillColor="#00000000"
+        android:strokeColor="#80E2B9"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round" />
+
+    <!-- Central orchestrator hub -->
+    <path
+        android:pathData="M44.2,58.5 a9.8,9.8 0 1,0 19.6,0 a9.8,9.8 0 1,0 -19.6,0"
+        android:fillColor="#18322C" />
+    <path
+        android:pathData="M46,58.5 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0"
+        android:fillColor="#80E2B9" />
+    <path
+        android:pathData="M50.5,55.8 L53.8,58.5 L50.5,61.2 M54.8,61.2 L57.6,61.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#061A14"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Top project/agent card (cyan) -->
+    <path
+        android:pathData="M50,32.8 h8 a2.8,2.8 0 0,1 2.8,2.8 v4.8 a2.8,2.8 0 0,1 -2.8,2.8 h-8 a2.8,2.8 0 0,1 -2.8,-2.8 v-4.8 a2.8,2.8 0 0,1 2.8,-2.8 z"
+        android:fillColor="#131D1D"
+        android:strokeColor="#67CAFF"
+        android:strokeWidth="2.0" />
+    <path
+        android:pathData="M49.95,38 a1.25,1.25 0 1,0 2.5,0 a1.25,1.25 0 1,0 -2.5,0"
+        android:fillColor="#67CAFF" />
+    <path
+        android:pathData="M53.9,38 L57.2,38"
+        android:fillColor="#00000000"
+        android:strokeColor="#EAF0EE"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+
+    <!-- Bottom-left project/agent card (mint) -->
+    <path
+        android:pathData="M32.2,63.6 h8 a2.8,2.8 0 0,1 2.8,2.8 v4.8 a2.8,2.8 0 0,1 -2.8,2.8 h-8 a2.8,2.8 0 0,1 -2.8,-2.8 v-4.8 a2.8,2.8 0 0,1 2.8,-2.8 z"
+        android:fillColor="#131D1D"
+        android:strokeColor="#80E2B9"
+        android:strokeWidth="2.0" />
+    <path
+        android:pathData="M32.15,68.8 a1.25,1.25 0 1,0 2.5,0 a1.25,1.25 0 1,0 -2.5,0"
+        android:fillColor="#80E2B9" />
+    <path
+        android:pathData="M36.1,68.8 L39.4,68.8"
+        android:fillColor="#00000000"
+        android:strokeColor="#EAF0EE"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
+
+    <!-- Bottom-right project/agent card (amber) -->
+    <path
+        android:pathData="M67.8,63.6 h8 a2.8,2.8 0 0,1 2.8,2.8 v4.8 a2.8,2.8 0 0,1 -2.8,2.8 h-8 a2.8,2.8 0 0,1 -2.8,-2.8 v-4.8 a2.8,2.8 0 0,1 2.8,-2.8 z"
+        android:fillColor="#131D1D"
+        android:strokeColor="#F7BC50"
+        android:strokeWidth="2.0" />
+    <path
+        android:pathData="M67.75,68.8 a1.25,1.25 0 1,0 2.5,0 a1.25,1.25 0 1,0 -2.5,0"
+        android:fillColor="#F7BC50" />
+    <path
+        android:pathData="M71.7,68.8 L75.0,68.8"
+        android:fillColor="#00000000"
+        android:strokeColor="#EAF0EE"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round" />
 </vector>

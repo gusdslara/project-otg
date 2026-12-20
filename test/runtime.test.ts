@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { digest, errorReply, reply, secret, serve, type Data, type Request } from '../src/common.ts'
+import { createHost } from '../src/host.ts'
+import { connectRelay, createRelay } from '../src/relay.ts'
+import { Store } from '../src/store.ts'
+
+const get = (path: string, token = ''): Request => ({ path, token, method: 'GET' })
+const post = (path: string, body: Data, token = '', requestId = randomUUID()): Request =>
+  ({ path, token, body, method: 'POST', requestId })
+
+function workspace(extraConfig: Data = {}) {
+  const path = mkdtempSync(join(tmpdir(), 'otg-runtime-test-'))
+  const projectDir = join(path, 'app')
+  mkdirSync(projectDir, { recursive: true })
+  const store = new Store(join(path, 'test.sqlite'))
+  const config: Data = {
+    id: 'casa',
+    name: 'Casa',
+    projects: [{ id: 'app', name: 'App Teste', cwd: projectDir }],
+    ...extraConfig,
+  }
+  const host = createHost(config, store)
+  return {
+    path,
+    projectDir,
+    store,
+    config,
+    host,
+    close: () => {
+      host.close()
+      store.close()
+      rmSync(path, { recursive: true, force: true })
+    },
+  }
+}
+
+async function until<T>(poll: () => Promise<T | undefined> | T | undefined, attempts = 150): Promise<T> {
+  for (let i = 0; i < attempts; i++) {
+    const result = await poll()
+    if (result !== undefined) return result
+    await wait(30)
+  }
+  throw new Error('Tempo de espera do teste excedido.')
+}
+
+test('GET /v1/runtime exige autenticação e retorna estrutura completa', async () => {
+  const app = workspace({
+    tunnel: { target: 'ubuntu@vps.exemplo.com', defaultRemotePort: 18080, publicBaseUrl: 'https://dev.exemplo.com' },
+  })
+  try {
+    assert.equal((await app.host.handle(get('/v1/runtime'))).status, 401)
+    const token = app.store.pair(app.store.issuePairing(), 'Navegador')
+    const res = await app.host.handle(get('/v1/runtime', token))
+    assert.equal(res.status, 200)
+    assert.ok(Array.isArray(res.body.servers))
+    assert.ok(Array.isArray(res.body.containers))
+    assert.ok(Array.isArray(res.body.tunnels))
+    assert.ok(Array.isArray(res.body.managed))
+    assert.equal(typeof res.body.devProxy?.available, 'boolean')
+    assert.equal(res.body.tunnelConfigured, true)
+    assert.equal(typeof res.body.now, 'number')
+  } finally {
+    app.close()
+  }
+})
+
+test('createRelay encaminha GET /v1/runtime e POST /v1/runtime para o host', async () => {
+  const hostKey = secret()
+  const relay = createRelay({ casa: digest(hostKey) }, { poll: 50, job: 500, online: 1000 })
+  const call = async (req: Request) => {
+    try { return await relay(req) } catch (error) { return errorReply(error) }
+  }
+  const app = workspace()
+  try {
+    const token = app.store.pair(app.store.issuePairing(), 'Celular')
+    const hashes = app.store.deviceHashes()
+
+    // Forward GET /v1/runtime
+    const pollGet = call(post('/host/casa/poll', { devices: hashes }, hostKey))
+    const clientGet = call(get('/pc/casa/v1/runtime', token))
+    const jobGet = await pollGet
+    assert.equal(jobGet.body.job.request.path, '/v1/runtime')
+    assert.equal(jobGet.body.job.request.method, 'GET')
+    const hostGetReply = await app.host.handle(jobGet.body.job.request)
+    await call(post('/host/casa/result', { id: jobGet.body.job.id, result: hostGetReply }, hostKey))
+    const finalGet = await clientGet
+    assert.equal(finalGet.status, 200)
+    assert.ok(Array.isArray(finalGet.body.servers))
+
+    // Forward POST /v1/runtime (validation error propagated cleanly)
+    const pollPost = call(post('/host/casa/poll', { devices: hashes }, hostKey))
+    const clientPost = call(post('/pc/casa/v1/runtime', { action: 'container', id: '../etc', op: 'start' }, token))
+    const jobPost = await pollPost
+    assert.equal(jobPost.body.job.request.path, '/v1/runtime')
+    assert.equal(jobPost.body.job.request.method, 'POST')
+    const hostPostReply = await app.host.handle(jobPost.body.job.request)
+    await call(post('/host/casa/result', { id: jobPost.body.job.id, result: hostPostReply }, hostKey))
+    const finalPost = await clientPost
+    assert.equal(finalPost.status, 400)
+  } finally {
+    app.close()
+  }
+})
+
+test('HTTP loopback via createRelay + connectRelay atende GET e POST /v1/runtime', { skip: process.env.OTG_TEST_LOOPBACK !== '1' }, async () => {
+  const app = workspace()
+  const hostKey = secret()
+  const server = serve({ bind: '127.0.0.1', port: 0, web: false }, createRelay({ casa: digest(hostKey) }, { poll: 40, job: 1500, online: 2000 }))
+  const abort = new AbortController()
+  let connector: Promise<void> | undefined
+  try {
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    const token = app.store.pair(app.store.issuePairing(), 'Web')
+    connector = connectRelay(base, 'casa', hostKey, app.host.handle, () => app.store.deviceHashes(), abort.signal)
+
+    let res = await fetch(`${base}/pc/casa/v1/runtime`, { headers: { Authorization: 'Bearer ' + token } })
+    for (let i = 0; res.status === 503 && i < 15; i++) {
+      await wait(30)
+      res = await fetch(`${base}/pc/casa/v1/runtime`, { headers: { Authorization: 'Bearer ' + token } })
+    }
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.ok(Array.isArray(body.servers))
+
+    const postRes = await fetch(`${base}/pc/casa/v1/runtime`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'tunnel-open', localPort: 99999, target: 'ubuntu@vps' }),
+    })
+    assert.equal(postRes.status, 400)
+  } finally {
+    abort.abort()
+    await connector
+    if (server.listening) {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    }
+    app.close()
+  }
+})
+
+test('validações de segurança rejeitam entradas maliciosas e PIDs fora dos projetos', async () => {
+  const app = workspace()
+  const outsideChild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    cwd: tmpdir(),
+    stdio: 'ignore',
+  })
+  try {
+    const token = app.store.pair(app.store.issuePairing(), 'Admin')
+
+    // SSH target with flags or invalid syntax
+    for (const target of ['-oProxyCommand=id', '--help', '-v', 'user@host;rm -rf /', 'user@host foo', '']) {
+      const res = await app.host.handle(post('/v1/runtime', { action: 'tunnel-open', localPort: 5173, target }, token))
+      assert.equal(res.status, 400, `Esperava 400 para target="${target}"`)
+    }
+
+    // Invalid localPort
+    for (const localPort of [0, -1, 65536, 1.5, 'abc', null]) {
+      const res = await app.host.handle(post('/v1/runtime', { action: 'tunnel-open', localPort, target: 'ubuntu@vps' }, token))
+      assert.equal(res.status, 400, `Esperava 400 para localPort=${String(localPort)}`)
+    }
+
+    // Invalid remotePort
+    for (const remotePort of [80, 1023, 65536, -10]) {
+      const res = await app.host.handle(post('/v1/runtime', { action: 'tunnel-open', localPort: 5173, remotePort, target: 'ubuntu@vps' }, token))
+      assert.equal(res.status, 400, `Esperava 400 para remotePort=${remotePort}`)
+    }
+
+    // Invalid container ID / op
+    for (const badId of ['../etc', '; rm -rf /', '-bad', 'abc def', '']) {
+      const res = await app.host.handle(post('/v1/runtime', { action: 'container', id: badId, op: 'start' }, token))
+      assert.equal(res.status, 400, `Esperava 400 para container id="${badId}"`)
+      const logsRes = await app.host.handle(post('/v1/runtime', { action: 'logs', kind: 'container', id: badId }, token))
+      assert.equal(logsRes.status, 400, `Esperava 400 para logs container id="${badId}"`)
+    }
+    assert.equal((await app.host.handle(post('/v1/runtime', { action: 'container', id: 'meu-app', op: 'rm' }, token))).status, 400)
+
+    // stop-process protection against PID 1 and PID outside projects
+    assert.equal((await app.host.handle(post('/v1/runtime', { action: 'stop-process', pid: 1 }, token))).status, 400)
+    assert.equal((await app.host.handle(post('/v1/runtime', { action: 'stop-process', pid: 0 }, token))).status, 400)
+    assert.ok(outsideChild.pid && outsideChild.pid > 1)
+    const outsideStop = await app.host.handle(post('/v1/runtime', { action: 'stop-process', pid: outsideChild.pid }, token))
+    assert.equal(outsideStop.status, 403)
+    // Verify the external process is still alive
+    assert.doesNotThrow(() => process.kill(outsideChild.pid!, 0))
+  } finally {
+    try { outsideChild.kill('SIGTERM') } catch {}
+    app.close()
+  }
+})
+
+test('start-dev + logs + detecção de porta + stop-process em projeto com package.json', async () => {
+  const app = workspace()
+  const prevPath = process.env.PATH
+  try {
+    // Isolate PATH to node/npm + system bins so local devctl is not invoked on the temp project.
+    const nodeBin = dirname(process.execPath)
+    process.env.PATH = [nodeBin, '/usr/bin', '/bin'].join(delimiter)
+
+    writeFileSync(join(app.projectDir, 'server.mjs'), `
+import { createServer } from 'node:net';
+const srv = createServer();
+srv.listen(0, '127.0.0.1', () => {
+  const addr = srv.address();
+  console.log('DEV_READY:' + addr.port);
+});
+process.on('SIGTERM', () => { srv.close(() => process.exit(0)); });
+`)
+    writeFileSync(join(app.projectDir, 'package.json'), JSON.stringify({
+      name: 'app-teste',
+      scripts: { dev: 'node server.mjs' },
+    }))
+
+    const token = app.store.pair(app.store.issuePairing(), 'Desktop')
+    const started = await app.host.handle(post('/v1/runtime', { action: 'start-dev', project: 'app' }, token))
+    assert.equal(started.status, 200)
+    assert.equal(started.body.project, 'app')
+    assert.equal(started.body.running, true)
+    const procId = started.body.id as string
+
+    const readyLine = await until(async () => {
+      const res = await app.host.handle(post('/v1/runtime', { action: 'logs', kind: 'managed', id: procId }, token))
+      const match = /DEV_READY:(\d+)/.exec(String(res.body.logs || ''))
+      return match ? Number(match[1]) : undefined
+    })
+    assert.ok(readyLine > 0)
+
+    const inspected = await app.host.handle(get('/v1/runtime', token))
+    assert.equal(inspected.status, 200)
+    const detected = inspected.body.servers.find((s: Data) => s.port === readyLine)
+    assert.ok(detected, `Esperava detectar a porta ${readyLine} em servers`)
+    assert.equal(detected.projectId, 'app')
+    assert.equal(detected.managed, true)
+
+    const stopped = await app.host.handle(post('/v1/runtime', { action: 'stop-process', id: procId }, token))
+    assert.equal(stopped.status, 200)
+
+    await until(async () => {
+      const state = await app.host.handle(get('/v1/runtime', token))
+      const entry = state.body.managed.find((m: Data) => m.id === procId)
+      return entry && entry.running === false ? entry : undefined
+    })
+  } finally {
+    process.env.PATH = prevPath
+    app.close()
+  }
+})
+
+test('túnel SSH e modo dev-proxy com mocks seguros em PATH', async () => {
+  const app = workspace({
+    tunnel: { target: 'ubuntu@dev.exemplo.com', defaultRemotePort: 18080, publicBaseUrl: 'https://preview.exemplo.com' },
+  })
+  const prevPath = process.env.PATH
+  const binDir = join(app.path, 'bin')
+  mkdirSync(binDir, { recursive: true })
+  try {
+    // 1) Mock ssh failing immediately -> 502
+    const sshPath = join(binDir, 'ssh')
+    writeFileSync(sshPath, `#!/bin/sh
+echo "Permission denied (publickey)." >&2
+exit 255
+`, { mode: 0o700 })
+    process.env.PATH = [binDir, prevPath ?? ''].filter(Boolean).join(delimiter)
+
+    const token = app.store.pair(app.store.issuePairing(), 'Celular')
+    const failed = await app.host.handle(post('/v1/runtime', { action: 'tunnel-open', localPort: 5173 }, token))
+    assert.equal(failed.status, 502)
+    assert.match(failed.body.error, /Permission denied/)
+
+    // 2) Mock ssh staying connected -> active tunnel + tunnel-close
+    writeFileSync(sshPath, `#!/bin/sh
+trap 'exit 0' TERM INT
+while true; do sleep 1; done
+`, { mode: 0o700 })
+
+    const opened = await app.host.handle(post('/v1/runtime', { action: 'tunnel-open', localPort: 5173 }, token))
+    assert.equal(opened.status, 200)
+    assert.equal(opened.body.status, 'active')
+    assert.equal(opened.body.localPort, 5173)
+    assert.equal(opened.body.remotePort, 18080)
+    assert.equal(opened.body.url, 'https://preview.exemplo.com')
+
+    const state = await app.host.handle(get('/v1/runtime', token))
+    assert.equal(state.body.tunnels.length, 1)
+
+    const closed = await app.host.handle(post('/v1/runtime', { action: 'tunnel-close', id: opened.body.id }, token))
+    assert.equal(closed.status, 200)
+    const afterClose = await app.host.handle(get('/v1/runtime', token))
+    assert.equal(afterClose.body.tunnels.length, 0)
+
+    // 3) Mock dev-proxy
+    writeFileSync(join(binDir, 'dev-proxy'), `#!/bin/sh
+echo "Exposed at https://dev.exemplo.com/p/5173/"
+`, { mode: 0o700 })
+    const proxied = await app.host.handle(post('/v1/runtime', { action: 'tunnel-open', mode: 'dev-proxy', localPort: 5173 }, token))
+    assert.equal(proxied.status, 200)
+    assert.equal(proxied.body.mode, 'dev-proxy')
+    assert.equal(proxied.body.url, 'https://dev.exemplo.com/p/5173/')
+  } finally {
+    process.env.PATH = prevPath
+    app.close()
+  }
+})

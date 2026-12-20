@@ -69,7 +69,16 @@ const webAssets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/otg.css', ['otg.css', 'text/css']],
   ['/otg.js', ['otg.js', 'text/javascript']],
+  ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
+  ['/favicon.ico', ['favicon.ico', 'image/x-icon']],
+  ['/apple-touch-icon.png', ['apple-touch-icon.png', 'image/png']],
+  ['/icon-192.png', ['icon-192.png', 'image/png']],
+  ['/icon-512.png', ['icon-512.png', 'image/png']],
+  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
 ])
+
+const isTextAsset = (media: string) =>
+  media.startsWith('text/') || media === 'application/manifest+json' || media === 'image/svg+xml'
 
 export function serve(
   address: { bind: string; port: number; tls?: { key: string; cert: string }; web?: boolean },
@@ -84,8 +93,9 @@ export function serve(
         const [file, media] = asset
         const content = readFileSync(new URL('../web/' + file, import.meta.url))
         res.writeHead(200, {
-          'Content-Type': media + '; charset=utf-8', 'Cache-Control': 'no-store',
-          'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+          'Content-Type': isTextAsset(media) ? media + '; charset=utf-8' : media,
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
           'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
         })
         res.end(content)

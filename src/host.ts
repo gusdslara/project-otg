@@ -8,6 +8,8 @@ import { Acp, activeClaude, antigravityMessages, antigravityHistory, claudeMessa
 import { digest, errorReply, HttpError, id, object, reply, string, type Data, type Request, type Reply } from './common.ts'
 import { Store } from './store.ts'
 import { interpret } from './voice.ts'
+import { createRuntime } from './runtime.ts'
+import { createDns } from './dns.ts'
 
 type Pending = { data: Data; finish: (result: Data) => void }
 type Active = { cancel: AbortController; acp?: Acp }
@@ -38,6 +40,8 @@ export function createHost(config: Data, store: Store) {
     throw new Error('Configure o provedor e o modelo de comandos.')
   }
   const machine = { id: id(config.id, 'Máquina'), name: string(config.name, 'Nome') }
+  const runtime = createRuntime(projects, config)
+  const dns = createDns(store)
   const running = new Map<string, Active>()
   const pending = new Map<string, Pending>()
   let external = new Map<string, Data>()
@@ -491,6 +495,8 @@ export function createHost(config: Data, store: Store) {
         return reply({ token: store.pair(string(body.code, 'Código', 100), string(body.name, 'Dispositivo', 100)), machine })
       }
       if (!authenticatedByRelay && !store.authorized(request.token)) throw new HttpError(401, 'Dispositivo não pareado.')
+      if (request.method === 'GET' && request.path === '/v1/runtime') return reply(await runtime.inspect())
+      if (request.method === 'GET' && request.path === '/v1/dns') return reply(await dns.status())
       if (request.method === 'GET' && request.path === '/v1/inventory') {
         const refreshing = discover()
         if (!discoveryAt) await refreshing
@@ -524,6 +530,8 @@ export function createHost(config: Data, store: Store) {
       }
       if (request.method !== 'POST') throw new HttpError(404, 'Operação inexistente.')
       const data = object(request.body)
+      if (request.path === '/v1/runtime') return reply(await runtime.action(data))
+      if (request.path === '/v1/dns') return reply(await dns.action(data))
       if (request.path === '/v1/github' && ['issues','boards','cards'].includes(data.action)) return reply(await githubCall(data))
       if (request.path === '/v1/command') {
         const kind = store.setting('voiceKind') || config.voice?.kind
@@ -545,5 +553,5 @@ export function createHost(config: Data, store: Store) {
     }
   }
 
-  return { handle, close: () => { closed = true; for (const active of running.values()) active.cancel.abort() } }
+  return { handle, close: () => { closed = true; for (const active of running.values()) active.cancel.abort(); runtime.close(); dns.close() } }
 }

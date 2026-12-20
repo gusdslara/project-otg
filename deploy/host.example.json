@@ -8,6 +8,11 @@
     "url": "https://otg.seudominio.com",
     "token": "SUBSTITUA_PELO_TOKEN_DA_CASA"
   },
+  "tunnel": {
+    "target": "ubuntu@seu-servidor",
+    "defaultRemotePort": 18080,
+    "publicBaseUrl": "https://dev.seudominio.com"
+  },
   "projects": [
     {"id": "meu-projeto", "name": "Meu Projeto", "cwd": "/home/usuario/projetos/meu-projeto"}
   ]

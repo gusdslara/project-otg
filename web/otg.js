@@ -45,6 +45,13 @@ const icons = {
   command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
   folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  server: '<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>',
+  box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
 }
 function icon(name, css = '') {
   const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>', 'image/svg+xml').documentElement
@@ -280,7 +287,7 @@ async function enter() {
 }
 function switchDevice(device) {
   if (device === client) return
-  closeChat(); closeBoard()
+  closeChat(); closeBoard(); closeRuntime()
   client = device
   data = null
   if (location.hash) history.replaceState(null, '', location.pathname)
@@ -399,29 +406,43 @@ function go(hash) {
 }
 window.addEventListener('hashchange', route)
 window.addEventListener('popstate', route)
+function runtimePane() {
+  let pane = $('#runtime')
+  if (!pane) {
+    pane = h('section', { id: 'runtime', class: 'pane runtime', 'aria-label': 'Servidores', hidden: true })
+    $('#main').append(pane)
+  }
+  return pane
+}
 function route() {
   if (!client?.token || $('#app').hidden) return
-  const [, kind, id] = /^#\/(s|issues|quadro)(?:\/(.+))?$/.exec(location.hash) || []
+  const [, kind, id] = /^#\/(s|issues|quadro|servidores)(?:\/(.+))?$/.exec(location.hash) || []
   if (kind === 's' && id) {
     if (view.name === 'chat' && view.id === id) return
     view = { name: 'chat', id }
-    closeBoard()
+    closeBoard(); closeRuntime()
     void openChat(id)
   } else if (kind === 'quadro') {
     view = { name: 'board' }
-    closeChat()
+    closeChat(); closeRuntime()
     void openBoard()
   } else if (kind === 'issues' && id) {
     view = { name: 'issues', id }
-    closeChat()
+    closeChat(); closeRuntime()
     void openIssues(decodeURIComponent(id))
+  } else if (kind === 'servidores') {
+    view = { name: 'runtime' }
+    closeChat(); closeBoard()
+    void openRuntime()
   } else {
     view = { name: 'home' }
-    closeChat(); closeBoard()
+    closeChat(); closeBoard(); closeRuntime()
     renderOverview(true)
   }
+  runtimePane()
+  const activePane = view.name === 'home' ? 'overview' : view.name === 'chat' ? 'chat' : view.name === 'runtime' ? 'runtime' : 'board'
   $('#app').dataset.view = view.name === 'home' ? 'home' : 'detail'
-  for (const pane of ['overview', 'chat', 'board']) $('#' + pane).hidden = pane !== (view.name === 'home' ? 'overview' : view.name === 'chat' ? 'chat' : 'board')
+  for (const pane of ['overview', 'chat', 'board', 'runtime']) $('#' + pane).hidden = pane !== activePane
   renderSide(true)
 }
 
@@ -533,6 +554,7 @@ function renderSide(force = false) {
   const items = [
     h('a', { class: 'nav-item' + (view.name === 'home' ? ' current' : ''), href: '#' , onclick: event => { event.preventDefault(); go('') } },
       icon('home'), h('span', { class: 'grow', text: 'Visão geral' }), data.pending.length ? h('span', { class: 'badge warn', text: String(data.pending.length) }) : null),
+    h('a', { class: 'nav-item' + (view.name === 'runtime' ? ' current' : ''), href: '#/servidores' }, icon('server'), h('span', { class: 'grow', text: 'Servidores' })),
     h('a', { class: 'nav-item' + (view.name === 'board' ? ' current' : ''), href: '#/quadro' }, icon('kanban'), h('span', { class: 'grow', text: 'Quadro GitHub' })),
   ]
   const groups = new Map()
@@ -628,7 +650,7 @@ function renderOverview(force = false) {
 
   parts.header.replaceChildren(
     h('div', {}, h('h1', { text: data.machine.name }), h('p', { class: 'hint', text: data.projects.length + ' projetos · ' + data.sessions.length + ' sessões neste PC' })),
-    h('div', { class: 'row' }, button('Quadro GitHub', () => go('#/quadro'), '', 'kanban'), button('Nova sessão', () => newSession(), 'primary', 'plus')))
+    h('div', { class: 'row' }, button('Servidores', () => go('#/servidores'), '', 'server'), button('Quadro GitHub', () => go('#/quadro'), '', 'kanban'), button('Nova sessão', () => newSession(), 'primary', 'plus')))
   const stat = (tone, glyph, value, label) => h('div', { class: 'stat ' + tone }, icon(glyph), h('strong', { text: String(value) }), h('span', { text: label }))
   parts.stats.replaceChildren(stat(pending.length ? 'warn' : 'idle', 'help', pending.length, 'precisam de você'),
     stat(running.length ? 'busy' : 'idle', 'sparkles', running.length, 'em andamento'), stat('idle', 'check', doneToday, 'concluídas hoje'))
@@ -1302,6 +1324,625 @@ async function openIssues(projectId) {
     content.replaceChildren(rows)
   }
   await load()
+}
+
+// ---------- runtime (servers, containers, tunnels) ----------
+let runtimeCtl = null
+function closeRuntime() {
+  if (!runtimeCtl) return
+  runtimeCtl.dead = true
+  clearTimeout(runtimeCtl.timer)
+  runtimeCtl = null
+}
+
+function openLogsDialog({ title, kind, id }) {
+  const { dialog, body } = openDialog('Logs · ' + title, 'wide')
+  const pre = h('pre', { class: 'runtime-logs', text: 'Carregando logs…' })
+  const refresh = async () => {
+    try {
+      const result = await api('runtime', { action: 'logs', kind, id })
+      pre.textContent = result.logs || '(sem saída até o momento)'
+      pre.scrollTop = pre.scrollHeight
+    } catch (error) {
+      pre.textContent = 'Erro ao carregar logs: ' + (error.message || 'falha inesperada')
+    }
+  }
+  body.append(pre, h('div', { class: 'row end' },
+    button('Copiar', () => navigator.clipboard?.writeText(pre.textContent).then(() => toast('Logs copiados.')), 'ghost', 'copy'),
+    button('Atualizar', () => void refresh(), 'tonal', 'refresh'),
+    button('Fechar', () => dialog.close(), 'primary')))
+  void refresh()
+}
+
+async function openRuntime() {
+  closeRuntime()
+  const ctl = runtimeCtl = { dead: false, timer: 0 }
+  const pane = runtimePane()
+
+  const headSlot = h('div')
+  const tunnelsBody = h('div', { class: 'runtime-section-body' })
+  const localRoutesBody = h('div', { class: 'runtime-section-body' })
+  const dnsResultBody = h('div', { class: 'runtime-section-body' })
+  const serversBody = h('div', { class: 'runtime-section-body' })
+  const managedBody = h('div', { class: 'runtime-section-body' })
+  const containersBody = h('div', { class: 'runtime-section-body' })
+
+  const localInput = h('input', { type: 'number', min: 1, max: 65535, placeholder: '5173', required: true, 'aria-label': 'Porta local' })
+  const remoteInput = h('input', { type: 'number', min: 1024, max: 65535, placeholder: 'Opcional (ex.: 18080)', 'aria-label': 'Porta remota' })
+  const targetInput = h('input', { type: 'text', placeholder: 'usuario@servidor', 'aria-label': 'Destino SSH' })
+  const openBtn = h('button', { class: 'primary compact' }, icon('globe'), h('span', { text: 'Abrir túnel' }))
+  const devProxyBtn = button('Expor via dev-proxy', () => void submitTunnel('dev-proxy'), 'tonal compact', 'link')
+  devProxyBtn.hidden = true
+
+  const projectOptions = [...(data?.projects || [])].sort((a, b) => a.name.localeCompare(b.name))
+  const projectSelect = h('select', { 'aria-label': 'Projeto para subir dev' },
+    projectOptions.map(p => h('option', { value: p.id, text: p.name })))
+  const startDevBtn = button('Subir dev', () => run(async () => {
+    if (!projectSelect.value) throw Error('Nenhum projeto cadastrado.')
+    startDevBtn.disabled = true
+    try {
+      await api('runtime', { action: 'start-dev', project: projectSelect.value })
+      toast('Servidor de dev iniciado.')
+      await load(true)
+    } finally { startDevBtn.disabled = false }
+  }), 'primary compact', 'play')
+  if (!projectOptions.length) startDevBtn.disabled = true
+
+  let latestState = null
+  let latestDns = null
+  const devProxyItems = []
+
+  const suggestSlug = (name, port) =>
+    String(name || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 41) || ('app-' + port)
+
+  // Local domain (no port) controls
+  const localSlugInput = h('input', { type: 'text', placeholder: 'ex.: meu-app', maxlength: 41, required: true, 'aria-label': 'Slug do domínio local' })
+  const localPortInput = h('input', { type: 'number', min: 1, max: 65535, placeholder: '5173', required: true, 'aria-label': 'Porta local do domínio' })
+  const localModeSelect = h('select', { 'aria-label': 'Modo do domínio local' },
+    h('option', { value: 'auto', text: 'Auto (dev-proxy / mDNS)' }),
+    h('option', { value: 'dev-proxy', text: 'dev-proxy' }),
+    h('option', { value: 'mdns', text: 'mDNS (.local)' }))
+  const localExposeBtn = h('button', { type: 'submit', class: 'primary compact' }, icon('link'), h('span', { text: 'Expor domínio local' }))
+  const localBadges = h('div', { class: 'dns-badges' })
+
+  async function refreshDns() {
+    latestDns = await api('dns')
+    renderDns(latestDns)
+  }
+
+  const localForm = h('form', {
+    class: 'tunnel-form',
+    onsubmit: event => {
+      event.preventDefault()
+      void run(async () => {
+        const slug = localSlugInput.value.trim().toLowerCase()
+        const port = Number(localPortInput.value)
+        if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(slug)) {
+          localSlugInput.focus()
+          throw Error('Slug inválido (letras minúsculas, números e hífen).')
+        }
+        if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+          localPortInput.focus()
+          throw Error('Informe uma porta válida (1 a 65535).')
+        }
+        localExposeBtn.disabled = true
+        try {
+          const res = await api('dns', { action: 'local-expose', slug, port, mode: localModeSelect.value })
+          toast(res.url ? 'Domínio local ativo: ' + res.url : 'Domínio local exposto.')
+          await refreshDns()
+        } finally {
+          localExposeBtn.disabled = false
+        }
+      })
+    },
+  },
+    h('div', { class: 'tunnel-fields' },
+      h('label', {}, 'Slug', localSlugInput),
+      h('label', {}, 'Porta', localPortInput),
+      h('label', {}, 'Modo', localModeSelect)),
+    h('div', { class: 'row' }, localExposeBtn))
+
+  // Public DNS (Hostinger / Cloudflare / Webhook / Manual) controls
+  const dnsCredBadges = h('div', { class: 'dns-badges' })
+  const credHostingerInput = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Token Bearer da Hostinger', 'aria-label': 'Token Hostinger' })
+  const credCloudflareInput = h('input', { type: 'password', autocomplete: 'off', placeholder: 'API Token da Cloudflare', 'aria-label': 'Token Cloudflare' })
+  const credWebhookUrlInput = h('input', { type: 'url', autocomplete: 'off', placeholder: 'https://ddns.exemplo.com/hook?host={fqdn}&ip={value}', 'aria-label': 'URL do Webhook DNS' })
+  const credWebhookSecretInput = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Opcional (Authorization Bearer)', 'aria-label': 'Segredo do Webhook DNS' })
+  const credDefaultIpInput = h('input', { type: 'text', placeholder: 'ex.: 203.0.113.10', 'aria-label': 'IP padrão da VPS' })
+  const saveCredsBtn = h('button', { type: 'submit', class: 'primary compact' }, icon('shield'), h('span', { text: 'Salvar credenciais' }))
+  const clearCredsBtn = button('Limpar tokens', () => run(async () => {
+    if (!await confirmDialog('Limpar credenciais DNS?', 'Remover tokens da Hostinger, Cloudflare e Webhook salvos neste PC?', 'Limpar', true)) return
+    latestDns = await api('dns', { action: 'configure', hostingerToken: '', cloudflareToken: '', webhookUrl: '', webhookSecret: '' })
+    renderDns(latestDns)
+    toast('Credenciais DNS removidas.')
+  }), 'danger compact', 'close')
+
+  const credsForm = h('form', {
+    onsubmit: event => {
+      event.preventDefault()
+      void run(async () => {
+        const payload = { action: 'configure' }
+        if (credHostingerInput.value.trim()) payload.hostingerToken = credHostingerInput.value.trim()
+        if (credCloudflareInput.value.trim()) payload.cloudflareToken = credCloudflareInput.value.trim()
+        if (credWebhookUrlInput.value.trim()) payload.webhookUrl = credWebhookUrlInput.value.trim()
+        if (credWebhookSecretInput.value.trim()) payload.webhookSecret = credWebhookSecretInput.value.trim()
+        payload.defaultTargetIp = credDefaultIpInput.value.trim()
+        saveCredsBtn.disabled = true
+        try {
+          latestDns = await api('dns', payload)
+          credHostingerInput.value = ''
+          credCloudflareInput.value = ''
+          credWebhookUrlInput.value = ''
+          credWebhookSecretInput.value = ''
+          renderDns(latestDns)
+          toast('Credenciais DNS salvas no PC.')
+        } finally {
+          saveCredsBtn.disabled = false
+        }
+      })
+    },
+  },
+    h('div', { class: 'tunnel-fields' },
+      h('label', {}, 'Hostinger API Token', credHostingerInput),
+      h('label', {}, 'Cloudflare API Token', credCloudflareInput),
+      h('label', {}, 'Webhook / DDNS URL', credWebhookUrlInput),
+      h('label', {}, 'Webhook Secret', credWebhookSecretInput),
+      h('label', {}, 'IP padrão da VPS', credDefaultIpInput)),
+    h('div', { class: 'row' }, saveCredsBtn, clearCredsBtn))
+
+  const credsDetails = h('details', { class: 'dns-creds' },
+    h('summary', {}, h('span', { text: 'Configurar credenciais DNS' }), dnsCredBadges),
+    credsForm)
+
+  const providerSelect = h('select', { 'aria-label': 'Provedor DNS' },
+    h('option', { value: 'hostinger', text: 'Hostinger API' }),
+    h('option', { value: 'cloudflare', text: 'Cloudflare API' }),
+    h('option', { value: 'webhook', text: 'Webhook / DDNS' }),
+    h('option', { value: 'manual', text: 'Manual (qualquer DNS)' }))
+  const domainInput = h('input', { type: 'text', placeholder: 'meusite.com.br', required: true, 'aria-label': 'Domínio' })
+  const subdomainInput = h('input', { type: 'text', placeholder: 'app ou @', value: 'app', 'aria-label': 'Subdomínio' })
+  const recordTypeSelect = h('select', { 'aria-label': 'Tipo de registro DNS' },
+    h('option', { value: 'A', text: 'A (IPv4)' }),
+    h('option', { value: 'AAAA', text: 'AAAA (IPv6)' }),
+    h('option', { value: 'CNAME', text: 'CNAME (Hostname)' }))
+  const targetValueInput = h('input', { type: 'text', placeholder: 'IP da VPS ou hostname', required: true, 'aria-label': 'Destino DNS' })
+  const ttlInput = h('input', { type: 'number', min: 60, max: 86400, value: '300', 'aria-label': 'TTL em segundos' })
+  const proxiedCheckbox = h('input', { type: 'checkbox' })
+  const proxiedLabel = h('label', { class: 'check', hidden: true }, proxiedCheckbox, h('span', { text: 'Proxy Cloudflare (laranja)' }))
+
+  const domainsDropdown = h('select', { hidden: true, 'aria-label': 'Domínios carregados da conta' })
+  domainsDropdown.addEventListener('change', () => {
+    if (domainsDropdown.value) domainInput.value = domainsDropdown.value
+  })
+
+  const loadDomainsBtn = button('Carregar domínios', () => run(async () => {
+    const provider = providerSelect.value
+    loadDomainsBtn.disabled = true
+    try {
+      const res = await api('dns', { action: 'list-domains', provider })
+      const list = res.domains || []
+      domainsDropdown.replaceChildren(
+        h('option', { value: '', text: list.length ? `Selecione (${list.length} domínios)` : 'Nenhum domínio encontrado' }),
+        ...list.map(d => h('option', { value: d.domain, text: d.status ? `${d.domain} (${d.status})` : d.domain })),
+      )
+      domainsDropdown.hidden = false
+      if (list.length === 1) {
+        domainsDropdown.value = list[0].domain
+        domainInput.value = list[0].domain
+      }
+      toast(list.length ? `${list.length} domínio(s) carregado(s).` : 'Nenhum domínio encontrado nessa conta.')
+    } finally {
+      loadDomainsBtn.disabled = false
+    }
+  }), 'tonal compact', 'refresh')
+
+  function syncProviderUi() {
+    const provider = providerSelect.value
+    const supportsList = provider === 'hostinger' || provider === 'cloudflare'
+    loadDomainsBtn.hidden = !supportsList
+    if (!supportsList) domainsDropdown.hidden = true
+    proxiedLabel.hidden = provider !== 'cloudflare'
+  }
+  providerSelect.addEventListener('change', syncProviderUi)
+  syncProviderUi()
+
+  function renderDnsResult(res) {
+    if (!res) {
+      dnsResultBody.replaceChildren()
+      return
+    }
+    if (res.kind === 'manual') {
+      const r = res.data
+      dnsResultBody.replaceChildren(h('article', { class: 'dns-result' },
+        h('div', { class: 'runtime-card-top' },
+          h('span', { class: 'badge warn', text: 'Manual' }),
+          h('strong', { class: 'mono', text: r.fqdn })),
+        h('pre', { class: 'runtime-logs', text: r.instructions }),
+        h('div', { class: 'row' },
+          button('Copiar instruções', () => navigator.clipboard?.writeText(r.instructions).then(() => toast('Instruções copiadas.')), 'tonal compact', 'copy'))))
+      return
+    }
+    if (res.kind === 'upsert') {
+      const r = res.data
+      dnsResultBody.replaceChildren(h('article', { class: 'dns-result' },
+        h('div', { class: 'runtime-card-top' },
+          h('span', { class: 'badge ok', text: 'Publicado' }),
+          h('strong', { class: 'mono', text: r.fqdn }),
+          h('span', { class: 'kind-badge kind-backend', text: `${r.type} → ${r.value}` }),
+          h('span', { class: 'count', text: `${r.provider} · TTL ${r.ttl}s` }))))
+      return
+    }
+    if (res.kind === 'verify') {
+      const r = res.data
+      dnsResultBody.replaceChildren(h('article', { class: 'dns-result' },
+        h('div', { class: 'runtime-card-top' },
+          h('span', { class: 'badge ' + (r.matched ? 'ok' : 'warn'), text: r.matched ? 'Propagado' : 'Aguardando propagação' }),
+          h('strong', { class: 'mono', text: r.fqdn }),
+          h('span', { class: 'kind-badge kind-service', text: r.type })),
+        h('p', { class: 'hint mono', text: `Esperado: ${r.expected}` }),
+        h('p', { class: 'hint mono', text: r.actual?.length ? `Atual no DNS: ${r.actual.join(', ')}` : (r.error ? `Status DNS: ${r.error}` : 'Atual no DNS: (vazio)') })))
+    }
+  }
+
+  const publishDnsBtn = h('button', { type: 'submit', class: 'primary compact' }, icon('globe'), h('span', { text: 'Publicar DNS' }))
+  const verifyDnsBtn = button('Verificar propagação', () => run(async () => {
+    const domain = domainInput.value.trim().toLowerCase()
+    const name = subdomainInput.value.trim().toLowerCase() || '@'
+    const type = recordTypeSelect.value
+    const value = targetValueInput.value.trim()
+    if (!domain || !value) throw Error('Informe domínio e destino para verificar.')
+    verifyDnsBtn.disabled = true
+    try {
+      const res = await api('dns', { action: 'verify', domain, name, type, value })
+      renderDnsResult({ kind: 'verify', data: res })
+      toast(res.matched ? 'DNS propagado!' : 'Ainda aguardando propagação.', res.matched ? 'info' : 'warn')
+    } finally {
+      verifyDnsBtn.disabled = false
+    }
+  }), 'tonal compact', 'check')
+
+  const publicDnsForm = h('form', {
+    onsubmit: event => {
+      event.preventDefault()
+      void run(async () => {
+        const provider = providerSelect.value
+        const domain = domainInput.value.trim().toLowerCase()
+        const name = subdomainInput.value.trim().toLowerCase() || '@'
+        const type = recordTypeSelect.value
+        const value = targetValueInput.value.trim()
+        const ttl = Number(ttlInput.value || 300)
+        publishDnsBtn.disabled = true
+        try {
+          const res = await api('dns', {
+            action: 'upsert-record',
+            provider,
+            domain,
+            name,
+            type,
+            value,
+            ttl,
+            proxied: provider === 'cloudflare' ? proxiedCheckbox.checked : undefined,
+          })
+          renderDnsResult({ kind: res.manual ? 'manual' : 'upsert', data: res })
+          toast(res.manual ? 'Instruções geradas para copiar no seu DNS.' : `Registro publicado: ${res.fqdn}`)
+        } finally {
+          publishDnsBtn.disabled = false
+        }
+      })
+    },
+  },
+    h('div', { class: 'row' },
+      h('label', { class: 'grow' }, 'Provedor', providerSelect),
+      loadDomainsBtn,
+      domainsDropdown),
+    h('div', { class: 'tunnel-fields' },
+      h('label', {}, 'Domínio', domainInput),
+      h('label', {}, 'Subdomínio (@ = raiz)', subdomainInput),
+      h('label', {}, 'Tipo', recordTypeSelect),
+      h('label', {}, 'Destino (IP ou host)', targetValueInput),
+      h('label', {}, 'TTL (seg)', ttlInput)),
+    proxiedLabel,
+    h('div', { class: 'row' }, publishDnsBtn, verifyDnsBtn))
+
+  function renderDns(dnsState) {
+    if (!dnsState) return
+    const configured = new Set(dnsState.configured || [])
+    localBadges.replaceChildren(
+      dnsState.lanIp ? h('span', { class: 'count mono', text: 'LAN ' + dnsState.lanIp }) : null,
+      h('span', { class: 'badge ' + (dnsState.devProxyAvailable ? 'ok' : 'warn'), text: dnsState.devProxyAvailable ? 'dev-proxy' : 'sem dev-proxy' }),
+      h('span', { class: 'badge ' + (dnsState.avahiAvailable ? 'ok' : 'warn'), text: dnsState.avahiAvailable ? 'Avahi mDNS' : 'sem Avahi' }),
+    )
+    dnsCredBadges.replaceChildren(
+      configured.has('hostingerToken') ? h('span', { class: 'badge ok', text: 'Hostinger' }) : null,
+      configured.has('cloudflareToken') ? h('span', { class: 'badge ok', text: 'Cloudflare' }) : null,
+      configured.has('webhookUrl') ? h('span', { class: 'badge ok', text: 'Webhook' }) : null,
+      !configured.size ? h('span', { class: 'count', text: 'nenhum provedor salvo' }) : null,
+    )
+    credHostingerInput.placeholder = configured.has('hostingerToken') ? 'Configurada · digite para trocar' : 'Token Bearer da Hostinger'
+    credCloudflareInput.placeholder = configured.has('cloudflareToken') ? 'Configurada · digite para trocar' : 'API Token da Cloudflare'
+    credWebhookUrlInput.placeholder = configured.has('webhookUrl') ? 'Configurada · digite para trocar' : 'https://ddns.exemplo.com/hook?host={fqdn}&ip={value}'
+    credWebhookSecretInput.placeholder = configured.has('webhookSecret') ? 'Configurado · digite para trocar' : 'Opcional (Authorization Bearer)'
+    if (!credDefaultIpInput.value && dnsState.defaultTargetIp) credDefaultIpInput.value = dnsState.defaultTargetIp
+    if (!targetValueInput.value && dnsState.defaultTargetIp && recordTypeSelect.value === 'A') {
+      targetValueInput.value = dnsState.defaultTargetIp
+    }
+
+    const cards = []
+    for (const r of dnsState.localRoutes || []) {
+      cards.push(h('article', { class: 'runtime-card compact-card' },
+        h('div', { class: 'runtime-card-top' },
+          h('span', { class: 'dot live' }),
+          h('strong', { class: 'mono', text: r.slug }),
+          h('span', { class: 'port-pill mono', text: ':' + r.port }),
+          h('span', { class: 'kind-badge kind-frontend', text: 'dev-proxy' })),
+        h('div', { class: 'row' },
+          r.url ? h('a', { class: 'runtime-url-btn', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, icon('globe'), h('span', { text: 'Abrir' })) : null,
+          r.url ? button('Copiar', () => navigator.clipboard?.writeText(r.url).then(() => toast('URL copiada.')), 'ghost compact', 'copy') : null,
+          button('Remover', () => run(async () => {
+            await api('dns', { action: 'local-unexpose', slug: r.slug, mode: 'dev-proxy' })
+            toast('Rota local removida.')
+            await refreshDns()
+          }), 'danger compact', 'close'))))
+    }
+    for (const m of dnsState.mdnsRoutes || []) {
+      cards.push(h('article', { class: 'runtime-card compact-card' },
+        h('div', { class: 'runtime-card-top' },
+          h('span', { class: 'dot ' + (m.avahiActive ? 'live' : 'warn') }),
+          h('strong', { class: 'mono', text: m.hostname }),
+          h('span', { class: 'port-pill mono', text: ':' + m.port }),
+          h('span', { class: 'kind-badge kind-backend', text: m.avahiActive ? 'mDNS ativo' : 'mDNS / Caddy' })),
+        m.caddySnippet ? h('p', { class: 'hint mono runtime-cmd', title: m.caddySnippet, text: 'Caddy (:80): ' + m.caddySnippet }) : null,
+        h('div', { class: 'row' },
+          h('a', { class: 'runtime-url-btn', href: m.url, target: '_blank', rel: 'noopener noreferrer' }, icon('globe'), h('span', { text: 'Abrir' })),
+          button('Copiar', () => navigator.clipboard?.writeText(m.url).then(() => toast('URL copiada.')), 'ghost compact', 'copy'),
+          m.caddySnippet ? button('Copiar Caddy', () => navigator.clipboard?.writeText(m.caddySnippet).then(() => toast('Snippet Caddy copiado.')), 'ghost compact', 'copy') : null,
+          button('Remover', () => run(async () => {
+            await api('dns', { action: 'local-unexpose', slug: m.slug, mode: 'mdns' })
+            toast('Domínio mDNS removido.')
+            await refreshDns()
+          }), 'danger compact', 'close'))))
+    }
+    localRoutesBody.replaceChildren(cards.length
+      ? h('div', { class: 'runtime-list' }, cards)
+      : h('p', { class: 'hint', text: 'Nenhum domínio local exposto no momento. Escolha um slug e uma porta acima.' }))
+  }
+
+  async function submitTunnel(mode) {
+    const localPort = Number(localInput.value)
+    if (!Number.isSafeInteger(localPort) || localPort < 1 || localPort > 65535) {
+      toast('Informe uma porta local válida (1 a 65535).', 'error')
+      localInput.focus()
+      return
+    }
+    const payload = { action: 'tunnel-open', mode, localPort }
+    if (mode === 'ssh') {
+      if (remoteInput.value.trim()) payload.remotePort = Number(remoteInput.value)
+      if (targetInput.value.trim()) payload.target = targetInput.value.trim()
+      else if (!latestState?.tunnelConfigured) {
+        toast('Informe o destino SSH (ex.: usuario@servidor).', 'warn')
+        targetInput.focus()
+        return
+      }
+    }
+    openBtn.disabled = true
+    devProxyBtn.disabled = true
+    try {
+      const result = await api('runtime', payload)
+      if (mode === 'dev-proxy') {
+        devProxyItems.unshift({ localPort, url: result.url, output: result.output, startedAt: Date.now() })
+        toast(result.url ? 'Exposto via dev-proxy: ' + result.url : 'Porta exposta via dev-proxy.')
+      } else {
+        toast('Túnel aberto: ' + (result.url || `porta ${result.remotePort}`))
+      }
+      await load(true)
+    } catch (error) {
+      toast(error.message || 'Falha ao abrir túnel.', 'error')
+    } finally {
+      openBtn.disabled = false
+      devProxyBtn.disabled = false
+    }
+  }
+
+  const tunnelForm = h('form', { class: 'tunnel-form', onsubmit: event => { event.preventDefault(); void submitTunnel('ssh') } },
+    h('div', { class: 'tunnel-fields' },
+      h('label', {}, 'Porta local', localInput),
+      h('label', {}, 'Porta remota', remoteInput),
+      h('label', {}, 'Destino SSH', targetInput)),
+    h('div', { class: 'row' }, openBtn, devProxyBtn))
+
+  const headerTitle = (glyph, title, count) => h('h2', { class: 'section-title' }, icon(glyph), h('span', { text: title }),
+    count !== undefined ? h('span', { class: 'count', text: String(count) }) : null)
+
+  const tunnelsSection = h('section', { class: 'card-section' }, headerTitle('globe', 'Túneis SSH / Preview'), tunnelForm, tunnelsBody)
+  const domainsSection = h('section', { class: 'card-section' },
+    headerTitle('link', 'Domínios & DNS'),
+    h('div', { class: 'dns-subsection' },
+      h('div', { class: 'dns-subhead' }, h('h3', { text: 'Domínio Local (sem porta)' }), localBadges),
+      localForm,
+      localRoutesBody),
+    h('div', { class: 'dns-subsection' },
+      h('div', { class: 'dns-subhead' }, h('h3', { text: 'Conectar Domínio Público (Hostinger / Cloudflare / Outro DNS)' })),
+      credsDetails,
+      publicDnsForm,
+      dnsResultBody))
+  const serversSection = h('section', { class: 'card-section' },
+    h('div', { class: 'runtime-section-head' },
+      headerTitle('server', 'Frontends & Backends rodando (Portas)'),
+      h('div', { class: 'row runtime-launcher' }, projectSelect, startDevBtn)),
+    managedBody, serversBody)
+  const containersSection = h('section', { class: 'card-section' }, headerTitle('box', 'Containers Docker'), containersBody)
+
+  pane.replaceChildren(h('div', { class: 'board-inner runtime-inner' }, headSlot, tunnelsSection, domainsSection, serversSection, containersSection))
+
+  const kindLabel = { frontend: 'Frontend', backend: 'Backend', database: 'Database', service: 'Serviço' }
+
+  function render(state) {
+    latestState = state
+    targetInput.placeholder = state.tunnelConfigured ? 'Usar padrão configurado no PC' : 'usuario@servidor'
+    devProxyBtn.hidden = !state.devProxy?.available
+
+    const servers = state.servers || []
+    const containers = state.containers || []
+    const tunnels = state.tunnels || []
+    const managed = state.managed || []
+
+    headSlot.replaceChildren(paneHead('Servidores & Túneis',
+      `${data?.machine?.name || 'PC'} · ${servers.length} portas · ${containers.length} containers · ${tunnels.length} túneis`,
+      button('Atualizar', () => void load(true), 'tonal compact', 'refresh')))
+
+    // Tunnels list
+    const tunnelCards = []
+    for (const t of tunnels) {
+      const tone = t.status === 'active' ? 'live' : t.status === 'error' ? 'error' : 'idle'
+      tunnelCards.push(h('article', { class: 'runtime-card' },
+        h('div', { class: 'runtime-card-top' },
+          h('span', { class: 'dot ' + tone }),
+          h('strong', { class: 'mono', text: `127.0.0.1:${t.localPort} → ${t.target}:${t.remotePort}` }),
+          h('span', { class: 'badge ' + (t.status === 'active' ? 'busy' : 'warn'), text: t.status === 'active' ? 'ativo' : t.status })),
+        t.lastError ? h('p', { class: 'hint runtime-error', text: t.lastError }) : null,
+        h('div', { class: 'row' },
+          t.url ? h('a', { class: 'runtime-url-btn', href: t.url, target: '_blank', rel: 'noopener noreferrer' }, icon('globe'), h('span', { text: 'Testar URL' })) : null,
+          t.url ? button('Copiar', () => navigator.clipboard?.writeText(t.url).then(() => toast('URL copiada.')), 'ghost compact', 'copy') : null,
+          button('Fechar', () => run(async () => {
+            await api('runtime', { action: 'tunnel-close', id: t.id })
+            toast('Túnel fechado.')
+            await load(true)
+          }), 'danger compact', 'close'))))
+    }
+    for (const d of devProxyItems) {
+      tunnelCards.push(h('article', { class: 'runtime-card' },
+        h('div', { class: 'runtime-card-top' },
+          h('span', { class: 'dot live' }),
+          h('strong', { class: 'mono', text: `dev-proxy · :${d.localPort}` }),
+          h('span', { class: 'badge busy', text: 'exposto' })),
+        d.output && !d.url ? h('p', { class: 'hint mono', text: d.output }) : null,
+        h('div', { class: 'row' },
+          d.url ? h('a', { class: 'runtime-url-btn', href: d.url, target: '_blank', rel: 'noopener noreferrer' }, icon('globe'), h('span', { text: 'Testar URL' })) : null,
+          d.url ? button('Copiar', () => navigator.clipboard?.writeText(d.url).then(() => toast('URL copiada.')), 'ghost compact', 'copy') : null)))
+    }
+    tunnelsBody.replaceChildren(tunnelCards.length ? h('div', { class: 'runtime-list' }, tunnelCards) : h('p', { class: 'hint', text: 'Nenhum túnel ativo. Informe a porta local acima para expor um servidor.' }))
+
+    // Managed dev processes
+    if (managed.length) {
+      managedBody.replaceChildren(
+        h('p', { class: 'hint runtime-sublabel', text: 'Processos iniciados pelo OTG' }),
+        h('div', { class: 'runtime-list' }, managed.map(m => h('article', { class: 'runtime-card compact-card' },
+          h('div', { class: 'runtime-card-top' },
+            h('span', { class: 'dot ' + (m.running ? 'live' : 'idle') }),
+            h('strong', { text: m.projectName }),
+            h('span', { class: 'kind-badge ' + (m.running ? 'kind-frontend' : 'kind-service'), text: m.running ? 'rodando' : `saiu (${m.exitCode ?? '?'})` }),
+            m.pid ? h('span', { class: 'count mono', text: 'PID ' + m.pid }) : null),
+          h('p', { class: 'hint mono runtime-cmd', title: m.command, text: m.command }),
+          h('div', { class: 'row' },
+            button('Logs', () => openLogsDialog({ title: m.projectName, kind: 'managed', id: m.id }), 'tonal compact', 'terminal'),
+            m.running ? button('Parar', () => run(async () => {
+              if (!await confirmDialog('Parar servidor de dev?', `Encerrar ${m.projectName} (PID ${m.pid ?? '?'})?`, 'Parar', true)) return
+              await api('runtime', { action: 'stop-process', id: m.id })
+              toast('Processo encerrado.')
+              await load(true)
+            }), 'danger compact', 'stop') : null)))))
+    } else {
+      managedBody.replaceChildren()
+    }
+
+    // Listening servers
+    if (servers.length) {
+      serversBody.replaceChildren(h('div', { class: 'runtime-grid' }, servers.map(s => {
+        const managedMatch = managed.find(m => m.pid === s.pid) || (s.managed ? managed.find(m => m.running && m.project === s.projectId) : null)
+        return h('article', { class: 'runtime-card' },
+          h('div', { class: 'runtime-card-top' },
+            h('span', { class: 'port-pill mono', text: ':' + s.port }),
+            h('span', { class: 'kind-badge kind-' + s.kind, text: kindLabel[s.kind] || s.kind }),
+            s.managed ? h('span', { class: 'badge busy', text: 'OTG' }) : null,
+            h('span', { class: 'count mono', text: s.address })),
+          h('strong', { text: s.projectName || s.process }),
+          h('p', { class: 'hint mono runtime-cmd', title: s.command, text: s.command }),
+          h('div', { class: 'row' },
+            button('Túnel', () => {
+              localInput.value = String(s.port)
+              if (state.tunnelConfigured || targetInput.value.trim()) void submitTunnel('ssh')
+              else {
+                toast('Informe o destino SSH e clique em Abrir túnel.', 'warn')
+                targetInput.focus()
+              }
+            }, 'tonal compact', 'globe'),
+            button('Domínio local', () => {
+              localPortInput.value = String(s.port)
+              localSlugInput.value = suggestSlug(s.projectName || s.process, s.port)
+              localSlugInput.focus()
+              localSlugInput.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            }, 'ghost compact', 'link'),
+            managedMatch ? button('Logs', () => openLogsDialog({ title: s.projectName || s.process, kind: 'managed', id: managedMatch.id }), 'ghost compact', 'terminal') : null,
+            (s.managed || s.projectId) ? button('Parar', () => run(async () => {
+              if (!await confirmDialog('Parar processo na porta :' + s.port + '?', `${s.projectName || s.process} (PID ${s.pid})`, 'Parar', true)) return
+              await api('runtime', managedMatch ? { action: 'stop-process', id: managedMatch.id } : { action: 'stop-process', pid: s.pid })
+              toast('Sinal de parada enviado.')
+              await load(true)
+            }), 'danger compact', 'stop') : null))
+      })))
+    } else {
+      serversBody.replaceChildren(h('p', { class: 'hint', text: 'Nenhuma porta TCP em escuta acessível encontrada.' }))
+    }
+
+    // Docker containers
+    if (containers.length) {
+      containersBody.replaceChildren(h('div', { class: 'runtime-grid' }, containers.map(c => {
+        const up = c.state === 'running'
+        const op = verb => run(async () => {
+          await api('runtime', { action: 'container', id: c.id, op: verb })
+          toast(`Container ${c.name}: ${verb}.`)
+          await load(true)
+        })
+        return h('article', { class: 'runtime-card' },
+          h('div', { class: 'runtime-card-top' },
+            h('span', { class: 'dot ' + (up ? 'live' : 'idle') }),
+            h('strong', { class: 'grow', text: c.name || c.id }),
+            h('span', { class: 'kind-badge ' + (up ? 'kind-frontend' : 'kind-service'), text: c.state || 'desconhecido' })),
+          h('p', { class: 'hint mono runtime-cmd', title: c.image, text: c.image }),
+          h('p', { class: 'hint', text: [c.status, c.ports].filter(Boolean).join(' · ') }),
+          h('div', { class: 'row' },
+            !up ? button('Start', () => op('start'), 'tonal compact', 'play') : null,
+            up ? button('Stop', () => op('stop'), 'danger compact', 'stop') : null,
+            up ? button('Restart', () => op('restart'), 'ghost compact', 'refresh') : null,
+            button('Logs', () => openLogsDialog({ title: c.name || c.id, kind: 'container', id: c.id }), 'ghost compact', 'terminal')))
+      })))
+    } else {
+      containersBody.replaceChildren(h('p', { class: 'hint', text: 'Nenhum container Docker encontrado (ou Docker indisponível).' }))
+    }
+  }
+
+  async function load(manual = false) {
+    clearTimeout(ctl.timer)
+    if (ctl.dead) return
+    try {
+      const [state, dnsState] = await Promise.all([
+        api('runtime'),
+        (!latestDns || manual) ? api('dns').catch(() => latestDns) : Promise.resolve(latestDns),
+      ])
+      if (ctl.dead) return
+      render(state)
+      if (dnsState) {
+        latestDns = dnsState
+        renderDns(dnsState)
+      }
+    } catch (error) {
+      if (ctl.dead) return
+      if (manual || !latestState) toast(error.message || 'Não foi possível consultar servidores.', 'error')
+    }
+    if (!ctl.dead) ctl.timer = setTimeout(() => void load(false), 6000)
+  }
+
+  tunnelsBody.replaceChildren(h('div', { class: 'skeleton' }))
+  localRoutesBody.replaceChildren(h('div', { class: 'skeleton' }))
+  serversBody.replaceChildren(h('div', { class: 'skeleton' }))
+  containersBody.replaceChildren(h('div', { class: 'skeleton' }))
+  await load(true)
 }
 
 // ---------- quick command ----------

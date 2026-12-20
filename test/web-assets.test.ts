@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { type AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import { digest, secret, serve } from '../src/common.ts'
+import { createRelay } from '../src/relay.ts'
+
+const skipLoopback = process.env.OTG_TEST_LOOPBACK !== '1'
+
+test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type e CSP corretos', { skip: skipLoopback }, async () => {
+  const server = serve({ bind: '127.0.0.1', port: 0, web: true }, createRelay({ casa: digest(secret()) }))
+  try {
+    await once(server, 'listening')
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+    const expected: Array<[string, string]> = [
+      ['/', 'text/html; charset=utf-8'],
+      ['/favicon.svg', 'image/svg+xml; charset=utf-8'],
+      ['/favicon.ico', 'image/x-icon'],
+      ['/manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
+      ['/icon-192.png', 'image/png'],
+      ['/icon-512.png', 'image/png'],
+      ['/apple-touch-icon.png', 'image/png'],
+    ]
+
+    const bodies = new Map<string, Buffer>()
+    for (const [path, contentType] of expected) {
+      const response = await fetch(baseUrl + path)
+      assert.equal(response.status, 200, `${path} deve retornar 200`)
+      assert.equal(response.headers.get('content-type'), contentType, `${path} Content-Type incorreto`)
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+      bodies.set(path, Buffer.from(await response.arrayBuffer()))
+      if (path === '/') {
+        const csp = response.headers.get('content-security-policy') ?? ''
+        assert.match(csp, /img-src 'self' data:/)
+        assert.match(csp, /manifest-src 'self'/)
+        assert.match(csp, /frame-ancestors 'none'/)
+      }
+    }
+
+    const html = bodies.get('/')!.toString('utf8')
+    assert.match(html, /<title>Projetos OTG<\/title>/)
+    assert.match(html, /href="\/favicon\.svg"/)
+    assert.match(html, /href="\/favicon\.ico"/)
+    assert.match(html, /href="\/apple-touch-icon\.png"/)
+    assert.match(html, /href="\/manifest\.webmanifest"/)
+
+    const svg = bodies.get('/favicon.svg')!.toString('utf8')
+    assert.match(svg, /<svg\b/)
+
+    const ico = bodies.get('/favicon.ico')!
+    assert.deepEqual(ico.subarray(0, 4), Buffer.from([0x00, 0x00, 0x01, 0x00]))
+
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    for (const pngPath of ['/icon-192.png', '/icon-512.png', '/apple-touch-icon.png']) {
+      assert.deepEqual(bodies.get(pngPath)!.subarray(0, 8), pngMagic, `${pngPath} deve ser PNG válido`)
+    }
+
+    const manifest = JSON.parse(bodies.get('/manifest.webmanifest')!.toString('utf8'))
+    assert.equal(manifest.name, 'Projetos OTG')
+    assert.equal(manifest.short_name, 'Projetos OTG')
+    assert.equal(manifest.start_url, '/')
+    assert.equal(manifest.display, 'standalone')
+    assert.ok(Array.isArray(manifest.icons))
+    assert.ok(manifest.icons.some((icon: { src: string; sizes: string; purpose?: string }) =>
+      icon.src === '/icon-192.png' && icon.sizes === '192x192' && icon.purpose?.includes('maskable')))
+    assert.ok(manifest.icons.some((icon: { src: string; sizes: string; purpose?: string }) =>
+      icon.src === '/icon-512.png' && icon.sizes === '512x512' && icon.purpose?.includes('maskable')))
+    assert.ok(manifest.icons.some((icon: { src: string; type: string }) =>
+      icon.src === '/favicon.svg' && icon.type === 'image/svg+xml'))
+  } finally {
+    if (server.listening) {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    }
+  }
+})
