@@ -55,6 +55,8 @@ const icons = {
   cpu: '<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>',
   zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  smartphone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+  key: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
 }
 function icon(name, css = '') {
   const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>', 'image/svg+xml').documentElement
@@ -414,7 +416,7 @@ $('#login-form').onsubmit = event => {
     const response = await fetch('/v1/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
     const result = await response.json()
     if (!response.ok) throw Error(result.error || 'Falha ao entrar')
-    devices = result.machines.map(m => ({ name: m.id, prefix: '/pc/' + encodeURIComponent(m.id), token: result.token, online: m.online }))
+    devices = result.machines.map(m => ({ id: m.id, name: m.id, prefix: '/pc/' + encodeURIComponent(m.id), token: result.token, online: m.online }))
     client = devices.find(m => m.online) || devices[0]
     if (!client) throw Error('Nenhum PC cadastrado na VPS.')
     await enter()
@@ -443,6 +445,9 @@ function switchDevice(device) {
   closeChat(); closeBoard(); closeRuntime()
   client = device
   data = null
+  offlineSig = ''
+  offlineTab = 'fresh'
+  offlineEnv = isTermuxHost(device) ? 'termux' : 'linux'
   if (location.hash) history.replaceState(null, '', location.pathname)
   view = { name: 'home' }
   void enter()
@@ -610,9 +615,15 @@ function route() {
 let headSig = ''
 let sideSig = ''
 let overviewSig = ''
+let offlineSig = ''
+let offlineTab = 'fresh'
+let offlineEnv = 'termux'
+const hostEnrollments = new Map()
+let enrollBusy = false
 let searchInput
 function buildShell() {
-  headSig = sideSig = overviewSig = ''
+  headSig = sideSig = overviewSig = offlineSig = ''
+  offlineEnv = isTermuxHost(client) ? 'termux' : 'linux'
   searchInput = h('input', { type: 'search', placeholder: 'Buscar sessão ou projeto', 'aria-label': 'Buscar sessão ou projeto', value: searchTerm,
     oninput: () => { searchTerm = searchInput.value.trim(); renderSide(); renderOverview() } })
   $('#side-head').replaceChildren(
@@ -641,11 +652,237 @@ function updateSync() {
   text.textContent = syncError ? syncError + ' · tentando de novo' : stale < 8000 ? 'Atualizado agora' : 'Atualizado há ' + Math.round(stale / 1000) + ' s'
 }
 
-function renderOffline() {
+const OTG_REPO_URL = 'https://github.com/gusdslara/project-otg.git'
+
+function deviceHostId(device = client) {
+  if (!device) return ''
+  if (device.id) return device.id
+  const match = /^\/pc\/([^/]+)/.exec(device.prefix || '')
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
+function isTermuxHost(device = client) {
+  const probe = (deviceHostId(device) + ' ' + (device?.name || '')).toLowerCase()
+  return /termux|celular|android/.test(probe)
+}
+
+function shellQuote(value) {
+  return "'" + String(value ?? '').replace(/'/g, "'\\''") + "'"
+}
+
+function activeEnrollmentFor(hostId) {
+  if (!hostId) return null
+  const entry = hostEnrollments.get(hostId)
+  if (!entry) return null
+  if (Date.now() >= entry.expiresAt) {
+    hostEnrollments.delete(hostId)
+    return null
+  }
+  return entry
+}
+
+async function issueHostEnrollment(hostId) {
+  if (!hostId || !client?.token || enrollBusy) return
+  enrollBusy = true
+  renderOffline(true)
+  try {
+    const response = await fetch('/v1/hosts/' + encodeURIComponent(hostId) + '/enrollment', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + client.token, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000),
+    })
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok || typeof json.code !== 'string') {
+      throw Object.assign(new Error(json.error || 'Não foi possível gerar o código temporário.'), { status: response.status })
+    }
+    hostEnrollments.set(hostId, { code: json.code, expiresAt: Number(json.expiresAt) || Date.now() + 600_000 })
+    toast('Código temporário gerado (uso único · 10 min).')
+  } finally {
+    enrollBusy = false
+    renderOffline(true)
+  }
+}
+
+async function revokeHostEnrollment(hostId) {
+  if (!hostId || !client?.token || enrollBusy) return
+  enrollBusy = true
+  renderOffline(true)
+  try {
+    const response = await fetch('/v1/hosts/' + encodeURIComponent(hostId) + '/enrollment', {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + client.token, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) {
+      const json = await response.json().catch(() => ({}))
+      throw Object.assign(new Error(json.error || 'Não foi possível revogar o código.'), { status: response.status })
+    }
+    hostEnrollments.delete(hostId)
+    toast('Código temporário revogado.')
+  } finally {
+    enrollBusy = false
+    renderOffline(true)
+  }
+}
+
+function buildOnboardingCommands(hostId, displayName, env, enrollment) {
+  const origin = location.origin
+  const safeId = hostId || (env === 'termux' ? 'termux' : 'host')
+  const safeName = displayName || (env === 'termux' ? 'Celular (Termux)' : safeId)
+  const isTermux = env === 'termux'
+  const envAuth = enrollment
+    ? 'OTG_ENROLL_CODE=' + shellQuote(enrollment.code)
+    : 'OTG_HOST_TOKEN=' + shellQuote('SEU_TOKEN_AQUI')
+  const setupArgs = `--id ${shellQuote(safeId)} --name ${shellQuote(safeName)} --relay ${shellQuote(origin)}`
+
+  const oneLiner = isTermux
+    ? `pkg update -y && pkg install -y curl && \\\ncurl -fsSL ${shellQuote(origin + '/install.sh')} | \\\n  ${envAuth} bash -s -- \\\n    ${setupArgs}`
+    : `curl -fsSL ${shellQuote(origin + '/install.sh')} | \\\n  ${envAuth} bash -s -- \\\n    ${setupArgs}`
+
+  const installDeps = isTermux
+    ? 'pkg update -y && pkg install -y git nodejs curl'
+    : '# Requer git e Node.js >= 24\ngit --version && node -v'
+
+  const cloneRepo = `git clone --depth 1 ${OTG_REPO_URL} ~/project-otg\ncd ~/project-otg`
+
+  const manualSetup = `${envAuth} node src/main.ts setup \\\n  ${setupArgs}`
+
+  const existingStart = isTermux
+    ? 'otg-host start\notg-host status\notg-host logs'
+    : 'systemctl --user restart otg-host\nsystemctl --user status otg-host\njournalctl --user -u otg-host -n 40 --no-pager'
+
+  const existingUpdate = `cd ~/project-otg && git pull --ff-only && \\\n${envAuth} node src/main.ts setup \\\n  ${setupArgs}`
+
+  const existingDirectRun = 'cd ~/project-otg && node src/main.ts host ~/.config/project-otg/host.json'
+
+  const privateReposTip = isTermux
+    ? '# Opcional: para clonar seus repositórios privados no Termux sem copiar chaves do PC\npkg install -y openssh gh\nssh-keygen -t ed25519 -C "termux"\ncat ~/.ssh/id_ed25519.pub\n# ou: gh auth login'
+    : '# Opcional: para repositórios privados nesta máquina\nssh-keygen -t ed25519 -C "otg-host"\n# ou: gh auth login'
+
+  return { oneLiner, installDeps, cloneRepo, manualSetup, existingStart, existingUpdate, existingDirectRun, privateReposTip }
+}
+
+function renderOffline(force = false) {
   renderHead()
   $('#side-body').replaceChildren()
-  $('#overview').replaceChildren(emptyState('monitor', (client.name || 'PC') + ' está offline',
-    'O OTG continua tentando conectar. Ligue o PC ou escolha outro.', devices.length > 1 ? null : undefined))
+  const hostId = deviceHostId(client)
+  const enrollment = activeEnrollmentFor(hostId)
+  const isTermux = offlineEnv === 'termux'
+  const displayName = isTermux && hostId === 'termux' && client.name === 'termux'
+    ? 'Celular (Termux)'
+    : (client.name || hostId || 'PC')
+  const sig = JSON.stringify([hostId, displayName, offlineTab, offlineEnv, enrollment?.code || '', enrollment?.expiresAt || 0, enrollBusy, passwordLogin, devices.length])
+  if (!force && sig === offlineSig) return
+  offlineSig = sig
+
+  const cmds = buildOnboardingCommands(hostId, displayName, offlineEnv, enrollment)
+  const canIssueCode = passwordLogin && Boolean(hostId)
+
+  const header = h('div', { class: 'setup-head' },
+    h('div', { class: 'setup-title-row' },
+      h('span', { class: 'setup-icon' }, icon(isTermux ? 'smartphone' : 'monitor')),
+      h('div', { class: 'grow' },
+        h('div', { class: 'row' },
+          h('h1', { text: displayName + ' não conectado' }),
+          h('span', { class: 'badge warn', text: 'Offline' })),
+        h('p', { class: 'hint', text: 'O Project OTG verifica a conexão a cada 5 s e abre o painel sozinho assim que o host conectar.' })),
+      button('Verificar agora', () => void tick(), 'tonal compact', 'refresh')),
+    h('div', { class: 'setup-env-row' },
+      h('span', { class: 'hint', text: 'Ambiente do dispositivo:' }),
+      h('div', { class: 'tabs setup-env-tabs', role: 'tablist', 'aria-label': 'Ambiente' },
+        h('button', { type: 'button', role: 'tab', 'aria-selected': String(isTermux), class: isTermux ? 'active' : '',
+          onclick: () => { offlineEnv = 'termux'; renderOffline(true) } }, icon('smartphone'), h('span', { text: 'Termux (Android)' })),
+        h('button', { type: 'button', role: 'tab', 'aria-selected': String(!isTermux), class: !isTermux ? 'active' : '',
+          onclick: () => { offlineEnv = 'linux'; renderOffline(true) } }, icon('monitor'), h('span', { text: 'Linux / PC' })))))
+
+  const securityCard = h('section', { class: 'setup-card setup-security' },
+    h('div', { class: 'setup-card-head' },
+      icon('shield'),
+      h('div', { class: 'grow' },
+        h('h2', { text: 'Segurança e chave de conexão' }),
+        h('p', { class: 'hint', text: 'Chaves permanentes nunca ficam no navegador, em URLs ou no git. Gere um código temporário de uso único (10 min): ele é trocado por uma chave nova via POST HTTPS e salvo em ~/.config/project-otg/host.json (chmod 600).' }))),
+    canIssueCode
+      ? (enrollment
+        ? h('div', { class: 'setup-key-active' },
+          h('div', { class: 'row' },
+            h('span', { class: 'badge done', text: 'Código ativo · uso único' }),
+            h('span', { class: 'timer', data: { until: enrollment.expiresAt }, text: 'expira em ' + remaining(enrollment.expiresAt) })),
+          h('p', { class: 'hint', text: 'O código já foi inserido nos comandos abaixo. Assim que o comando rodar, ele é invalidado imediatamente.' }),
+          h('div', { class: 'row' },
+            button(enrollBusy ? 'Gerando…' : 'Gerar novo código', () => void run(() => issueHostEnrollment(hostId)), 'tonal compact', 'refresh'),
+            button('Revogar código', () => void run(() => revokeHostEnrollment(hostId)), 'danger compact', 'lock')))
+        : h('div', { class: 'setup-key-idle' },
+          h('p', { class: 'hint', text: 'Gere o código antes de copiar os comandos abaixo para conectar sem precisar editar o relay.json na mão.' }),
+          h('div', { class: 'row' },
+            button(enrollBusy ? 'Gerando código…' : 'Gerar código seguro (10 min · uso único)', () => void run(() => issueHostEnrollment(hostId)), 'primary', 'key'))))
+      : h('p', { class: 'hint', text: 'Entre com a senha do console para gerar códigos temporários automaticamente, ou substitua SEU_TOKEN_AQUI pela chave do host.' }))
+
+  const modeTabs = h('div', { class: 'tabs setup-mode-tabs', role: 'tablist', 'aria-label': 'Situação atual' },
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(offlineTab === 'fresh'), class: offlineTab === 'fresh' ? 'active' : '',
+      onclick: () => { offlineTab = 'fresh'; renderOffline(true) } }, icon('sparkles'), h('span', { text: 'Não tenho nada (do zero)' })),
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(offlineTab === 'existing'), class: offlineTab === 'existing' ? 'active' : '',
+      onclick: () => { offlineTab = 'existing'; renderOffline(true) } }, icon('terminal'), h('span', { text: 'Já tenho instalado / clonado' })))
+
+  const content = h('div', { class: 'setup-content' })
+  if (offlineTab === 'fresh') {
+    content.append(
+      h('section', { class: 'setup-card' },
+        h('div', { class: 'setup-card-head' },
+          icon('zap'),
+          h('div', { class: 'grow' },
+            h('h2', { text: '1 comando completo (instala, clona e conecta)' }),
+            h('p', { class: 'hint', text: isTermux
+              ? 'No Termux limpo: instala curl, git e nodejs, clona o Project OTG em ~/project-otg, cria host.json (chmod 600), pula o SDK do Claude (usa Antigravity/AGY direto) e inicia otg-host.'
+              : 'Clona o Project OTG em ~/project-otg, configura ~/.config/project-otg/host.json (chmod 600) e ativa o serviço systemd do usuário.' }))),
+        makeCodeBlock('bash', cmds.oneLiner)),
+      h('details', { class: 'setup-details' },
+        h('summary', {}, icon('folder'), h('span', { class: 'grow', text: 'Passo a passo manual (clonar o repositório e configurar)' }), icon('chevron', 'turn')),
+        h('div', { class: 'setup-steps' },
+          h('div', { class: 'setup-step' },
+            h('strong', { text: '1. Instalar dependências' }),
+            makeCodeBlock('bash', cmds.installDeps)),
+          h('div', { class: 'setup-step' },
+            h('strong', { text: '2. Clonar o repositório (público via HTTPS — não precisa de chave SSH)' }),
+            makeCodeBlock('bash', cmds.cloneRepo)),
+          h('div', { class: 'setup-step' },
+            h('strong', { text: '3. Configurar com chave segura e iniciar o serviço' }),
+            h('p', { class: 'hint', text: 'Opcional: adicione --dir ~/sua-pasta (pode repetir) para escolher exatamente quais pastas expor.' }),
+            makeCodeBlock('bash', cmds.manualSetup)))),
+      h('details', { class: 'setup-details' },
+        h('summary', {}, icon('lock'), h('span', { class: 'grow', text: 'Chaves de segurança e seus repositórios privados' }), icon('chevron', 'turn')),
+        h('div', { class: 'setup-steps' },
+          h('ul', { class: 'setup-checklist' },
+            h('li', { text: 'O repositório Project OTG é público e clonado por HTTPS, sem exigir chave SSH ou token do GitHub.' }),
+            h('li', { text: 'A chave de conexão do host fica só em ~/.config/project-otg/host.json com permissão 600 (somente seu usuário lê).' }),
+            h('li', { text: 'O código temporário expira em 10 minutos, vale para 1 único uso e nunca passa na URL.' }),
+            h('li', { text: 'Para seus projetos privados no Termux, crie uma chave SSH própria no aparelho ou autentique com gh auth login (evite copiar chaves privadas do PC).' })),
+          makeCodeBlock('bash', cmds.privateReposTip))))
+  } else {
+    content.append(
+      h('section', { class: 'setup-card' },
+        h('div', { class: 'setup-card-head' },
+          icon('play'),
+          h('div', { class: 'grow' },
+            h('h2', { text: 'Já está configurado — só iniciar ou checar logs' }),
+            h('p', { class: 'hint', text: isTermux
+              ? 'Se o Termux foi fechado ou o celular reiniciou, rode para subir o host novamente:'
+              : 'Verifique ou reinicie o serviço de usuário nesta máquina:' }))),
+        makeCodeBlock('bash', cmds.existingStart)),
+      h('section', { class: 'setup-card' },
+        h('div', { class: 'setup-card-head' },
+          icon('refresh'),
+          h('div', { class: 'grow' },
+            h('h2', { text: 'Já tenho o repositório clonado — atualizar e reconectar' }),
+            h('p', { class: 'hint', text: 'Atualiza ~/project-otg para a versão mais recente, aplica a chave com segurança (chmod 600) e reinicia o serviço.' }))),
+        makeCodeBlock('bash', cmds.existingUpdate)),
+      h('details', { class: 'setup-details' },
+        h('summary', {}, icon('terminal'), h('span', { class: 'grow', text: 'Rodar em primeiro plano usando o host.json já salvo' }), icon('chevron', 'turn')),
+        h('div', { class: 'setup-steps' },
+          h('p', { class: 'hint', text: 'Útil para testar ou ver a saída direto no terminal sem alterar a chave atual.' }),
+          makeCodeBlock('bash', cmds.existingDirectRun))))
+  }
+
+  $('#overview').replaceChildren(h('div', { class: 'setup-shell' }, header, securityCard, modeTabs, content))
 }
 
 function renderHead() {

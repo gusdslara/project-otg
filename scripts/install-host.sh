@@ -4,6 +4,14 @@ set -euo pipefail
 REPO_URL="${OTG_REPO_URL:-https://github.com/gusdslara/project-otg.git}"
 INSTALL_DIR="${OTG_DIR:-$HOME/project-otg}"
 
+case "$REPO_URL" in
+  https://* | git@*) ;;
+  *)
+    echo "Erro: OTG_REPO_URL precisa usar HTTPS (https://) ou SSH (git@)." >&2
+    exit 1
+    ;;
+esac
+
 IS_TERMUX=0
 if [ -n "${TERMUX_VERSION:-}" ] || [ -d "/data/data/com.termux" ]; then
   IS_TERMUX=1
@@ -25,6 +33,7 @@ echo "==> Instalando Project OTG Host..."
 if [ "$IS_TERMUX" = "1" ]; then
   echo "==> Ambiente Termux detectado."
   MISSING_PKGS=""
+  command -v curl >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS curl"
   command -v git >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS git"
   command -v node >/dev/null 2>&1 || MISSING_PKGS="$MISSING_PKGS nodejs"
   if [ -n "$MISSING_PKGS" ]; then

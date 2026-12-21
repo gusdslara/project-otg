@@ -58,11 +58,16 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
     assert.match(js, /Subagentes/)
     assert.match(js, /code-block/)
     assert.match(js, /não instalado neste PC/)
+    assert.match(js, /OTG_ENROLL_CODE/)
+    assert.match(js, /Gerar código seguro/)
+    assert.match(js, /Não tenho nada \(do zero\)/)
+    assert.match(js, /Já tenho instalado \/ clonado/)
 
     const css = bodies.get('/otg.css')!.toString('utf8')
     assert.match(css, /\.quick-composer/)
     assert.match(css, /\.subagents-panel/)
     assert.match(css, /\.code-block/)
+    assert.match(css, /\.setup-shell/)
     assert.match(css, /prefers-reduced-motion/)
 
     const svg = bodies.get('/favicon.svg')!.toString('utf8')

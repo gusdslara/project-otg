@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { scryptSync } from 'node:crypto'
+import { once } from 'node:events'
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { promisify } from 'node:util'
+const execFileAsync = promisify(execFile)
 import {
   buildHostConfig,
   detectEnvironment,
@@ -14,7 +19,8 @@ import {
   renderTermuxServiceRun,
   slugifyId,
 } from '../src/setup.ts'
-import { digest } from '../src/common.ts'
+import { digest, secret, serve } from '../src/common.ts'
+import { createRelay } from '../src/relay.ts'
 
 test('detectEnvironment identifica Termux, Linux e macOS', () => {
   assert.equal(detectEnvironment({ TERMUX_VERSION: '0.118.1' }, 'linux'), 'termux')
@@ -77,6 +83,7 @@ test('parseSetupArgs aceita múltiplas flags e valida valores ausentes', () => {
     '--name', 'PC Trabalho',
     '--relay', 'https://projetos.gustavolara.pro',
     '--token', 'segredo',
+    '--enroll', 'codigo_temporario_123456',
     '--dir', '/tmp/a',
     '--dir', '/tmp/b',
     '--port', '8790',
@@ -85,6 +92,7 @@ test('parseSetupArgs aceita múltiplas flags e valida valores ausentes', () => {
   assert.equal(parsed.id, 'trabalho')
   assert.equal(parsed.name, 'PC Trabalho')
   assert.equal(parsed.port, 8790)
+  assert.equal(parsed.enroll, 'codigo_temporario_123456')
   assert.deepEqual(parsed.dirs, ['/tmp/a', '/tmp/b'])
   assert.equal(parsed.noService, true)
   assert.throws(() => parseSetupArgs(['--id']), /Faltou o valor/)
@@ -172,5 +180,74 @@ test('CLI setup gera host.json chmod 600 para Termux somente com agy (sem claude
     assert.match(output, new RegExp(digest(saved.relay.token)))
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('CLI setup resgata OTG_ENROLL_CODE no relay, grava host.json chmod 600 e não imprime token em claro', async () => {
+  const salt = 'otg-e2e-enroll'
+  const password = secret()
+  let savedHash = ''
+  const relayHandler = createRelay(
+    { termux: digest(secret()) },
+    { poll: 50, job: 500, online: 500 },
+    { salt, hash: scryptSync(password, salt, 32).toString('hex') },
+    undefined,
+    (_hostId, hash) => { savedHash = hash; return true },
+  )
+  const server = serve({ bind: '127.0.0.1', port: 0, web: false }, relayHandler)
+  const root = mkdtempSync(join(tmpdir(), 'otg-setup-enroll-'))
+  try {
+    await once(server, 'listening')
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+    const loginRes = await fetch(`${baseUrl}/v1/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    })
+    const { token: webToken } = await loginRes.json() as { token: string }
+    const enrollRes = await fetch(`${baseUrl}/v1/hosts/termux/enrollment`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${webToken}` },
+    })
+    assert.equal(enrollRes.status, 200)
+    const { code } = await enrollRes.json() as { code: string }
+
+    const workDir = join(root, 'projetos')
+    const configPath = join(root, 'config', 'host.json')
+    const dbPath = join(root, 'data', 'termux.sqlite')
+    mkdirSync(workDir, { recursive: true })
+
+    const { stdout: output } = await execFileAsync(process.execPath, [
+      join(process.cwd(), 'src', 'main.ts'),
+      'setup',
+      '--id', 'termux',
+      '--name', 'Celular (Termux)',
+      '--relay', baseUrl,
+      '--dir', workDir,
+      '--config', configPath,
+      '--database', dbPath,
+      '--no-service',
+    ], {
+      env: {
+        HOME: root,
+        PATH: '/usr/bin:/bin',
+        TERMUX_VERSION: '0.118.1',
+        OTG_ENROLL_CODE: code,
+      },
+      encoding: 'utf8',
+    })
+
+    const saved = JSON.parse(readFileSync(configPath, 'utf8'))
+    assert.equal(statSync(configPath).mode & 0o777, 0o600)
+    assert.equal(digest(saved.relay.token), savedHash)
+    assert.ok(!output.includes(saved.relay.token), 'Token definitivo nunca deve ser impresso em stdout')
+    assert.match(output, /Ativação concluída!/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    if (server.listening) {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    }
   }
 })

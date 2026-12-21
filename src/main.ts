@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs'
+import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { X509Certificate } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { digest, id, object, publicUrl, secret, serve, string, type Data } from './common.ts'
@@ -68,8 +68,33 @@ async function boot() {
   }
   const data = config()
   if (mode === 'relay') {
-    const server = serve(bindOptions(data), createRelay(object(data.hosts), undefined, data.webPassword,
-      data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined))
+    const persistHostHash = (hostId: string, hash: string): boolean => {
+      try {
+        const raw = object(JSON.parse(readFileSync(file, 'utf8')))
+        const hosts = object(raw.hosts)
+        hosts[hostId] = hash
+        const nextJson = JSON.stringify({ ...raw, hosts }, null, 2) + '\n'
+        const tmp = `${file}.tmp.${process.pid}`
+        try {
+          writeFileSync(tmp, nextJson, { mode: 0o600 })
+          chmodSync(tmp, 0o600)
+          renameSync(tmp, file)
+        } catch {
+          writeFileSync(file, nextJson, { mode: 0o600 })
+          chmodSync(file, 0o600)
+        }
+        return true
+      } catch {
+        return false
+      }
+    }
+    const server = serve(bindOptions(data), createRelay(
+      object(data.hosts),
+      undefined,
+      data.webPassword,
+      data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
+      persistHostHash,
+    ))
     attachWearPhoneRelay(server, data.wearphone === undefined ? undefined : object(data.wearphone))
     server.on('listening', () => console.log('Intermediador OTG disponível.'))
     return

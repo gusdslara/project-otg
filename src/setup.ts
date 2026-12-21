@@ -15,6 +15,7 @@ export type SetupOptions = {
   name?: string
   relay?: string
   token?: string
+  enroll?: string
   port?: number
   dirs: string[]
   configPath?: string
@@ -126,6 +127,7 @@ export function parseSetupArgs(argv: string[]): SetupOptions {
     else if (arg === '--name') options.name = next()
     else if (arg === '--relay') options.relay = next()
     else if (arg === '--token') options.token = next()
+    else if (arg === '--enroll') options.enroll = next()
     else if (arg === '--port') options.port = Number(next())
     else if (arg === '--dir' || arg === '--project') options.dirs.push(next())
     else if (arg === '--config') options.configPath = next()
@@ -379,7 +381,8 @@ Opções:
   --id <id>          ID único da máquina no relay (ex: trabalho, termux, casa)
   --name <nome>      Nome amigável exibido no app (ex: "Celular (Termux)")
   --relay <url>      URL HTTPS do relay (padrão: https://projetos.gustavolara.pro)
-  --token <token>    Token da máquina cadastrado no relay (se omitido, gera um novo)
+  --enroll <código>  Código temporário de uso único gerado no console web (ou env OTG_ENROLL_CODE)
+  --token <token>    Token da máquina cadastrado no relay (ou env OTG_HOST_TOKEN; se omitido, gera um novo)
   --dir <pasta>      Pasta de projeto para expor (pode repetir várias vezes)
   --port <porta>     Porta local loopback (padrão: 8788)
   --config <caminho> Caminho do host.json (padrão: ~/.config/project-otg/host.json)
@@ -388,12 +391,45 @@ Opções:
   --no-service       Apenas grava o host.json sem instalar/iniciar o serviço`)
 }
 
+export async function redeemEnrollmentCode(
+  relayUrl: string,
+  hostId: string,
+  code: string,
+): Promise<{ token: string; hash: string; persisted: boolean }> {
+  const validRelay = publicUrl(relayUrl)
+  const validId = id(hostId, 'Máquina')
+  const trimmed = code.trim()
+  if (trimmed.length < 16 || trimmed.length > 128) {
+    throw new Error('Código de ativação inválido.')
+  }
+  const response = await fetch(`${validRelay}/host/${encodeURIComponent(validId)}/enroll`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ code: trimmed }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  const payload = await response.json().catch(() => ({})) as Data
+  if (!response.ok || typeof payload.token !== 'string') {
+    throw new Error(typeof payload.error === 'string' ? payload.error : `Falha ao ativar host no relay (HTTP ${response.status}).`)
+  }
+  return {
+    token: payload.token,
+    hash: typeof payload.hash === 'string' ? payload.hash : digest(payload.token),
+    persisted: Boolean(payload.persisted),
+  }
+}
+
 export async function runSetup(argv: string[]) {
   const options = parseSetupArgs(argv)
   if (options.help) {
     printHelp()
     return
   }
+
+  const envEnroll = process.env.OTG_ENROLL_CODE?.trim()
+  const envToken = process.env.OTG_HOST_TOKEN?.trim()
+  delete process.env.OTG_ENROLL_CODE
+  delete process.env.OTG_HOST_TOKEN
 
   const home = homedir()
   const envKind = detectEnvironment()
@@ -415,9 +451,23 @@ export async function runSetup(argv: string[]) {
   const hostName = options.name ?? (typeof existing?.name === 'string' ? existing.name : defaultName)
   const relayUrl = publicUrl(options.relay ?? (typeof existing?.relay?.url === 'string' ? existing.relay.url : 'https://projetos.gustavolara.pro'))
 
+  const enrollCode = options.enroll?.trim() || envEnroll
+  const explicitToken = options.token?.trim() || envToken
   const existingToken = typeof existing?.relay?.token === 'string' ? existing.relay.token : undefined
-  const generatedNewToken = !options.token && (options.rotateToken || !existingToken)
-  const token = options.token ?? (generatedNewToken ? secret() : existingToken!)
+  let enrolled: { token: string; hash: string; persisted: boolean } | undefined
+  let token: string
+  let generatedNewToken = false
+  if (enrollCode) {
+    enrolled = await redeemEnrollmentCode(relayUrl, hostId, enrollCode)
+    token = enrolled.token
+  } else if (explicitToken) {
+    token = explicitToken
+  } else if (options.rotateToken || !existingToken) {
+    generatedNewToken = true
+    token = secret()
+  } else {
+    token = existingToken
+  }
   const port = options.port ?? (typeof existing?.port === 'number' ? existing.port : 8788)
   const databasePath = resolve(options.databasePath ?? (typeof existing?.database === 'string' ? existing.database : join(home, '.local', 'share', 'project-otg', `${hostId}.sqlite`)))
 
@@ -467,7 +517,16 @@ export async function runSetup(argv: string[]) {
     console.log('  Aviso: nenhuma CLI (agy, claude ou codex) foi encontrada no PATH atual.')
   }
 
-  if (generatedNewToken) {
+  if (enrolled) {
+    console.log('')
+    if (enrolled.persisted) {
+      console.log('Ativação concluída! Nova chave segura gerada, salva em host.json (chmod 600) e persistida no relay.')
+    } else {
+      console.log('Ativação concluída e host autorizado em memória no relay!')
+      console.log('Aviso: se o relay usa relay.json somente leitura (Docker :ro), salve também este hash em "hosts" para sobreviver a reinícios:')
+      console.log(`  "${config.id}": "${enrolled.hash}"`)
+    }
+  } else if (generatedNewToken) {
     console.log('')
     console.log('Novo token gerado! Cadastre o hash abaixo no relay.json da VPS em "hosts":')
     console.log(`  "${config.id}": "${digest(token)}"`)

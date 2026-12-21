@@ -49,7 +49,7 @@ export function errorReply(error: unknown): Reply {
 }
 
 async function parseBody(req: IncomingMessage): Promise<Data | undefined> {
-  if (req.method === 'GET') return
+  if (req.method === 'GET' || req.method === 'DELETE') return
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {

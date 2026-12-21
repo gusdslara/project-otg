@@ -299,3 +299,55 @@ test('permissões oferecem os três escopos e o inventário entrega o pedido com
   assert.equal(claudeUpdates('Bash', { command: 'npm test' }, suggested, 'allow_always')[0].destination, 'localSettings')
   assert.equal(claudeUpdates('Bash', { command: 'npm test' }, suggested, 'allow_always')[0].rules[0].ruleContent, 'npm test:*')
 })
+
+test('enrollment seguro de host offline: uso único, vinculado ao host, revogável e exige login web', async () => {
+  const { scryptSync } = await import('node:crypto')
+  const salt = 'otg-enroll-test'
+  const password = secret()
+  const persisted: Array<[string, string]> = []
+  const relay = createRelay(
+    { termux: digest(secret()), casa: digest(secret()) },
+    { poll: 50, job: 500, online: 500 },
+    { salt, hash: scryptSync(password, salt, 32).toString('hex') },
+    undefined,
+    (hostId, hash) => {
+      persisted.push([hostId, hash])
+      return true
+    },
+  )
+
+  // Sem login web não pode gerar código
+  await assert.rejects(relay(post('/v1/hosts/termux/enrollment', {})), /Entre com a senha/)
+  // Sem código emitido não pode ativar
+  await assert.rejects(relay(post('/host/termux/enroll', { code: 'x'.repeat(24) })), /inválido ou expirado/)
+
+  const login = await relay(post('/v1/login', { password }))
+  const webToken = login.body.token
+
+  // Gera e revoga código
+  const first = await relay(post('/v1/hosts/termux/enrollment', {}, webToken))
+  assert.equal(first.status, 200)
+  assert.equal(first.body.hostId, 'termux')
+  assert.ok(typeof first.body.code === 'string' && first.body.code.length >= 24)
+  assert.equal((await relay({ method: 'DELETE', path: '/v1/hosts/termux/enrollment', token: webToken })).status, 200)
+  await assert.rejects(relay(post('/host/termux/enroll', { code: first.body.code })), /inválido ou expirado/)
+
+  // Gera novo código e tenta usar em outro host (casa) -> falha
+  const second = await relay(post('/v1/hosts/termux/enrollment', {}, webToken))
+  await assert.rejects(relay(post('/host/casa/enroll', { code: second.body.code })), /inválido ou expirado/)
+
+  // Resgata no host correto (termux) -> sucesso único e rotaciona credencial
+  const redeemed = await relay(post('/host/termux/enroll', { code: second.body.code }))
+  assert.equal(redeemed.status, 200)
+  assert.equal(redeemed.body.ok, true)
+  assert.equal(redeemed.body.persisted, true)
+  assert.equal(redeemed.body.hash, digest(redeemed.body.token))
+  assert.deepEqual(persisted, [['termux', redeemed.body.hash]])
+
+  // Reuso do mesmo código falha (uso único)
+  await assert.rejects(relay(post('/host/termux/enroll', { code: second.body.code })), /inválido ou expirado/)
+
+  // Novo token autentica o poll do host imediatamente
+  const polled = await relay(post('/host/termux/poll', { devices: [] }, redeemed.body.token))
+  assert.equal(polled.status, 200)
+})
