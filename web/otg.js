@@ -795,24 +795,33 @@ function renderOffline(force = false) {
         h('button', { type: 'button', role: 'tab', 'aria-selected': String(!isTermux), class: !isTermux ? 'active' : '',
           onclick: () => { offlineEnv = 'linux'; renderOffline(true) } }, icon('monitor'), h('span', { text: 'Linux / PC' })))))
 
-  const securityCard = h('section', { class: 'setup-card setup-security' },
+  const needsCodeBanner = () => (canIssueCode && !enrollment)
+    ? h('div', { class: 'setup-code-notice', role: 'note' },
+      icon('alert'),
+      h('span', { class: 'grow', text: 'Clique em “Gerar código seguro” no Passo 1 primeiro para preencher este comando automaticamente antes de copiar.' }),
+      button(enrollBusy ? 'Gerando…' : 'Gerar agora', () => void run(() => issueHostEnrollment(hostId)), 'tonal compact', 'key'))
+    : null
+
+  const securityCard = h('section', { class: 'setup-card setup-security' + (enrollment ? ' is-ready' : '') },
     h('div', { class: 'setup-card-head' },
       icon('shield'),
       h('div', { class: 'grow' },
-        h('h2', { text: 'Segurança e chave de conexão' }),
-        h('p', { class: 'hint', text: 'Chaves permanentes nunca ficam no navegador, em URLs ou no git. Gere um código temporário de uso único (10 min): ele é trocado por uma chave nova via POST HTTPS e salvo em ~/.config/project-otg/host.json (chmod 600).' }))),
+        h('div', { class: 'row' },
+          h('span', { class: 'badge ' + (enrollment ? 'done' : 'warn'), text: enrollment ? 'Passo 1 concluído' : 'Passo 1 · Clique aqui primeiro' }),
+          h('h2', { text: 'Gerar código descartável de conexão' })),
+        h('p', { class: 'hint', text: 'Funciona como um convite de 1 único uso (10 min): ao rodar o comando, o dispositivo troca o código por uma chave definitiva salva em ~/.config/project-otg/host.json (chmod 600) e o código é invalidado na hora.' }))),
     canIssueCode
       ? (enrollment
         ? h('div', { class: 'setup-key-active' },
           h('div', { class: 'row' },
-            h('span', { class: 'badge done', text: 'Código ativo · uso único' }),
+            h('span', { class: 'badge done', text: 'Pronto para copiar · uso único' }),
             h('span', { class: 'timer', data: { until: enrollment.expiresAt }, text: 'expira em ' + remaining(enrollment.expiresAt) })),
-          h('p', { class: 'hint', text: 'O código já foi inserido nos comandos abaixo. Assim que o comando rodar, ele é invalidado imediatamente.' }),
+          h('p', { class: 'hint', text: 'Passo 2: agora é só copiar e colar o comando abaixo no ' + (isTermux ? 'Termux' : 'terminal') + '. O código já está preenchido nele.' }),
           h('div', { class: 'row' },
             button(enrollBusy ? 'Gerando…' : 'Gerar novo código', () => void run(() => issueHostEnrollment(hostId)), 'tonal compact', 'refresh'),
             button('Revogar código', () => void run(() => revokeHostEnrollment(hostId)), 'danger compact', 'lock')))
         : h('div', { class: 'setup-key-idle' },
-          h('p', { class: 'hint', text: 'Gere o código antes de copiar os comandos abaixo para conectar sem precisar editar o relay.json na mão.' }),
+          h('p', { class: 'hint', text: 'Clique no botão abaixo antes de copiar os comandos — ele preenche o código automaticamente para você só copiar e colar.' }),
           h('div', { class: 'row' },
             button(enrollBusy ? 'Gerando código…' : 'Gerar código seguro (10 min · uso único)', () => void run(() => issueHostEnrollment(hostId)), 'primary', 'key'))))
       : h('p', { class: 'hint', text: 'Entre com a senha do console para gerar códigos temporários automaticamente, ou substitua SEU_TOKEN_AQUI pela chave do host.' }))
@@ -830,10 +839,13 @@ function renderOffline(force = false) {
         h('div', { class: 'setup-card-head' },
           icon('zap'),
           h('div', { class: 'grow' },
-            h('h2', { text: '1 comando completo (instala, clona e conecta)' }),
+            h('div', { class: 'row' },
+              h('span', { class: 'badge ' + (enrollment ? 'done' : 'idle'), text: 'Passo 2 · Copiar e colar' }),
+              h('h2', { text: '1 comando completo (instala, clona e conecta)' })),
             h('p', { class: 'hint', text: isTermux
               ? 'No Termux limpo: instala curl, git e nodejs, clona o Project OTG em ~/project-otg, cria host.json (chmod 600), pula o SDK do Claude (usa Antigravity/AGY direto) e inicia otg-host.'
               : 'Clona o Project OTG em ~/project-otg, configura ~/.config/project-otg/host.json (chmod 600) e ativa o serviço systemd do usuário.' }))),
+        needsCodeBanner(),
         makeCodeBlock('bash', cmds.oneLiner)),
       h('details', { class: 'setup-details' },
         h('summary', {}, icon('folder'), h('span', { class: 'grow', text: 'Passo a passo manual (clonar o repositório e configurar)' }), icon('chevron', 'turn')),
@@ -847,6 +859,7 @@ function renderOffline(force = false) {
           h('div', { class: 'setup-step' },
             h('strong', { text: '3. Configurar com chave segura e iniciar o serviço' }),
             h('p', { class: 'hint', text: 'Opcional: adicione --dir ~/sua-pasta (pode repetir) para escolher exatamente quais pastas expor.' }),
+            needsCodeBanner(),
             makeCodeBlock('bash', cmds.manualSetup)))),
       h('details', { class: 'setup-details' },
         h('summary', {}, icon('lock'), h('span', { class: 'grow', text: 'Chaves de segurança e seus repositórios privados' }), icon('chevron', 'turn')),
@@ -863,7 +876,9 @@ function renderOffline(force = false) {
         h('div', { class: 'setup-card-head' },
           icon('play'),
           h('div', { class: 'grow' },
-            h('h2', { text: 'Já está configurado — só iniciar ou checar logs' }),
+            h('div', { class: 'row' },
+              h('h2', { text: 'Já está configurado — só iniciar ou checar logs' }),
+              h('span', { class: 'badge done', text: 'Não precisa de código' })),
             h('p', { class: 'hint', text: isTermux
               ? 'Se o Termux foi fechado ou o celular reiniciou, rode para subir o host novamente:'
               : 'Verifique ou reinicie o serviço de usuário nesta máquina:' }))),
@@ -874,6 +889,7 @@ function renderOffline(force = false) {
           h('div', { class: 'grow' },
             h('h2', { text: 'Já tenho o repositório clonado — atualizar e reconectar' }),
             h('p', { class: 'hint', text: 'Atualiza ~/project-otg para a versão mais recente, aplica a chave com segurança (chmod 600) e reinicia o serviço.' }))),
+        needsCodeBanner(),
         makeCodeBlock('bash', cmds.existingUpdate)),
       h('details', { class: 'setup-details' },
         h('summary', {}, icon('terminal'), h('span', { class: 'grow', text: 'Rodar em primeiro plano usando o host.json já salvo' }), icon('chevron', 'turn')),

@@ -535,7 +535,10 @@ dialog::backdrop { background: oklch(0 0 0 / 0.55); }
 .setup-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); min-width: 0; }
 .setup-card-head { display: flex; align-items: flex-start; gap: var(--s3); min-width: 0; }
 .setup-card-head > .icon { width: 20px; height: 20px; color: var(--accent); margin-top: 2px; flex: none; }
-.setup-security { border-color: color-mix(in oklch, var(--accent), var(--border) 68%); background: linear-gradient(180deg, color-mix(in oklch, var(--accent-soft), var(--surface) 72%), var(--surface)); }
+.setup-security { border-color: color-mix(in oklch, var(--warn), var(--border) 55%); background: linear-gradient(180deg, color-mix(in oklch, var(--warn-soft), var(--surface) 74%), var(--surface)); }
+.setup-security.is-ready { border-color: color-mix(in oklch, var(--accent), var(--border) 62%); background: linear-gradient(180deg, color-mix(in oklch, var(--accent-soft), var(--surface) 72%), var(--surface)); }
+.setup-code-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border: 1px solid color-mix(in oklch, var(--warn), var(--border) 55%); border-radius: var(--r); background: var(--warn-soft); color: var(--text); font-size: 0.85rem; }
+.setup-code-notice > .icon { width: 16px; height: 16px; color: var(--warn); flex: none; }
 .setup-key-active, .setup-key-idle { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border); min-width: 0; }
 .setup-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; }
 .setup-details { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; min-width: 0; }
