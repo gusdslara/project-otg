@@ -256,6 +256,44 @@ process.on('SIGTERM', () => { srv.close(() => process.exit(0)); });
   }
 })
 
+test('só containers de projetos cadastrados e servidores do painel podem ser controlados', async () => {
+  const app = workspace()
+  const prevPath = process.env.PATH
+  const binDir = join(app.path, 'bin-docker')
+  mkdirSync(binDir, { recursive: true })
+  const agent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: app.projectDir })
+  try {
+    writeFileSync(join(binDir, 'docker'), `#!/bin/sh
+if [ "$1" = inspect ]; then
+  for last; do :; done
+  if [ "$last" = meu ]; then echo "${app.projectDir}"; else echo "/srv/outro"; fi
+  exit 0
+fi
+if [ "$1" = ps ]; then
+  echo '{"ID":"a1","Names":"meu","Labels":"x=1,com.docker.compose.project.working_dir=${app.projectDir},y=2"}'
+  echo '{"ID":"b2","Names":"outro","Labels":""}'
+  exit 0
+fi
+echo "$@" >> "${join(app.path, 'docker.log')}"
+`, { mode: 0o700 })
+    process.env.PATH = [binDir, prevPath ?? ''].join(delimiter)
+    const token = app.store.pair(app.store.issuePairing(), 'Celular')
+    const act = async (body: Data) => (await app.host.handle(post('/v1/runtime', body, token))).status
+    assert.equal(await act({ action: 'container', id: 'meu', op: 'restart' }), 200)
+    assert.equal(await act({ action: 'container', id: 'outro', op: 'restart' }), 403)
+    assert.equal(await act({ action: 'logs', kind: 'container', id: 'outro' }), 403)
+    const listed = (await app.host.handle(get('/v1/runtime', token))).body.containers
+    assert.deepEqual(listed.map((item: Data) => item.controllable), [true, false])
+    // It runs inside the project but is not a server: an agent or an editor, for example.
+    assert.equal(await act({ action: 'stop-process', pid: agent.pid }), 403)
+    assert.equal(agent.exitCode, null)
+  } finally {
+    process.env.PATH = prevPath
+    agent.kill()
+    app.close()
+  }
+})
+
 test('túnel SSH e modo dev-proxy com mocks seguros em PATH', async () => {
   const app = workspace({
     tunnel: { target: 'ubuntu@dev.exemplo.com', defaultRemotePort: 18080, publicBaseUrl: 'https://preview.exemplo.com' },

@@ -853,6 +853,11 @@ export function createHost(config: Data, store: Store) {
     if (request.path === '/v1/files') return reply(files(folderOf(data.target), data))
     if (request.path === '/v1/devices') {
       if (!request.elevated) throw new HttpError(403, 'Confirme a senha do console para gerenciar os aparelhos.')
+      // A phone that signed in with the password gets its own revocable credential, so it keeps working after the login ends.
+      if (data.action === 'create') {
+        const token = store.pair(store.issuePairing(), string(data.name, 'Nome do aparelho', 100))
+        return reply({ token, id: digest(token), machine }, 201)
+      }
       const hash = String(data.device ?? '')
       if (data.action === 'terminal' && store.allowTerminal(hash, data.allowed === true)) return reply({ ok: true })
       if (data.action === 'revoke' && store.revokeHash(hash)) return reply({ ok: true })

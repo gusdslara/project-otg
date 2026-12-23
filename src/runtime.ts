@@ -31,6 +31,8 @@ export type RuntimeContainer = {
   state: string
   status: string
   ports: string
+  /** Only containers created from a registered project can be read or controlled remotely. */
+  controllable: boolean
 }
 
 export type RuntimeTunnel = {
@@ -330,10 +332,27 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
     return servers
   }
 
+  async function ownsContainer(containerId: string): Promise<boolean> {
+    if (config?.dockerAll === true) return true
+    try {
+      const { stdout } = await exec('docker', ['inspect', '--type', 'container', '--format', '{{index .Config.Labels "com.docker.compose.project.working_dir"}}', containerId], { timeout: 4000 })
+      const folder = stdout.trim()
+      return isAbsolute(folder) && Boolean(matchProject(folder, projects))
+    } catch {
+      throw new HttpError(404, 'Container não encontrado.')
+    }
+  }
+
+  async function requireContainer(value: unknown): Promise<string> {
+    const containerId = validateContainerId(value)
+    if (!await ownsContainer(containerId)) throw new HttpError(403, 'Este container não foi criado por um projeto cadastrado.')
+    return containerId
+  }
+
   async function listContainers(): Promise<RuntimeContainer[]> {
     let stdout = ''
     try {
-      const result = await exec('docker', ['ps', '-a', '--format', '{{json .}}'], { timeout: 3000, maxBuffer: 1024 * 1024 })
+      const result = await exec('docker', ['ps', '-a', '--no-trunc', '--format', '{{json .}}'], { timeout: 3000, maxBuffer: 1024 * 1024 })
       stdout = result.stdout
     } catch {
       return []
@@ -345,8 +364,10 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
       if (!trimmed) continue
       try {
         const row = JSON.parse(trimmed) as Data
+        const folder = /(?:^|,)com\.docker\.compose\.project\.working_dir=([^,]*)/.exec(String(row.Labels ?? ''))?.[1] ?? ''
         containers.push({
-          id: String(row.ID ?? row.id ?? ''),
+          controllable: config?.dockerAll === true || (isAbsolute(folder) && Boolean(matchProject(folder, projects))),
+          id: String(row.ID ?? row.id ?? '').slice(0, 12),
           name: String(row.Names ?? row.names ?? row.Name ?? row.name ?? ''),
           image: String(row.Image ?? row.image ?? ''),
           state: String(row.State ?? row.state ?? '').toLowerCase(),
@@ -485,6 +506,10 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
     if (!belongsToProject) {
       throw new HttpError(403, 'Só é permitido encerrar processos dos projetos cadastrados.')
     }
+    // A broad project such as ~/dev also contains agents, editors and this service; only servers can be stopped here.
+    if (pid === process.pid || pid === process.ppid || (!isManagedChild && !(await listServers()).some(server => server.pid === pid))) {
+      throw new HttpError(403, 'Só é permitido encerrar servidores que aparecem no painel.')
+    }
 
     try {
       process.kill(pid, 'SIGTERM')
@@ -499,7 +524,7 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
   async function getLogs(data: Data) {
     const kind = string(data.kind, 'Tipo de log', 32)
     if (kind === 'container') {
-      const containerId = validateContainerId(data.id)
+      const containerId = await requireContainer(data.id)
       try {
         const { stdout, stderr } = await exec('docker', ['logs', '--tail', '80', containerId], {
           timeout: 4000,
@@ -522,11 +547,12 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
   }
 
   async function controlContainer(data: Data) {
-    const containerId = validateContainerId(data.id)
+    validateContainerId(data.id)
     const op = string(data.op, 'Operação', 16)
     if (!['start', 'stop', 'restart'].includes(op)) {
       throw new HttpError(400, 'Operação de container inválida.')
     }
+    const containerId = await requireContainer(data.id)
     try {
       await exec('docker', [op, containerId], { timeout: 15_000, maxBuffer: 512 * 1024 })
       return { ok: true }
@@ -586,7 +612,7 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
 
     const rawBind = typeof config?.tunnel?.bindAddr === 'string' && config.tunnel.bindAddr.trim()
       ? config.tunnel.bindAddr.trim()
-      : '0.0.0.0'
+      : '127.0.0.1'
     if (rawBind.startsWith('-') || !BIND_ADDR_RE.test(rawBind)) {
       throw new HttpError(400, 'Endereço de bind do túnel inválido.')
     }

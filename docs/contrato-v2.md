@@ -63,6 +63,15 @@ Limite: 200 MB por arquivo, 10 por mensagem.
 - `POST /v1/terminal {action: open|input|resize|close|list|snapshot, id?, target?, data?, cols?, rows?}`. Exige aparelho liberado ou `POST /v1/elevate {password}` no web (sem PC no caminho; vale 1 h e renova com o uso). 403 pede a senha de novo.
 - `GET /v1/devices` e `POST /v1/devices {action: terminal|revoke, device, allowed?}` também exigem `elevate`.
 
+## App Android
+- O app abre o console em `/?app=android` numa WebView e oferece `window.OtgNative` (objeto com métodos síncronos que devolvem texto):
+  `session()` → JSON `{pcs:[{id, name, prefix: "/pc/<id>", token}], theme}`; `expired(pcId)`; `back()` (o console avisa que não há mais para onde voltar);
+  `openExternal(url)`; `haptic(kind: tick|success|error)`; `setBadge(texto)`.
+- Com `OtgNative` presente, o console usa essas credenciais, sem tela de login nem cofre, e esconde a instalação do PWA.
+- O app chama `window.otgBack()` no botão voltar (devolve true se tratou), `window.otgOpen(hash)` ao tocar numa notificação e `window.otgShare(files)` ao receber um compartilhamento.
+- `POST /v1/devices {action: create, name}` (com `elevate`) → `{token, id, machine}`, credencial própria do aparelho, revogável.
+- Rotas do console: `#/` Entrada, `#/s/<sessão>?pc=<id>`, `#/kanban`, `#/kanban/<card>`.
+
 ## Repositórios e Kanban (respondidos pelo relay, com qualquer PC ligado ou não)
 Base `/v1/kanban/...`, sem PC no caminho. Mesmo Bearer. `GET /v1/kanban/events?after=` segue o formato de eventos.
 - Colunas (`column`): `ideas`, `todo`, `coding`, `ready`, `review`, `delivered`. Rótulos: Ideias, A fazer, Programando, Pronto, Review, Entregue.

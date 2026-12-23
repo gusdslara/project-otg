@@ -308,6 +308,19 @@ test('terminal exige liberação e devolve o que foi digitado', async t => {
   } finally { if (id) await a.call('POST', 'terminal', { action: 'close', id }); a.close() }
 })
 
+test('credencial de aparelho exige senha confirmada, vale sozinha e pode ser revogada', async () => {
+  const a = app()
+  try {
+    assert.equal((await a.call('POST', 'devices', { action: 'create', name: 'S23' })).status, 403)
+    const created = await a.call('POST', 'devices', { action: 'create', name: 'S23' }, { elevated: true })
+    assert.equal((await a.host.handle(get('/v1/inventory', created.body.token))).status, 200)
+    const list = (await a.call('GET', 'devices', undefined, { elevated: true })).body.items
+    assert.deepEqual(list.map((item: Data) => item.name).sort(), ['S23', 'Web'])
+    assert.equal((await a.call('POST', 'devices', { action: 'revoke', device: created.body.id }, { elevated: true })).status, 200)
+    assert.equal((await a.host.handle(get('/v1/inventory', created.body.token))).status, 401)
+  } finally { a.close() }
+})
+
 test('eventos atravessam o intermediador, com retomada e corte de aparelho revogado', { skip }, async () => {
   const a = app()
   const key = secret()

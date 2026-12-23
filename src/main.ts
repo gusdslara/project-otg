@@ -63,8 +63,8 @@ function pairing(data: Data, store: Store) {
 async function boot() {
   if (mode === 'host-token') return registerHostToken()
   if (mode === 'setup') return runSetup(process.argv.slice(3))
-  if (!['host', 'relay', 'pair', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: npm run otg -- host|relay|setup|pair|revoke-all CONFIG.json. Gere credenciais com npm run otg -- host-token.')
+  if (!['host', 'relay', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
+    console.log('Uso: npm run otg -- host|relay|setup|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all CONFIG.json [APARELHO]. Gere credenciais com npm run otg -- host-token.')
     return
   }
   const data = config()
@@ -127,6 +127,24 @@ async function boot() {
     try { console.log(JSON.stringify(await claudeHook(data, store, await readHookInput()))) }
     catch { console.log('{}') }
     finally { store.close() }
+    return
+  }
+  if (['devices', 'allow-terminal', 'deny-terminal', 'revoke'].includes(mode)) {
+    try {
+      const devices = store.devices()
+      if (mode === 'devices') {
+        for (const row of devices) console.log(`${String(row.hash).slice(0, 12)}  ${row.terminal ? 'com terminal' : 'sem terminal'}  ${row.name}`)
+        if (!devices.length) console.log('Nenhum aparelho pareado.')
+        return
+      }
+      const wanted = string(process.argv[4], 'Aparelho', 64)
+      const found = wanted.length >= 8 ? devices.filter(row => String(row.hash).startsWith(wanted)) : []
+      if (found.length !== 1) throw new Error('Informe o código do aparelho mostrado por "devices".')
+      const hash = String(found[0].hash)
+      if (mode === 'revoke') store.revokeHash(hash)
+      else store.allowTerminal(hash, mode === 'allow-terminal')
+      console.log(`${found[0].name}: ${mode === 'revoke' ? 'acesso removido' : mode === 'allow-terminal' ? 'terminal liberado' : 'terminal bloqueado'}.`)
+    } finally { store.close() }
     return
   }
   if (mode === 'pair' || mode === 'revoke-all') {

@@ -247,7 +247,8 @@ export function createRelay(
         const job = machine.jobs.get(id(data.id))
         const content = object(result.body)
         if (job && result.status >= 200 && result.status < 300) {
-          if (job.request.path === '/v1/pair' && typeof content.token === 'string') machine.devices.add(digest(content.token))
+          if (['/v1/pair', '/v1/devices'].includes(job.request.path) && typeof content.token === 'string') machine.devices.add(digest(content.token))
+          if (job.request.path === '/v1/devices' && job.request.body?.action === 'revoke') machine.devices.delete(String(job.request.body.device))
           if (job.request.path === '/v1/revoke') machine.devices.delete(digest(job.request.token))
         }
         job?.finish(reply(content, result.status))
