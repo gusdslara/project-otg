@@ -178,6 +178,7 @@ export function fakeSessions(behave: (message: Message) => Partial<Turn> | void 
   const keys = new Map<string, string>()
   const messages: Message[] = []
   const interrupted: string[] = []
+  const released: string[] = []
   const deliver = async (id: string, text: string, mcp: SessionInput['mcp']) => {
     const session = list.get(id)!
     const message = { session: id, role: session.input.role, cwd: session.input.cwd, text, n: ++session.n, mcp, env: session.input.env }
@@ -200,9 +201,10 @@ export function fakeSessions(behave: (message: Message) => Partial<Turn> | void 
       await deliver(id, input.text, input.mcp)
     },
     async interrupt(id) { interrupted.push(id); const session = list.get(id); if (session?.turn.state === 'running') session.turn = { state: 'interrupted' } },
+    release(id) { released.push(id) },
     async status(id) { return list.get(id)?.turn ?? { state: 'missing' } },
   }
-  return { sessions, list, messages, interrupted }
+  return { sessions, list, messages, interrupted, released }
 }
 
 /** Default reviewer: approves the commit named in the prompt. */

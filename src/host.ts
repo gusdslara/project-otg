@@ -485,7 +485,7 @@ export function createHost(config: Data, store: Store) {
       store.patch(session.id, { usage: JSON.stringify(merged) })
       hub.publish('usage', { session: session.id, usage: merged })
     }
-    const prompt: Parameters<typeof claudeTurn>[4] = async data => (extra.policy && decide(extra.policy, data, extra.mcp?.name)) || ask(session.id, signal, data)
+    const prompt: Parameters<typeof claudeTurn>[4] = async data => (extra.policy && decide(extra.policy, data, extra.mcp?.name, cwd)) || ask(session.id, signal, data)
     const provider = (providerId: string) => {
       if (store.get(session.id).providerId !== providerId) store.update(session.id, store.get(session.id).status, providerId)
     }
@@ -955,7 +955,7 @@ export function createHost(config: Data, store: Store) {
           .map(row => row.external ? row : decorate(row))
         return reply({
           sessionsTotal: known.length,
-          machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', voiceKind: store.setting('voiceKind') || config.voice?.kind, voiceModel: store.setting('voiceModel') || config.voice?.model,
+          machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', voiceKind: store.setting('voiceKind') || config.voice?.kind, voiceModel: store.setting('voiceModel') || config.voice?.model,
             configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), now: Date.now(),
           agents,
           projects: [...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [] })),

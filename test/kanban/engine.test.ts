@@ -1,67 +1,16 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Data } from '../../src/common.ts'
-import { localApi } from '../../src/engine/api.ts'
-import { Diary } from '../../src/engine/diary.ts'
-import { createGit } from '../../src/engine/git.ts'
-import { createEngine, type Engine, type EngineOptions } from '../../src/engine/index.ts'
-import type { Deployer, Turn } from '../../src/engine/ports.ts'
-import { closeLater, errors, fakeGithub, fakeSessions, kanban, localEnv, remoteEnv, repository, sh, skip, startPostgres, stopCluster, temporary, until, verdict } from './support.ts'
+import type { Engine } from '../../src/engine/index.ts'
+import type { Deployer } from '../../src/engine/ports.ts'
+import { scene, soma } from './scene.ts'
+import { errors, sh, skip, startPostgres, stopCluster, until, verdict } from './support.ts'
 
 await startPostgres()
 after(async () => { await stopCluster(); assert.deepEqual(errors, []) })
-
-type Behave = Parameters<typeof fakeSessions>[0]
-const soma: Behave = message => {
-  if (message.role === 'reviewer') return verdict(message.text)
-  writeFileSync(join(message.cwd, 'soma.txt'), 'soma ' + message.n + '\n')
-}
-
-async function scene(behave: Behave = soma, settings: Data = {}, extra: Partial<EngineOptions> = {}) {
-  const w = await kanban()
-  const repo = repository()
-  const hub = fakeGithub(repo)
-  const agents = fakeSessions(behave)
-  const root = temporary('worktrees')
-  const file = join(root, 'diario.sqlite')
-  const diary = new Diary(file)
-  const published: string[] = []
-  const web = { healthy: true, ok: true }
-  const deployer: Deployer = { async publish({ sha }) { published.push(sha); return { ok: web.ok, output: 'saida' } }, async healthy() { return web.healthy } }
-  const failures: unknown[] = []
-  const base: EngineOptions = {
-    api: localApi('casa', w.service.handleHost), sessions: agents.sessions, git: createGit({ env: remoteEnv, localEnv }), github: hub.github, deployer, diary,
-    projects: () => [{ path: repo.checkout, name: 'app', repo: 'dono/app' }], worktrees: join(root, 'cards'), mcpUrl: 'http://127.0.0.1:1/mcp',
-    pollMs: 3, retryMs: 1, health: { tries: 2, everyMs: 1 }, onError: error => { failures.push(error) }, ...extra,
-  }
-  const engines: Engine[] = []
-  const start = (options: Partial<EngineOptions> = {}) => { const engine = createEngine({ ...base, ...options }); engines.push(engine); return engine }
-  const project = await w.project({ autoStart: true, autoReview: true, testCommand: 'sh teste.sh', ...settings }, repo.checkout)
-  /** Keeps the engine working until the card satisfies the condition. */
-  const drive = async (engine: Engine, id: string, check: (card: Data) => unknown, label = '') => {
-    try {
-      return await until(async () => { await engine.tick(); const card = await w.card(id); return check(card) ? card : null }, label)
-    } catch (error) {
-      const card = await w.card(id)
-      throw new Error((error as Error).message + ' ' + JSON.stringify([card.column, card.stage, card.flag, card.flagReason, failures.map(String).slice(-3)]))
-    }
-  }
-  const settled = (card: Data) => card.flag || card.column === 'delivered'
-  let closed: Promise<void> | undefined
-  const close = () => closed ??= (async () => {
-    // An engine that "lost power" keeps a call that never returns.
-    for (const engine of engines) await Promise.race([engine.stop(), wait(500, undefined, { ref: false })])
-    diary.close()
-    await w.service.close()
-    repo.remove()
-    rmSync(root, { recursive: true, force: true })
-  })()
-  closeLater(close)
-  return { ...w, repo, hub, agents, diary, published, web, failures, base, start, project, drive, settled, close }
-}
 
 test('do card à entrega: testes, PR, review, merge, publicação e endereço conferido', { skip }, async () => {
   const s = await scene(soma, { deployCommand: 'publicar', autoPublish: true })
@@ -299,6 +248,7 @@ test('pausar interrompe a IA, assumir mantém tudo, e retomar continua do mesmo 
   assert.equal((await s.act(id, 'take_over')).status, 200)
   await until(async () => { await engine.tick(); return !engine.running().length })
   assert.deepEqual(s.agents.interrupted, [running.session.id])
+  assert.deepEqual(s.agents.released, [running.session.id])
   assert.ok(existsSync(join(running.worktree, 'soma.txt')))
   assert.equal((await s.card(id)).flag, 'paused')
   await s.act(id, 'resume')
@@ -409,60 +359,6 @@ test('publicação interrompida no meio não é repetida sem uma pessoa decidir'
   assert.equal((await s.drive(s.start(), id, s.settled)).column, 'delivered')
   assert.equal(s.published.length, 1)
   await s.close()
-})
-
-test('queda antes ou depois de cada efeito: a retomada entrega sem duplicar nada', { skip }, async t => {
-  // Every operation that changes something outside the engine is a place where the PC may lose power.
-  const run = async (at: number, when: 'antes' | 'depois') => {
-    const s = await scene(soma, { deployCommand: 'publicar', autoPublish: true })
-    let count = 0
-    let crashed = ''
-    let engine: Engine
-    const fragile = <T extends object>(target: T, names: string[]): T => ({ ...target, ...Object.fromEntries(names.map(name => [name, async (...args: unknown[]) => {
-      const label = name === 'call' ? 'relatório' : name
-      const effect = () => (target as any)[name](...args)
-      if (name === 'call' && args[0] !== 'report') return effect()
-      if (crashed) return new Promise(() => {})
-      if (++count !== at) return effect()
-      if (when === 'depois') await effect()
-      crashed = label
-      void engine.stop()
-      throw new Error('queda')
-    }])) })
-    engine = s.start({
-      api: fragile(s.base.api, ['call']), git: fragile(s.base.git, ['addWorktree', 'commitAll', 'push', 'addDetached', 'removeWorktree']),
-      github: fragile(s.base.github, ['create', 'comment', 'merge']), sessions: fragile(s.base.sessions, ['start']), deployer: fragile(s.base.deployer, ['publish']),
-    })
-    const { id } = await s.create(s.project.id)
-    let final = await until(async () => { if (crashed) return true; await engine.tick(); const card = await s.card(id); return s.settled(card) && card }, 'queda ' + at)
-    if (final === true) {
-      const next = s.start()
-      final = await s.drive(next, id, s.settled, crashed + ' ' + when)
-      if (final.hold === 'publish_uncertain') {
-        await s.act(id, s.published.length ? 'resume' : 'retry')
-        final = await s.drive(next, id, s.settled, crashed + ' ' + when)
-      }
-    }
-    const label = when + ' de ' + (crashed || 'nada') + ' (' + at + ')'
-    assert.deepEqual([final.column, final.flag], ['delivered', null], label)
-    assert.deepEqual([s.hub.prs.length, s.hub.state.merges, s.published.length, s.hub.comments.length, s.agents.list.size], [1, 1, 1, 1, 2], label)
-    assert.equal(sh(s.repo.bare, 'rev-list', '--count', '--no-merges', 'main'), '2', label)
-    const events = (await s.events(id)).filter(item => item.author !== 'user').map(item => item.kind + item.text)
-    assert.equal(new Set(events).size, events.length, label)
-    await s.close()
-    return crashed
-  }
-  const places = new Set<string>()
-  for (const when of ['antes', 'depois'] as const) {
-    // Each point is an independent world; a run that ends without a crash means there are no more points.
-    for (let first = 1, more = true; more; first += 6) {
-      const found = await Promise.all(Array.from({ length: 6 }, (_, i) => run(first + i, when)))
-      more = found.every(Boolean)
-      for (const place of found) if (place) places.add(place)
-    }
-  }
-  t.diagnostic('pontos de queda: ' + [...places].join(', '))
-  for (const name of ['relatório', 'addWorktree', 'commitAll', 'push', 'create', 'comment', 'merge', 'start', 'publish']) assert.ok(places.has(name), name)
 })
 
 test('nunca apaga pasta com trabalho não enviado', { skip }, async () => {

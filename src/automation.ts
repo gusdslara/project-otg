@@ -53,6 +53,7 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
       mark(input.key, session)
     },
     async interrupt(session) { automation.interrupt(session) },
+    async release(session) { automation.release(session) },
     async status(session) {
       const row = find(session)
       if (!row) return { state: 'missing' }
@@ -67,11 +68,12 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
 }
 
 /** Uses the login of the gh command for git over HTTPS too, since a service has no SSH agent. */
-export function remoteEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...env, GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '3',
+export function remoteEnv(env: NodeJS.ProcessEnv, token?: string): NodeJS.ProcessEnv {
+  return { ...env, ...(token ? { GH_TOKEN: token } : {}), GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '4',
     GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '',
     GIT_CONFIG_KEY_1: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_1: '!gh auth git-credential',
-    GIT_CONFIG_KEY_2: 'url.https://github.com/.insteadOf', GIT_CONFIG_VALUE_2: 'git@github.com:' }
+    GIT_CONFIG_KEY_2: 'url.https://github.com/.insteadOf', GIT_CONFIG_VALUE_2: 'git@github.com:',
+    GIT_CONFIG_KEY_3: 'url.https://github.com/.insteadOf', GIT_CONFIG_VALUE_3: 'ssh://git@github.com/' }
 }
 
 export async function startAutomation(host: Host, store: Store, config: Data, connection?: Api) {
@@ -82,10 +84,21 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
   const worktrees = settings.worktrees ? string(settings.worktrees, 'Pasta dos cards', 4096)
     : isFolder(folder) ? join(folder, 'worktrees', 'otg-cards') : string(config.database, 'Banco local', 4096) + '.cards'
   mkdirSync(worktrees, { recursive: true, mode: 0o700 })
-  const env = toolEnv()
-  const remote = remoteEnv(env)
   const token = () => store.setting('githubToken')
-  const git = createGit({ env: remote })
+  // These never reach an agent (its environment is an allowlist); they are here so their values are masked in logs and comments.
+  const secrets: NodeJS.ProcessEnv = { OTG_RELAY_TOKEN: config.relay?.token }
+  for (const name of ['githubToken', 'claudeKey', 'geminiKey', 'openaiKey', 'dns:hostingerToken', 'dns:cloudflareToken']) {
+    const value = store.setting(name)
+    if (value) secrets['OTG_' + name.replace(/\W/g, '_').toUpperCase() + '_SECRET'] = value
+  }
+  const env = { ...toolEnv(), ...secrets }
+  const remote = remoteEnv(toolEnv(), token())
+  // The token saved in the settings can change while the service runs.
+  let saved = token(), current = createGit({ env: remote })
+  const git = new Proxy({} as ReturnType<typeof createGit>, { get(_target, name) {
+    if (token() !== saved) { saved = token(); current = createGit({ env: remoteEnv(toolEnv(), saved) }) }
+    return current[name as keyof typeof current]
+  } })
   const diary = new Diary(string(config.database, 'Banco local', 4096) + '.kanban')
   let last = ''
   const onError = (error: unknown) => {
@@ -100,7 +113,7 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
   engine = createEngine({
     api: connection ?? relayApi(config.relay.url, id(config.id), config.relay.token),
     sessions: createSessions(host, store, async cwd => join(await git.commonDir(cwd), '..')),
-    git, github: createGithubCli({ env, token }), diary, worktrees, env, onError,
+    git, github: createGithubCli({ env: toolEnv(), token }), diary, worktrees, env, onError,
     deployer: commandDeployer({ parse: parseCommand, env: remote, secrets: secretValues(env) }),
     projects: () => findRepositories(roots).map(({ name, cwd }) => ({ name, path: cwd })),
     capacity: Number.isInteger(settings.capacity) ? Math.min(20, Math.max(1, settings.capacity)) : 3,

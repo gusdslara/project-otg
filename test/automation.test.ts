@@ -37,8 +37,17 @@ test('política dos cards: programador roda ferramentas, revisor só lê, e nada
   assert.deepEqual(decide('build', ask('mcp__otg-card__card_comment', {}), 'otg-card'), { option: 'a' })
   assert.equal(decide('build', ask('mcp__hostinger__x', {}), 'otg-card'), undefined)
   assert.equal(decide('build', ask('Bash', { command: 'git push' })), undefined)
-  assert.deepEqual(decide('review', ask('Bash', { command: 'git push' })), { option: 'n' })
+  assert.equal(decide('review', ask('Bash', { command: 'git push' }))?.option, 'n')
   assert.deepEqual(decide('review', { kind: 'question' }), { cancelled: true })
+})
+
+test('revisor não lê fora da pasta do card', () => {
+  const cwd = '/cards/1'
+  for (const command of ['cat src/a.ts', 'cat /cards/1/a.ts', 'rg x ./src', 'git diff a...b']) assert.ok(commandAllowed('review', command, cwd), command)
+  for (const command of ['cat /home/u/.ssh/id_ed25519', 'cat ../2/a', 'cat src/../../2/a', 'rg --file=/etc/passwd x', 'ls /cards/10', 'git -C / log']) assert.ok(!commandAllowed('review', command, cwd), command)
+  const read = (path: string) => decide('review', { kind: 'permission', tool: 'read', detail: JSON.stringify({ rawInput: { path } }), options: [{ id: 'a', kind: 'once' }, { id: 'n', kind: 'deny' }] }, undefined, cwd)
+  assert.equal(read('/cards/1/x')?.option, 'a')
+  assert.equal(read('/home/u/.config/gh/hosts.yml')?.option, 'n')
 })
 
 test('repositórios são achados com ID estável, sem worktrees nem dependências', () => {

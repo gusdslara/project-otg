@@ -80,6 +80,7 @@ repositórios do próprio dono.
 - O worktree não tem arquivos ignorados pelo git (`node_modules`, `.env`). Inclua a instalação no comando: `bun install && bun run test`.
 - Como hooks não rodam, repositórios com Git LFS não têm os objetos enviados pelo motor.
 - Depois da entrega a pasta do card é removida se estiver limpa; a branch fica. A conversa continua legível, mas sem pasta para continuar.
+- Programador e revisor podem ser Claude Code ou Antigravity. O Codex fica fora até o adaptador dele rodar com ambiente limpo e revisor sem escrita.
 - O custo depende de o agente informar. Sem isso, só valem os limites de tempo e de tentativas.
 
 ## Configuração

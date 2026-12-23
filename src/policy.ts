@@ -1,3 +1,4 @@
+import { resolve, sep } from 'node:path'
 import type { Data } from './common.ts'
 import { parseCommand } from './kanban/command.ts'
 
@@ -13,12 +14,22 @@ const GIT_BUILD = new Set([...GIT_READ, 'add', 'restore', 'mv', 'rm'])
 const NEVER = /^(publish|deploy|login|adduser|unpublish)$/
 const RISKY = /^(--output(=|$)|-o$|--ext-diff|--textconv|--open-files-in-pager|-O|--pre(=|$)|--upload-pack|--exec-path)/
 
-export function commandAllowed(policy: Policy, command: unknown): boolean {
+/** A path outside the folder of the card could be a key or another project. */
+function inside(cwd: string, text: string): boolean {
+  const value = text.startsWith('-') && text.includes('=') ? text.slice(text.indexOf('=') + 1) : text
+  if (value.startsWith('~')) return false
+  if (!value.startsWith('/') && !value.split('/').includes('..')) return true
+  const path = resolve(cwd, value)
+  return path === '/dev/null' || path === cwd || path.startsWith(cwd + sep)
+}
+
+export function commandAllowed(policy: Policy, command: unknown, cwd = '/'): boolean {
   try {
     // HEAD~1 is a revision, not a home folder.
     const text = typeof command === 'string' ? command.replace(/(?<=[\w^])~(?=\d|\s|$)/g, '^') : command
     return parseCommand(text).every(({ env, file, args }) => {
       if (Object.keys(env).some(name => /^(PATH|LD_|DYLD_|GIT_|SSH_|NODE_OPTIONS|BASH_ENV|ENV$)/.test(name))) return false
+      if (args.some(arg => !inside(cwd, arg))) return false
       if (file === 'git') return (policy === 'build' ? GIT_BUILD : GIT_READ).has(args[0]) && !args.some(arg => RISKY.test(arg))
       if (READ.has(file)) return !args.some(arg => RISKY.test(arg))
       return policy === 'build' && BUILD.has(file) && !args.some(arg => NEVER.test(arg))
@@ -27,7 +38,7 @@ export function commandAllowed(policy: Policy, command: unknown): boolean {
 }
 
 /** An answer the automation can give by itself, or undefined to leave the question to the owner. */
-export function decide(policy: Policy, data: Data, mcp?: string): Data | undefined {
+export function decide(policy: Policy, data: Data, mcp?: string, cwd = '/'): Data | undefined {
   if (data.kind !== 'permission') return policy === 'review' ? { cancelled: true } : undefined
   const options = (data.options ?? []) as Data[]
   const pick = (kind: string) => { const option = options.find(item => item.kind === kind); return option && { option: option.id } }
@@ -36,8 +47,11 @@ export function decide(policy: Policy, data: Data, mcp?: string): Data | undefin
   let input: Data = {}
   try { input = JSON.parse(data.detail) } catch { /* Shortened text. */ }
   const command = input.command ?? input.rawInput?.command
-  if (command !== undefined && (tool === 'Bash' || tool === 'execute') && commandAllowed(policy, command)) return pick('once')
-  if (['read', 'search'].includes(tool)) return pick('once')
+  if (command !== undefined && (tool === 'Bash' || tool === 'execute') && commandAllowed(policy, command, cwd)) return pick('once')
+  const paths = [...Object.values(input.rawInput ?? {}), ...(input.locations ?? []).map((item: Data) => item?.path)].filter(value => typeof value === 'string')
+  if (['read', 'search'].includes(tool) && paths.length && paths.every(path => inside(cwd, path))) return pick('once')
   // The reviewer never waits for a person: what it may not do is simply refused.
-  return policy === 'review' ? pick('deny') ?? { cancelled: true } : undefined
+  if (policy !== 'review') return undefined
+  const deny = pick('deny')
+  return deny ? { ...deny, message: 'Esta review é somente leitura; o motor já rodou os testes. Continue sem este comando.' } : { cancelled: true }
 }

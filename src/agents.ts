@@ -419,7 +419,7 @@ export async function claudeTurn(
           tool: name, summary: toolSummary(name, args), detail: JSON.stringify(args, null, 2),
           options: claudeOptions(context.suppressAlwaysAllowRule !== true),
         })
-        if (!String(decision.option ?? '').startsWith('allow')) return { behavior: 'deny', message: 'Permissão negada pelo usuário.' }
+        if (!String(decision.option ?? '').startsWith('allow')) return { behavior: 'deny', message: decision.message ?? 'Permissão negada pelo usuário.' }
         const updatedPermissions = context.suppressAlwaysAllowRule === true ? [] : claudeUpdates(name, args, context.suggestions, decision.option)
         if (name === 'ExitPlanMode') extra.onMode?.('default')
         if (decision.option === 'allow_session') remember(extra.grants, updatedPermissions)

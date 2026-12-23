@@ -99,3 +99,14 @@ Base `/v1/kanban/...`, sem PC no caminho. Mesmo Bearer. `GET /v1/kanban/events?a
 
 Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e merge); ready|review→todo (refazer); qualquer→ideas quando parado.
 `coding`, `ready` e `delivered` só recebem cards pelo motor.
+
+### Detalhes do Kanban
+- Ação `start` libera um card em A fazer quando `autoStart` está desligado; `resume` e `retry` também liberam. Projeto descoberto começa com `enabled: false`.
+- O quadro e os eventos trazem `excerpt` no lugar de `spec`; o texto completo só vem em `GET /cards/:id`.
+- card também tem `hold`, `edited`, `inherits: {coder, reviewer, review, publish}` e `worktree`. `null` em `coder`, `reviewer` ou `automation.*` volta a herdar do projeto.
+- projeto: `{id, name, repo, host, path, available, enabled, pausedReason, targetBranch, testCommand, detectedTestCommand, deployCommand, url, urlDetected, autoStart, autoReview, autoPublish, coder, reviewer, maxAttempts, maxMinutes, budgetUsd, failures}`.
+- Em `needs_you`, `resume` aprova exatamente o que `flagReason` descreve; a tela mostra "Aprovar" quando `hold` não é pergunta.
+- Eventos do fluxo: `card {card}`, `card.event {card, event}`, `project {project}`, `controls {controls}`, além de `hello` e `reset`.
+- `version` só muda com edição, coluna, selo ou ação do dono.
+- Agentes aceitos em cards: `claude` e `antigravity`. Sem banco configurado, tudo responde 503.
+- Configurações novas do PC em `/v1/settings`: `transcription` (`off|gemini|openai`) e `autoResume` (`on|off`). O modo `auto` não existe no Antigravity.
