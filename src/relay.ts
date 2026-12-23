@@ -2,6 +2,9 @@ import { randomUUID, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
 const deriveKey = promisify(scrypt)
 import { EventHub, eventStream, type Item } from './events.ts'
+import type { Kanban } from './kanban/index.ts'
+import { kanbanRequest } from './kanban-routes.ts'
+import type { Push } from './push.ts'
 import { digest, HttpError, id, object, reply, secret, tokenMatches, type Data, type Reply, type Request } from './common.ts'
 
 type Job = { id: string; request: Request; delivered?: boolean; finish: (result: Reply) => void }
@@ -31,6 +34,13 @@ export function createRelay(
   webPassword?: { salt: string; hash: string },
   github?: (data: Data) => Promise<Data>,
   onHostHashUpdated?: (hostId: string, hash: string) => boolean | Promise<boolean>,
+  { push, kanban, devices, onDevices }: {
+    push?: Push
+    kanban?: Kanban
+    /** Paired devices of each PC as of the last run, so they are recognized while that PC is off. */
+    devices?: Record<string, string[]>
+    onDevices?: (devices: Record<string, string[]>) => void
+  } = {},
 ) {
   const sessions = new Map<string, number>()
   // A recent password check opens the terminal and the device list; it slides while in use.
@@ -48,7 +58,7 @@ export function createRelay(
       seen: 0,
       jobs: new Map(),
       queued: [],
-      devices: new Set(),
+      devices: new Set(devices?.[key]),
       terminals: new Set(),
       hub: new EventHub(''),
       watchers: 0,
@@ -150,6 +160,14 @@ export function createRelay(
       elevated.set(digest(token), now + ELEVATED_MS)
       return reply({ ok: true, expiresAt: now + ELEVATED_MS })
     }
+    if (path === '/v1/push') {
+      if (!signedIn) throw new HttpError(401, 'Entre com a senha do console.')
+      if (!push) throw new HttpError(503, 'Avisos no navegador não estão configurados.')
+      return push.handle(request)
+    }
+    if (path.startsWith('/v1/kanban/')) {
+      return kanbanRequest(kanban, request, () => isSignedIn(token) || [...machines.values()].some(item => item.devices.has(digest(token))))
+    }
     const enrollAdmin = /^\/v1\/hosts\/([a-z0-9._-]+)\/enrollment$/i.exec(path)
     if (enrollAdmin) {
       if (!signedIn) throw new HttpError(401, 'Entre com a senha do console para gerar um código de ativação.')
@@ -219,12 +237,18 @@ export function createRelay(
         return reply({ ok: true, hostId, token: newToken, hash: newHash, persisted })
       }
       if (method !== 'POST' || !tokenMatches(token, machine.hash)) throw new HttpError(401, 'Credencial de máquina inválida.')
+      if (action.startsWith('kanban/')) {
+        if (!kanban) throw new HttpError(503, 'O Kanban ainda não foi configurado no intermediador.')
+        return kanban.handleHost(hostId, request)
+      }
       if (action === 'poll') {
         const devices = body?.devices
         if (!Array.isArray(devices) || devices.length > 512 || devices.some(hash => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) {
           throw new HttpError(400, 'Lista de dispositivos inválida.')
         }
+        const changed = devices.length !== machine.devices.size || devices.some((hash: string) => !machine.devices.has(hash))
         machine.devices = new Set(devices)
+        if (changed) onDevices?.(Object.fromEntries([...machines].map(([key, item]) => [key, [...item.devices]])))
         machine.terminals = new Set((Array.isArray(body?.terminals) ? body.terminals : []).filter((hash: unknown) => typeof hash === 'string' && machine.devices.has(hash)))
         return poll(machine, object(body), request.signal)
       }
@@ -236,7 +260,13 @@ export function createRelay(
         const { hub } = machine
         // A gap or a new process means clients must read the state again.
         if (hub.epoch !== epoch || (items.length && items[0].seq > hub.seq + 1)) hub.restart(epoch, items.length ? items[0].seq - 1 : Number(data.seq) || 0)
-        for (const item of items) hub.accept(item)
+        for (const item of items) {
+          hub.accept(item)
+          if (item.type === 'pending' && item.pending) {
+            push?.notify({ title: 'Precisa de você', body: (item.pending.kind === 'permission' ? 'Pedido de permissão' : 'Pergunta') + ' em ' + hostId,
+              tag: 'pending:' + item.pending.id, hash: `#/s/${encodeURIComponent(item.pending.session)}?pc=${encodeURIComponent(hostId)}` })
+          } else if (item.type === 'pending.done') push?.cancel('pending:' + item.id)
+        }
         return reply({ seq: hub.seq, live: machine.watchers > 0 })
       }
       if (action === 'result') {

@@ -37,7 +37,7 @@ async function startCluster(): Promise<Cluster | string> {
     const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address() as { port: number }; probe.close(() => resolve(port)) })
   })
   const server = new Embedded({ databaseDir: join(folder, 'data'), port, user: 'postgres', password: 'teste', persistent: false, onLog() {}, onError() {},
-    postgresFlags: ['-c', 'fsync=off', '-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories='] })
+    postgresFlags: ['-c', 'fsync=off', '-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=', '-c', 'max_wal_size=64MB', '-c', 'min_wal_size=32MB', '-c', 'max_connections=200'] })
   try {
     await server.initialise()
     await server.start()
@@ -45,10 +45,22 @@ async function startCluster(): Promise<Cluster | string> {
   return cluster('postgres://postgres:teste@127.0.0.1:' + port + '/postgres', async () => { await server.stop(); rmSync(folder, { recursive: true, force: true }) })
 }
 
-const started = await startCluster()
-export const skip: string | false = typeof started === 'string' ? started : false
-export const cluster = started as Cluster
-export const stopCluster = async () => { if (!skip) await cluster.stop() }
+export let skip: string | false = 'Postgres não iniciado'
+export let cluster: Cluster
+/** Called by each test file; importing this module alone starts nothing. */
+export async function startPostgres() {
+  const started = await startCluster()
+  if (typeof started === 'string') { skip = started; return }
+  cluster = started
+  skip = false
+}
+const closers: (() => Promise<unknown>)[] = []
+/** Runs before the server stops, the newest first, also when the test that opened the resource failed. */
+export const closeLater = (close: () => Promise<unknown>) => { closers.push(close) }
+export async function stopCluster() {
+  for (const close of closers.splice(0).reverse()) await close()
+  if (!skip) await cluster.stop()
+}
 
 export async function database() {
   const name = 'k' + randomUUID().replaceAll('-', '')
@@ -58,7 +70,14 @@ export async function database() {
 
 export const errors: unknown[] = []
 export async function kanban(options: Partial<KanbanOptions> = {}) {
-  const service = await createKanban({ databaseUrl: await database(), onError: error => { errors.push(error) }, ...options })
+  const databaseUrl = options.databaseUrl ?? await database()
+  const created = await createKanban({ databaseUrl, onError: error => { errors.push(error) }, ...options })
+  // Many small worlds would otherwise fill the disk.
+  const service = { ...created, async close() {
+    await created.close()
+    if (!options.databaseUrl) await cluster.admin('drop database if exists ' + new URL(databaseUrl).pathname.slice(1))
+  } }
+  closeLater(service.close)
   const client = (method: string, path: string, body?: Data, requestId: string = randomUUID()): Promise<Reply> =>
     service.handleClient({ method, path: '/v1/kanban' + path, token: '', body, requestId })
   const host = (action: string, body: Data = {}, id = 'casa', requestId?: string): Promise<Reply> =>

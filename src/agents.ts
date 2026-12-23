@@ -38,6 +38,8 @@ export type Extra = {
   mcpServers?: Record<string, Data>
   env?: NodeJS.ProcessEnv
   disallowedTools?: string[]
+  /** Leaves out the personal settings, hooks and MCP servers of the owner. */
+  isolated?: boolean
 }
 
 export type AgentModelOption = { id: string; label: string }
@@ -404,7 +406,8 @@ export async function claudeTurn(
       ...(extra.mcpServers ? { mcpServers: extra.mcpServers } : {}),
       ...(extra.disallowedTools ? { disallowedTools: extra.disallowedTools } : {}),
       env: { ...(extra.env ?? agentEnv()), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
-      permissionMode: extra.mode && extra.mode !== 'default' ? extra.mode : granted.includes('mode:acceptEdits') ? 'acceptEdits' : 'default', settingSources: ['user', 'project', 'local'],
+      permissionMode: extra.mode && extra.mode !== 'default' ? extra.mode : granted.includes('mode:acceptEdits') ? 'acceptEdits' : 'default', settingSources: extra.isolated ? ['project'] : ['user', 'project', 'local'],
+      ...(extra.isolated ? { strictMcpConfig: true } : {}),
       canUseTool: async (name: string, args: Data, context: Data = {}) => {
         if (name === 'AskUserQuestion') {
           const result = await ask({ kind: 'question', title: 'Pergunta do Claude', questions: args.questions ?? [] })
@@ -645,14 +648,21 @@ export class Acp {
   }
 }
 
-export async function antigravityHistory(cwd: string) {
-  const acp = new Acp(cwd, async () => ({ cancelled: true }), () => {})
-  const signal = AbortSignal.timeout(8000)
+/** Every saved conversation, whatever its folder, from a single process. */
+export async function antigravityHistory(): Promise<Data[]> {
+  const acp = new Acp(homedir(), async () => ({ cancelled: true }), () => {})
+  const signal = AbortSignal.timeout(30_000)
   try {
     await acp.initialize(signal)
     if (!acp.capabilities.sessionCapabilities?.list) return []
-    const result = await acp.call('session/list', { cwd }, signal)
-    return Array.isArray(result.sessions) ? result.sessions : []
+    const rows: Data[] = []
+    for (let cursor: string | undefined, page = 0; page < 20; page++) {
+      const result = await acp.call('session/list', cursor ? { cursor } : {}, signal)
+      if (Array.isArray(result.sessions)) rows.push(...result.sessions)
+      cursor = typeof result.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined
+      if (!cursor) break
+    }
+    return rows
   } finally {
     acp.close()
   }

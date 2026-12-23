@@ -63,7 +63,7 @@ export async function github(cwd: string, data: Data, token?: string, account = 
         .filter(board => !board.closed).map(board => ({ ...board, owner: board.owner?.login ?? name }))))
     if (lists[0].status === 'rejected') throw lists[0].reason
     const seen = new Set<string>()
-    const items = lists.flatMap(list => list.status === 'fulfilled' ? list.value : []).filter(board => !seen.has(board.id) && seen.add(board.id))
+    const items = lists.flatMap((list): Data[] => list.status === 'fulfilled' ? list.value : []).filter(board => !seen.has(board.id) && seen.add(board.id))
     return { repos, items }
   }
   if (data.action === 'cards' || data.action === 'move') {

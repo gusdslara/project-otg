@@ -5,6 +5,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { digest, id, object, publicUrl, secret, serve, string, type Data } from './common.ts'
 import { createGithub } from './github-api.ts'
 import { createHost } from './host.ts'
+import { createPush } from './push.ts'
+import { startAutomation } from './automation.ts'
+import { createDns } from './dns.ts'
+import { createKanban } from './kanban/index.ts'
+import { namesFromDns } from './kanban/names.ts'
+import { kanbanNotices } from './kanban-routes.ts'
 import { connectRelay, createRelay } from './relay.ts'
 import { attachWearPhoneRelay } from './wearphone-relay.ts'
 import { Store } from './store.ts'
@@ -64,7 +70,7 @@ async function boot() {
   if (mode === 'host-token') return registerHostToken()
   if (mode === 'setup') return runSetup(process.argv.slice(3))
   if (!['host', 'relay', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: npm run otg -- host|relay|setup|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all CONFIG.json [APARELHO]. Gere credenciais com npm run otg -- host-token.')
+    console.log('Uso: node src/main.ts host|relay|setup|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
     return
   }
   const data = config()
@@ -106,12 +112,34 @@ async function boot() {
         return false
       }
     }
+    const stateFile = (name: string) => process.env.OTG_STATE_DIR ? join(process.env.OTG_STATE_DIR, name) : undefined
+    const push = stateFile('push.json') ? createPush(stateFile('push.json')!) : undefined
+    const databaseUrl = process.env.OTG_KANBAN_DATABASE_URL ?? data.kanban?.databaseUrl
+    // The migrations run here, before the port opens. A failure stops the service instead of serving an old schema.
+    const kanban = databaseUrl ? await createKanban({
+      databaseUrl: string(databaseUrl, 'Banco do Kanban', 2048),
+      names: data.hostingerToken && data.publishAddress ? namesFromDns(
+        createDns({ setting: (name: string) => name === 'dns:hostingerToken' ? string(data.hostingerToken, 'Token Hostinger', 512) : undefined } as unknown as Store).action,
+        string(data.publishAddress, 'Endereço de publicação', 64)) : undefined,
+      onError: error => console.error('Kanban:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido'),
+    }) : undefined
+    if (kanban && push) await kanbanNotices(kanban, push)
+    const devicesFile = stateFile('devices.json')
+    let devices: Record<string, string[]> | undefined
+    if (devicesFile) try { devices = object(JSON.parse(readFileSync(devicesFile, 'utf8'))) } catch { /* First run. */ }
     const relay = createRelay(
       hosts,
       undefined,
       data.webPassword,
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
       persistHostHash,
+      { push, kanban, devices, onDevices: list => {
+        if (!devicesFile) return
+        try {
+          writeFileSync(devicesFile + '.tmp', JSON.stringify(list), { mode: 0o600 })
+          renameSync(devicesFile + '.tmp', devicesFile)
+        } catch { console.error('Não foi possível guardar a lista de aparelhos.') }
+      } },
     )
     const server = serve(bindOptions(data), relay, relay.bodyLimit)
     attachWearPhoneRelay(server, data.wearphone === undefined ? undefined : object(data.wearphone))
@@ -169,9 +197,11 @@ async function boot() {
     void connectRelay(publicUrl(data.relay.url), id(data.id), string(data.relay.token, 'Credencial da máquina', 256), request => host.handle(request, request.webLogin === true), () => store.deviceHashes(), cancel.signal,
       { hub: host.hub, watch: host.setRemoteWatch, terminals: () => store.terminalHashes() })
   }
+  const automation = await startAutomation(host, store, data)
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
       cancel.abort()
+      void automation?.stop()
       host.close()
       announce?.kill()
       server.close()

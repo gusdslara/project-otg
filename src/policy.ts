@@ -1,0 +1,43 @@
+import type { Data } from './common.ts'
+import { parseCommand } from './kanban/command.ts'
+
+/** What an agent working on a card may do without asking: "build" for the one who programs, "review" for the one who reviews. */
+export type Policy = 'build' | 'review'
+
+const BUILD = new Set(['npm', 'npx', 'bun', 'bunx', 'pnpm', 'yarn', 'node', 'deno', 'go', 'gofmt', 'cargo', 'rustc', 'python', 'python3', 'pytest', 'uv', 'pip', 'java', 'javac', 'mvn', './mvnw', 'gradle', './gradlew', 'make',
+  'tsc', 'eslint', 'prettier', 'vitest', 'jest', 'playwright', 'mkdir', 'touch', 'true', 'echo', 'pwd'])
+const READ = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'file', 'stat', 'tree', 'grep', 'rg', 'diff', 'echo', 'true'])
+const GIT_READ = new Set(['status', 'diff', 'log', 'show', 'grep', 'blame', 'rev-parse', 'ls-files', 'merge-base', 'cat-file'])
+const GIT_BUILD = new Set([...GIT_READ, 'add', 'restore', 'mv', 'rm'])
+// Publishing and options that make a harmless command write or run something else.
+const NEVER = /^(publish|deploy|login|adduser|unpublish)$/
+const RISKY = /^(--output(=|$)|-o$|--ext-diff|--textconv|--open-files-in-pager|-O|--pre(=|$)|--upload-pack|--exec-path)/
+
+export function commandAllowed(policy: Policy, command: unknown): boolean {
+  try {
+    // HEAD~1 is a revision, not a home folder.
+    const text = typeof command === 'string' ? command.replace(/(?<=[\w^])~(?=\d|\s|$)/g, '^') : command
+    return parseCommand(text).every(({ env, file, args }) => {
+      if (Object.keys(env).some(name => /^(PATH|LD_|DYLD_|GIT_|SSH_|NODE_OPTIONS|BASH_ENV|ENV$)/.test(name))) return false
+      if (file === 'git') return (policy === 'build' ? GIT_BUILD : GIT_READ).has(args[0]) && !args.some(arg => RISKY.test(arg))
+      if (READ.has(file)) return !args.some(arg => RISKY.test(arg))
+      return policy === 'build' && BUILD.has(file) && !args.some(arg => NEVER.test(arg))
+    })
+  } catch { return false }
+}
+
+/** An answer the automation can give by itself, or undefined to leave the question to the owner. */
+export function decide(policy: Policy, data: Data, mcp?: string): Data | undefined {
+  if (data.kind !== 'permission') return policy === 'review' ? { cancelled: true } : undefined
+  const options = (data.options ?? []) as Data[]
+  const pick = (kind: string) => { const option = options.find(item => item.kind === kind); return option && { option: option.id } }
+  const tool = String(data.tool ?? '')
+  if (mcp && tool.startsWith('mcp__' + mcp + '__')) return pick('once')
+  let input: Data = {}
+  try { input = JSON.parse(data.detail) } catch { /* Shortened text. */ }
+  const command = input.command ?? input.rawInput?.command
+  if (command !== undefined && (tool === 'Bash' || tool === 'execute') && commandAllowed(policy, command)) return pick('once')
+  if (['read', 'search'].includes(tool)) return pick('once')
+  // The reviewer never waits for a person: what it may not do is simply refused.
+  return policy === 'review' ? pick('deny') ?? { cancelled: true } : undefined
+}

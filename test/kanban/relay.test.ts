@@ -4,8 +4,9 @@ import { after, test } from 'node:test'
 import type { Data } from '../../src/common.ts'
 import { createKanban, type KanbanEvent } from '../../src/kanban/index.ts'
 import { migrate, migrationFiles } from '../../src/kanban/migrate.ts'
-import { cluster, database, errors, kanban, skip, stopCluster, until } from './support.ts'
+import { cluster, database, errors, kanban, skip, startPostgres, stopCluster, until } from './support.ts'
 
+await startPostgres()
 after(async () => { await stopCluster(); assert.deepEqual(errors, []) })
 const sha = 'a'.repeat(40)
 const query = async (url: string, work: (client: any) => Promise<unknown>) => {

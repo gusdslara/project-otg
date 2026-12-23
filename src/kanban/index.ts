@@ -42,6 +42,7 @@ export async function createKanban(options: KanbanOptions) {
   const pool = new pg.Pool({ connectionString: options.databaseUrl, max: 8, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000, statement_timeout: 20_000 })
   pool.on('error', (error: unknown) => options.onError?.(error))
   const listeners = new Set<(event: KanbanEvent) => void>()
+  let closing: Promise<void> | undefined
   let demote = false
   let published = 0
   let epoch = ''
@@ -95,7 +96,7 @@ export async function createKanban(options: KanbanOptions) {
     const client = await pool.connect()
     try { demote = await bypasses(client) } finally { client.release() }
     await transaction(async repo => {
-      await repo.query("insert into kanban.tenants (id, slug) values ($1, 'tenant-' || $1::text) on conflict do nothing")
+      await repo.query("insert into kanban.tenants (id, slug) values ($1::uuid, 'tenant-' || $1::text) on conflict do nothing")
       const state = await repo.controls()
       published = state.seq
       epoch = state.epoch
@@ -124,12 +125,11 @@ export async function createKanban(options: KanbanOptions) {
         if (previous.fingerprint !== fingerprint) throw new HttpError(409, 'ID de operação já usado com outros dados.')
         return reply(previous.body, previous.status)
       }
-      await repo.query('savepoint operation')
+      await repo.savepoint()
       let result: Reply
       try { result = await work(repo) } catch (error) {
         if (!(error instanceof HttpError)) throw error
-        await repo.query('rollback to savepoint operation')
-        repo.discard()
+        await repo.rollback()
         result = failure(error)
       }
       await repo.finishOperation(key, result.status, result.body)
@@ -396,10 +396,10 @@ export async function createKanban(options: KanbanOptions) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    async close() {
+    /** May be called more than once. */
+    close(): Promise<void> {
       listeners.clear()
-      await publishing
-      await pool.end()
+      return closing ??= (async () => { await publishing; await pool.end() })()
     },
   }
 }
@@ -409,6 +409,6 @@ const operationKey = (scope: string, request: Request) => digest(scope + ':' + i
 /** Accepts /v1/kanban/..., /host/<pc>/kanban/... or just the part after "kanban". */
 function route(path: string): string {
   const clean = path.split('?', 1)[0]
-  const at = clean.indexOf('/kanban')
+  const at = clean.lastIndexOf('/kanban/')
   return (at < 0 ? clean : clean.slice(at + 7)).replace(/\/$/, '') || '/'
 }

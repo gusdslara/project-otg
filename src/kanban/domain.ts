@@ -12,7 +12,8 @@ export const PRIORITIES = ['low', 'normal', 'high'] as const
 export const ACTIONS = ['start', 'pause', 'resume', 'take_over', 'retry', 'cancel', 'publish', 'archive'] as const
 export const EVENT_KINDS = ['comment', 'plan', 'decision', 'blocker', 'state', 'pr', 'tests', 'review', 'merge', 'publish'] as const
 export const AUTHORS = ['user', 'coder', 'reviewer', 'system'] as const
-const AGENTS = ['claude', 'codex', 'antigravity'] as const
+// Codex stays out until its adapter can run with a clean environment and a read-only reviewer.
+const AGENTS = ['claude', 'antigravity'] as const
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
 export type Column = typeof COLUMNS[number]

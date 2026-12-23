@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 
@@ -85,7 +85,27 @@ async function parseBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<Data
   }
 }
 
-const webAssets = new Map([
+const MEDIA: Record<string, string> = {
+  html: 'text/html', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml', ico: 'image/x-icon', png: 'image/png', webp: 'image/webp',
+  woff2: 'font/woff2', wasm: 'application/wasm', json: 'application/json', webmanifest: 'application/manifest+json',
+}
+const installer: [string, string] = ['../scripts/install-host.sh', 'text/x-shellscript']
+
+/** The built console. Only files present at start are served, so a request can never name another path. */
+function builtAssets(): Map<string, string[]> | undefined {
+  const root = new URL('../webapp/dist/', import.meta.url)
+  if (!existsSync(new URL('index.html', root))) return
+  const found = new Map<string, string[]>([['/', ['../webapp/dist/index.html', 'text/html']], ['/install.sh', installer]])
+  for (const entry of readdirSync(root, { withFileTypes: true, recursive: true })) {
+    const media = MEDIA[entry.name.split('.').at(-1)!]
+    if (!entry.isFile() || !media || entry.name === 'index.html') continue
+    const path = decodeURIComponent(new URL('file://' + entry.parentPath).pathname).slice(decodeURIComponent(root.pathname).length - 1).replace(/\/$/, '') + '/' + entry.name
+    found.set(path.startsWith('/') ? path : '/' + path, ['../webapp/dist' + (path.startsWith('/') ? path : '/' + path), media])
+  }
+  return found
+}
+
+const oldAssets = new Map<string, string[]>([
   ['/', ['../web/index.html', 'text/html']],
   ['/otg.css', ['../web/otg.css', 'text/css']],
   ['/otg.js', ['../web/otg.js', 'text/javascript']],
@@ -95,7 +115,7 @@ const webAssets = new Map([
   ['/icon-192.png', ['../web/icon-192.png', 'image/png']],
   ['/icon-512.png', ['../web/icon-512.png', 'image/png']],
   ['/manifest.webmanifest', ['../web/manifest.webmanifest', 'application/manifest+json']],
-  ['/install.sh', ['../scripts/install-host.sh', 'text/x-shellscript']],
+  ['/install.sh', installer],
 ])
 
 const isTextAsset = (media: string) =>
@@ -106,6 +126,7 @@ export function serve(
   handler: (request: Request) => Promise<Reply> | Reply,
   bodyLimit?: (method: string, path: string, token: string) => number | undefined,
 ) {
+  const webAssets = builtAssets() ?? oldAssets
   const respond = async (req: IncomingMessage, res: ServerResponse) => {
     let result: Reply
     try {
@@ -117,8 +138,9 @@ export function serve(
         const content = readFileSync(new URL(file, import.meta.url))
         res.writeHead(200, {
           'Content-Type': isTextAsset(media) ? media + '; charset=utf-8' : media,
-          'Cache-Control': 'no-store',
-          'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+          // Hashed files never change; the page itself is always asked again.
+          'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : webAssets === oldAssets ? 'no-store' : 'no-cache',
+          'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
           'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
         })
         res.end(content)

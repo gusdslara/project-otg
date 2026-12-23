@@ -188,7 +188,7 @@ export function createEngine(options: EngineOptions) {
     const local = await git.hasBranch(base, branch)
     if (local && !mine) throw new Wait('other', 'Já existe uma branch local ' + branch + ' que não foi criada por este card.')
     // The intention is saved first: after a crash, a branch with this name is known to be ours.
-    Object.assign(d, { branch, worktree: path })
+    Object.assign(d, { branch, worktree: path, guard: d.guard ?? await git.configKey(base) })
     save(run)
     if (!existsSync(path)) {
       mkdirSync(join(root, run.project.id), { recursive: true, mode: 0o700 })
@@ -197,8 +197,6 @@ export function createEngine(options: EngineOptions) {
       if (remote) await git.fetch(base, branch)
       await git.addWorktree(base, path, branch, local ? null : git.target(remote ? branch : target))
     }
-    d.guard = await git.configKey(base)
-    save(run)
     return path
   }
 
@@ -535,10 +533,7 @@ export function createEngine(options: EngineOptions) {
     }
     if (run.card.tests?.state !== 'passed' || run.card.tests.sha !== head) return void await tell(run, { stage: 'testing' })
     await push(run, dir)
-    if (d.verdict?.sha !== head || d.verdict.round !== run.card.round) {
-      d.verdict = { ...await review(run, head), round: run.card.round }
-      save(run)
-    }
+    if (d.verdict?.sha !== head || d.verdict.round !== run.card.round) await review(run, head)
     const { state, summary, findings } = d.verdict as Verdict
     const written = [state === 'approved' ? 'Review aprovada.' : 'Review reprovada.', summary, ...findings.map((item, i) => (i + 1) + '. ' + item)].join('\n\n')
     await github.comment(repo, pr.number, ['review', run.id, run.card.round, head].join(':'), quiet(written) + '\n\nCommit revisado: ' + head)
@@ -557,7 +552,7 @@ export function createEngine(options: EngineOptions) {
   }
 
   /** New conversation in its own folder, at the exact commit, with the reviewer's agent and nothing from the coder's session. */
-  async function review(run: Run, head: string): Promise<Verdict> {
+  async function review(run: Run, head: string) {
     const d = run.diary
     const base = folder(run)
     const dir = place(run, '-review')
@@ -575,9 +570,11 @@ export function createEngine(options: EngineOptions) {
     }
     if (!verdict) throw new Wait('other', 'O revisor não entregou um veredito válido para o commit ' + head.slice(0, 12) + '. Veja a sessão de review e retome.')
     if (await git.head(dir) !== head || !await git.clean(dir)) throw new Wait('other', 'O revisor alterou arquivos, e o veredito foi descartado. Confira ' + dir + '.')
+    // Saved before the folder goes away: a crash here must not cost a second review.
+    d.verdict = { ...verdict, round: run.card.round }
     d.submitted = null
+    save(run)
     await git.removeWorktree(base, dir)
-    return verdict
   }
 
   async function merging(run: Run) {
@@ -693,9 +690,10 @@ export function createEngine(options: EngineOptions) {
   /** The folder goes away only when git confirms nothing would be lost. The branch stays. */
   async function finish(run: Run) {
     try {
+      const base = folder(run)
+      for (const suffix of ['-review', '-publish']) if (existsSync(place(run, suffix))) await git.removeWorktree(base, place(run, suffix))
       const dir = run.diary.worktree
       if (!dir || !existsSync(dir)) return
-      const base = folder(run)
       const head = await git.head(dir)
       const sent = await git.isAncestor(base, head, git.target(run.project.targetBranch)) || await git.remoteHead(base, run.diary.branch) === head
       if (sent && await git.clean(dir)) await git.removeWorktree(base, dir)
@@ -783,7 +781,14 @@ export function createEngine(options: EngineOptions) {
     const orders: string[] = []
     for (const command of lease.body.commands) {
       const run = active.get(command.card)
-      if (command.kind !== 'comment') orders.push(command.id)
+      if (command.kind !== 'comment') {
+        orders.push(command.id)
+        if (command.kind === 'take_over') {
+          await run?.done
+          const session = diary.run(command.card)?.session
+          if (session) await sessions.release?.(session)
+        }
+      }
       else if (run && !run.comments.some(item => item.id === command.id)) run.comments.push(command)
     }
     if (orders.length) await api.call('commands', { done: orders })
@@ -792,7 +797,11 @@ export function createEngine(options: EngineOptions) {
     const answer = await api.call('claim', { capacity: free, ...(held.length ? { held } : {}) })
     if (answer.status >= 300) throw new Error('Reserva recusada: ' + answer.body.error)
     held = []
-    for (const job of answer.body.jobs) if (!closed) begin(job)
+    for (const job of answer.body.jobs) {
+      if (!closed) begin(job)
+      // Reserved while stopping: the next start proves this fence instead of waiting for the lease to end.
+      else diary.saveRun(job.card.id, { ...diaryFor(job.card), fence: job.fence, leased: true })
+    }
   }
 
   let loop: Promise<void> | undefined

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import { type AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { digest, secret, serve } from '../src/common.ts'
 import { createRelay } from '../src/relay.ts'
 
+// The React console replaces the old page as soon as it is built.
+const built = existsSync(new URL('../webapp/dist/index.html', import.meta.url))
 const skipLoopback = process.env.OTG_TEST_LOOPBACK !== '1'
 
 test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type e CSP corretos', { skip: skipLoopback }, async () => {
@@ -15,8 +18,7 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
 
     const expected: Array<[string, string]> = [
       ['/', 'text/html; charset=utf-8'],
-      ['/otg.js', 'text/javascript; charset=utf-8'],
-      ['/otg.css', 'text/css; charset=utf-8'],
+      ...(built ? [] : [['/otg.js', 'text/javascript; charset=utf-8'], ['/otg.css', 'text/css; charset=utf-8']] as [string, string][]),
       ['/favicon.svg', 'image/svg+xml; charset=utf-8'],
       ['/favicon.ico', 'image/x-icon'],
       ['/manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
@@ -42,14 +44,25 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
 
     const html = bodies.get('/')!.toString('utf8')
     assert.match(html, /<title>Project OTG<\/title>/)
-    assert.match(html, /<meta name="apple-mobile-web-app-title" content="Project OTG">/)
-    assert.match(html, /<strong>Project OTG<\/strong>/)
+    assert.match(html, /<meta name="apple-mobile-web-app-title" content="Project OTG"\s*\/?>/)
     assert.doesNotMatch(html, /projetos otg/i)
     assert.match(html, /href="\/favicon\.svg"/)
     assert.match(html, /href="\/favicon\.ico"/)
     assert.match(html, /href="\/apple-touch-icon\.png"/)
     assert.match(html, /href="\/manifest\.webmanifest"/)
 
+    if (built) {
+      const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(match => match[1])
+      assert.ok(assets.some(path => path.endsWith('.js')) && assets.some(path => path.endsWith('.css')))
+      for (const path of assets) {
+        const response = await fetch(baseUrl + path)
+        assert.equal(response.status, 200, path)
+        assert.match(response.headers.get('cache-control') ?? '', /immutable/)
+        await response.arrayBuffer()
+      }
+      assert.doesNotMatch(html, /<script(?![^>]*src=)|\sstyle=/, 'a CSP não aceita código embutido')
+      for (const path of ['/assets/..%2f..%2fpackage.json', '/assets/nada.js', '/index.html', '/package.json']) assert.notEqual((await fetch(baseUrl + path)).status, 200, path)
+    } else {
     const js = bodies.get('/otg.js')!.toString('utf8')
     assert.match(js, /Project OTG/)
     assert.doesNotMatch(js, /projetos otg|projeto otg/i)
@@ -69,6 +82,8 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
     assert.match(css, /\.code-block/)
     assert.match(css, /\.setup-shell/)
     assert.match(css, /prefers-reduced-motion/)
+
+    }
 
     const svg = bodies.get('/favicon.svg')!.toString('utf8')
     assert.match(svg, /<svg\b/)

@@ -40,6 +40,8 @@ export type Sessions = {
   send: (session: string, input: Pick<SessionInput, 'key' | 'text' | 'mode' | 'env' | 'mcp'>) => Promise<void>
   interrupt: (session: string) => Promise<void>
   status: (session: string) => Promise<Turn>
+  /** The owner took the card over: from here on the conversation is an ordinary one, without the limits of the automation. */
+  release?: (session: string) => void | Promise<void>
 }
 
 export type PullRequest = {

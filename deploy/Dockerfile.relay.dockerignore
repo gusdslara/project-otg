@@ -1,0 +1,11 @@
+*
+!package.json
+!bun.lock
+!src
+!web
+!scripts
+!webapp
+webapp/node_modules
+webapp/dist
+webapp/e2e
+webapp/test-results

@@ -47,7 +47,7 @@ class RawWsClient {
   constructor(socket: Socket, initial: Buffer) {
     this.socket = socket
     if (initial.length > 0) this.onData(initial)
-    socket.on('data', chunk => this.onData(chunk))
+    socket.on('data', chunk => this.onData(chunk as Buffer))
     socket.on('close', () => {
       this.closed = true
       this.flushWaiters()

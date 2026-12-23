@@ -63,6 +63,11 @@ Limite: 200 MB por arquivo, 10 por mensagem.
 - `POST /v1/terminal {action: open|input|resize|close|list|snapshot, id?, target?, data?, cols?, rows?}`. Exige aparelho liberado ou `POST /v1/elevate {password}` no web (sem PC no caminho; vale 1 h e renova com o uso). 403 pede a senha de novo.
 - `GET /v1/devices` e `POST /v1/devices {action: terminal|revoke, device, allowed?}` também exigem `elevate`.
 
+## Avisos no navegador
+- `GET /v1/push` → `{publicKey}` (VAPID, base64url); 503 sem armazenamento no relay.
+- `POST /v1/push {action: subscribe, subscription}` (o `PushSubscription.toJSON()`) e `{action: unsubscribe, endpoint}`. Exige login com senha.
+- O service worker recebe `{title, body, tag, hash}`. O texto nunca leva comando nem conteúdo da conversa.
+
 ## App Android
 - O app abre o console em `/?app=android` numa WebView e oferece `window.OtgNative` (objeto com métodos síncronos que devolvem texto):
   `session()` → JSON `{pcs:[{id, name, prefix: "/pc/<id>", token}], theme}`; `expired(pcId)`; `back()` (o console avisa que não há mais para onde voltar);

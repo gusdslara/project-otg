@@ -72,7 +72,7 @@ fi
 
 if command -v claude >/dev/null 2>&1 && [ "$IS_TERMUX" = "0" ]; then
   echo "==> Claude Code detectado — instalando Claude Agent SDK..."
-  (cd "$INSTALL_DIR" && npm ci --no-audit --no-fund) || echo "Aviso: falha ao instalar SDK opcional do Claude; Antigravity/Codex continuam funcionando."
+  (cd "$INSTALL_DIR" && if command -v bun >/dev/null 2>&1; then bun install --frozen-lockfile --production; else npm install --omit=dev --no-package-lock --no-audit --no-fund; fi) || echo "Aviso: falha ao instalar SDK opcional do Claude; Antigravity/Codex continuam funcionando."
 else
   echo "==> Claude Code não detectado (ou ambiente Termux) — pulando SDK opcional do Claude."
   echo "    Antigravity (agy) e Codex funcionam sem nenhuma dependência npm!"

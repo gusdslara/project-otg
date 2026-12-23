@@ -19,6 +19,8 @@ import { acpContent, claudeContent, createUploads, withPaths, type LocalAttachme
 import { branchOf, files, gitAction } from './workspace.ts'
 import { createTerminals } from './terminal.ts'
 import { transcribe } from './voice.ts'
+import { decide, type Policy } from './policy.ts'
+import { findRepositories } from './repos.ts'
 
 type Pending = { data: Data; finish: (result: Data) => void }
 type Active = { cancel: AbortController; acp?: Acp }
@@ -32,7 +34,7 @@ const MODES = new Set(['default', 'acceptEdits', 'plan', 'auto'])
 const RESTARTED = 'O serviço do OTG reiniciou no meio do turno anterior. Confira o estado atual dos arquivos e continue de onde parou.'
 
 /** What the automation adds to a session it starts. Nothing here can come from a remote client. */
-export type TurnExtras = { env?: NodeJS.ProcessEnv; mcp?: { name: string; url: string; token: string }; disallowedTools?: string[]; trustedCwd?: boolean }
+export type TurnExtras = { env?: NodeJS.ProcessEnv; mcp?: { name: string; url: string; token: string }; disallowedTools?: string[]; trustedCwd?: boolean; policy?: Policy }
 
 const MODEL_RE = /^[a-z0-9._:/ -]{1,80}$/i
 
@@ -87,6 +89,13 @@ export function createHost(config: Data, store: Store) {
     if (!statSync(cwd).isDirectory() || projects.has(projectId)) throw new Error('Projeto inválido ou duplicado.')
     projects.set(projectId, { id: projectId, name: string(entry.name, 'Nome'), cwd })
   }
+  // Every repository below the configured folders is a project too, so a session or a card can start in any of them.
+  function registerRepositories() {
+    if (config.autoProjects === false) return
+    const known = new Set([...projects.values()].map(project => project.cwd))
+    for (const found of findRepositories([...known])) if (!known.has(found.cwd) && !projects.has(found.id)) projects.set(found.id, found)
+  }
+  registerRepositories()
   if (config.voice && (!['gemini', 'openai'].includes(config.voice.kind) || !/^[a-z0-9._-]+$/i.test(config.voice.model))) {
     throw new Error('Configure o provedor e o modelo de comandos.')
   }
@@ -273,23 +282,14 @@ export function createHost(config: Data, store: Store) {
     agyRunning = true
     void (async () => {
       const next = new Map<string, Data>()
-      const queue = [...projects.values()]
-      let missing = false
-      await Promise.all(Array.from({ length: 3 }, async () => {
-        for (let project = queue.shift(); project && !missing; project = queue.shift()) {
-          try {
-            for (const row of await antigravityHistory(project.cwd)) {
-              if (projectAt(row.cwd) === project) record(next, project, 'antigravity', row, 'atividade desconhecida')
-            }
-          } catch (error) {
-            if (error instanceof Error && /abrir o Antigravity/.test(error.message)) missing = true
-          }
-        }
-      }))
+      for (const row of await antigravityHistory()) {
+        const project = projectAt(row.cwd)
+        if (project) record(next, project, 'antigravity', row, 'atividade desconhecida')
+      }
       agy = next
       agyAt = Date.now()
       if (!closed) publish(live.rows)
-    })().catch(() => {}).finally(() => { agyRunning = false })
+    })().catch(() => { agyAt = Date.now() }).finally(() => { agyRunning = false })
   }
 
   function publish(rows: Data[] | null) {
@@ -474,7 +474,8 @@ export function createHost(config: Data, store: Store) {
     }
     const draft = (text: string | null) => setDraft(session.id, text)
     const env = extra.env
-    const chosenMode = typeof session.mode === 'string' ? session.mode : undefined
+    // Antigravity has no automatic mode; for cards the policy answers what is left to ask.
+    const chosenMode = extra.policy && session.agent === 'antigravity' ? (extra.policy === 'build' ? 'acceptEdits' : 'plan') : typeof session.mode === 'string' ? session.mode : undefined
     const todos = (list: Data[]) => store.patch(session.id, { todos: JSON.stringify(list) })
     const turnStart = store.usageOf(session.id)
     const usage = ({ turn, ...next }: Data) => {
@@ -484,7 +485,7 @@ export function createHost(config: Data, store: Store) {
       store.patch(session.id, { usage: JSON.stringify(merged) })
       hub.publish('usage', { session: session.id, usage: merged })
     }
-    const prompt: Parameters<typeof claudeTurn>[4] = data => ask(session.id, signal, data)
+    const prompt: Parameters<typeof claudeTurn>[4] = async data => (extra.policy && decide(extra.policy, data, extra.mcp?.name)) || ask(session.id, signal, data)
     const provider = (providerId: string) => {
       if (store.get(session.id).providerId !== providerId) store.update(session.id, store.get(session.id).status, providerId)
     }
@@ -517,6 +518,7 @@ export function createHost(config: Data, store: Store) {
             usage,
             env,
             disallowedTools: extra.disallowedTools,
+            isolated: extra.policy !== undefined,
             mcpServers: extra.mcp ? { [extra.mcp.name]: { type: 'http', url: extra.mcp.url, headers: { Authorization: 'Bearer ' + extra.mcp.token } } } : undefined,
             fork: mode === 'fork',
             activity: working,
@@ -1049,16 +1051,20 @@ export function createHost(config: Data, store: Store) {
     for (const [key, session] of seenHooks) if (!requests.has(key)) { seenHooks.delete(key); hub.publish('pending.done', { id: key, session }) }
   }, 1500) : undefined
   hookTimer?.unref()
+  const repositoryTimer = setInterval(registerRepositories, 600_000)
+  repositoryTimer.unref()
   const resumeTimer = setTimeout(resumeInterrupted, 3000)
   resumeTimer.unref()
 
   /** Lets the automation run a session as if the owner had started it, in a folder it prepared. */
   const automation = {
-    async start(options: { project: string; cwd: string; agent: string; title: string; card: string; text: string; model?: string; effort?: string; mode?: string; extras: TurnExtras }): Promise<Data> {
+    /** `created` runs before the agent starts, so the caller can record the session and never start it twice. */
+    async start(options: { project: string; cwd: string; agent: string; title: string; card: string; text: string; model?: string; effort?: string; mode?: string; extras: TurnExtras }, created: (id: string) => void = () => {}): Promise<Data> {
       const session = store.create(options.project, options.agent, options.title.slice(0, 240), null, realpathSync(options.cwd))
       store.setExecutionOptions(session.id, options.model ?? null, options.effort ?? null)
       store.patch(session.id, { card: options.card, mode: options.mode ?? null })
       extras.set(session.id, { ...options.extras, trustedCwd: true })
+      created(session.id)
       await run(store.get(session.id), options.text, 'normal')
       return store.get(session.id)
     },
@@ -1070,8 +1076,14 @@ export function createHost(config: Data, store: Store) {
     interrupt(sessionId: string) { const active = running.get(sessionId); if (active) stop(sessionId, active) },
     /** Gives the conversation back to the person, without the automation's restrictions. */
     release(sessionId: string) { extras.set(sessionId, { trustedCwd: true }) },
-    get: (sessionId: string) => ({ ...store.get(sessionId), running: running.has(sessionId), usage: store.usageOf(sessionId), waiting: [...pending.values()].some(item => item.data.session === sessionId) }),
-    lastAnswer: (sessionId: string) => String(store.page(sessionId, undefined, 200).filter(row => row.role === 'assistant').at(-1)?.text ?? ''),
+    get: (sessionId: string): Data => ({ ...store.get(sessionId), running: running.has(sessionId), usage: store.usageOf(sessionId), waiting: [...pending.values()].some(item => item.data.session === sessionId) }),
+    /** Every answer of the last turn; empty while the agent has said nothing yet. */
+    lastAnswer(sessionId: string) {
+      const rows = store.page(sessionId, undefined, 400)
+      return rows.slice(rows.findLastIndex(row => row.role === 'user') + 1).filter(row => row.role === 'assistant').map(row => row.text).join('\n\n')
+    },
+    pendingTitle: (sessionId: string): string | undefined => { const data = [...pending.values()].find(item => item.data.session === sessionId)?.data; return data && String(data.summary ?? data.title ?? data.questions?.[0]?.question ?? 'Pergunta') },
+    queued: (sessionId: string) => store.queue(sessionId).length,
     onFinish(listener: (session: Data) => void) { finished.add(listener); return () => { finished.delete(listener) } },
   }
 
@@ -1081,7 +1093,7 @@ export function createHost(config: Data, store: Store) {
     close: () => {
       closed = true
       for (const entry of [...pending.values()]) entry.finish({ cancelled: true })
-      clearInterval(hookTimer); clearTimeout(resumeTimer); clearTimeout(touching)
+      clearInterval(hookTimer); clearInterval(repositoryTimer); clearTimeout(resumeTimer); clearTimeout(touching)
       for (const timer of draftTimers.values()) clearTimeout(timer)
       store.onSession = () => {}
       store.onMessage = () => {}

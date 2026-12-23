@@ -230,7 +230,10 @@ export class Repository {
     await this.query('delete from kanban.operations where tenant_id = $1 and at < $2', [new Date(this.now - 7 * 86_400_000)])
   }
 
-  discard() {
+  async savepoint() { await this.db.query('savepoint operation') }
+
+  async rollback() {
+    await this.db.query('rollback to savepoint operation')
     this.events = []
     this.cards.clear()
     this.others = []

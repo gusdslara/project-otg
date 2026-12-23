@@ -10,3 +10,10 @@
 /android/local.properties
 
 /deploy/relay.json
+
+/webapp/node_modules/
+/webapp/dist/
+/webapp/test-results/
+/webapp/playwright-report/
+/deploy/.env
+/deploy/backups/

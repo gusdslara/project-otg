@@ -12,12 +12,59 @@ services:
       - state:/var/lib/otg
     environment:
       OTG_STATE_DIR: /var/lib/otg
+      OTG_KANBAN_DATABASE_URL: postgres://otg:${OTG_DB_PASSWORD:?defina em deploy/.env}@db:5432/otg
+    depends_on:
+      db: { condition: service_healthy }
     networks:
       ingress:
         aliases: [project-otg-relay]
+      data:
+  # Kanban. Reachable only by the services of this file.
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: otg
+      POSTGRES_DB: otg
+      POSTGRES_PASSWORD: ${OTG_DB_PASSWORD:?defina em deploy/.env}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U otg -d otg]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [data]
+  # One dump per day, kept for 14 days in deploy/backups.
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: otg
+      PGDATABASE: otg
+      PGPASSWORD: ${OTG_DB_PASSWORD:?defina em deploy/.env}
+    volumes:
+      - ./backups:/backups
+    entrypoint: [/bin/sh, -c]
+    command:
+      - |
+        umask 077
+        while true; do
+          name=/backups/otg-$$(date +%F).dump
+          if pg_dump -Fc -f $$name.tmp; then mv $$name.tmp $$name; else rm -f $$name.tmp; echo 'Falha no backup do Kanban.'; fi
+          find /backups -name 'otg-*.dump' -mtime +14 -delete
+          sleep 86400
+        done
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [data]
 volumes:
   state:
+  database:
 networks:
+  data:
+    internal: true
   ingress:
     external: true
     name: caddy-net
