@@ -9,9 +9,14 @@ services:
     cap_drop: [ALL]
     volumes:
       - ./relay.json:/run/otg/relay.json:ro
+      - state:/var/lib/otg
+    environment:
+      OTG_STATE_DIR: /var/lib/otg
     networks:
       ingress:
         aliases: [project-otg-relay]
+volumes:
+  state:
 networks:
   ingress:
     external: true

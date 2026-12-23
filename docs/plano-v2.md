@@ -1,0 +1,31 @@
+# Plano OTG v2
+
+Pedido (2026-12-23): controlar os agentes de qualquer lugar (web, Android, Wear OS), sem SSH, com chat no nível do
+Claude Desktop e um Kanban em que a IA programa, testa, revisa, faz merge e publica.
+
+## Decisões do dono
+- Merge sempre na `main` por enquanto; `target_branch` é configurável por projeto para ativar `develop` depois.
+- Colunas: Ideias, A fazer, Programando, Pronto (PR aberto), Review, Entregue. "Precisa de você" é selo, não coluna.
+- Manual: arrastar de Pronto para Review ativa a IA revisora e autoriza o merge se ela aprovar.
+- Automático (por projeto): a revisora pega sozinha os cards em Pronto.
+- Revisor com agente, modelo e esforço próprios (ex.: Opus 5.5), sempre em sessão nova.
+- URL/domínio do projeto aparece no card e na modal.
+- Hostinger configura o DNS de projetos novos com TTL baixo.
+
+## Padrões adotados até o dono dizer o contrário
+- Publicar por botão no card; automático opcional por projeto.
+- 1 card por repositório e até 3 por PC; 3 tentativas por card.
+- Cards em Postgres junto ao relay, espelhados no GitHub; host continua em SQLite (PC e Termux, offline).
+- O agente nunca recebe credenciais de merge, deploy ou DNS: só o orquestrador as usa.
+- Comprar domínio, apagar ou resetar DNS exige confirmação.
+- Card editado depois de aprovado volta para aprovação; texto de terceiros no GitHub não entra no prompt.
+
+## Fases
+- [x] 0. Correções: reconexão sem perda, inventário grande, permissões longas, estado "esperando", modelos, DNS, erros de tela
+- [ ] 1. Tempo real: eventos com retomada, fila de mensagens, sessões que sobrevivem ao host, push
+- [ ] 2. Chat: web em React, ferramentas, diffs, planos, subagentes, painéis
+- [ ] 3. Anexos: imagem, áudio, vídeo e arquivos com envio retomável
+- [ ] 4. Kanban assistido: repos, worktree, testes, PR, review, comentários, URL
+- [ ] 5. Sem SSH: terminal, arquivos e git
+- [ ] 6. Automático: merge, publicação, limites e parada geral
+- [ ] Android e Wear OS acompanham cada fase

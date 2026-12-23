@@ -128,11 +128,17 @@ const AGENT_SPECS: Array<{
     binary: 'claude',
     models: [
       { id: 'default', label: 'Padrão' },
-      { id: 'claude-opus-4-7', label: 'Opus 4.7' },
-      { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-      { id: 'claude-haiku-4-5', label: 'Haiku 4.5' },
+      // Aliases follow the newest release of each family; the full IDs pin one version.
+      { id: 'opus', label: 'Opus (mais recente)' },
+      { id: 'sonnet', label: 'Sonnet (mais recente)' },
+      { id: 'haiku', label: 'Haiku (mais recente)' },
+      { id: 'claude-opus-5-6', label: 'Opus 5.6' },
+      { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+      { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
+      { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
+      { id: 'claude-fable-5-2', label: 'Fable 5.2' },
     ],
-    efforts: ['low', 'medium', 'high', 'max'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
     id: 'antigravity',
@@ -179,6 +185,36 @@ async function probeCliVersion(binary: string, env: NodeJS.ProcessEnv): Promise<
 
 export function clearAgentCache() {
   agentCache = null
+  agyModels = { at: 0, models: [] }
+}
+
+// What the installed agents report wins over the built-in lists, which only cover the first use.
+let agyModels: { at: number; models: AgentModelOption[]; pending?: Promise<void> } = { at: 0, models: [] }
+
+/** Lines are "id<TAB>Label (Effort)"; effort is a separate choice in OTG, so variants collapse into one model. */
+export function parseAgyModels(output: string): AgentModelOption[] {
+  const models = new Map<string, string>()
+  for (const line of output.split(/\r?\n/)) {
+    const match = /^([a-z0-9][a-z0-9._-]{2,79})\t(.+)$/i.exec(line.trim())
+    if (!match) continue
+    const variant = /^(.+)-(low|medium|high|xhigh|max)$/i.exec(match[1])
+    const base = variant ? variant[1] : match[1]
+    const label = variant ? match[2].replace(/\s*\([^)]*\)\s*$/, '') : match[2]
+    if (!models.has(base)) models.set(base, label.trim().slice(0, 80))
+  }
+  return [...models].map(([id, label]) => ({ id, label }))
+}
+
+function refreshAgyModels(env: NodeJS.ProcessEnv) {
+  if (agyModels.pending || Date.now() - agyModels.at < 3_600_000) return
+  agyModels.pending = exec('agy', ['models'], { env, timeout: 20_000, maxBuffer: 256 * 1024 })
+    .then(({ stdout }) => { agyModels = { at: Date.now(), models: parseAgyModels(stdout) } })
+    .catch(() => { agyModels = { at: Date.now(), models: agyModels.models } })
+}
+
+function modelsFor(spec: (typeof AGENT_SPECS)[number]): AgentModelOption[] {
+  if (spec.id === 'antigravity' && agyModels.models.length) return [spec.models[0], ...agyModels.models]
+  return spec.models.map(model => ({ ...model }))
 }
 
 /** Detect locally installed agent CLIs (Claude Code, Antigravity, Codex) with a 60s cache. */
@@ -186,19 +222,20 @@ export async function detectAgents(force = false): Promise<AgentCapability[]> {
   const env = agentEnv()
   const pathKey = env.PATH ?? ''
   if (!force && agentCache && agentCache.pathKey === pathKey && Date.now() - agentCache.at < AGENT_CACHE_TTL_MS) {
-    return agentCache.result.map(item => ({ ...item, models: item.models.map(m => ({ ...m })), efforts: [...item.efforts] }))
+    return agentCache.result.map(item => ({ ...item, models: modelsFor(AGENT_SPECS.find(spec => spec.id === item.id)!), efforts: [...item.efforts] }))
   }
   if (!force && agentProbe && agentProbe.pathKey === pathKey) {
     return agentProbe.promise
   }
   const promise = Promise.all(AGENT_SPECS.map(async spec => {
     const probe = await probeCliVersion(spec.binary, env)
+    if (spec.id === 'antigravity' && probe.available) refreshAgyModels(env)
     return {
       id: spec.id,
       name: spec.name,
       available: probe.available,
       version: probe.version,
-      models: spec.models.map(m => ({ ...m })),
+      models: modelsFor(spec),
       efforts: [...spec.efforts],
     }
   })).then(result => {

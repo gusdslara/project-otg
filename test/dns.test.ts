@@ -61,8 +61,8 @@ async function startMockDnsServers() {
           { name: '@', type: 'A', ttl: 300, records: [{ content: '203.0.113.10' }] },
         ])
       }
-      if (method === 'PUT' && url === '/hostinger/api/dns/v1/zones/meudominio.com') {
-        return sendJson(res, 200, { message: 'Zone updated' })
+      if (['POST', 'PATCH'].includes(method) && url === '/hostinger/api/dns/v1/zones/meudominio.com/records') {
+        return sendJson(res, 200, { message: 'Record saved' })
       }
       return sendJson(res, 404, { message: 'Not found' })
     }
@@ -192,7 +192,7 @@ test('configure salva tokens no Store e status() nunca vaza credenciais em texto
   }
 })
 
-test('Hostinger API: list-domains, list-records e upsert-record (PUT + Bearer + overwrite:false)', async () => {
+test('Hostinger API: list-domains, list-records e upsert-record (um registro por vez)', async () => {
   const mock = await startMockDnsServers()
   const env = createTempStore({ hostingerBase: mock.hostingerBase })
   try {
@@ -218,14 +218,25 @@ test('Hostinger API: list-domains, list-records e upsert-record (PUT + Bearer + 
     assert.equal(upserted.ok, true)
     assert.equal(upserted.fqdn, 'app.meudominio.com')
 
-    const putReq = mock.captured.hostingerRequests.find(r => r.method === 'PUT')
-    assert.ok(putReq, 'Esperava chamada PUT para Hostinger')
-    assert.equal(putReq.url, '/hostinger/api/dns/v1/zones/meudominio.com')
-    assert.equal(putReq.auth, 'Bearer host-tok-123')
-    assert.deepEqual(putReq.body, {
-      overwrite: false,
-      zone: [{ name: 'app', type: 'A', ttl: 600, records: [{ content: '203.0.113.42' }] }],
-    })
+    const saved = mock.captured.hostingerRequests.find(r => r.method === 'POST')
+    assert.ok(saved, 'Esperava a criação de um registro na Hostinger')
+    assert.equal(saved.url, '/hostinger/api/dns/v1/zones/meudominio.com/records')
+    assert.equal(saved.auth, 'Bearer host-tok-123')
+    assert.deepEqual(saved.body, { name: 'app', type: 'A', content: '203.0.113.42', ttl: 600 })
+
+    // Moving an address replaces the old value instead of leaving both answering.
+    const root = { action: 'upsert-record', provider: 'hostinger', domain: 'meudominio.com', name: '@', type: 'A', ttl: 300 }
+    const moved = await env.dns.action({ ...root, value: '203.0.113.99' })
+    assert.deepEqual(moved.previous, ['203.0.113.10'])
+    assert.deepEqual(mock.captured.hostingerRequests.find(r => r.method === 'PATCH')?.body,
+      { name: '@', type: 'A', content: '203.0.113.10', new_content: '203.0.113.99', ttl: 300 })
+
+    const writes = () => mock.captured.hostingerRequests.filter(r => r.method !== 'GET').length
+    const before = writes()
+    assert.equal((await env.dns.action({ ...root, value: '203.0.113.10' })).unchanged, true)
+    await assert.rejects(env.dns.action({ ...root, value: '203.0.113.99', onlyIfFree: true }), /já aponta/)
+    await assert.rejects(env.dns.action({ ...root, type: 'CNAME', value: 'outro.com' }), /já tem um registro A/)
+    assert.equal(writes(), before)
   } finally {
     env.close()
     await mock.close()

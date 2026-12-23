@@ -3,5 +3,6 @@ WORKDIR /app
 COPY --chown=node:node src ./src
 COPY --chown=node:node web ./web
 COPY --chown=node:node scripts ./scripts
+RUN mkdir -p /var/lib/otg && chown node:node /var/lib/otg
 USER node
 CMD ["node","src/main.ts","relay","/run/otg/relay.json"]

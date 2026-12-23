@@ -3,12 +3,13 @@ import { promisify } from 'node:util'
 const deriveKey = promisify(scrypt)
 import { digest, HttpError, id, object, reply, secret, tokenMatches, type Data, type Reply, type Request } from './common.ts'
 
-type Job = { id: string; request: Request; finish: (result: Reply) => void }
+type Job = { id: string; request: Request; delivered?: boolean; finish: (result: Reply) => void }
 type Machine = {
   hash: string
   seen: number
   jobs: Map<string, Job>
   waiting?: (job?: Job) => void
+  waitingInstance?: string
   queued: Job[]
   devices: Set<string>
   pairingMinute: number
@@ -29,7 +30,8 @@ export function createRelay(
 ) {
   const sessions = new Map<string, number>()
   let windowStart = Date.now()
-  let attempts = 0
+  let attempts = new Map<string, number>()
+  let totalAttempts = 0
   const machines = new Map<string, Machine>()
   for (const [key, hash] of Object.entries(credentials)) {
     id(key, 'Máquina')
@@ -49,32 +51,67 @@ export function createRelay(
     })
   }
 
-  async function poll(machine: Machine): Promise<Reply> {
+  function deliver(job: Job): Reply {
+    job.delivered = true
+    return reply({ job: { id: job.id, request: job.request } })
+  }
+
+  async function poll(machine: Machine, body: Data, signal?: AbortSignal): Promise<Reply> {
     machine.seen = Date.now()
+    const instance = typeof body.instance === 'string' ? body.instance.slice(0, 64) : undefined
+    // The host confirms what arrived. Anything handed to a connection that died in between is delivered again.
+    if (Array.isArray(body.received)) {
+      const received = new Set(body.received)
+      for (const job of machine.jobs.values()) {
+        if (job.delivered && !received.has(job.id)) {
+          job.delivered = false
+          machine.queued.push(job)
+        }
+      }
+    }
     const queued = machine.queued.shift()
-    if (queued) return reply({ job: { id: queued.id, request: queued.request } })
-    if (machine.waiting) throw new HttpError(409, 'Já existe uma conexão para esta máquina.')
+    if (queued) return deliver(queued)
+    if (machine.waiting) {
+      // The same process reconnecting replaces its own stale connection; another process must wait.
+      if (!instance || machine.waitingInstance !== instance) throw new HttpError(409, 'Já existe uma conexão para esta máquina.')
+      machine.waiting()
+    }
     const next = await new Promise<Job | undefined>(resolve => {
       const timer = setTimeout(() => finish(), timing.poll)
+      const gone = () => finish()
       function finish(job?: Job) {
         clearTimeout(timer)
-        machine.waiting = undefined
+        signal?.removeEventListener('abort', gone)
+        if (machine.waiting === finish) machine.waiting = undefined
         resolve(job)
       }
       machine.waiting = finish
+      machine.waitingInstance = instance
+      if (signal?.aborted) finish()
+      else signal?.addEventListener('abort', gone, { once: true })
     })
-    return reply(next ? { job: { id: next.id, request: next.request } } : {})
+    return next ? deliver(next) : reply({})
   }
 
-  return async (request: Request): Promise<Reply> => {
+  // Only an authenticated PC may send large bodies (inventories and transcripts).
+  const bodyLimit = (method: string, path: string, token: string) => {
+    const machine = method === 'POST' ? machines.get(/^\/host\/([a-z0-9._-]+)\/result$/i.exec(path)?.[1] ?? '') : undefined
+    return machine && tokenMatches(token, machine.hash) ? 8 * 1024 * 1024 : undefined
+  }
+
+  const handler = async (request: Request): Promise<Reply> => {
     const { method, path, token, body } = request
     if (method === 'GET' && path === '/health') return reply({ ok: true })
     const now = Date.now()
     const signedIn = Boolean(token && (sessions.get(digest(token)) || 0) > now)
     if (method === 'GET' && path === '/v1/access') return reply({passwordLogin:Boolean(webPassword)})
     if (method === 'POST' && path === '/v1/login' && webPassword) {
-      if (now - windowStart >= 60000) { attempts=0; windowStart=now }
-      if (++attempts > 15) throw new HttpError(429,'Aguarde um minuto antes de tentar novamente.')
+      if (now - windowStart >= 60000) { attempts = new Map(); totalAttempts = 0; windowStart = now }
+      const client = request.ip || 'local'
+      const tries = (attempts.get(client) ?? 0) + 1
+      attempts.set(client, tries)
+      // One address cannot lock everyone else out; the total only bounds the password hashing cost.
+      if (tries > 15 || ++totalAttempts > 300) throw new HttpError(429,'Aguarde um minuto antes de tentar novamente.')
       if (typeof body?.password !== 'string' || body.password.length > 256) throw new HttpError(401,'Senha inválida.')
       const hash = await deriveKey(body.password, webPassword.salt, 32) as Buffer
       if (!timingSafeEqual(hash,Buffer.from(webPassword.hash,'hex'))) throw new HttpError(401,'Senha inválida.')
@@ -161,7 +198,7 @@ export function createRelay(
           throw new HttpError(400, 'Lista de dispositivos inválida.')
         }
         machine.devices = new Set(devices)
-        return poll(machine)
+        return poll(machine, object(body), request.signal)
       }
       if (action === 'result') {
         const data = object(body)
@@ -208,12 +245,13 @@ export function createRelay(
         if (index >= 0) machine.queued.splice(index, 1)
         resolve(response)
       }
-      const job = { id: jobId, request: { ...request, path: '/' + action, webLogin:signedIn, token:signedIn ? digest(route[2]+':'+token) : token }, finish }
+      const job = { id: jobId, request: { method, body, requestId: request.requestId, path: '/' + action, webLogin:signedIn, token:signedIn ? digest(route[2]+':'+token) : token }, finish }
       machine.jobs.set(jobId, job)
       if (machine.waiting) machine.waiting(job)
       else machine.queued.push(job)
     })
   }
+  return Object.assign(handler, { bodyLimit })
 }
 
 export async function connectRelay(
@@ -238,16 +276,37 @@ export async function connectRelay(
   let delay = 500
   let connected = false
   const { setTimeout: wait } = await import('node:timers/promises')
+  const instance = randomUUID()
+  const received: string[] = []
+
+  async function answer(jobId: string, result: Reply) {
+    for (let attempt = 0; attempt < 5 && !signal.aborted; attempt++) {
+      try {
+        await post('result', { id: jobId, result })
+        return
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 413) {
+          result = reply({ error: 'A resposta do PC ficou grande demais para o intermediador.' }, 502)
+          continue
+        }
+        if (error instanceof HttpError && error.status < 500 && error.status !== 429) return
+        await wait(400 * 2 ** attempt, undefined, { signal }).catch(() => {})
+      }
+    }
+  }
+
   while (!signal.aborted) {
     try {
-      const { job } = await post('poll', { devices: deviceHashes() })
+      const { job } = await post('poll', { devices: deviceHashes(), instance, received })
       if (!connected) console.log('PC conectado ao intermediador.')
       connected = true
       delay = 500
-      if (job) {
+      if (job && !received.includes(job.id)) {
+        received.push(job.id)
+        if (received.length > 64) received.shift()
         // Answer jobs concurrently: a slow operation must not stall inventory or messages from other devices.
         void handler(job.request)
-          .then(result => post('result', { id: job.id, result }))
+          .then(result => answer(job.id, result))
           .catch(() => {})
       }
     } catch (error) {

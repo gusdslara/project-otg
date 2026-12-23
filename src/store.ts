@@ -3,15 +3,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { digest, HttpError, secret, type Data, type Reply } from './common.ts'
 
-export class Store {
-  private db: DatabaseSync
-
-  constructor(file: string) {
-    this.db = new DatabaseSync(file)
-    if (file !== ':memory:') chmodSync(file, 0o600)
-    this.db.exec(`
-      PRAGMA busy_timeout = 5000;
-      PRAGMA journal_mode = WAL;
+// Applied in order at startup and recorded in PRAGMA user_version. Never edit an applied step; add a new one.
+const migrations: ((db: DatabaseSync) => void)[] = [
+  db => {
+    db.exec(`
       CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY, project TEXT NOT NULL, agent TEXT NOT NULL,
@@ -31,21 +26,53 @@ export class Store {
         id TEXT PRIMARY KEY, pid INTEGER NOT NULL, project TEXT NOT NULL,
         providerId TEXT NOT NULL, expiry INTEGER NOT NULL, data TEXT NOT NULL, result TEXT
       );
-    ` )
-    const columns = this.db.prepare('PRAGMA table_info(sessions)').all().map(column => String(column.name))
-    if (!columns.includes('approval')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN approval TEXT')
+    `)
+    // Databases created before versioning may have any subset of these columns.
+    const add = (table: string, column: string, type: string) => {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map(row => String(row.name))
+      if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
     }
-    if (!columns.includes('finished')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN finished INTEGER')
-      this.db.exec('ALTER TABLE messages ADD COLUMN at INTEGER')
+    add('sessions', 'approval', 'TEXT')
+    add('sessions', 'finished', 'INTEGER')
+    add('messages', 'at', 'INTEGER')
+    add('sessions', 'model', 'TEXT')
+    add('sessions', 'effort', 'TEXT')
+  },
+  db => db.exec(`
+    CREATE INDEX messages_by_session ON messages(session, role, at);
+    CREATE INDEX messages_in_order ON messages(session, sequence);
+    ALTER TABLE sessions ADD COLUMN cwd TEXT;
+  `),
+]
+
+function migrate(db: DatabaseSync) {
+  const version = () => Number(db.prepare('PRAGMA user_version').get()?.user_version)
+  if (version() > migrations.length) throw new Error('O banco local foi criado por uma versão mais nova do OTG.')
+  while (version() < migrations.length) {
+    // The Claude hook opens the same file, so take the write lock and look again.
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const current = version()
+      if (current < migrations.length) {
+        migrations[current](db)
+        db.exec('PRAGMA user_version = ' + (current + 1))
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
     }
-    if (!columns.includes('model')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN model TEXT')
-    }
-    if (!columns.includes('effort')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN effort TEXT')
-    }
+  }
+}
+
+export class Store {
+  private db: DatabaseSync
+
+  constructor(file: string) {
+    this.db = new DatabaseSync(file)
+    if (file !== ':memory:') chmodSync(file, 0o600)
+    this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;')
+    migrate(this.db)
   }
 
   setApproval(id: string, approval: string) {
@@ -73,10 +100,10 @@ export class Store {
     this.db.close()
   }
 
-  create(project: string, agent: string, title: string, providerId: string | null = null) {
-    const session = { id: randomUUID(), project, agent, title, providerId, status: 'pronta', updated: Date.now() }
-    this.db.prepare('INSERT INTO sessions(id,project,agent,title,providerId,status,updated) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-      session.id, project, agent, title, providerId, session.status, session.updated,
+  create(project: string, agent: string, title: string, providerId: string | null = null, cwd: string | null = null) {
+    const session = { id: randomUUID(), project, agent, title, providerId, cwd, status: 'pronta', updated: Date.now() }
+    this.db.prepare('INSERT INTO sessions(id,project,agent,title,providerId,status,updated,cwd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+      session.id, project, agent, title, providerId, session.status, session.updated, cwd,
     )
     return session
   }
@@ -112,6 +139,10 @@ export class Store {
 
   hasToolMessages(session: string): boolean {
     return Boolean(this.db.prepare("SELECT 1 FROM messages WHERE session = ? AND role = 'tool' LIMIT 1").get(session))
+  }
+
+  toolMessages(session: string) {
+    return this.db.prepare("SELECT sequence, role, text FROM messages WHERE session = ? AND role = 'tool' ORDER BY sequence").all(session)
   }
 
   messages(session: string) {

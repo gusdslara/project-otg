@@ -114,11 +114,12 @@ const DEFAULT_AGENTS = [
     available: true,
     version: '',
     models: [
-      { id: 'claude-opus-4-7', label: 'Opus 4.7' },
-      { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-      { id: 'claude-haiku-4-5', label: 'Haiku 4.5' },
+      { id: 'default', label: 'Padrão' },
+      { id: 'opus', label: 'Opus (mais recente)' },
+      { id: 'sonnet', label: 'Sonnet (mais recente)' },
+      { id: 'haiku', label: 'Haiku (mais recente)' },
     ],
-    defaultModel: 'claude-sonnet-4-6',
+    defaultModel: 'default',
     efforts: [
       { id: 'low', label: 'Low' },
       { id: 'medium', label: 'Medium' },
@@ -172,9 +173,11 @@ function formatModelLabel(id) {
   if (!raw) return ''
   const known = {
     default: 'Padrão',
-    'claude-opus-4-7': 'Opus 4.7',
-    'claude-sonnet-4-6': 'Sonnet 4.6',
-    'claude-haiku-4-5': 'Haiku 4.5',
+    'claude-opus-5-6': 'Opus 5.6',
+    'claude-opus-5-5': 'Opus 5.5',
+    'claude-sonnet-5-6': 'Sonnet 5.6',
+    'claude-haiku-5-5': 'Haiku 5.5',
+    'claude-fable-5-2': 'Fable 5.2',
     'gpt-5.4': 'GPT-5.4',
     'gpt-5.3-codex': 'GPT-5.3 Codex',
     codex: 'Codex',
@@ -229,7 +232,7 @@ function resolveAgents(inv = data) {
     const finalEfforts = efforts.length ? efforts : (def?.efforts || [])
     const version = typeof raw.version === 'string' ? raw.version.trim() : ''
     const available = raw.available !== undefined ? Boolean(raw.available) : (def?.available ?? true)
-    const defaultModel = String(raw.defaultModel || finalModels.find(m => m.default)?.id || def?.defaultModel || finalModels[0]?.id || '')
+    const defaultModel = String(raw.defaultModel || finalModels.find(m => m.default)?.id || finalModels.find(m => m.id === 'default')?.id || def?.defaultModel || finalModels[0]?.id || '')
     const defaultEffort = String(raw.defaultEffort || finalEfforts.find(e => e.default)?.id || def?.defaultEffort || finalEfforts[0]?.id || '')
     return {
       id,
@@ -295,14 +298,18 @@ async function request(device, path, body) {
     headers['Content-Type'] = 'application/json'
     headers['Idempotency-Key'] = crypto.randomUUID()
   }
-  let result
-  try {
-    result = await fetch((device?.prefix || '') + '/v1/' + path, {
-      method: body ? 'POST' : 'GET', headers,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(26_000),
-    })
-  } catch { throw Object.assign(new Error('Sem conexão com o OTG.'), { status: 0 }) }
+  // The same operation ID goes out again when the answer was lost, so the PC never runs an action twice.
+  const send = () => fetch((device?.prefix || '') + '/v1/' + path, {
+    method: body ? 'POST' : 'GET', headers,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(26_000),
+  }).catch(() => undefined)
+  let result = await send()
+  if (body && (!result || result.status === 504)) {
+    await new Promise(resolve => setTimeout(resolve, 800))
+    result = await send() || result
+  }
+  if (!result) throw Object.assign(new Error('Sem conexão com o OTG.'), { status: 0 })
   const json = await result.json().catch(() => ({}))
   if (!result.ok) throw Object.assign(new Error(json.error || 'PC indisponível.'), { status: result.status })
   return json
@@ -1246,7 +1253,7 @@ function renderOverview(force = false) {
 
   const running = sessions.filter(s => busy(s) && !data.pending.some(p => p.session === s.id))
   const today = dayKey(Date.now())
-  const finished = sessions.filter(s => !busy(s) && (s.finished || s.answered)).sort((a, b) => Number(b.finished || b.answered) - Number(a.finished || a.answered))
+  const finished = sessions.filter(s => !busy(s) && s.status !== 'aguardando' && !data.pending.some(p => p.session === s.id) && (s.finished || s.answered)).sort((a, b) => Number(b.finished || b.answered) - Number(a.finished || a.answered))
   const doneToday = finished.filter(s => dayKey(s.finished || s.answered) === today).length
   const term = searchTerm.toLocaleLowerCase()
   const sig = JSON.stringify([running.map(s => [s.id, s.title, s.activity, s.live, s.started]), finished.slice(0, 8).map(s => [s.id, s.title, s.status, s.finished, s.answered]),
@@ -1672,7 +1679,7 @@ async function openChat(id, before = null) {
           navigator.clipboard?.writeText(item.text).then(() => toast('Resposta copiada.')).catch(() => {})
         }, 'small msg-copy'))
       }
-      element.replaceChildren(body, foot.childNodes.length ? foot : null)
+      element.replaceChildren(...[body, foot.childNodes.length ? foot : null].filter(Boolean))
     }
   }
 
@@ -1754,9 +1761,18 @@ async function openChat(id, before = null) {
       if (ctl.dead) return
       if (typeof next.now === 'number') skew = next.now - Date.now()
       state = next
+      ctl.failures = 0
       renderChrome(next)
       renderFeed(next)
-    } catch {}
+    } catch (failure) {
+      if (ctl.dead) return
+      ctl.failures = (ctl.failures || 0) + 1
+      if (failure.status === 401 && passwordLogin) return sessionExpired()
+      if (ctl.failures >= 2) {
+        note.textContent = (failure.status === 503 ? 'PC offline.' : 'Sem conexão com o PC.') + ' Tentando de novo…'
+        note.hidden = false
+      }
+    }
     if (!ctl.dead) ctl.timer = setTimeout(poll, state.running || state.pending?.length ? 1200 : session.live === 'busy' ? 3000 : 5000)
   }
 
@@ -2460,17 +2476,17 @@ async function openRuntime() {
   function renderDns(dnsState) {
     if (!dnsState) return
     const configured = new Set(dnsState.configured || [])
-    localBadges.replaceChildren(
+    localBadges.replaceChildren(...[
       dnsState.lanIp ? h('span', { class: 'count mono', text: 'LAN ' + dnsState.lanIp }) : null,
       h('span', { class: 'badge ' + (dnsState.devProxyAvailable ? 'ok' : 'warn'), text: dnsState.devProxyAvailable ? 'dev-proxy' : 'sem dev-proxy' }),
       h('span', { class: 'badge ' + (dnsState.avahiAvailable ? 'ok' : 'warn'), text: dnsState.avahiAvailable ? 'Avahi mDNS' : 'sem Avahi' }),
-    )
-    dnsCredBadges.replaceChildren(
+    ].filter(Boolean))
+    dnsCredBadges.replaceChildren(...[
       configured.has('hostingerToken') ? h('span', { class: 'badge ok', text: 'Hostinger' }) : null,
       configured.has('cloudflareToken') ? h('span', { class: 'badge ok', text: 'Cloudflare' }) : null,
       configured.has('webhookUrl') ? h('span', { class: 'badge ok', text: 'Webhook' }) : null,
       !configured.size ? h('span', { class: 'count', text: 'nenhum provedor salvo' }) : null,
-    )
+    ].filter(Boolean))
     credHostingerInput.placeholder = configured.has('hostingerToken') ? 'Configurada · digite para trocar' : 'Token Bearer da Hostinger'
     credCloudflareInput.placeholder = configured.has('cloudflareToken') ? 'Configurada · digite para trocar' : 'API Token da Cloudflare'
     credWebhookUrlInput.placeholder = configured.has('webhookUrl') ? 'Configurada · digite para trocar' : 'https://ddns.exemplo.com/hook?host={fqdn}&ip={value}'

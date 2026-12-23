@@ -2,9 +2,13 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { readFileSync } from 'node:fs'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
+
+const compress = promisify(gzip)
 
 export type Data = Record<string, any>
-export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean }
+export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean; ip?: string; signal?: AbortSignal }
 export type Reply = { status: number; body: Data }
 
 export class HttpError extends Error {
@@ -48,13 +52,24 @@ export function errorReply(error: unknown): Reply {
   return reply({ error: 'Falha interna.' }, 500)
 }
 
-async function parseBody(req: IncomingMessage): Promise<Data | undefined> {
+const BODY_LIMIT = 512 * 1024
+
+// Behind a local proxy the client is the last forwarded hop; a public peer cannot choose its own address.
+function clientIp(req: IncomingMessage): string {
+  const peer = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
+  const forwarded = req.headers['x-forwarded-for']
+  const local = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/i.test(peer)
+  if (!local || !forwarded) return peer
+  return String(forwarded).split(',').at(-1)!.trim() || peer
+}
+
+async function parseBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<Data | undefined> {
   if (req.method === 'GET' || req.method === 'DELETE') return
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 512 * 1024) throw new HttpError(413, 'Requisição muito grande.')
+    if (size > limit) throw new HttpError(413, 'Requisição muito grande.')
     chunks.push(chunk)
   }
   if (!size) return {}
@@ -84,6 +99,7 @@ const isTextAsset = (media: string) =>
 export function serve(
   address: { bind: string; port: number; tls?: { key: string; cert: string }; web?: boolean },
   handler: (request: Request) => Promise<Reply> | Reply,
+  bodyLimit?: (method: string, path: string, token: string) => number | undefined,
 ) {
   const respond = async (req: IncomingMessage, res: ServerResponse) => {
     let result: Reply
@@ -103,19 +119,31 @@ export function serve(
         return
       }
       const authorization = req.headers.authorization ?? ''
+      const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
+      const gone = new AbortController()
+      res.once('close', () => gone.abort())
       result = await handler({
         method: req.method ?? 'GET',
         path,
-        token: authorization.startsWith('Bearer ') ? authorization.slice(7) : '',
+        token,
+        ip: clientIp(req),
+        signal: gone.signal,
         requestId: typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : undefined,
-        body: await parseBody(req),
+        body: await parseBody(req, bodyLimit?.(req.method ?? 'GET', path, token)),
       })
     } catch (error) {
       result = errorReply(error)
     }
     if (res.destroyed) return
-    res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-    res.end(JSON.stringify(result.body))
+    let content: string | Buffer = JSON.stringify(result.body)
+    const zipped = content.length > 1400 && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))
+    if (zipped) content = await compress(content)
+    if (res.destroyed) return
+    res.writeHead(result.status, {
+      'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding',
+      ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
+    })
+    res.end(content)
   }
   const server = address.tls
     ? createHttpsServer({ key: readFileSync(address.tls.key), cert: readFileSync(address.tls.cert), minVersion: 'TLSv1.2' }, respond)

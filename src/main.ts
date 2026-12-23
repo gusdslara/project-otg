@@ -1,4 +1,5 @@
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { X509Certificate } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { digest, id, object, publicUrl, secret, serve, string, type Data } from './common.ts'
@@ -68,8 +69,25 @@ async function boot() {
   }
   const data = config()
   if (mode === 'relay') {
+    // Activated credentials live in a writable folder. Each entry replaces only the configured hash it was issued over,
+    // so editing relay.json by hand still wins.
+    const statePath = process.env.OTG_STATE_DIR ? join(process.env.OTG_STATE_DIR, 'hosts.json') : undefined
+    const configured = object(data.hosts)
+    const readState = (): Data => {
+      try { return object(JSON.parse(readFileSync(statePath!, 'utf8'))) } catch { return {} }
+    }
+    const hosts: Record<string, string> = { ...configured }
+    if (statePath) for (const [hostId, entry] of Object.entries<Data>(readState())) {
+      if (configured[hostId] && entry?.replaces === configured[hostId] && /^[a-f0-9]{64}$/.test(String(entry.hash))) hosts[hostId] = entry.hash
+    }
     const persistHostHash = (hostId: string, hash: string): boolean => {
       try {
+        if (statePath) {
+          const tmp = `${statePath}.tmp.${process.pid}`
+          writeFileSync(tmp, JSON.stringify({ ...readState(), [hostId]: { replaces: configured[hostId], hash } }, null, 2) + '\n', { mode: 0o600 })
+          renameSync(tmp, statePath)
+          return true
+        }
         const raw = object(JSON.parse(readFileSync(file, 'utf8')))
         const hosts = object(raw.hosts)
         hosts[hostId] = hash
@@ -88,13 +106,14 @@ async function boot() {
         return false
       }
     }
-    const server = serve(bindOptions(data), createRelay(
-      object(data.hosts),
+    const relay = createRelay(
+      hosts,
       undefined,
       data.webPassword,
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
       persistHostHash,
-    ))
+    )
+    const server = serve(bindOptions(data), relay, relay.bodyLimit)
     attachWearPhoneRelay(server, data.wearphone === undefined ? undefined : object(data.wearphone))
     server.on('listening', () => console.log('Intermediador OTG disponível.'))
     return

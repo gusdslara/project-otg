@@ -3,7 +3,7 @@ import { github, repositories } from './integrations.ts'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
-import { relative, isAbsolute } from 'node:path'
+import { sep } from 'node:path'
 import {
   Acp, activeClaude, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn,
   configureAcpSession, detectAgents, extractSubagents, toolSummary, type Grants, type Project, type SubagentInfo,
@@ -16,6 +16,10 @@ import { createDns } from './dns.ts'
 
 type Pending = { data: Data; finish: (result: Data) => void }
 type Active = { cancel: AbortController; acp?: Acp }
+
+const PENDING_HOURS = 12
+const INVENTORY_LIMIT = 500
+const DETAIL_LIMIT = 120_000
 
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 const MODEL_RE = /^[a-z0-9._:/ -]{1,80}$/i
@@ -62,19 +66,6 @@ function sessionState(status: string, isRunning: boolean): string {
   return 'idle'
 }
 
-function realDirectoryMatches(cwd: string, expected: string) {
-  try { return realpathSync(cwd) === expected } catch { return false }
-}
-
-function belongs(directory: string, project: Project) {
-  try {
-    const path = relative(project.cwd, realpathSync(directory))
-    return path !== '..' && !path.startsWith('../') && !path.startsWith('..\\') && !isAbsolute(path)
-  } catch {
-    return false
-  }
-}
-
 export function createHost(config: Data, store: Store) {
   const projects = new Map<string, Project>()
   if (!Array.isArray(config.projects)) throw new Error('Configure a lista projects.')
@@ -87,6 +78,8 @@ export function createHost(config: Data, store: Store) {
   if (config.voice && (!['gemini', 'openai'].includes(config.voice.kind) || !/^[a-z0-9._-]+$/i.test(config.voice.model))) {
     throw new Error('Configure o provedor e o modelo de comandos.')
   }
+  const pendingHours = Number(config.pendingHours ?? PENDING_HOURS)
+  if (!(pendingHours > 0 && pendingHours <= 168)) throw new Error('pendingHours deve ficar entre 0 e 168.')
   const machine = { id: id(config.id, 'Máquina'), name: string(config.name, 'Nome') }
   const runtime = createRuntime(projects, config)
   const dns = createDns(store)
@@ -124,7 +117,7 @@ export function createHost(config: Data, store: Store) {
 
   async function transcript(session: Data) {
     if (!session.external) return store.messages(session.id)
-    const cwd=projectFor(session.project).cwd
+    const cwd=session.cwd||projectFor(session.project).cwd
     if(session.agent==='codex')return codexMessages(cwd,session.providerId)
     if(session.agent==='claude')return claudeMessages(cwd,session.providerId)
     return antigravityMessages(cwd,session.providerId)
@@ -140,20 +133,38 @@ export function createHost(config: Data, store: Store) {
     const entryId = externalId(project.id, agent, providerId)
     const previous = target.get(entryId)
     if (previous && status !== 'ativa fora do OTG') return
+    const cwd = realDirectory(row.cwd) ?? previous?.cwd ?? project.cwd
     const title = previous?.title ?? (row.title || row.name || row.summary || row.customTitle)
     target.set(entryId, {
       id: entryId, project: project.id, agent, providerId, title: typeof title === 'string' ? title.slice(0, 240) : 'Sessão local',
-      approval: row.approval ?? previous?.approval, status, external: true,
+      approval: row.approval ?? previous?.approval, status, external: true, cwd,
       updated: Math.max(previous?.updated ?? 0, new Date(row.updatedAt || row.lastModified || row.startedAt || 0).getTime() || 0),
-      ...(status === 'ativa fora do OTG' ? { live: row.status === 'busy' ? 'busy' : 'idle' } : {}),
+      ...(status === 'ativa fora do OTG' ? { live: row.status === 'busy' ? 'busy' : ['waiting', 'blocked'].includes(row.status) ? 'waiting' : 'idle' } : {}),
     })
   }
 
-  function projectAt(cwd: unknown) {
-    if (typeof cwd !== 'string') return
-    let real: string
-    try { real = realpathSync(cwd) } catch { return }
-    for (const project of projects.values()) if (project.cwd === real) return project
+  const directories = new Map<string, { at: number; real?: string }>()
+  function realDirectory(cwd: unknown): string | undefined {
+    if (typeof cwd !== 'string' || !cwd) return
+    const cached = directories.get(cwd)
+    if (cached && Date.now() - cached.at < 60_000) return cached.real
+    let real: string | undefined
+    try { real = realpathSync(cwd) } catch { /* The folder was removed. */ }
+    if (directories.size > 5000) directories.clear()
+    directories.set(cwd, { at: Date.now(), real })
+    return real
+  }
+
+  // A session belongs to the deepest registered project that contains its folder.
+  function projectAt(cwd: unknown): Project | undefined {
+    const real = realDirectory(cwd)
+    if (!real) return
+    let best: Project | undefined
+    for (const project of projects.values()) {
+      if (project.cwd !== real && !real.startsWith(project.cwd === '/' ? '/' : project.cwd + sep)) continue
+      if (!best || project.cwd.length > best.cwd.length) best = project
+    }
+    return best
   }
 
   // Live Claude processes: one global `claude agents --json` call, cached briefly.
@@ -184,11 +195,13 @@ export function createHost(config: Data, store: Store) {
       try {
         for (const row of codexHistory(project.cwd)) record(next, project, 'codex', row, 'atividade desconhecida')
       } catch { /* The local Codex index is optional. */ }
-      const saved = await sdk?.listSessions({ dir: project.cwd, limit: 100, includeWorktrees: false }).catch(() => [])
-      for (const row of saved ?? []) {
-        if (!row.cwd || realDirectoryMatches(row.cwd, project.cwd)) record(next, project, 'claude', row, 'atividade desconhecida')
-      }
     }))
+    // One listing covers every folder, including subfolders and worktrees of the registered projects.
+    const saved = await sdk?.listSessions({ limit: 2000 }).catch(() => [])
+    for (const row of saved ?? []) {
+      const project = projectAt(row.cwd)
+      if (project) record(next, project, 'claude', row, 'atividade desconhecida')
+    }
     return next
   }
 
@@ -203,7 +216,7 @@ export function createHost(config: Data, store: Store) {
         for (let project = queue.shift(); project && !missing; project = queue.shift()) {
           try {
             for (const row of await antigravityHistory(project.cwd)) {
-              if (row.cwd && belongs(row.cwd, project)) record(next, project, 'antigravity', row, 'atividade desconhecida')
+              if (projectAt(row.cwd) === project) record(next, project, 'antigravity', row, 'atividade desconhecida')
             }
           } catch (error) {
             if (error instanceof Error && /abrir o Antigravity/.test(error.message)) missing = true
@@ -246,7 +259,7 @@ export function createHost(config: Data, store: Store) {
   }
 
   function constrain(data: Data) {
-    if (data.kind !== 'permission' || data.detail?.length <= 24_000) return data
+    if (data.kind !== 'permission' || data.detail?.length <= DETAIL_LIMIT) return data
     return { ...data, detail: 'Conteúdo muito longo para revisar pelo OTG. Este pedido só pode ser negado aqui.', options: [] }
   }
 
@@ -277,7 +290,7 @@ export function createHost(config: Data, store: Store) {
   function ask(sessionId: string, cancel: AbortSignal, data: Data): Promise<Data> {
     if (cancel.aborted) return Promise.resolve({ cancelled: true })
     const requestId = randomUUID()
-    const expiry = Date.now() + 600_000
+    const expiry = Date.now() + pendingHours * 3_600_000
     data = constrain(data)
     store.update(sessionId, 'aguardando')
     return new Promise(resolve => {
@@ -343,6 +356,8 @@ export function createHost(config: Data, store: Store) {
   async function run(session: Data, input: string, mode: 'normal' | 'resume' | 'fork') {
     const project = projectFor(session.project)
     if (running.has(session.id)) throw new HttpError(409, 'Já há uma execução em andamento. Aguarde a resposta ou interrompa.')
+    const cwd = session.cwd ? realDirectory(session.cwd) : project.cwd
+    if (!cwd || projectAt(cwd) === undefined) throw new HttpError(409, 'A pasta desta sessão não existe mais no PC.')
     if (session.agent === 'claude') {
       await claudeSdk()
       if (session.providerId && mode !== 'fork') {
@@ -395,10 +410,10 @@ export function createHost(config: Data, store: Store) {
       try {
         if (session.agent === 'codex') {
           store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
-          if (input) await codexTurn(project.cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { activity: working, grants, model, effort })
+          if (input) await codexTurn(cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { activity: working, grants, model, effort })
         } else if (session.agent === 'claude') {
           store.setApproval(session.id,'default')
-          if (input) await claudeTurn(project.cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
+          if (input) await claudeTurn(cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
             draft,
             fork: mode === 'fork',
             activity: working,
@@ -412,7 +427,7 @@ export function createHost(config: Data, store: Store) {
           let buffer = ''
           let role = 'assistant'
           const flush = () => { draft(null); event(role, buffer); buffer = '' }
-          active.acp = new Acp(project.cwd, data => { flush(); return prompt(data) }, update => {
+          active.acp = new Acp(cwd, data => { flush(); return prompt(data) }, update => {
             if (['agent_message_chunk', 'user_message_chunk'].includes(update.sessionUpdate) && update.content?.type === 'text') {
               const nextRole = update.sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant'
               if (nextRole !== role) flush()
@@ -440,7 +455,7 @@ export function createHost(config: Data, store: Store) {
           try {
             const setup = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
             await active.acp.initialize(setup, true)
-            const params = { cwd: project.cwd, mcpServers: [] }
+            const params = { cwd, mcpServers: [] }
             if (session.providerId) {
               const method = mode === 'resume' && active.acp.capabilities.loadSession ? 'session/load' : 'session/resume'
               const resumed = await active.acp.call(method, { ...params, sessionId: session.providerId }, setup)
@@ -482,6 +497,16 @@ export function createHost(config: Data, store: Store) {
     return github(data.project === undefined ? homedir() : projectFor(data.project).cwd, data, store.setting('githubToken'), data.project === undefined)
   }
 
+  const subagentCounts = new Map<string, { updated: number; count: number }>()
+  function subagentCount(row: Data): number {
+    if (running.has(row.id)) return subagentsFor(row.id).length
+    const cached = subagentCounts.get(row.id)
+    if (cached?.updated === row.updated) return cached!.count
+    const count = extractSubagents(store.toolMessages(row.id) as any, false).length
+    subagentCounts.set(row.id, { updated: row.updated, count })
+    return count
+  }
+
   function subagentsFor(sessionId: string, messages?: Data[]): SubagentInfo[] {
     const isRunning = running.has(sessionId)
     const rows = messages ?? (store.hasToolMessages(sessionId) ? store.messages(sessionId) : [])
@@ -494,13 +519,13 @@ export function createHost(config: Data, store: Store) {
   function decorate(row: Data, includeSubagents = false, messages?: Data[]) {
     const isRunning = running.has(row.id)
     const state = activity.get(row.id) ?? (isRunning ? { phase: 'starting', label: '', since: row.updated || Date.now() } : undefined)
-    const subagents = (includeSubagents || store.hasToolMessages(row.id)) ? subagentsFor(row.id, messages) : []
+    const subagents = includeSubagents ? subagentsFor(row.id, messages) : []
     return {
       ...row,
       model: row.model ?? null,
       effort: row.effort ?? null,
       state: sessionState(String(row.status), isRunning),
-      subagentsCount: subagents.length,
+      subagentsCount: includeSubagents ? subagents.length : subagentCount(row),
       ...(includeSubagents ? { subagents } : {}),
       ...(state ? { activity: state } : {}),
     }
@@ -515,6 +540,8 @@ export function createHost(config: Data, store: Store) {
   function serialized(body: Data, request: Request) {
     return digest(JSON.stringify([request.path, body]))
   }
+
+  const inFlight = new Map<string, { fingerprint: string; result: Promise<Reply> }>()
 
   async function mutate(request: Request): Promise<Reply> {
     const data = object(request.body)
@@ -563,7 +590,7 @@ export function createHost(config: Data, store: Store) {
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
       const history = original.agent === 'antigravity' ? [] : await transcript(original)
       const existing = fork ? undefined : store.list().find(row => row.agent === original.agent && row.providerId === original.providerId)
-      const session = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId)
+      const session = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId, original.cwd ?? null)
       if (!existing) for (const entry of history) store.append(session.id, String(entry.role), String(entry.text), null)
       if (hasModel || hasEffort) {
         store.setExecutionOptions(
@@ -629,15 +656,21 @@ export function createHost(config: Data, store: Store) {
             ...row,
             model: row.model ?? null,
             effort: row.effort ?? null,
-            state: sessionState(String(row.status), row.live === 'busy'),
+            state: row.live === 'waiting' ? 'waiting_input' : sessionState(String(row.status), row.live === 'busy'),
             subagentsCount: 0,
           }))
+        const known = [...store.list().filter(row => projects.has(row.project)), ...externalSessions] as Data[]
+        const waitingIds = new Set(allPending().map(({ data }) => data.session))
+        const rank = (row: Data) => waitingIds.has(row.id) ? 2 : running.has(row.id) || row.live ? 1 : 0
+        const sessions = known.sort((a, b) => rank(b) - rank(a) || Number(b.updated) - Number(a.updated)).slice(0, INVENTORY_LIMIT)
+          .map(row => row.external ? row : decorate(row))
         return reply({
+          sessionsTotal: known.length,
           machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', voiceKind: store.setting('voiceKind') || config.voice?.kind, voiceModel: store.setting('voiceModel') || config.voice?.model,
             configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), now: Date.now(),
           agents,
           projects: [...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [] })),
-          sessions: [...store.list().filter(row => projects.has(row.project)).map(row => decorate(row)), ...externalSessions],
+          sessions,
           pending: allPending().map(({ data }) => pendingView(data, true)),
         })
       }
@@ -654,7 +687,7 @@ export function createHost(config: Data, store: Store) {
               ...externalSession,
               model: externalSession.model ?? null,
               effort: externalSession.effort ?? null,
-              state: sessionState(String(externalSession.status), externalSession.live === 'busy'),
+              state: externalSession.live === 'waiting' ? 'waiting_input' : sessionState(String(externalSession.status), externalSession.live === 'busy'),
               subagents: extSubagents,
               subagentsCount: extSubagents!.length,
             }
@@ -689,15 +722,19 @@ export function createHost(config: Data, store: Store) {
         return reply({ ok: true })
       }
       const key = digest(request.token + ':' + id(request.requestId, 'ID da operação'))
-      const previous = store.reserve(key, serialized(data, request))
+      const fingerprint = serialized(data, request)
+      // A client that lost the answer repeats the same ID while the first attempt may still be running.
+      const repeated = inFlight.get(key)
+      if (repeated?.fingerprint === fingerprint) return await repeated.result
+      const previous = store.reserve(key, fingerprint)
       if (previous) return previous
-      const result = await mutate(request).catch(errorReply)
-      store.complete(key, result)
-      return result
+      const result = mutate(request).catch(errorReply).then(answer => { store.complete(key, answer); return answer })
+      inFlight.set(key, { fingerprint, result })
+      try { return await result } finally { inFlight.delete(key) }
     } catch (error) {
       return errorReply(error)
     }
   }
 
-  return { handle, close: () => { closed = true; for (const active of running.values()) active.cancel.abort(); runtime.close(); dns.close() } }
+  return { handle, projectAt, close: () => { closed = true; for (const active of running.values()) active.cancel.abort(); runtime.close(); dns.close() } }
 }

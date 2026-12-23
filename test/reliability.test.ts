@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { test } from 'node:test'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
+import { parseAgyModels } from '../src/agents.ts'
+import { digest, errorReply, reply, secret, serve, type Data, type Request } from '../src/common.ts'
+import { connectRelay, createRelay } from '../src/relay.ts'
+import { createHost } from '../src/host.ts'
+import { Store } from '../src/store.ts'
+
+const skip = process.env.OTG_TEST_LOOPBACK !== '1'
+const get = (path: string, token = ''): Request => ({ path, token, method: 'GET' })
+const post = (path: string, body: Data, token = '', extra: Partial<Request> = {}): Request =>
+  ({ path, token, body, method: 'POST', requestId: randomUUID(), ...extra })
+
+function setup(timing = { poll: 200, job: 1500, online: 5000 }) {
+  const key = secret()
+  const relay = createRelay({ casa: digest(key) }, timing)
+  const call = async (request: Request) => { try { return await relay(request) } catch (error) { return errorReply(error) } }
+  const poll = (body: Data = {}, signal?: AbortSignal) =>
+    call(post('/host/casa/poll', { devices: [digest('celular')], ...body }, key, { signal }))
+  return { key, relay, call, poll }
+}
+
+test('pedido entregue a uma conexão morta volta na próxima consulta do PC', async () => {
+  const { call, poll, key } = setup()
+  const first = poll({ instance: 'a', received: [] })
+  const answer = call(get('/pc/casa/v1/inventory', 'celular'))
+  const lost = (await first).body.job
+  assert.ok(lost)
+  // The answer never reached the PC, so its next poll does not list the job.
+  const again = (await poll({ instance: 'a', received: [] })).body.job
+  assert.equal(again.id, lost.id)
+  // Once confirmed, it is not delivered a third time.
+  assert.equal((await poll({ instance: 'a', received: [lost.id] })).body.job, undefined)
+  await call(post('/host/casa/result', { id: lost.id, result: reply({ ok: true }) }, key))
+  assert.equal((await answer).status, 200)
+})
+
+test('o mesmo PC substitui a própria conexão antiga, e outro processo espera', async () => {
+  const { poll } = setup()
+  const stale = poll({ instance: 'a', received: [] })
+  const fresh = poll({ instance: 'a', received: [] })
+  assert.deepEqual((await stale).body, {})
+  assert.equal((await poll({ instance: 'b', received: [] })).status, 409)
+  assert.equal((await fresh).status, 200)
+})
+
+test('conexão fechada libera a vaga na hora', async () => {
+  const { poll } = setup({ poll: 5000, job: 1500, online: 5000 })
+  const gone = new AbortController()
+  const first = poll({ instance: 'a' }, gone.signal)
+  gone.abort()
+  await first
+  const next = new AbortController()
+  const second = poll({ instance: 'b' }, next.signal)
+  next.abort()
+  assert.equal((await second).status, 200)
+})
+
+test('tentativas de senha de um endereço não bloqueiam os outros', async () => {
+  const relay = createRelay({}, undefined, { salt: 'x', hash: '0'.repeat(64) })
+  const login = async (ip: string) => {
+    try { return (await relay(post('/v1/login', { password: 'errada' }, '', { ip }))).status } catch (error) { return errorReply(error).status }
+  }
+  for (let i = 0; i < 15; i++) assert.equal(await login('203.0.113.1'), 401)
+  assert.equal(await login('203.0.113.1'), 429)
+  assert.equal(await login('203.0.113.2'), 401)
+})
+
+test('5.000 sessões chegam pelo intermediador, limitadas às mais recentes', { skip }, async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-big-'))
+  const file = join(path, 'db.sqlite')
+  const store = new Store(file)
+  const raw = new DatabaseSync(file)
+  raw.exec('BEGIN')
+  const insert = raw.prepare("INSERT INTO sessions(id,project,agent,title,status,updated) VALUES (?, 'otg', 'codex', ?, 'pronta', ?)")
+  const say = raw.prepare("INSERT INTO messages(session,role,text,at) VALUES (?, ?, 'x', ?)")
+  for (let i = 0; i < 5000; i++) {
+    insert.run('s' + i, 'Sessão com um título longo o bastante para pesar ' + 'x'.repeat(120) + i, i)
+    for (let j = 0; j < 20; j++) say.run('s' + i, j % 2 ? 'assistant' : 'tool', j)
+  }
+  raw.exec('COMMIT')
+  raw.close()
+  const host = createHost({ id: 'casa', name: 'Casa', projects: [{ id: 'otg', name: 'OTG', cwd: path }] }, store)
+  const key = secret()
+  const relay = createRelay({ casa: digest(key) })
+  const server = serve({ bind: '127.0.0.1', port: 0 }, relay, relay.bodyLimit)
+  const cancel = new AbortController()
+  try {
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    const token = store.pair(store.issuePairing(), 'Android')
+    void connectRelay(base, 'casa', key, request => host.handle(request), () => store.deviceHashes(), cancel.signal)
+    await wait(300)
+    const response = await fetch(base + '/pc/casa/v1/inventory', { headers: { Authorization: 'Bearer ' + token } })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.sessions.length, 500)
+    assert.equal(body.sessionsTotal, 5000)
+    assert.equal(body.sessions[0].id, 's4999')
+    const started = Date.now()
+    await host.handle(get('/v1/inventory', token))
+    assert.ok(Date.now() - started < 1500, 'inventário levou ' + (Date.now() - started) + ' ms')
+  } finally {
+    cancel.abort(); server.closeAllConnections(); server.close(); host.close(); store.close()
+    rmSync(path, { recursive: true, force: true })
+  }
+})
+
+test('corpo grande só é aceito do PC autenticado', { skip }, async () => {
+  const key = secret()
+  const relay = createRelay({ casa: digest(key) })
+  const server = serve({ bind: '127.0.0.1', port: 0 }, relay, relay.bodyLimit)
+  try {
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    const send = (token: string) => fetch(base + '/host/casa/result', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'x', result: { status: 200, body: { text: 'a'.repeat(700_000) } } }),
+    }).then(response => response.status, () => 413)
+    assert.equal(await send(key), 200)
+    assert.equal(await send('outro'), 413)
+  } finally { server.closeAllConnections(); server.close() }
+})
+
+test('sessão em subpasta pertence ao projeto mais específico', () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-sub-'))
+  const inner = join(path, 'app')
+  mkdirSync(join(inner, 'src'), { recursive: true })
+  const store = new Store(':memory:')
+  const host = createHost({ id: 'casa', name: 'Casa', projects: [
+    { id: 'tudo', name: 'Tudo', cwd: path }, { id: 'app', name: 'App', cwd: inner }] }, store)
+  try {
+    assert.equal(host.projectAt(join(inner, 'src'))?.id, 'app')
+    assert.equal(host.projectAt(path)?.id, 'tudo')
+    assert.equal(host.projectAt(join(path, '..')), undefined)
+    assert.equal(host.projectAt(join(path, 'nao-existe')), undefined)
+  } finally { host.close(); store.close(); rmSync(path, { recursive: true, force: true }) }
+})
+
+test('banco antigo recebe as migrations uma vez e preserva os dados', () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-mig-'))
+  const file = join(path, 'db.sqlite')
+  try {
+    const old = new DatabaseSync(file)
+    old.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, project TEXT NOT NULL, agent TEXT NOT NULL, title TEXT NOT NULL,
+        providerId TEXT, status TEXT NOT NULL, updated INTEGER NOT NULL);
+      CREATE TABLE messages (sequence INTEGER PRIMARY KEY, session TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL);
+      INSERT INTO sessions VALUES ('a','p','claude','Antiga',NULL,'pronta',1);
+      INSERT INTO messages VALUES (1,'a','user','oi')`)
+    old.close()
+    new Store(file).close()
+    const store = new Store(file)
+    assert.equal(store.get('a').title, 'Antiga')
+    assert.equal(store.get('a').cwd, null)
+    assert.equal(store.messages('a').length, 1)
+    store.close()
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+test('repetição com o mesmo ID durante a execução recebe a mesma resposta', async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-op-'))
+  const store = new Store(':memory:')
+  const host = createHost({ id: 'casa', name: 'Casa', projects: [{ id: 'otg', name: 'OTG', cwd: path }] }, store)
+  try {
+    const token = store.pair(store.issuePairing(), 'Web')
+    const request = post('/v1/start', { project: 'otg', agent: 'codex' }, token)
+    const [first, second] = await Promise.all([host.handle(request), host.handle(request)])
+    assert.equal(first.status, 201)
+    assert.equal(second.body.session?.id, first.body.session.id)
+    assert.equal(store.list().length, 1)
+  } finally { host.close(); store.close(); rmSync(path, { recursive: true, force: true }) }
+})
+
+test('modelos do agy agrupam as variantes de esforço', () => {
+  assert.deepEqual(parseAgyModels('Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n'), [
+    { id: 'gemini-4-neon', label: 'Gemini Neon' },
+    { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' },
+  ])
+})

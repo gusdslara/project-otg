@@ -541,23 +541,35 @@ export function createDns(store: Store, options: DnsOptions = {}) {
     if (provider === 'hostinger') {
       const token = getSetting('hostingerToken')
       if (!token) throw new HttpError(400, 'Token da Hostinger não configurado.')
+      const zone = (await listRecords({ provider, domain })).records as Data[]
+      const here = zone.filter(row => row.name === name || row.name === fqdn)
+      const conflict = here.find(row => row.values.length && row.type !== type && (row.type === 'CNAME' || type === 'CNAME'))
+      if (conflict) throw new HttpError(409, `${fqdn} já tem um registro ${conflict.type}. Remova-o antes de criar um ${type}.`)
+      const current = here.find(row => row.type === type)
+      const same = (item: string) => item.replace(/\.$/, '').toLowerCase() === value.toLowerCase()
+      const previous: string[] = current?.values ?? []
+      const found = previous.find(same)
+      if (previous.length && !found && data.onlyIfFree === true) throw new HttpError(409, `${fqdn} já aponta para ${previous.join(', ')}.`)
+      if (previous.length > 1 && !found) throw new HttpError(409, `${fqdn} tem ${previous.length} valores. Ajuste no painel da Hostinger qual deve ser trocado.`)
+      const result = { ok: true, provider, domain, name, fqdn, type, value, ttl, previous }
+      if (found && Number(current?.ttl) === ttl) return { ...result, unchanged: true }
+      // Changing the existing value avoids leaving the old address answering beside the new one.
       await apiJson(
-        `${hostingerBase}/api/dns/v1/zones/${encodeURIComponent(domain)}`,
+        `${hostingerBase}/api/dns/v1/zones/${encodeURIComponent(domain)}/records`,
         {
-          method: 'PUT',
+          method: previous.length ? 'PATCH' : 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
             Accept: 'application/json',
           },
-          body: JSON.stringify({
-            overwrite: false,
-            zone: [{ name, type, ttl, records: [{ content: value }] }],
-          }),
+          body: JSON.stringify(previous.length
+            ? { name, type, content: found ?? previous[0], new_content: value, ttl }
+            : { name, type, content: value, ttl }),
         },
         'Hostinger',
       )
-      return { ok: true, provider, domain, name, fqdn, type, value, ttl }
+      return result
     }
 
     if (provider === 'cloudflare') {

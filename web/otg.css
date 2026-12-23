@@ -222,7 +222,7 @@ summary.pc-current:hover { background: var(--surface-2); }
 .pane { min-width: 0; min-height: 0; }
 
 /* ---------- overview ---------- */
-.overview-inner, .board-inner { display: grid; gap: var(--s5); padding: var(--s4) var(--s3) var(--s5); }
+.overview-inner, .board-inner { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s5); padding: var(--s4) var(--s3) var(--s5); }
 .overview-rest { display: grid; gap: var(--s5); }
 .overview .page-head .primary { display: none; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
@@ -554,4 +554,13 @@ dialog::backdrop { background: oklch(0 0 0 / 0.55); }
 @media (max-width: 640px) {
   .setup-shell { padding: var(--s4) var(--s3) var(--s5); }
   .setup-env-tabs, .setup-mode-tabs { width: 100%; }
+}
+
+/* ---------- agent colours on light surfaces and touch targets ---------- */
+@media (prefers-color-scheme: light) {
+  .agent-tag.claude, .session-pill.agent.claude { color: oklch(0.45 0.12 50); }
+  .agent-tag.antigravity, .session-pill.agent.antigravity { color: oklch(0.45 0.16 300); }
+}
+@media (pointer: coarse) {
+  :root :is(button, select, summary, input, .compact) { min-height: 44px; }
 }

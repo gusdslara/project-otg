@@ -79,8 +79,8 @@ echo "1.5.30"
     assert.equal(claude.name, 'Claude Code')
     assert.equal(claude.available, true)
     assert.equal(claude.version, '2.1.999 (Claude Code)')
-    assert.deepEqual(claude.efforts, ['low', 'medium', 'high', 'max'])
-    assert.deepEqual(claude.models.map(m => m.id), ['default', 'claude-opus-4-7', 'claude-sonnet-4-6', 'claude-haiku-4-5'])
+    assert.deepEqual(claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max'])
+    assert.deepEqual(claude.models.map(m => m.id), ['default', 'opus', 'sonnet', 'haiku', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'])
 
     const agy = first[1]
     assert.equal(agy.name, 'Antigravity (AGY)')
