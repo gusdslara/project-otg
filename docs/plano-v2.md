@@ -22,10 +22,11 @@ Claude Desktop e um Kanban em que a IA programa, testa, revisa, faz merge e publ
 
 ## Fases
 - [x] 0. Correções: reconexão sem perda, inventário grande, permissões longas, estado "esperando", modelos, DNS, erros de tela
-- [ ] 1. Tempo real: eventos com retomada, fila de mensagens, sessões que sobrevivem ao host, push
+- [x] 1. Tempo real (servidor): eventos com retomada, fila de mensagens, turno que continua após reinício
+- [ ] 1b. Push no Android e no web
 - [ ] 2. Chat: web em React, ferramentas, diffs, planos, subagentes, painéis
-- [ ] 3. Anexos: imagem, áudio, vídeo e arquivos com envio retomável
+- [x] 3. Anexos (servidor): imagem, áudio, vídeo e arquivos com envio retomável
 - [ ] 4. Kanban assistido: repos, worktree, testes, PR, review, comentários, URL
-- [ ] 5. Sem SSH: terminal, arquivos e git
+- [x] 5. Sem SSH (servidor): terminal, arquivos e git
 - [ ] 6. Automático: merge, publicação, limites e parada geral
 - [ ] Android e Wear OS acompanham cada fase

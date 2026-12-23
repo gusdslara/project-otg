@@ -1,0 +1,199 @@
+import { execFile } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, sep } from 'node:path'
+import { promisify } from 'node:util'
+import { HttpError, string, type Data } from './common.ts'
+import { clip, unifiedDiff, type FileDiff } from './messages.ts'
+
+const exec = promisify(execFile)
+const MAX_FILE = 1024 * 1024
+
+// Credentials stay on the PC even for someone who can already open the project.
+const PRIVATE = /(^|\/)(\.git|\.ssh|\.gnupg|\.aws)(\/|$)|(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pgpass|id_[a-z0-9]+|credentials(\.json)?)$|\.(pem|key|p12|pfx|jks|keystore|kdbx)$/i
+const isPrivate = (path: string) => PRIVATE.test(path) && !/\.env\.(example|sample|template)$/i.test(path)
+
+export async function git(cwd: string, args: string[], options: { timeout?: number; ok?: number[] } = {}): Promise<string> {
+  try {
+    const { stdout } = await exec('git', ['-C', cwd, ...args], {
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C.UTF-8' }, timeout: options.timeout ?? 20_000, maxBuffer: 16 * 1024 * 1024,
+    })
+    return stdout
+  } catch (error) {
+    const failure = error as Data
+    if (options.ok?.includes(failure.code)) return String(failure.stdout ?? '')
+    const text = String(failure.stderr || failure.message || '').replace(/(https?:\/\/)[^@\s/]+@/g, '$1').trim()
+    if (/not a git repository/i.test(text)) throw new HttpError(409, 'Esta pasta não é um repositório git.')
+    throw new HttpError(409, 'Git: ' + (text.split('\n').slice(-3).join(' ').slice(0, 400) || 'a operação falhou.'))
+  }
+}
+
+export function parseStatus(output: string) {
+  const result: Data = { branch: null, upstream: null, ahead: 0, behind: 0, files: [] as Data[] }
+  const parts = output.split('\0')
+  for (let i = 0; i < parts.length; i++) {
+    const line = parts[i]
+    if (line.startsWith('# branch.head ')) result.branch = line.slice(14)
+    else if (line.startsWith('# branch.upstream ')) result.upstream = line.slice(18)
+    else if (line.startsWith('# branch.ab ')) {
+      const match = /\+(\d+) -(\d+)/.exec(line)
+      if (match) { result.ahead = Number(match[1]); result.behind = Number(match[2]) }
+    } else if (line.startsWith('1 ') || line.startsWith('2 ')) {
+      const fields = line.split(' ')
+      const path = fields.slice(line[0] === '1' ? 8 : 9).join(' ')
+      result.files.push({ path, index: fields[1][0], worktree: fields[1][1], ...(line[0] === '2' ? { from: parts[++i] } : {}) })
+    } else if (line.startsWith('u ')) result.files.push({ path: line.split(' ').slice(10).join(' '), index: 'U', worktree: 'U' })
+    else if (line.startsWith('? ')) result.files.push({ path: line.slice(2), index: '?', worktree: '?' })
+  }
+  return result
+}
+
+export function parseDiff(output: string): FileDiff[] {
+  return output.split(/^(?=diff --git )/m).filter(block => block.startsWith('diff --git ')).map(block => {
+    const lines = block.split('\n')
+    const target = lines.find(line => line.startsWith('+++ '))?.slice(4), source = lines.find(line => line.startsWith('--- '))?.slice(4)
+    const clean = (path = '') => path.replace(/\t$/, '').replace(/^"(.*)"$/, '$1').replace(/^[ab]\//, '')
+    const path = target && target !== '/dev/null' ? clean(target) : source ? clean(source) : clean(/ b\/(.+)$/.exec(lines[0])?.[1])
+    const start = lines.findIndex(line => line.startsWith('@@'))
+    const body = start < 0 ? [] : lines.slice(start)
+    return {
+      path, added: body.filter(line => line.startsWith('+')).length, removed: body.filter(line => line.startsWith('-')).length,
+      patch: start < 0 ? lines.slice(1).filter(Boolean).join('\n') : clip(body.join('\n').replace(/\n$/, ''), 60_000).text,
+    }
+  })
+}
+
+/** Resolves a path inside a folder, following links before checking that it stays there. */
+export function inside(root: string, path: unknown, options: { create?: boolean } = {}): string {
+  const base = realpathSync(root)
+  const wanted = join(base, path === undefined || path === '' ? '.' : string(path, 'Caminho', 4096))
+  let real: string
+  try {
+    real = options.create ? join(realpathSync(dirname(wanted)), basename(wanted)) : realpathSync(wanted)
+    if (options.create) {
+      try { if (lstatSync(real).isSymbolicLink()) real = realpathSync(real) } catch (error) { if ((error as Data).code !== 'ENOENT') throw error }
+    }
+  } catch { throw new HttpError(404, 'Arquivo ou pasta não encontrado.') }
+  if (real !== base && !real.startsWith(base + sep)) throw new HttpError(403, 'O caminho sai da pasta do projeto.')
+  if (isPrivate(real.slice(base.length)) || isPrivate(wanted.slice(base.length))) throw new HttpError(403, 'Arquivos de credencial não são abertos pelo OTG.')
+  return real
+}
+
+const hashOf = (content: Buffer) => createHash('sha256').update(content).digest('hex')
+
+export function files(root: string, data: Data): Data {
+  if (data.action === 'list') {
+    const folder = inside(root, data.path)
+    if (!statSync(folder).isDirectory()) throw new HttpError(400, 'Este caminho não é uma pasta.')
+    const base = realpathSync(root)
+    const items = readdirSync(folder, { withFileTypes: true })
+      .filter(entry => !isPrivate(join(folder, entry.name).slice(base.length)))
+      .map(entry => {
+        let size: number | undefined, directory = entry.isDirectory()
+        try { const info = statSync(join(folder, entry.name)); size = info.size; directory = info.isDirectory() } catch { /* Broken link. */ }
+        return { name: entry.name, type: directory ? 'dir' : 'file', ...(directory ? {} : { size }) }
+      })
+      .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1)
+    return { path: folder.slice(base.length + 1), items: items.slice(0, 2000), truncated: items.length > 2000 }
+  }
+  if (data.action === 'read') {
+    const file = inside(root, data.path)
+    const info = statSync(file)
+    if (!info.isFile()) throw new HttpError(400, 'Este caminho não é um arquivo.')
+    if (info.size > 20 * MAX_FILE) return { text: '', hash: null, truncated: true, binary: true, size: info.size }
+    const content = readFileSync(file)
+    if (content.subarray(0, 8000).includes(0)) return { text: '', hash: hashOf(content), truncated: false, binary: true, size: info.size }
+    const truncated = content.length > MAX_FILE
+    return { text: content.subarray(0, MAX_FILE).toString('utf8'), hash: truncated ? null : hashOf(content), truncated, binary: false, size: info.size }
+  }
+  if (data.action === 'write') {
+    const file = inside(root, data.path, { create: true })
+    if (typeof data.content !== 'string' || Buffer.byteLength(data.content) > MAX_FILE) throw new HttpError(400, 'Conteúdo inválido ou maior que 1 MB.')
+    let mode = 0o644, current: string | null = null
+    try { const info = statSync(file); if (!info.isFile()) throw new HttpError(400, 'Este caminho não é um arquivo.'); mode = info.mode & 0o777; current = hashOf(readFileSync(file)) }
+    catch (error) { if (error instanceof HttpError) throw error }
+    if ((data.hash ?? null) !== current) throw new HttpError(409, 'O arquivo mudou no PC desde que foi aberto.')
+    const temporary = join(dirname(file), '.otg-' + randomUUID())
+    try { writeFileSync(temporary, data.content, { mode, flag: 'wx' }); renameSync(temporary, file) }
+    catch (error) { rmSync(temporary, { force: true }); throw error }
+    return { hash: hashOf(Buffer.from(data.content)) }
+  }
+  throw new HttpError(400, 'Ação de arquivo desconhecida.')
+}
+
+export async function gitAction(cwd: string, data: Data): Promise<Data> {
+  // A leading ":" would be read as pathspec magic, so every path is literal.
+  const path = data.path === undefined ? undefined : string(data.path, 'Caminho', 4096)
+  const scope = path === undefined ? [] : ['--', ':(literal,top)' + path]
+  const top = async () => (await git(cwd, ['rev-parse', '--show-toplevel'])).trim()
+  switch (data.action) {
+    case 'status': {
+      const [status, unstaged, staged] = await Promise.all([
+        git(cwd, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']),
+        git(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', '--no-renames']), git(cwd, ['diff', '--no-ext-diff', '--cached', '--numstat', '-z', '--no-renames']),
+      ])
+      const counts = new Map<string, { added: number; removed: number }>()
+      for (const row of (unstaged + staged).split('\0')) {
+        const match = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(row)
+        if (!match) continue
+        const total = counts.get(match[3]) ?? { added: 0, removed: 0 }
+        counts.set(match[3], { added: total.added + (Number(match[1]) || 0), removed: total.removed + (Number(match[2]) || 0) })
+      }
+      const parsed = parseStatus(status)
+      return { ...parsed, total: parsed.files.length, files: parsed.files.slice(0, 1000).map((file: Data) => ({ ...file, added: 0, removed: 0, ...counts.get(file.path) })) }
+    }
+    case 'diff': {
+      const found = parseDiff(await git(cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...(data.staged === true ? ['--cached'] : []), ...scope]))
+      if (!found.length && path && data.staged !== true) {
+        const untracked = await git(cwd, ['ls-files', '--others', '--exclude-standard', ...scope])
+        if (untracked.trim()) {
+          const content = files(await top(), { action: 'read', path })
+          const diff = content.binary ? undefined : unifiedDiff(path, '', content.text)
+          if (diff) found.push(diff)
+        }
+      }
+      return { files: found.filter(file => !isPrivate('/' + file.path)).slice(0, 200) }
+    }
+    case 'log': {
+      const output = await git(cwd, ['log', '-n', '50', '--format=%H%x1f%an%x1f%at%x1f%s%x1f%D%x1e', ...scope])
+      return { items: output.split('\x1e').map(row => row.trim()).filter(Boolean).map(row => {
+        const [sha, author, at, subject, refs] = row.split('\x1f')
+        return { sha, author, at: Number(at) * 1000, subject, refs: refs ? refs.split(', ') : [] }
+      }) }
+    }
+    case 'branches': {
+      const output = await git(cwd, ['for-each-ref', '--sort=-committerdate', '--count=200', '--format=%(refname:short)%1f%(committerdate:unix)%1f%(HEAD)', 'refs/heads'])
+      return { items: output.split('\n').filter(Boolean).map(row => { const [name, at, head] = row.split('\x1f'); return { name, at: Number(at) * 1000, current: head === '*' } }) }
+    }
+    case 'stage': await git(cwd, ['add', ...(path ? scope : ['--all', '--', ':/'])]); return { ok: true }
+    case 'unstage': await git(cwd, ['restore', '--staged', ...(path ? scope : ['--', ':/'])]); return { ok: true }
+    case 'discard': {
+      if (!path || data.confirm !== true) throw new HttpError(400, 'Confirme o arquivo cujas mudanças serão descartadas.')
+      await git(cwd, ['restore', ...scope])
+      return { ok: true }
+    }
+    case 'commit': {
+      await git(cwd, ['commit', '-m', string(data.message, 'Mensagem do commit', 5000)], { timeout: 180_000 })
+      return { sha: (await git(cwd, ['rev-parse', 'HEAD'])).trim() }
+    }
+    case 'push': {
+      const branch = (await git(cwd, ['symbolic-ref', '--short', 'HEAD'])).trim()
+      const upstream = (await git(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}'], { ok: [128] })).trim()
+      // Never forced. A rejected push is reported so the person can pull first.
+      await git(cwd, upstream ? ['push'] : ['push', '--set-upstream', 'origin', branch], { timeout: 180_000 })
+      return { ok: true, branch }
+    }
+    case 'pull': await git(cwd, ['pull', '--ff-only'], { timeout: 180_000 }); return { ok: true }
+    default: throw new HttpError(400, 'Ação git desconhecida.')
+  }
+}
+
+const branches = new Map<string, { at: number; name: string | null }>()
+export async function branchOf(cwd: string): Promise<string | null> {
+  const cached = branches.get(cwd)
+  if (cached && Date.now() - cached.at < 10_000) return cached.name
+  const name = await git(cwd, ['symbolic-ref', '--short', 'HEAD'], { timeout: 3000 }).then(text => text.trim(), () => null)
+  if (branches.size > 500) branches.clear()
+  branches.set(cwd, { at: Date.now(), name })
+  return name
+}

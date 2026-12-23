@@ -1,6 +1,7 @@
 import { randomUUID, randomBytes, timingSafeEqual, scrypt } from 'node:crypto'
 import { promisify } from 'node:util'
 const deriveKey = promisify(scrypt)
+import { EventHub, eventStream, type Item } from './events.ts'
 import { digest, HttpError, id, object, reply, secret, tokenMatches, type Data, type Reply, type Request } from './common.ts'
 
 type Job = { id: string; request: Request; delivered?: boolean; finish: (result: Reply) => void }
@@ -12,6 +13,9 @@ type Machine = {
   waitingInstance?: string
   queued: Job[]
   devices: Set<string>
+  terminals: Set<string>
+  hub: EventHub
+  watchers: number
   pairingMinute: number
   pairingAttempts: number
   enrollment?: { hash: string; expiresAt: number }
@@ -29,6 +33,9 @@ export function createRelay(
   onHostHashUpdated?: (hostId: string, hash: string) => boolean | Promise<boolean>,
 ) {
   const sessions = new Map<string, number>()
+  // A recent password check opens the terminal and the device list; it slides while in use.
+  const elevated = new Map<string, number>()
+  const ELEVATED_MS = 3_600_000
   let windowStart = Date.now()
   let attempts = new Map<string, number>()
   let totalAttempts = 0
@@ -42,6 +49,9 @@ export function createRelay(
       jobs: new Map(),
       queued: [],
       devices: new Set(),
+      terminals: new Set(),
+      hub: new EventHub(''),
+      watchers: 0,
       pairingMinute: 0,
       pairingAttempts: 0,
       enrollIssueMinute: 0,
@@ -90,31 +100,40 @@ export function createRelay(
       if (signal?.aborted) finish()
       else signal?.addEventListener('abort', gone, { once: true })
     })
-    return next ? deliver(next) : reply({})
+    return next ? deliver(next) : reply({ live: machine.watchers > 0 })
+  }
+
+  const isSignedIn = (token: string) => Boolean(token && (sessions.get(digest(token)) || 0) > Date.now())
+
+  async function checkPassword(password: unknown, ip: string | undefined, now: number) {
+    if (now - windowStart >= 60000) { attempts = new Map(); totalAttempts = 0; windowStart = now }
+    const client = ip || 'local'
+    const tries = (attempts.get(client) ?? 0) + 1
+    attempts.set(client, tries)
+    // One address cannot lock everyone else out; the total only bounds the password hashing cost.
+    if (tries > 15 || ++totalAttempts > 300) throw new HttpError(429, 'Aguarde um minuto antes de tentar novamente.')
+    if (!webPassword || typeof password !== 'string' || password.length > 256) throw new HttpError(401, 'Senha inválida.')
+    const hash = await deriveKey(password, webPassword.salt, 32) as Buffer
+    if (!timingSafeEqual(hash, Buffer.from(webPassword.hash, 'hex'))) throw new HttpError(401, 'Senha inválida.')
   }
 
   // Only an authenticated PC may send large bodies (inventories and transcripts).
   const bodyLimit = (method: string, path: string, token: string) => {
-    const machine = method === 'POST' ? machines.get(/^\/host\/([a-z0-9._-]+)\/result$/i.exec(path)?.[1] ?? '') : undefined
-    return machine && tokenMatches(token, machine.hash) ? 8 * 1024 * 1024 : undefined
+    const machine = method === 'POST' ? machines.get(/^\/host\/([a-z0-9._-]+)\/(?:result|events)$/i.exec(path)?.[1] ?? '') : undefined
+    if (machine && tokenMatches(token, machine.hash)) return 8 * 1024 * 1024
+    const upload = /^\/pc\/([a-z0-9._-]+)\/v1\/uploads\/[a-f0-9-]{36}\/part$/i.exec(path)
+    const target = upload && machines.get(upload[1])
+    return target && (isSignedIn(token) || target.devices.has(digest(token))) ? 2 * 1024 * 1024 : undefined
   }
 
   const handler = async (request: Request): Promise<Reply> => {
     const { method, path, token, body } = request
     if (method === 'GET' && path === '/health') return reply({ ok: true })
     const now = Date.now()
-    const signedIn = Boolean(token && (sessions.get(digest(token)) || 0) > now)
+    const signedIn = isSignedIn(token)
     if (method === 'GET' && path === '/v1/access') return reply({passwordLogin:Boolean(webPassword)})
     if (method === 'POST' && path === '/v1/login' && webPassword) {
-      if (now - windowStart >= 60000) { attempts = new Map(); totalAttempts = 0; windowStart = now }
-      const client = request.ip || 'local'
-      const tries = (attempts.get(client) ?? 0) + 1
-      attempts.set(client, tries)
-      // One address cannot lock everyone else out; the total only bounds the password hashing cost.
-      if (tries > 15 || ++totalAttempts > 300) throw new HttpError(429,'Aguarde um minuto antes de tentar novamente.')
-      if (typeof body?.password !== 'string' || body.password.length > 256) throw new HttpError(401,'Senha inválida.')
-      const hash = await deriveKey(body.password, webPassword.salt, 32) as Buffer
-      if (!timingSafeEqual(hash,Buffer.from(webPassword.hash,'hex'))) throw new HttpError(401,'Senha inválida.')
+      await checkPassword(body?.password, request.ip, now)
       for (const [key,expiry] of sessions) if (expiry <= now) sessions.delete(key)
       const credential = randomBytes(32).toString('base64url')
       sessions.set(digest(credential),now+8*3600000)
@@ -122,7 +141,14 @@ export function createRelay(
     }
     if (method === 'POST' && path === '/v1/logout') {
       sessions.delete(digest(token))
+      elevated.delete(digest(token))
       return reply({ok:true})
+    }
+    if (method === 'POST' && path === '/v1/elevate') {
+      if (!signedIn) throw new HttpError(401, 'Entre com a senha do console.')
+      await checkPassword(body?.password, request.ip, now)
+      elevated.set(digest(token), now + ELEVATED_MS)
+      return reply({ ok: true, expiresAt: now + ELEVATED_MS })
     }
     const enrollAdmin = /^\/v1\/hosts\/([a-z0-9._-]+)\/enrollment$/i.exec(path)
     if (enrollAdmin) {
@@ -152,8 +178,9 @@ export function createRelay(
       throw new HttpError(404, 'Operação desconhecida.')
     }
     const route = /^\/(host|pc)\/([a-z0-9._-]+)\/(.+)$/i.exec(path)
-    const machine = route && machines.get(route[2])
-    if (!route || !machine) throw new HttpError(404, 'Máquina indisponível.')
+    const found = route && machines.get(route[2])
+    if (!route || !found) throw new HttpError(404, 'Máquina indisponível.')
+    const machine: Machine = found
     const [, surface, hostId, action] = route
     if (surface === 'host') {
       if (action === 'enroll') {
@@ -198,7 +225,19 @@ export function createRelay(
           throw new HttpError(400, 'Lista de dispositivos inválida.')
         }
         machine.devices = new Set(devices)
+        machine.terminals = new Set((Array.isArray(body?.terminals) ? body.terminals : []).filter((hash: unknown) => typeof hash === 'string' && machine.devices.has(hash)))
         return poll(machine, object(body), request.signal)
+      }
+      if (action === 'events') {
+        const data = object(body)
+        const epoch = id(data.epoch, 'Época')
+        const items = (Array.isArray(data.items) ? data.items : []) as Item[]
+        if (items.length > 1000 || items.some(item => !Number.isSafeInteger(item?.seq) || typeof item.type !== 'string')) throw new HttpError(400, 'Eventos inválidos.')
+        const { hub } = machine
+        // A gap or a new process means clients must read the state again.
+        if (hub.epoch !== epoch || (items.length && items[0].seq > hub.seq + 1)) hub.restart(epoch, items.length ? items[0].seq - 1 : Number(data.seq) || 0)
+        for (const item of items) hub.accept(item)
+        return reply({ seq: hub.seq, live: machine.watchers > 0 })
       }
       if (action === 'result') {
         const data = object(body)
@@ -216,8 +255,8 @@ export function createRelay(
       }
       throw new HttpError(404, 'Operação desconhecida.')
     }
-    const allowed = (method === 'GET' && /^v1\/(inventory|runtime|dns|sessions\/[a-z0-9._-]+(?:\/before\/\d{1,10})?)$/i.test(action))
-      || (method === 'POST' && /^v1\/(pair|start|resume|message|decision|interrupt|settings|github|command|revoke|runtime|dns)$/.test(action))
+    const allowed = (method === 'GET' && /^v1\/(inventory|runtime|dns|search|devices|events|uploads\/[a-f0-9-]{36}(?:\/content)?|sessions\/[a-z0-9._-]+(?:\/before\/\d{1,10})?)$/i.test(action))
+      || (method === 'POST' && /^v1\/(pair|start|resume|message|decision|interrupt|settings|github|command|revoke|runtime|dns|queue|session|git|files|terminal|devices|uploads(?:\/[a-f0-9-]{36}\/(?:part|complete|cancel))?)$/.test(action))
     if (!allowed) throw new HttpError(404, 'Operação desconhecida.')
     const authorized = signedIn || Boolean(token && machine.devices.has(digest(token)))
     // Boards belong to the GitHub account, so the relay answers them itself, whichever PC is selected and even when it is offline.
@@ -225,6 +264,20 @@ export function createRelay(
     if (github && authorized && action === 'v1/github' && body?.project === undefined) return reply(await github(object(body)))
     if (Date.now() - machine.seen > timing.online) throw new HttpError(503, 'PC offline.')
     if (!authorized && action !== 'v1/pair') throw new HttpError(401, 'Dispositivo não pareado.')
+    const elevatedUntil = signedIn ? elevated.get(digest(token)) ?? 0 : 0
+    const isElevated = () => signedIn && (elevated.get(digest(token)) ?? 0) > Date.now()
+    if (action === 'v1/events') {
+      const allowed = () => isSignedIn(token) || machine.devices.has(digest(token))
+      let counted = false
+      const change = () => {
+        machine.watchers += counted ? -1 : 1
+        counted = true
+        // Tell the PC right away that someone is watching, instead of on its next poll.
+        if (machine.watchers === 1) machine.waiting?.()
+      }
+      return eventStream(machine.hub, request.query, allowed, change, item => !item.type.startsWith('terminal') || isElevated() || machine.terminals.has(digest(token)))
+    }
+    if (elevatedUntil > Date.now() && action === 'v1/terminal') elevated.set(digest(token), Date.now() + ELEVATED_MS)
     if (action === 'v1/pair') {
       if (typeof body?.code !== 'string' || !/^[0-9a-f]{12}$/i.test(body.code)) throw new HttpError(400, 'Código de pareamento inválido.')
       const minute = Math.floor(Date.now() / 60_000)
@@ -234,7 +287,7 @@ export function createRelay(
       }
       if (++machine.pairingAttempts > 20) throw new HttpError(429, 'Muitas tentativas de pareamento. Aguarde um minuto.')
     }
-    if (machine.jobs.size >= 12) throw new HttpError(429, 'PC ocupado. Tente novamente.')
+    if (machine.jobs.size >= 24) throw new HttpError(429, 'PC ocupado. Tente novamente.')
     return new Promise<Reply>(resolve => {
       const jobId = randomUUID()
       const timer = setTimeout(() => finish(reply({ error: 'O PC não confirmou a operação.' }, 504)), timing.job)
@@ -245,7 +298,7 @@ export function createRelay(
         if (index >= 0) machine.queued.splice(index, 1)
         resolve(response)
       }
-      const job = { id: jobId, request: { method, body, requestId: request.requestId, path: '/' + action, webLogin:signedIn, token:signedIn ? digest(route[2]+':'+token) : token }, finish }
+      const job = { id: jobId, request: { method, body, query: request.query, elevated: isElevated(), requestId: request.requestId, path: '/' + action, webLogin:signedIn, token:signedIn ? digest(route[2]+':'+token) : token }, finish }
       machine.jobs.set(jobId, job)
       if (machine.waiting) machine.waiting(job)
       else machine.queued.push(job)
@@ -261,6 +314,7 @@ export async function connectRelay(
   handler: (request: Request) => Promise<Reply>,
   deviceHashes: () => string[],
   signal: AbortSignal,
+  live?: { hub: EventHub; watch: (value: boolean) => void; terminals: () => string[] },
 ) {
   async function post(action: string, data: object): Promise<Data> {
     const response = await fetch(`${base}/host/${hostId}/${action}`, {
@@ -272,6 +326,35 @@ export async function connectRelay(
     if (!response.ok) throw new HttpError(response.status, 'Intermediador recusou a conexão.')
     return object(await response.json())
   }
+
+  // Events go up in small batches. The relay answers with the last number it has, so a lost batch is sent again.
+  let confirmed = live?.hub.seq ?? 0
+  let sending = false
+  let failures = 0
+  async function pushEvents() {
+    if (!live || sending || signal.aborted) return
+    sending = true
+    try {
+      while (!signal.aborted && confirmed < live.hub.seq) {
+        const items = live.hub.since(confirmed, 300) ?? []
+        if (!items.length) { confirmed = live.hub.seq; break }
+        const answer = await post('events', { epoch: live.hub.epoch, items })
+        confirmed = items.at(-1)!.seq
+        failures = 0
+        live.watch(answer.live === true)
+      }
+    } catch (error) {
+      // An older relay has no event route; the clients keep polling.
+      failures = error instanceof HttpError && error.status === 404 ? 20 : failures + 1
+    } finally { sending = false }
+    if (confirmed < live.hub.seq) schedule(Math.min(15_000, 200 * 2 ** failures))
+  }
+  let timer: NodeJS.Timeout | undefined
+  function schedule(ms = 25) {
+    timer ??= setTimeout(() => { timer = undefined; void pushEvents() }, ms)
+    timer.unref()
+  }
+  const unsubscribe = live?.hub.subscribe(() => schedule())
 
   let delay = 500
   let connected = false
@@ -297,8 +380,13 @@ export async function connectRelay(
 
   while (!signal.aborted) {
     try {
-      const { job } = await post('poll', { devices: deviceHashes(), instance, received })
-      if (!connected) console.log('PC conectado ao intermediador.')
+      const polled = await post('poll', { devices: deviceHashes(), instance, received, terminals: live?.terminals() ?? [] })
+      const { job } = polled
+      if (typeof polled.live === 'boolean') live?.watch(polled.live)
+      if (!connected) {
+        console.log('PC conectado ao intermediador.')
+        if (live) await post('events', { epoch: live.hub.epoch, seq: live.hub.seq, items: [] }).catch(() => {})
+      }
       connected = true
       delay = 500
       if (job && !received.includes(job.id)) {
@@ -316,5 +404,6 @@ export async function connectRelay(
       await wait(delay + Math.random() * delay / 2, undefined, { signal }).catch(() => {})
       delay = Math.min(12_000, delay * 2)
     }
-  }
+  }  unsubscribe?.()
+  clearTimeout(timer)
 }

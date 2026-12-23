@@ -34,7 +34,10 @@ O primeiro item é `{"type":"hello","epoch","seq"}`. Se a época mudou ou o hist
   - `diff`: `[{path, added, removed, patch}]` (patch unificado). `todos`: `[{text, state: pending|in_progress|completed}]`.
 - `attachments`: `[{id, name, mime, size, kind: image|audio|video|pdf|file}]`
 
-`GET /v1/sessions/:id` ganha `queue`, `usage`, `mode`, `todos`, `cwd`, `branch`, `card` e mensagens com os campos acima.
+`GET /v1/sessions/:id?full=1&before=<sequence>` devolve mensagens inteiras (até 60), com `sequence` e `before` igual à
+primeira sequence quando há mais antigas. Sem `full=1` vale o formato antigo, em pedaços, usado pelos apps atuais.
+
+Com `full=1`, a resposta ganha `queue`, `usage`, `mode`, `todos`, `cwd`, `branch`, `card` e mensagens com os campos acima.
 `usage`: `{contextTokens, contextWindow, inputTokens, outputTokens, costUsd}` (campos ausentes quando o agente não informa).
 
 ## Sessões
@@ -57,7 +60,8 @@ Limite: 200 MB por arquivo, 10 por mensagem.
 - `POST /v1/git {target, action: status|diff|log|stage|unstage|discard|commit|push|pull|branches, path?, staged?, message?, confirm?}`
   - status → `{branch, upstream, ahead, behind, files:[{path, index, worktree, added, removed}]}`; diff → `{files:[{path, added, removed, patch}]}`
 - `POST /v1/files {target, action: list|read|write, path, content?, hash?}`; read → `{text, hash, truncated, binary}`, write exige o hash lido (409 se mudou)
-- `POST /v1/terminal {action: open|input|resize|close|list|snapshot, id?, target?, data?, cols?, rows?}`. Exige terminal liberado para o aparelho; abrir pede confirmação da senha no web.
+- `POST /v1/terminal {action: open|input|resize|close|list|snapshot, id?, target?, data?, cols?, rows?}`. Exige aparelho liberado ou `POST /v1/elevate {password}` no web (sem PC no caminho; vale 1 h e renova com o uso). 403 pede a senha de novo.
+- `GET /v1/devices` e `POST /v1/devices {action: terminal|revoke, device, allowed?}` também exigem `elevate`.
 
 ## Repositórios e Kanban (respondidos pelo relay, com qualquer PC ligado ou não)
 Base `/v1/kanban/...`, sem PC no caminho. Mesmo Bearer. `GET /v1/kanban/events?after=` segue o formato de eventos.

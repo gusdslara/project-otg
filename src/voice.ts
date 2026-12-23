@@ -1,4 +1,38 @@
+import { execFile } from 'node:child_process'
+import { readFileSync, rmSync } from 'node:fs'
+import { promisify } from 'node:util'
 import { HttpError, object, type Data } from './common.ts'
+
+const exec = promisify(execFile)
+
+/** Speech to text through the provider chosen by the owner. Only the sound track leaves the PC, as compact mono audio. */
+export async function transcribe(kind: string, key: string, item: { path: string }, model?: string): Promise<string> {
+  const track = item.path + '.fala.mp3'
+  try {
+    await exec('ffmpeg', ['-v', 'error', '-y', '-i', item.path, '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', track], { timeout: 180_000 })
+    const audio = readFileSync(track)
+    if (audio.length > 14 * 1024 * 1024) throw new HttpError(413, 'Áudio longo demais para transcrever.')
+    const signal = AbortSignal.timeout(120_000)
+    if (kind === 'openai') {
+      const form = new FormData()
+      form.set('model', 'gpt-4o-mini-transcribe')
+      form.set('file', new Blob([audio], { type: 'audio/mpeg' }), 'fala.mp3')
+      const response = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', signal, headers: { Authorization: 'Bearer ' + key }, body: form })
+      if (!response.ok) throw new HttpError(503, 'A transcrição foi recusada pelo provedor.')
+      return String((await response.json() as Data).text ?? '').trim()
+    }
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || 'gemini-flash-latest')}:generateContent`, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [
+        { text: 'Transcreva a fala deste áudio no idioma original. Responda só com a transcrição.' },
+        { inlineData: { mimeType: 'audio/mpeg', data: audio.toString('base64') } },
+      ] }] }),
+    })
+    if (!response.ok) throw new HttpError(503, 'A transcrição foi recusada pelo provedor.')
+    const data = await response.json() as Data
+    return (data.candidates?.[0]?.content?.parts ?? []).filter((part: Data) => !part.thought).map((part: Data) => part.text ?? '').join('').trim()
+  } finally { rmSync(track, { force: true }) }
+}
 
 const intents = ['open_project', 'open_session', 'list_pending', 'start', 'message', 'decision', 'resume', 'interrupt', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move', 'unknown']
 

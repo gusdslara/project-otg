@@ -47,7 +47,7 @@ test('o mesmo PC substitui a própria conexão antiga, e outro processo espera',
   const { poll } = setup()
   const stale = poll({ instance: 'a', received: [] })
   const fresh = poll({ instance: 'a', received: [] })
-  assert.deepEqual((await stale).body, {})
+  assert.equal((await stale).body.job, undefined)
   assert.equal((await poll({ instance: 'b', received: [] })).status, 409)
   assert.equal((await fresh).status, 200)
 })

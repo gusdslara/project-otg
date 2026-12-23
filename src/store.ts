@@ -43,6 +43,25 @@ const migrations: ((db: DatabaseSync) => void)[] = [
     CREATE INDEX messages_in_order ON messages(session, sequence);
     ALTER TABLE sessions ADD COLUMN cwd TEXT;
   `),
+  db => db.exec(`
+    ALTER TABLE messages ADD COLUMN data TEXT;
+    ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sessions ADD COLUMN mode TEXT;
+    ALTER TABLE sessions ADD COLUMN usage TEXT;
+    ALTER TABLE sessions ADD COLUMN todos TEXT;
+    ALTER TABLE sessions ADD COLUMN card TEXT;
+    CREATE TABLE queue (
+      id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), position REAL NOT NULL,
+      text TEXT NOT NULL, attachments TEXT NOT NULL, created INTEGER NOT NULL
+    );
+    CREATE INDEX queue_by_session ON queue(session, position);
+    CREATE TABLE uploads (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, kind TEXT NOT NULL,
+      state TEXT NOT NULL, received TEXT NOT NULL, sha256 TEXT, file TEXT NOT NULL, updated INTEGER NOT NULL
+    );
+    ALTER TABLE devices ADD COLUMN terminal INTEGER NOT NULL DEFAULT 0;
+  `),
 ]
 
 function migrate(db: DatabaseSync) {
@@ -67,6 +86,9 @@ function migrate(db: DatabaseSync) {
 
 export class Store {
   private db: DatabaseSync
+  /** The host listens here to turn writes into live events. */
+  onSession: (id: string) => void = () => {}
+  onMessage: (session: string, message: Data, updated: boolean) => void = () => {}
 
   constructor(file: string) {
     this.db = new DatabaseSync(file)
@@ -77,10 +99,12 @@ export class Store {
 
   setApproval(id: string, approval: string) {
     this.db.prepare('UPDATE sessions SET approval=? WHERE id=?').run(approval,id)
+    this.onSession(id)
   }
 
   setExecutionOptions(id: string, model: string | null, effort: string | null) {
     this.db.prepare('UPDATE sessions SET model = ?, effort = ? WHERE id = ?').run(model, effort, id)
+    this.onSession(id)
   }
 
   setting(name: string): string | undefined {
@@ -92,9 +116,70 @@ export class Store {
     else this.db.prepare('DELETE FROM settings WHERE name = ?').run(name)
   }
 
-  recover() {
-    this.db.prepare("UPDATE sessions SET status = 'interrompida' WHERE status IN ('em execução', 'aguardando')").run()
+  /** Marks turns cut by a restart and returns their sessions. */
+  recover(): Data[] {
+    return this.db.prepare("UPDATE sessions SET status = 'interrompida' WHERE status IN ('em execução', 'aguardando') RETURNING *").all()
   }
+
+  /** Changes descriptive fields without moving the session in the list. */
+  patch(id: string, fields: Partial<Record<'title' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'card' | 'cwd', string | number | null>>) {
+    const names = Object.keys(fields) as (keyof typeof fields)[]
+    if (!names.length) return
+    this.db.prepare(`UPDATE sessions SET ${names.map(name => name + ' = ?').join(', ')} WHERE id = ?`).run(...names.map(name => fields[name] ?? null), id)
+    this.onSession(id)
+  }
+
+  queue(session: string): Data[] {
+    return this.db.prepare('SELECT id, text, attachments, created, position FROM queue WHERE session = ? ORDER BY position').all(session)
+      .map(row => ({ ...row, attachments: JSON.parse(String(row.attachments)) }))
+  }
+
+  enqueue(session: string, text: string, attachments: unknown[], first = false): string {
+    const rows = this.queue(session)
+    if (rows.length >= 20) throw new HttpError(429, 'A fila desta conversa já tem 20 mensagens.')
+    const position = !rows.length ? 0 : first ? Number(rows[0].position) - 1 : Number(rows.at(-1)!.position) + 1
+    const id = randomUUID()
+    this.db.prepare('INSERT INTO queue VALUES (?, ?, ?, ?, ?, ?)').run(id, session, position, text, JSON.stringify(attachments), Date.now())
+    return id
+  }
+
+  editQueue(session: string, id: string, text: string) {
+    return this.db.prepare('UPDATE queue SET text = ? WHERE id = ? AND session = ?').run(text, id, session).changes > 0
+  }
+
+  dequeue(session: string, id: string) {
+    return this.db.prepare('DELETE FROM queue WHERE id = ? AND session = ?').run(id, session).changes > 0
+  }
+
+  moveQueue(session: string, id: string, before: string | undefined) {
+    const rows = this.queue(session).filter(row => row.id !== id)
+    const at = before === undefined ? rows.length : rows.findIndex(row => row.id === before)
+    if (at < 0) return false
+    const left = rows[at - 1]?.position, right = rows[at]?.position
+    const position = left === undefined ? Number(right ?? 1) - 1 : right === undefined ? Number(left) + 1 : (Number(left) + Number(right)) / 2
+    return this.db.prepare('UPDATE queue SET position = ? WHERE id = ? AND session = ?').run(position, id, session).changes > 0
+  }
+
+  upload(id: string): Data | undefined { return this.db.prepare('SELECT * FROM uploads WHERE id = ?').get(id) }
+  uploads(): Data[] { return this.db.prepare('SELECT * FROM uploads').all() }
+  removeUpload(id: string) { this.db.prepare('DELETE FROM uploads WHERE id = ?').run(id) }
+  saveUpload(row: Data) {
+    this.db.prepare('INSERT OR REPLACE INTO uploads(id,name,mime,size,kind,state,received,sha256,file,updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(row.id, row.name, row.mime, row.size, row.kind, row.state, row.received, row.sha256, row.file, row.updated)
+  }
+
+  search(term: string, limit = 50): Data[] {
+    const like = '%' + term.replace(/[\\%_]/g, sign => '\\' + sign) + '%'
+    return this.db.prepare(`SELECT s.id AS session, s.title, s.project, s.agent, s.updated AS at,
+        (SELECT text FROM messages WHERE session = s.id AND role != 'tool' AND text LIKE ? ESCAPE '\\' ORDER BY sequence DESC LIMIT 1) AS text
+      FROM sessions s WHERE s.title LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM messages WHERE session = s.id AND role != 'tool' AND text LIKE ? ESCAPE '\\')
+      ORDER BY s.updated DESC LIMIT ?`).all(like, like, like, limit)
+  }
+
+  devices(): Data[] { return this.db.prepare('SELECT hash, name, terminal FROM devices').all() }
+  allowTerminal(hash: string, allowed: boolean) { return this.db.prepare('UPDATE devices SET terminal = ? WHERE hash = ?').run(allowed ? 1 : 0, hash).changes > 0 }
+  terminalAllowed(token: string) { return Boolean(this.db.prepare('SELECT 1 FROM devices WHERE hash = ? AND terminal = 1').get(digest(token))) }
 
   close() {
     this.db.close()
@@ -125,16 +210,44 @@ export class Store {
   update(id: string, status: string, providerId: string | null = null) {
     this.db.prepare('UPDATE sessions SET status = ?, providerId = COALESCE(?, providerId), updated = ? WHERE id = ?')
       .run(status, providerId, Date.now(), id)
+    this.onSession(id)
   }
 
   finish(id: string, status: string) {
     this.db.prepare('UPDATE sessions SET status = ?, updated = ?, finished = ? WHERE id = ?').run(status, Date.now(), Date.now(), id)
+    this.onSession(id)
   }
 
-  append(session: string, role: string, text: string, at: number | null = Date.now()): number | undefined {
+  append(session: string, role: string, text: string, at: number | null = Date.now(), data?: Data): number | undefined {
     if (!text.trim()) return undefined
-    const info = this.db.prepare('INSERT INTO messages (session, role, text, at) VALUES (?, ?, ?, ?)').run(session, role, text, at)
-    return Number(info.lastInsertRowid)
+    const info = this.db.prepare('INSERT INTO messages (session, role, text, at, data) VALUES (?, ?, ?, ?, ?)').run(session, role, text, at, data ? JSON.stringify(data) : null)
+    const sequence = Number(info.lastInsertRowid)
+    this.onMessage(session, { sequence, role, text, at, ...data }, false)
+    return sequence
+  }
+
+  updateMessage(session: string, sequence: number, data: Data) {
+    const row = this.db.prepare('UPDATE messages SET data = ? WHERE sequence = ? AND session = ? RETURNING role, text, at').get(JSON.stringify(data), sequence, session)
+    if (row) this.onMessage(session, { sequence, ...row, ...data }, true)
+  }
+
+  hasMessages(session: string): boolean {
+    return Boolean(this.db.prepare('SELECT 1 FROM messages WHERE session = ? LIMIT 1').get(session))
+  }
+
+  usageOf(session: string): Data {
+    const value = this.db.prepare('SELECT usage FROM sessions WHERE id = ?').get(session)?.usage
+    return typeof value === 'string' ? JSON.parse(value) : {}
+  }
+
+  revokeHash(hash: string) { return this.db.prepare('DELETE FROM devices WHERE hash = ?').run(hash).changes > 0 }
+  terminalHashes(): string[] { return this.db.prepare('SELECT hash FROM devices WHERE terminal = 1').all().map(row => String(row.hash)) }
+
+  /** Whole messages, newest page first on disk and oldest first in the result. */
+  page(session: string, before?: number, limit = 60): Data[] {
+    return this.db.prepare('SELECT sequence, role, text, at, data FROM messages WHERE session = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?')
+      .all(session, before ?? Number.MAX_SAFE_INTEGER, limit).reverse()
+      .map(({ data, ...row }) => ({ ...row, ...(typeof data === 'string' ? JSON.parse(data) : {}) }))
   }
 
   hasToolMessages(session: string): boolean {
@@ -171,7 +284,7 @@ export class Store {
       if (Number(count) >= 512) throw new HttpError(429, 'Limite de dispositivos pareados atingido.')
       const { changes } = this.db.prepare('DELETE FROM pairing WHERE hash = ? AND expiry > ?').run(digest(code.toUpperCase()), Date.now())
       if (!changes) throw new HttpError(401, 'Código inválido, expirado ou já utilizado.')
-      this.db.prepare('INSERT INTO devices VALUES (?, ?)').run(digest(token), name)
+      this.db.prepare('INSERT INTO devices(hash, name) VALUES (?, ?)').run(digest(token), name)
       this.db.exec('COMMIT')
       return token
     } catch (error) {

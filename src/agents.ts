@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { HttpError, type Data } from './common.ts'
+import { claudeTool, finishTool, TodoTracker, type Todo, type Tool } from './messages.ts'
 
 const exec = promisify(execFile)
 const sdkName = '@anthropic-ai/claude-agent-sdk'
@@ -13,7 +14,7 @@ export const claudeSdk = () => import(sdkName).catch(() => {
 
 export type Project = { id: string; name: string; cwd: string }
 export type Ask = (data: Data) => Promise<Data>
-export type Event = (role: string, text: string) => void | number
+export type Event = (role: string, text: string, data?: Data) => void | number
 export type Draft = (text: string | null) => void
 export type Activity = (phase: 'thinking' | 'tool' | 'writing' | 'starting', label?: string) => void
 // Approvals remembered for one OTG conversation. Each agent turn starts a new process, so the host keeps them.
@@ -27,6 +28,16 @@ export type Extra = {
   effort?: string
   onToolUse?: (toolUseId: string, sequence: number | undefined) => void
   onToolDone?: (toolUseId: string) => void
+  /** Prompt blocks used instead of the plain text when the message has attachments. */
+  content?: string | Data[]
+  mode?: string
+  onMode?: (mode: string) => void
+  onToolUpdate?: (sequence: number, tool: Tool) => void
+  todos?: (todos: Todo[]) => void
+  usage?: (usage: Data) => void
+  mcpServers?: Record<string, Data>
+  env?: NodeJS.ProcessEnv
+  disallowedTools?: string[]
 }
 
 export type AgentModelOption = { id: string; label: string }
@@ -336,14 +347,30 @@ export async function activeClaude(): Promise<Data[]> {
 export async function claudeMessages(cwd: string, session: string) {
   const sdk = await claudeSdk()
   const rows = await sdk.getSessionMessages(session, { dir: cwd })
-  return rows.flatMap((row: Data) => {
+  const messages: Data[] = [], open = new Map<string, Data>()
+  for (const row of rows as Data[]) {
     const content = row.message?.content
+    const at = new Date(row.timestamp ?? NaN).getTime() || undefined
     const text = typeof content === 'string' ? content
       : Array.isArray(content) ? content.filter(item => item.type === 'text').map(item => item.text).join('\n') : ''
-    const tools = row.type === 'assistant' && Array.isArray(content)
-      ? content.filter(item => item.type === 'tool_use').map(item => ({ role: 'tool', text: toolSummary(String(item.name), item.input ?? {}) })) : []
-    return [...(text ? [{ role: row.type as string, text }] : []), ...tools]
-  })
+    if (text) messages.push({ role: row.type as string, text, ...(at ? { at } : {}) })
+    if (!Array.isArray(content)) continue
+    for (const block of content) {
+      if (row.type === 'assistant' && block.type === 'tool_use') {
+        const title = toolSummary(String(block.name), block.input ?? {})
+        const tool = claudeTool(block, title)
+        const entry: Data = { role: 'tool', text: title, ...(at ? { at } : {}), tool: { ...tool, startedAt: at ?? 0 } }
+        messages.push(entry)
+        open.set(String(block.id), entry)
+      } else if (block.type === 'tool_result') {
+        const entry = open.get(String(block.tool_use_id))
+        if (entry) entry.tool = { ...finishTool(entry.tool, block, row.tool_use_result), endedAt: at ?? 0 }
+      }
+    }
+  }
+  // Without a result the turn was cut, so nothing here is still running.
+  for (const entry of messages) if (entry.tool?.state === 'running') entry.tool = { ...entry.tool, state: 'done' }
+  return messages
 }
 
 export async function claudeTurn(
@@ -359,7 +386,7 @@ export async function claudeTurn(
 ) {
   const sdk = await claudeSdk()
   async function* messages() {
-    yield { type: 'user', session_id: '', message: { role: 'user', content: input }, parent_tool_use_id: null }
+    yield { type: 'user', session_id: '', message: { role: 'user', content: extra.content ?? input }, parent_tool_use_id: null }
   }
   const granted = extra.grants?.list() ?? []
   const allowedTools = granted.filter(key => key.startsWith('rule:')).map(key => key.slice(5))
@@ -374,8 +401,10 @@ export async function claudeTurn(
       ...(extra.effort ? { effort: extra.effort } : {}),
       ...(allowedTools.length ? { allowedTools } : {}),
       ...(directories.length ? { additionalDirectories: directories } : {}),
-      env: { ...agentEnv(), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
-      permissionMode: granted.includes('mode:acceptEdits') ? 'acceptEdits' : 'default', settingSources: ['user', 'project', 'local'],
+      ...(extra.mcpServers ? { mcpServers: extra.mcpServers } : {}),
+      ...(extra.disallowedTools ? { disallowedTools: extra.disallowedTools } : {}),
+      env: { ...(extra.env ?? agentEnv()), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
+      permissionMode: extra.mode && extra.mode !== 'default' ? extra.mode : granted.includes('mode:acceptEdits') ? 'acceptEdits' : 'default', settingSources: ['user', 'project', 'local'],
       canUseTool: async (name: string, args: Data, context: Data = {}) => {
         if (name === 'AskUserQuestion') {
           const result = await ask({ kind: 'question', title: 'Pergunta do Claude', questions: args.questions ?? [] })
@@ -389,12 +418,16 @@ export async function claudeTurn(
         })
         if (!String(decision.option ?? '').startsWith('allow')) return { behavior: 'deny', message: 'Permissão negada pelo usuário.' }
         const updatedPermissions = context.suppressAlwaysAllowRule === true ? [] : claudeUpdates(name, args, context.suggestions, decision.option)
+        if (name === 'ExitPlanMode') extra.onMode?.('default')
         if (decision.option === 'allow_session') remember(extra.grants, updatedPermissions)
         return { behavior: 'allow', updatedInput: args, ...(updatedPermissions.length ? { updatedPermissions } : {}) }
       },
     },
   })
   let draft = ''
+  let contextTokens = 0
+  const tracker = new TodoTracker()
+  const tools = new Map<string, { sequence: number; tool: Tool }>()
   try {
     for await (const message of query) {
       if (message.session_id) provider(message.session_id)
@@ -413,11 +446,20 @@ export async function claudeTurn(
       if (message.type === 'assistant' && !message.parent_tool_use_id) {
         draft = ''
         extra.draft?.(null)
+        const used = message.message.usage
+        if (used) {
+          contextTokens = (used.input_tokens ?? 0) + (used.cache_read_input_tokens ?? 0) + (used.cache_creation_input_tokens ?? 0) + (used.output_tokens ?? 0)
+          extra.usage?.({ contextTokens })
+        }
         for (const block of message.message.content) {
           if (block.type === 'text') event('assistant', block.text)
           else if (block.type === 'tool_use') {
             const summary = toolSummary(block.name, block.input)
-            const seq = event('tool', summary)
+            const tool = claudeTool(block, summary)
+            const todos = tracker.use(block.name, block.input)
+            if (todos) { tool.todos = todos; extra.todos?.(todos) }
+            const seq = event('tool', summary, { tool })
+            if (typeof seq === 'number' && tool.id) tools.set(tool.id, { sequence: seq, tool })
             if (typeof block.id === 'string') extra.onToolUse?.(block.id, typeof seq === 'number' ? seq : undefined)
             extra.activity?.('tool', summary)
           }
@@ -428,10 +470,26 @@ export async function claudeTurn(
           for (const block of message.message.content) {
             if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string') {
               extra.onToolDone?.(block.tool_use_id)
+              const open = tools.get(block.tool_use_id)
+              if (open) {
+                tools.delete(block.tool_use_id)
+                extra.onToolUpdate?.(open.sequence, finishTool(open.tool, block, message.tool_use_result))
+              }
             }
           }
         }
         extra.activity?.('thinking')
+      }
+      if (message.type === 'result') {
+        const models = Object.values(message.modelUsage ?? {}) as Data[]
+        extra.usage?.({
+          ...(contextTokens ? { contextTokens } : {}),
+          ...(models.length ? { contextWindow: Math.max(...models.map(item => item.contextWindow ?? 0)) } : {}),
+          inputTokens: models.reduce((sum, item) => sum + (item.inputTokens ?? 0) + (item.cacheReadInputTokens ?? 0) + (item.cacheCreationInputTokens ?? 0), 0),
+          outputTokens: models.reduce((sum, item) => sum + (item.outputTokens ?? 0), 0),
+          ...(typeof message.total_cost_usd === 'number' ? { costUsd: message.total_cost_usd } : {}),
+          turn: true,
+        })
       }
       if (message.type === 'result' && message.is_error) throw new Error('O Claude Code retornou um erro. Verifique a autenticação e as configurações do SDK no PC.')
     }
@@ -451,19 +509,18 @@ export class Acp {
   capabilities: Data = {}
   private grants?: Grants
 
-  constructor(cwd: string, ask: Ask, onUpdate: (message: Data) => void, grants?: Grants) {
+  constructor(cwd: string, ask: Ask, onUpdate: (message: Data) => void, grants?: Grants, env: NodeJS.ProcessEnv = agentEnv()) {
     this.grants = grants
     this.ask = ask
     this.onUpdate = onUpdate
-    this.child = spawn('agy', ['acp'], { cwd, env: agentEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
+    this.child = spawn('agy', ['acp'], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
     this.child.stderr.resume()
     const lines = createInterface({ input: this.child.stdout })
     lines.on('line', line => {
-      try {
-        void this.receive(JSON.parse(line)).catch(() => this.close())
-      } catch {
-        this.close()
-      }
+      let message: Data
+      // A stray log line on stdout is not a protocol failure.
+      try { message = JSON.parse(line) } catch { return }
+      void this.receive(message).catch(() => this.close())
     })
     this.child.on('error', () => this.end('Não foi possível abrir o Antigravity CLI.'))
     this.child.on('exit', () => this.end('O processo do Antigravity foi encerrado.'))
@@ -684,4 +741,14 @@ export async function configureAcpSession(
       } catch { /* ignore when server does not support effort selection */ }
     }
   }
+}
+
+/** Picks the agent's own mode that matches the one chosen in OTG. */
+export async function configureAcpMode(acp: Acp, sessionId: string, info: Data | undefined, mode: string | undefined, signal: AbortSignal) {
+  const modes: Data[] = Array.isArray(info?.modes?.availableModes) ? info.modes.availableModes : []
+  const pattern = mode === 'plan' ? /plan/i : mode === 'acceptEdits' ? /accept.*edit|auto.*edit|edits/i : mode === 'auto' ? /^auto$|automatic/i : undefined
+  if (!pattern) return
+  const found = modes.find(item => pattern.test(String(item.id)) || pattern.test(String(item.name)))
+  if (!found) throw new HttpError(409, 'Este agente não oferece o modo escolhido.')
+  await acp.call('session/set_mode', { sessionId, modeId: String(found.id) }, AbortSignal.any([signal, AbortSignal.timeout(2500)]))
 }

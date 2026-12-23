@@ -148,7 +148,8 @@ async function boot() {
   const server = serve(options, host.handle)
   server.on('listening', () => console.log('Serviço OTG disponível.'))
   if (data.relay) {
-    void connectRelay(publicUrl(data.relay.url), id(data.id), string(data.relay.token, 'Credencial da máquina', 256), request => host.handle(request, request.webLogin === true), () => store.deviceHashes(), cancel.signal)
+    void connectRelay(publicUrl(data.relay.url), id(data.id), string(data.relay.token, 'Credencial da máquina', 256), request => host.handle(request, request.webLogin === true), () => store.deviceHashes(), cancel.signal,
+      { hub: host.hub, watch: host.setRemoteWatch, terminals: () => store.terminalHashes() })
   }
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {

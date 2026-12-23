@@ -8,8 +8,13 @@ import { gzip } from 'node:zlib'
 const compress = promisify(gzip)
 
 export type Data = Record<string, any>
-export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean; ip?: string; signal?: AbortSignal }
-export type Reply = { status: number; body: Data }
+export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean; ip?: string; signal?: AbortSignal; query?: Record<string, string>; elevated?: boolean }
+export type Reply = {
+  status: number
+  body: Data
+  /** Keeps the response open as server-sent events until the promise ends. `write` returns false when the client is too slow. */
+  stream?: (write: (chunk: string) => boolean, signal: AbortSignal) => Promise<void>
+}
 
 export class HttpError extends Error {
   status: number
@@ -104,7 +109,8 @@ export function serve(
   const respond = async (req: IncomingMessage, res: ServerResponse) => {
     let result: Reply
     try {
-      const path = new URL(req.url ?? '/', 'http://otg.invalid').pathname
+      const url = new URL(req.url ?? '/', 'http://otg.invalid')
+      const path = url.pathname
       const asset = address.web && req.method === 'GET' ? webAssets.get(path) : undefined
       if (asset) {
         const [file, media] = asset
@@ -127,6 +133,7 @@ export function serve(
         path,
         token,
         ip: clientIp(req),
+        query: Object.fromEntries(url.searchParams),
         signal: gone.signal,
         requestId: typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : undefined,
         body: await parseBody(req, bodyLimit?.(req.method ?? 'GET', path, token)),
@@ -135,6 +142,14 @@ export function serve(
       result = errorReply(error)
     }
     if (res.destroyed) return
+    if (result.stream) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
+      const closed = new AbortController()
+      res.once('close', () => closed.abort())
+      await result.stream(chunk => { if (!res.destroyed) res.write(chunk); return res.writableLength < 2 * 1024 * 1024 }, closed.signal)
+      res.end()
+      return
+    }
     let content: string | Buffer = JSON.stringify(result.body)
     const zipped = content.length > 1400 && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))
     if (zipped) content = await compress(content)
