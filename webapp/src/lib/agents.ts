@@ -1,4 +1,4 @@
-import type { AgentInfo, Choice, Inventory, Session } from './types'
+import type { AgentCapabilities, AgentInfo, AttachmentKind, Capability, Choice, Device, Inventory, Mode, PcCapabilities, Session } from './types'
 import { clock, dayKey, when } from './time'
 import type { Tone } from '@/components/ui/basics'
 
@@ -10,10 +10,52 @@ export const modes = [
   { id: 'plan', label: 'Planejar', hint: 'Só lê e propõe um plano' },
   { id: 'auto', label: 'Automático', hint: 'Segue sem perguntar o que for seguro' },
 ] as const
-/** O Antigravity não tem o modo automático. */
-export const modesFor = (agent: string) => modes.filter(m => m.id !== 'auto' || agent !== 'antigravity')
-/** Agentes que o motor do Kanban sabe usar. */
+/**
+ * Modos que o agente aceita. Passe o AgentInfo de resolveAgents(): com capabilities do PC a lista é a dele.
+ * Só o id, ou um PC antigo que não informa, cai na reserva: o Antigravity não tem o modo automático.
+ */
+export function modesFor(agent: AgentInfo | string | undefined) {
+  const capabilities = typeof agent === 'object' ? agent.capabilities : undefined
+  if (capabilities) return modes.filter(m => capabilities.modes.includes(m.id))
+  const id = typeof agent === 'object' ? agent.id : agent
+  return modes.filter(m => m.id !== 'auto' || id !== 'antigravity')
+}
+/** Reserva para relay e PC antigos, que não informam capabilities. Telas novas usam cardAgents(). */
 export const kanbanAgents = ['claude', 'antigravity']
+
+export interface AgentChoice { agent: AgentInfo; enabled: boolean; reason?: string }
+/** O agente pode ser escolhido? Instalado, com login e pronto; desligado, vem com o motivo que o PC deu. */
+export function agentChoice(agent: AgentInfo): AgentChoice {
+  const capabilities = agent.capabilities
+  if (capabilities) return capabilities.ready ? { agent, enabled: true } : { agent, enabled: false, reason: capabilities.reason || 'Indisponível neste PC.' }
+  return agent.available ? { agent, enabled: true } : { agent, enabled: false, reason: 'Não está instalado neste PC.' }
+}
+/** Quem pode programar ou revisar um card neste PC. Nada é omitido: o que não pode aparece desligado, com o motivo. */
+export function cardAgents(agents: AgentInfo[], role: 'coder' | 'reviewer'): AgentChoice[] {
+  return agents.map(agent => {
+    const choice = agentChoice(agent)
+    const cards = agent.capabilities?.cards
+    if (!choice.enabled) return choice
+    if (cards) return cards[role] ? choice : { agent, enabled: false, reason: cards.reason || 'Ainda não disponível em cards.' }
+    return kanbanAgents.includes(agent.id) ? choice : { agent, enabled: false, reason: 'Ainda não disponível em cards.' }
+  })
+}
+/** Voz, transcrição, terminal e imagens do PC. Um PC antigo só permite saber da transcrição, pelo ajuste dele. */
+export function pcCapability(inventory: Pick<Inventory, 'capabilities' | 'settings'> | undefined, key: keyof PcCapabilities): Capability {
+  const known = inventory?.capabilities?.[key]
+  if (known) return known
+  if (key === 'transcription' && inventory && (inventory.settings?.transcription ?? 'off') === 'off') return { ready: false, reason: 'A transcrição está desligada neste PC. Ligue em Ajustes.' }
+  return { ready: Boolean(inventory), reason: inventory ? null : 'PC offline.' }
+}
+/**
+ * PC que transcreve um ditado, entre os que estão ligados: o da conversa (preferred) quando é um deles;
+ * senão (comentário de card, comando) o primeiro com a transcrição pronta.
+ */
+export function voicePc(online: Device[], inventoryOf: (id: string) => Inventory | undefined, preferred?: string): { device?: Device; transcription: Capability } {
+  const transcription = (device: Device | undefined) => pcCapability(device && inventoryOf(device.id), 'transcription')
+  const device = online.find(item => item.id === preferred) ?? online.find(item => transcription(item).ready) ?? online[0]
+  return { device, transcription: transcription(device) }
+}
 
 const choices = (...items: [string, string][]): Choice[] => items.map(([id, label]) => ({ id, label }))
 const DEFAULTS: AgentInfo[] = [
@@ -40,6 +82,20 @@ export function effortLabel(id: unknown): string {
   return ({ low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' } as Record<string, string>)[raw.toLowerCase()] ?? raw
 }
 type Raw = Record<string, unknown>
+const MODES: readonly string[] = modes.map(m => m.id)
+const KINDS: readonly string[] = ['image', 'audio', 'video', 'pdf', 'file'] satisfies AttachmentKind[]
+const reasonOf = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
+/** capabilities como o PC mandou, sem confiar no formato; undefined quando ele não informa. */
+function capabilitiesOf(value: unknown): AgentCapabilities | undefined {
+  if (!value || typeof value !== 'object') return
+  const raw = value as Raw
+  const list = (items: unknown, known: readonly string[]) => Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string' && known.includes(item)) : []
+  const cards = (raw.cards && typeof raw.cards === 'object' ? raw.cards : {}) as Raw
+  return {
+    ready: raw.ready === true, reason: reasonOf(raw.reason), modes: list(raw.modes, MODES) as Mode[], attachments: list(raw.attachments, KINDS) as AttachmentKind[],
+    questions: raw.questions === true, plan: raw.plan === true, cards: { coder: cards.coder === true, reviewer: cards.reviewer === true, reason: reasonOf(cards.reason) },
+  }
+}
 function choiceList(items: unknown, label: (id: string) => string): Choice[] {
   if (!Array.isArray(items)) return []
   return items.map((item: unknown) => {
@@ -70,14 +126,17 @@ export function resolveAgents(inventory: Pick<Inventory, 'agents'> | undefined):
       defaultModel: String(raw.defaultModel ?? finalModels.find(m => m.default)?.id ?? finalModels.find(m => m.id === 'default')?.id ?? fallback?.defaultModel ?? finalModels[0]?.id ?? ''),
       defaultEffort: String(raw.defaultEffort ?? finalEfforts.find(e => e.default)?.id ?? fallback?.defaultEffort ?? finalEfforts[0]?.id ?? ''),
       commands: Array.isArray(raw.commands) ? (raw.commands as unknown[]).map(c => typeof c === 'string' ? { name: c } : c as { name: string; description?: string }).filter(c => c?.name) : [],
+      capabilities: capabilitiesOf(raw.capabilities),
     }
   })
 }
+const usable = (agent: AgentInfo) => agentChoice(agent).enabled
 export const initialAgent = (agents: AgentInfo[], preferred?: string | null) =>
-  agents.find(a => a.id === preferred && a.available)?.id ?? agents.find(a => a.available)?.id ?? agents[0]?.id ?? 'claude'
+  agents.find(a => a.id === preferred && usable(a))?.id ?? agents.find(usable)?.id ?? agents[0]?.id ?? 'claude'
 export const pickChoice = (items: Choice[], ...wanted: (string | null | undefined)[]) => wanted.find(id => id && items.some(item => item.id === id)) ?? items[0]?.id ?? ''
 
 // ---------- estado da sessão ----------
+// Telas novas usam sessionSituation() e <SituationChip>; describe() fica para as que ainda leem os campos antigos.
 export interface StateInfo { tone: Tone; label: string; since?: number; at?: number; badge?: string; phase?: string }
 const phases: Record<string, string> = { starting: 'Iniciando', thinking: 'Pensando', tool: 'Executando', writing: 'Escrevendo' }
 export const activityLabel = (activity: { phase: string; label?: string }) =>

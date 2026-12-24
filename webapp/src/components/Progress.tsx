@@ -1,0 +1,61 @@
+import { percentOf, progressText, type ToneName } from '@/lib/situations'
+import type { Progress } from '@/lib/types'
+import { cn } from '@/lib/utils'
+
+/**
+ * Progresso de um card ou de uma conversa, de 0 a 100%. Sem percentual (a IA ainda não fez a lista de tarefas)
+ * nenhum número é inventado: com a IA trabalhando a barra fica em espera; parada (waiting={false}), fica vazia.
+ *
+ *   <ProgressBar progress={card.progress} tone={situationInfo(cardSituation(card)).tone} />   // barra, "45% · 3 de 7" e a tarefa atual
+ *   <ProgressBar progress={card.progress} bare />                                              // só a barra, para o tile do quadro
+ *   <ProgressRing progress={session.progress} waiting={sessionSituation(session) === 'working'} />  // anel com o número, para listas
+ */
+interface Props {
+  progress: Progress | null | undefined
+  /** Do que é o progresso, para leitores de tela. */
+  label?: string
+  tone?: ToneName
+  /** Sem percentual, anima como "em espera". Passe false quando ninguém está trabalhando, para a barra não parecer ativa. */
+  waiting?: boolean
+  className?: string
+}
+const aria = (progress: Progress | null | undefined, label: string) => {
+  const percent = percentOf(progress)
+  const text = [progressText(progress), progress?.label].filter(Boolean).join(' · ')
+  return { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, ...(percent === null ? {} : { 'aria-valuenow': percent }), 'aria-valuetext': text || 'Sem estimativa ainda' } as const
+}
+
+export function ProgressBar({ progress, label = 'Progresso', tone = 'busy', waiting = true, bare, className }: Props & { /** Sem os textos ao lado e embaixo. */ bare?: boolean }) {
+  const percent = percentOf(progress)
+  const track = (
+    <div {...aria(progress, label)} data-tone={tone} className={cn('relative h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-tone-soft', bare && className)}>
+      {percent === null
+        ? waiting ? <div className="absolute inset-y-0 left-0 w-1/3 animate-sweep rounded-full bg-tone/60" /> : null
+        : <div className="h-full rounded-full bg-tone transition-[width] duration-500" style={{ width: percent + '%' }} />}
+    </div>
+  )
+  if (bare) return track
+  const text = progressText(progress)
+  return (
+    <div className={cn('grid min-w-0 gap-1', className)}>
+      <div className="flex min-w-0 items-center gap-2">{track}{text ? <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{text}</span> : null}</div>
+      {progress?.label ? <span className="truncate text-xs text-muted">{progress.label}</span> : null}
+    </div>
+  )
+}
+
+const RADIUS = 15.5
+const LENGTH = 2 * Math.PI * RADIUS
+export function ProgressRing({ progress, label = 'Progresso', tone = 'busy', waiting = true, className }: Props) {
+  const percent = percentOf(progress)
+  return (
+    <span {...aria(progress, label)} data-tone={tone} className={cn('relative inline-grid size-9 shrink-0 place-items-center', className)}>
+      <svg viewBox="0 0 36 36" aria-hidden className={cn('absolute inset-0 size-full -rotate-90', percent === null && waiting && 'animate-spin')}>
+        <circle cx="18" cy="18" r={RADIUS} fill="none" strokeWidth="3" className="stroke-tone-soft" />
+        {percent === null && !waiting ? null : <circle cx="18" cy="18" r={RADIUS} fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-tone transition-[stroke-dashoffset] duration-500"
+          strokeDasharray={LENGTH} strokeDashoffset={LENGTH * (1 - (percent ?? 25) / 100)} />}
+      </svg>
+      {percent === null ? null : <span className="font-mono text-[0.62rem] font-semibold tabular-nums text-ink">{percent}</span>}
+    </span>
+  )
+}

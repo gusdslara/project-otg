@@ -1,5 +1,5 @@
-import type { Tone } from '@/components/ui/basics'
-import type { Card, Column, Stage } from '@/lib/types'
+import { cardSituation, needsYou } from '@/lib/situations'
+import type { Card, CardEvent, Column, CommentReply, KanbanProject, Situation, Stage } from '@/lib/types'
 
 export const columns: { id: Column; label: string; hint: string }[] = [
   { id: 'ideas', label: 'Ideias', hint: 'Rascunhos. Nada roda aqui.' },
@@ -16,15 +16,6 @@ export const stageLabel: Record<Stage, string> = {
 }
 const working = new Set<Stage>(['preparing', 'coding', 'testing', 'opening_pr', 'reviewing', 'merging', 'publishing', 'checking'])
 export const isWorking = (card: Pick<Card, 'stage' | 'flag'>) => !card.flag && working.has(card.stage)
-export function stageTone(card: Pick<Card, 'stage' | 'flag'>): Tone {
-  if (card.flag === 'failed') return 'error'
-  if (card.flag === 'needs_you') return 'warn'
-  if (card.flag === 'paused') return 'idle'
-  return working.has(card.stage) ? 'busy' : card.stage === 'done' ? 'done' : 'idle'
-}
-/** Retomar aprova o que flagReason descreve, menos quando a IA fez uma pergunta ou espera resposta na conversa. */
-export const canApprove = (card: Pick<Card, 'flag' | 'hold'>) => card.flag === 'needs_you' && card.hold !== 'question' && card.hold !== 'pending'
-export const flagLabel = { needs_you: 'Precisa de você', paused: 'Pausado', failed: 'Falhou' } as const
 export const priorityLabel = { low: 'Baixa', normal: 'Normal', high: 'Alta' } as const
 
 /** Movimentos permitidos a pessoas; coding, ready e delivered só recebem cards pelo motor. */
@@ -60,6 +51,111 @@ export function placeCard(cards: Card[], id: string, column: Column, before?: st
   const position = previous === undefined ? (next ?? 1) - 1 : next === undefined ? previous + 1 : (previous + next) / 2
   return cards.map(c => c.id === id ? { ...c, column, position } : c)
 }
-export const cardUrl = (card: Card) => card.deployment?.url ?? card.url ?? undefined
+/** O endereço que é do card (o que ele publicou). O do projeto fica no modal, com outro nome. */
+export const ownUrl = (card: Card) => card.deployment?.url ?? undefined
 export const domainOk = (value: string) => /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i.test(value)
 export const nameOk = (value: string) => value === '@' || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(value)
+
+// ---------- o que precisa do dono ----------
+export const attention = (card: Card) => needsYou(cardSituation(card))
+/** Coluna em que o quadro abre no celular e no tablet: a que precisa do dono; senão a que tem a IA trabalhando. */
+/** O resumo de um grupo de cards: quantos seguem abertos, quantos esperam o dono e em quantos a IA trabalha. */
+export function tally(cards: Card[]): { open: number; you: number; working: number } {
+  const open = cards.filter(card => card.column !== 'delivered')
+  return { open: open.length, you: open.filter(attention).length, working: open.filter(card => cardSituation(card) === 'working').length }
+}
+export function firstColumn(cards: Card[]): Column {
+  const has = (test: (card: Card) => boolean) => columns.find(c => cards.some(card => card.column === c.id && test(card)))?.id
+  return has(attention) ?? has(card => cardSituation(card) === 'working') ?? 'todo'
+}
+
+// ---------- filtros ----------
+/** Toda situação cai em exatamente um grupo (o teste confere). */
+export const situationGroups: { id: string; label: string; has(situation: Situation): boolean }[] = [
+  { id: 'voce', label: 'Precisa de você', has: needsYou },
+  { id: 'andando', label: 'Trabalhando ou na fila', has: s => s === 'working' || s === 'queued' },
+  { id: 'parado', label: 'Parados', has: s => s === 'interrupted' || s === 'paused' || s === 'offline' || s === 'idle' },
+  { id: 'feito', label: 'Concluídos', has: s => s === 'done' || s === 'delivered' },
+]
+export const origins = [{ id: 'board', label: 'Criados no quadro' }, { id: 'session', label: 'De conversas' }] as const
+export interface CardFilter { project?: string; situation?: string; origin?: string }
+export function filterCards(cards: Card[], { project, situation, origin }: CardFilter): Card[] {
+  const group = situationGroups.find(g => g.id === situation)
+  return cards.filter(card => (!project || card.project.id === project) && (!group || group.has(cardSituation(card)))
+    && (!origin || (origin === 'session') === (card.origin === 'session')))
+}
+
+// ---------- ações ----------
+export type ActionId = 'conclude' | 'reopen' | 'start' | 'answer' | 'approve' | 'retry' | 'resume' | 'pause' | 'review' | 'publish' | 'take_over' | 'cancel' | 'archive'
+/**
+ * O que o dono pode fazer agora; a primeira de main é a ação principal. Card de conversa só conclui, reabre e arquiva:
+ * o relay recusa o resto, porque quem conduz é a conversa.
+ */
+export function actionsFor(card: Card, project?: Pick<KanbanProject, 'enabled'>): { main: ActionId[]; more: ActionId[] } {
+  const situation = cardSituation(card)
+  if (card.origin === 'session') return { main: card.column === 'delivered' ? ['reopen'] : situation === 'working' ? [] : ['conclude'], more: ['archive'] }
+  const main: ActionId[] = []
+  const inWork = card.column === 'coding' || card.column === 'ready' || card.column === 'review'
+  const merged = card.pr?.state === 'merged'
+  if (card.flag === 'failed') main.push('retry')
+  else if (card.flag === 'needs_you') {
+    // Um pedido aberto (pending) se responde no próprio pedido, mostrado no modal.
+    if (card.hold === 'question') main.push('answer', 'retry')
+    else if (card.hold === 'limit' || card.hold === 'quota') main.push('resume')
+    else if (card.hold !== 'pending') main.push('approve', 'retry')
+  } else if (card.flag === 'paused') main.push('resume')
+  else {
+    if (card.stage === 'waiting_publish') main.push('publish')
+    if (situation === 'review' && canMove(card, 'review')) main.push('review')
+    if (card.column === 'todo' && card.stage !== 'queued' && project?.enabled !== false) main.push('start')
+    if (isWorking(card) || card.stage === 'queued') main.push('pause')
+  }
+  if ((card.session || card.worktree) && inWork && !merged && card.hold !== 'taken_over') main.push('take_over')
+  return { main, more: [...((inWork || card.column === 'todo') && !merged ? ['cancel' as const] : []), 'archive'] }
+}
+
+// ---------- progresso ----------
+/** De onde vem o percentual: etapa, tarefas da IA, critérios e tentativa. */
+export function progressFacts(card: Card): string[] {
+  const criteria = card.acceptance ?? []
+  const checked = criteria.filter(item => item.done).length
+  const { done = 0, total = 0 } = card.progress ?? {}
+  // Sem lista de tarefas o relay conta os critérios em done e total: aí não há tarefas da IA para mostrar.
+  const tasks = total > 0 && !(total === criteria.length && done === checked)
+  return [
+    card.origin === 'session' ? '' : 'Etapa: ' + (stageLabel[card.stage] ?? card.stage),
+    tasks ? 'Tarefas da IA: ' + done + ' de ' + total : '',
+    criteria.length ? 'Critérios: ' + checked + ' de ' + criteria.length : '',
+    card.origin !== 'session' && (card.attempt ?? 0) > 1 ? 'Tentativa ' + card.attempt + (card.maxAttempts ? ' de ' + card.maxAttempts : '') : '',
+  ].filter(Boolean)
+}
+
+// ---------- falar com a IA ----------
+/** Por que uma mensagem não pode ir para a IA deste card; vazio quando pode. */
+export const messageBlocked = (card: Card) =>
+  card.origin !== 'session' && (card.column === 'delivered' || card.pr?.state === 'merged') ? 'O PR deste card já foi mesclado: para pedir mudanças, crie outro card.' : ''
+/** A resposta do relay sobre quando a IA vai ler o comentário. */
+export function deliveryText(reply: CommentReply, card: Pick<Card, 'origin'>): string {
+  if (reply.delivered === 'now') return card.origin === 'session' ? 'Enviado para a conversa. A IA lê agora.' : 'A IA recebeu agora.'
+  if (reply.delivered === 'reopened') return 'O card voltou para a IA com a sua mensagem.'
+  if (reply.delivered === 'next_round') return card.origin === 'session' ? 'Guardado. A conversa recebe quando o PC voltar.' : 'Guardado. A IA lê quando voltar a trabalhar neste card.'
+  return 'Comentário guardado no card. A IA não foi avisada.'
+}
+/** Um print enviado junto com um comentário aparece só no comentário, não também como registro solto. */
+export function mergeEvidence(events: CardEvent[]): CardEvent[] {
+  const inComments = new Set(events.filter(e => e.kind === 'comment').flatMap(e => e.images?.map(image => image.id) ?? []))
+  return events.filter(e => !(e.kind === 'evidence' && e.author === 'user' && e.images?.length && e.images.every(image => inComments.has(image.id))))
+}
+
+// ---------- ambiente de dev ----------
+const host = (url: string) => { try { return new URL(url).host } catch { return url.trim() } }
+/** O que falta para ligar o ambiente de dev. As mesmas regras do relay: os três campos, e nada igual à produção. */
+export function devProblems(project: Pick<KanbanProject, 'targetBranch' | 'deployCommand' | 'url' | 'dev'>): string[] {
+  const dev = project.dev
+  const branch = dev?.branch?.trim() ?? '', command = dev?.deployCommand?.trim() ?? '', url = dev?.url?.trim() ?? ''
+  return [
+    !branch ? 'Informe a branch de dev.' : branch === (project.targetBranch?.trim() || 'main') ? 'A branch de dev precisa ser diferente da branch de destino.' : '',
+    !command ? 'Informe o comando de publicação em dev.' : command === project.deployCommand?.trim() ? 'O comando de dev precisa ser diferente do de produção.' : '',
+    !url ? 'Informe o endereço de dev.' : !/^https?:\/\/[^\s/]+/i.test(url) ? 'O endereço de dev precisa começar com https://.' : project.url && host(url) === host(project.url) ? 'O endereço de dev precisa ser diferente do de produção.' : '',
+  ].filter(Boolean)
+}

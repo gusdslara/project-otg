@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText, rootRequest } from '@/lib/api'
-import type { Board, Card, CardEvent, Column, KanbanProject } from '@/lib/types'
+import type { Board, Card, CardAction, CardEvent, Column, CommentReply, EvidenceImage, KanbanProject } from '@/lib/types'
 import { kanbanDevice, kanbanLive } from '@/features/auth/access'
 import { toast } from '@/features/shell/feedback'
 import { keys } from '@/live/live'
 import { newerCard } from '@/live/reduce'
 import { columnLabel, placeCard } from './model'
+import { pictureBody } from './pictures'
 
 export function useBoard() {
   return useQuery<Board>({
@@ -65,15 +66,23 @@ export function useKanban() {
     move: (card: Card, column: Column, before?: string) => move.mutate({ card, column, before }),
     create: (body: object) => run(() => kanban('cards', body)),
     update: (card: Card, body: object) => run(() => kanban('cards/' + card.id, { version: card.version, ...body }, 'PATCH')),
-    action: (card: Card, action: string) => run(async () => {
+    action: (card: Card, action: CardAction) => run(async () => {
       const result = await kanban('cards/' + card.id + '/action', { action })
       if (action === 'archive') queries.setQueryData<Board>(keys.board, board => board && { ...board, cards: board.cards.filter(c => c.id !== card.id) })
       return action === 'archive' ? undefined : result
     }),
-    comment: async (card: Card, text: string, toSession: boolean) => {
-      const result = await kanban<{ event?: CardEvent }>('cards/' + card.id + '/comment', { text, toSession })
+    /** A resposta diz quando a IA vai ler (delivered); um 409 traz o motivo da recusa. */
+    comment: async (card: Card, text: string, toSession: boolean, images: string[] = []) => {
+      const result = await kanban<CommentReply>('cards/' + card.id + '/comment', { text, toSession, ...(images.length ? { images } : {}) })
+      store(result)
       void queries.invalidateQueries({ queryKey: keys.card(card.id) })
       return result
+    },
+    /** Print do dono, guardado no relay: funciona com o PC desligado. */
+    evidence: async (card: Card, file: File) => {
+      const { image } = await kanban<{ image: EvidenceImage }>('cards/' + card.id + '/evidence', await pictureBody(file))
+      void queries.invalidateQueries({ queryKey: keys.card(card.id) })
+      return image
     },
     project: async (id: string, body: Partial<KanbanProject>) => { await kanban('projects/' + encodeURIComponent(id), body, 'PATCH'); await queries.invalidateQueries({ queryKey: keys.board }) },
     domain: async (id: string, body: object) => { const result = await kanban<{ project?: KanbanProject }>('projects/' + encodeURIComponent(id) + '/domain', body); await queries.invalidateQueries({ queryKey: keys.board }); return result },

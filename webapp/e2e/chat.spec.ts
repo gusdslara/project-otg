@@ -1,4 +1,21 @@
+import type { Page } from '@playwright/test'
 import { composer, expect, login, mock, PASSWORD, test } from './helpers'
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+/** Reconhecimento de fala do navegador trocado por um que o teste comanda: window.speech.say(texto). */
+const fakeSpeech = (page: Page) => page.addInitScript(() => {
+  class Recognition {
+    lang = ''; continuous = false; interimResults = false
+    onresult: ((event: unknown) => void) | null = null; onend: (() => void) | null = null; onerror: ((event: unknown) => void) | null = null
+    start() { Object.assign(window, { speech: this }) }
+    stop() { this.onend?.() }
+    abort() {}
+    say(text: string) { this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] }) }
+  }
+  Object.assign(window, { SpeechRecognition: Recognition, webkitSpeechRecognition: Recognition })
+})
+const say = (page: Page, text: string) => page.evaluate(words => (window as unknown as { speech: { say(text: string): void } }).speech.say(words), text)
+const sent = async (page: Page, path: string) => (await mock(page, 'log')).items!.filter(item => item.path.endsWith(path)).map(item => item.body)
 
 test('login recusa a senha errada, aceita a certa e não guarda o token', async ({ page }) => {
   await page.goto('/')
@@ -159,4 +176,129 @@ test('começa uma conversa nova e @ sugere arquivos do projeto', async ({ page, 
   await expect(page).toHaveURL(/#\/s\/casa\/s-/)
   await expect(page.getByRole('log')).toContainText('Recebi: Leia @src/relay.ts')
   if (!isMobile) await expect(page.getByRole('navigation', { name: 'Sessões recentes' })).toContainText('Leia @src/relay.ts')
+})
+
+test('a conversa mostra o estado, o progresso com a tarefa atual, os testes e o card, em qualquer largura', async ({ page }) => {
+  await login(page, '#/s/casa/s-fila')
+  await expect(page.locator('header span[data-situation=working]')).toHaveText('Trabalhando')
+  const progress = page.getByRole('region', { name: 'Andamento' })
+  await expect(progress.getByRole('progressbar', { name: 'Progresso da conversa' })).toHaveAttribute('aria-valuenow', /^\d+$/)
+  await expect(progress).toContainText(/\d+% · \d de 4/)
+  await expect(progress).toContainText('Rodar a suíte inteira')
+  await expect(progress).toContainText('Testes rodando')
+  await progress.getByRole('link', { name: /^Abrir o card 5: / }).click()
+  await expect(page).toHaveURL(/#\/kanban\/00000000-0000-4000-8000-000000000005/)
+})
+
+test('impedida, falhou e interrompida dizem o motivo e oferecem a ação que retoma', async ({ page }) => {
+  await login(page, '#/s/casa/s-limite')
+  const blocked = page.getByRole('region', { name: 'Impedida' })
+  await expect(blocked).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
+  await expect(page.locator('header span[data-situation=blocked]')).toContainText('Impedida')
+  await blocked.getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect(page.getByRole('log')).toContainText('Recebi: Tente de novo.')
+  await page.goto('/#/s/casa/s-parada')
+  const stopped = page.getByRole('region', { name: 'Interrompida' })
+  await expect(stopped).toContainText('Você interrompeu a IA.')
+  await stopped.getByRole('button', { name: 'Continuar' }).click()
+  await expect(stopped).toBeHidden()
+  await page.goto('/#/s/casa/s-erro')
+  const failed = page.getByRole('region', { name: 'Falhou' })
+  await expect(failed).toContainText('O agente foi fechado no meio do trabalho.')
+  await expect(failed.getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Andamento' })).toContainText('4 de 131 falharam')
+  expect(await sent(page, '/message')).toEqual([{ session: 's-limite', text: 'Tente de novo.' }, { session: 's-parada', text: 'Continue de onde parou.' }])
+})
+
+test('ao interromper, a ação que estava em execução aparece parada, não girando', async ({ page }) => {
+  await login(page, '#/s/casa/s-fila')
+  const log = page.getByRole('log')
+  await expect(log.getByLabel('Em execução')).toBeVisible()
+  await page.getByRole('button', { name: 'Ações da conversa' }).click()
+  await page.getByRole('menuitem', { name: 'Interromper' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Interromper' }).click()
+  await expect(page.getByRole('region', { name: 'Interrompida' })).toBeVisible()
+  await expect(log.getByLabel('Parou sem terminar')).toBeVisible()
+  await expect(log.getByLabel('Em execução')).toHaveCount(0)
+})
+
+test('os prints que a IA tirou aparecem em miniatura e abrem no visualizador com zoom', async ({ page }) => {
+  await login(page, '#/s/casa/s-direta')
+  const shots = page.getByRole('list', { name: 'Imagens da IA' })
+  await expect(shots.getByRole('button', { name: /^Ampliar: / })).toHaveCount(2)
+  await expect(shots.getByRole('img').first()).toBeVisible()
+  await shots.getByRole('button', { name: /^Ampliar: / }).first().click()
+  const viewer = page.getByRole('dialog')
+  await expect(viewer.getByRole('status')).toContainText('1 de 2')
+  await expect(viewer.getByRole('link', { name: 'Baixar' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+})
+
+test('depois de enviar uma imagem a conversa continua no fim', async ({ page }) => {
+  await login(page, '#/s/casa/s-longa')
+  const log = page.getByRole('log')
+  await expect(log).toContainText('Resposta antiga 70')
+  await page.getByLabel('Escolher arquivos').setInputFiles([{ name: 'tela.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') }])
+  await composer(page).fill('Veja a tela')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(log).toContainText('Li tela.png.')
+  await expect(log.getByRole('button', { name: 'Ampliar: tela.png' }).getByRole('img')).toBeVisible()
+  await expect.poll(() => log.evaluate(node => Math.round(node.scrollHeight - node.scrollTop - node.clientHeight))).toBeLessThan(8)
+  await expect(page.getByRole('button', { name: 'Ir para o fim' })).toHaveCount(0)
+})
+
+test('dita a mensagem, a outra resposta de uma pergunta e o comando rápido', async ({ page }) => {
+  await fakeSpeech(page)
+  await login(page, '#/s/casa/s-relay')
+  await composer(page).fill('Depois ')
+  await page.getByRole('form', { name: 'Mensagem' }).getByRole('button', { name: 'Ditar' }).click()
+  await say(page, 'rode a suíte inteira')
+  await expect(composer(page)).toHaveValue('Depois rode a suíte inteira')
+  await page.goto('/#/')
+  const question = page.getByRole('article', { name: 'Pergunta' })
+  await question.getByRole('button', { name: 'Ditar' }).click()
+  await say(page, 'os dois formatos')
+  await expect(question.getByRole('textbox', { name: 'Outra resposta' })).toHaveValue('os dois formatos')
+  await question.getByRole('button', { name: 'Parar o ditado' }).click()
+  await question.getByRole('button', { name: 'Enviar resposta' }).click()
+  await expect(question).toBeHidden()
+  await page.getByRole('button', { name: 'Comando', exact: true }).click()
+  const command = page.getByRole('dialog', { name: 'Comando rápido' })
+  await command.getByRole('button', { name: 'Ditar' }).click()
+  await say(page, 'iniciar no otg com: corrigir o menu')
+  await expect(command.getByRole('textbox', { name: 'O que você quer fazer?' })).toHaveValue('iniciar no otg com: corrigir o menu')
+  expect(await sent(page, '/decision')).toEqual([{ pending: 'pd-2', answers: { 'Formato do relatório?': 'os dois formatos' } }])
+})
+
+test('o comando rápido mostra o que entendeu e só inicia a conversa depois de confirmado', async ({ page }) => {
+  await login(page)
+  await page.getByRole('button', { name: 'Comando', exact: true }).click()
+  const command = page.getByRole('dialog', { name: 'Comando rápido' })
+  await command.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('corrigir o menu do celular')
+  await command.getByRole('button', { name: 'Interpretar' }).click()
+  const proposal = command.getByRole('region', { name: 'O que foi entendido' })
+  await expect(proposal.getByRole('heading', { name: 'Iniciar uma conversa' })).toBeVisible()
+  await expect(proposal).toContainText('Project OTG')
+  await expect(proposal).toContainText('corrigir o menu do celular')
+  await expect(proposal).toContainText('ganha sozinha um card no Kanban')
+  expect(await sent(page, '/start')).toEqual([])
+  await proposal.getByRole('button', { name: 'Iniciar conversa' }).click()
+  await expect(page).toHaveURL(/#\/s\/casa\/s-/)
+  await expect(page.getByRole('log')).toContainText('Recebi: corrigir o menu do celular')
+  await expect(page.getByRole('region', { name: 'Andamento' }).getByRole('link', { name: /^Abrir o card \d+: corrigir o menu do celular/ })).toBeVisible()
+  expect(await sent(page, '/start')).toEqual([{ project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular' }])
+})
+
+test('nova conversa mostra o que cada agente faz e por que uma opção está desligada', async ({ page }) => {
+  await login(page)
+  await page.getByRole('button', { name: 'Nova', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Nova sessão' })
+  await expect(dialog.getByText(/^Claude Code neste PC: recebe .+ · faz perguntas · planeja antes de mexer · programa e revisa cards\.$/)).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Projeto' }).getByRole('option', { name: /Notas.*\(indisponível\)/ })).toBeDisabled()
+  await dialog.getByRole('combobox', { name: 'Projeto' }).selectOption({ label: 'Portfólio · Notebook' })
+  await dialog.getByRole('button', { name: /^Agente: / }).click()
+  const codex = page.getByRole('menuitemcheckbox', { name: /Codex/ }).or(page.getByRole('menuitem', { name: /Codex/ }))
+  await expect(codex).toHaveAttribute('aria-disabled', 'true')
+  await expect(codex).toContainText('Instale o Codex neste PC.')
 })

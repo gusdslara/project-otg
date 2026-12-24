@@ -7,7 +7,7 @@ export function Splitter({ label, value, min, max, onChange, invert }: { label: 
   const direction = invert ? -1 : 1
   return (
     <div role="separator" aria-orientation="vertical" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={min} aria-valuemax={max} tabIndex={0}
-      className="relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-line transition-colors before:absolute before:-inset-x-1.5 before:inset-y-0 hover:bg-accent focus-visible:bg-accent"
+      className="relative z-10 w-px shrink-0 cursor-col-resize touch-none bg-line transition-colors before:absolute before:-inset-x-1.5 before:inset-y-0 pointer-coarse:before:-inset-x-5.5 hover:bg-accent focus-visible:bg-accent"
       onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); start.current = { x: event.clientX, value }; document.body.classList.add('dragging-split') }}
       onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) onChange(clamp(start.current.value + (event.clientX - start.current.x) * direction)) }}
       onLostPointerCapture={() => document.body.classList.remove('dragging-split')}

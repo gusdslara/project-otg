@@ -1,0 +1,50 @@
+import { render, screen, within } from '@testing-library/react'
+import { expect, it } from 'vitest'
+import type { Card, TestReport } from '@/lib/types'
+import { card } from '@/test/helpers'
+import { CardTile } from './CardTile'
+
+const tests = (change: Partial<TestReport>): TestReport => ({ state: 'failed', total: 131, passed: 127, failed: 4, skipped: 0, failures: [], summary: '', command: 'bun test', startedAt: 1, at: 2, durationMs: 1000, source: 'engine', ...change })
+const tile = (change: Partial<Card>) => { render(<CardTile card={card({ number: 12, title: 'Fila editável', column: 'coding', stage: 'coding', ...change })} onOpen={() => {}} onMove={() => {}} />); return screen.getByRole('article', { name: '#12 Fila editável' }) }
+
+it('mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente', () => {
+  const article = tile({ situation: 'working', situationText: 'Executando bun test', now: 'Executando bun test', progress: { percent: 60, done: 2, total: 4, label: 'Rodando os testes' }, tests: tests({}), coder: { agent: 'antigravity' } })
+  expect(article.querySelector('[data-situation]')).toHaveAttribute('data-situation', 'working')
+  expect(article).toHaveTextContent('Trabalhando')
+  expect(article).toHaveTextContent('#12')
+  expect(article).toHaveTextContent('OTG')
+  expect(within(article).getByRole('progressbar', { name: 'Progresso do card 12' })).toHaveAttribute('aria-valuenow', '60')
+  expect(article).toHaveTextContent('60%')
+  expect(article.querySelector('[data-line]')).toHaveTextContent('Executando bun test')
+  expect(article.querySelector('[data-tests]')).toHaveTextContent('4 de 131 falharam')
+  expect(article).toHaveTextContent('Programa: Antigravity')
+  expect(article).not.toHaveTextContent('Conversa')
+})
+it('parado, a linha é o motivo que o relay deu, e quem precisa do dono ganha destaque', () => {
+  const article = tile({ situation: 'permission', situationText: 'A IA pediu permissão para rodar a migration.', now: null, flag: 'needs_you', hold: 'pending', progress: { percent: 22, done: 1, total: 3, label: 'Programando' } })
+  expect(article.querySelector('[data-line]')).toHaveTextContent('A IA pediu permissão para rodar a migration.')
+  expect(article).toHaveClass('border-tone/70')
+  expect(article.dataset.tone).toBe('warn')
+  expect(article).toHaveTextContent('Permissão')
+})
+it('sem estimativa não inventa número; ideia e fila não mostram barra', () => {
+  const working = tile({ situation: 'working', progress: { percent: null, done: 0, total: 0, label: '' } })
+  expect(within(working).getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
+  expect(working).not.toHaveTextContent('%')
+  render(<CardTile card={card({ number: 3, title: 'Ideia', column: 'todo', situation: 'queued', progress: { percent: 0, done: 0, total: 0, label: '' } })} onOpen={() => {}} onMove={() => {}} />)
+  expect(within(screen.getByRole('article', { name: '#3 Ideia' })).queryByRole('progressbar')).toBeNull()
+})
+it('card de conversa leva o selo; o endereço só aparece quando é do card', () => {
+  const direct = tile({ origin: 'session', situation: 'done', column: 'ready', url: 'https://projeto.exemplo.com/', environment: 'dev' })
+  expect(direct).toHaveTextContent('Conversa')
+  expect(direct).toHaveTextContent('dev')
+  expect(within(direct).queryByRole('link')).toBeNull()
+  render(<CardTile card={card({ number: 9, title: 'Instalador', column: 'delivered', stage: 'done', situation: 'delivered', url: 'https://projeto.exemplo.com/', deployment: { state: 'published', url: 'https://no-ar.exemplo.com/' }, pr: { number: 38, url: 'https://github.com/x/y/pull/38', state: 'merged' } })} onOpen={() => {}} onMove={() => {}} />)
+  const delivered = screen.getByRole('article', { name: '#9 Instalador' })
+  expect(within(delivered).getByRole('link', { name: 'no-ar.exemplo.com' })).toHaveAttribute('href', 'https://no-ar.exemplo.com/')
+  expect(within(delivered).getByRole('link', { name: 'PR 38' })).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(delivered).not.toHaveTextContent('projeto.exemplo.com')
+})
+it('em review mostra quem revisa', () => {
+  expect(tile({ column: 'review', stage: 'reviewing', situation: 'working', coder: { agent: 'claude' }, reviewer: { agent: 'codex' } })).toHaveTextContent('Revisa: Codex')
+})

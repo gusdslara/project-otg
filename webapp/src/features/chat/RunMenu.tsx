@@ -1,7 +1,7 @@
 import { ChevronDown, Gauge, Hand, ListChecks, PencilLine, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
-import { modes, modesFor } from '@/lib/agents'
+import { agentChoice, modes, modesFor } from '@/lib/agents'
 import type { AgentInfo, Mode } from '@/lib/types'
 
 const pill = 'max-w-full border-transparent bg-transparent text-muted hover:text-ink pointer-coarse:px-2.5'
@@ -10,7 +10,7 @@ const Chevron = () => <ChevronDown className="size-3.5! opacity-70" aria-hidden 
 export function AgentMenu({ agents, value, onChange }: { agents: AgentInfo[]; value: string; onChange(id: string): void }) {
   return (
     <Menu align="start" label="Agente" trigger={<Button size="sm" className={pill} aria-label={'Agente: ' + (agents.find(a => a.id === value)?.name ?? value)}>{agents.find(a => a.id === value)?.name}<Chevron /></Button>}>
-      {agents.map(a => <MenuItem key={a.id} checked={a.id === value} disabled={!a.available} hint={a.available ? (a.version ? 'v' + a.version.replace(/^v/i, '') : undefined) : 'Não instalado neste PC'} onSelect={() => onChange(a.id)}>{a.name}</MenuItem>)}
+      {agents.map(agentChoice).map(({ agent: a, enabled, reason }) => <MenuItem key={a.id} checked={a.id === value} disabled={!enabled} hint={enabled ? (a.version ? 'v' + a.version.replace(/^v/i, '') : undefined) : reason} onSelect={() => onChange(a.id)}>{a.name}</MenuItem>)}
     </Menu>
   )
 }
@@ -28,7 +28,8 @@ export function RunMenu({ agent, model, effort, onModel, onEffort, note }: { age
 }
 
 const modeIcon = { default: Hand, acceptEdits: PencilLine, plan: ListChecks, auto: Zap }
-export function ModeMenu({ agent, value, onChange }: { agent: string; value: Mode; onChange(mode: Mode): void }) {
+/** Só os modos que o agente aceita neste PC (capabilities.modes). */
+export function ModeMenu({ agent, value, onChange }: { agent: AgentInfo; value: Mode; onChange(mode: Mode): void }) {
   const current = modes.find(m => m.id === value) ?? modes[0]
   const Icon = modeIcon[current.id]
   return (

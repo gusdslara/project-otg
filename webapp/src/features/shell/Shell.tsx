@@ -1,10 +1,10 @@
 import { ChevronDown, Ellipsis, Monitor, Plus, Search, WifiOff } from 'lucide-react'
-import { Suspense, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Badge, Dot, Mono, Skeletons, type Tone } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
-import { busy } from '@/lib/agents'
+import { sessionSituation } from '@/lib/situations'
 import { tell } from '@/lib/native'
 import { useStore } from '@/lib/store'
 import { useNow } from '@/lib/time'
@@ -12,12 +12,16 @@ import { cn } from '@/lib/utils'
 import { pcFilter, useFleet, usePcStatus, type Fleet } from '@/live/hooks'
 import { SessionRow } from '@/features/sessions/SessionRow'
 import { newSession, NewSessionHost } from '@/features/sessions/NewSession'
+import { cardCount } from '@/features/inbox/model'
+import { useInbox } from '@/features/inbox/useInbox'
+import { pendingBySession, sessionView } from '@/features/sessions/view'
 import { useBoard } from '@/features/kanban/api'
 import { StopAll } from '@/features/kanban/StopAll'
+import { CommandHost } from './CommandDialog'
 import { navItems } from './nav'
 import { Palette, paletteOpen } from './Palette'
 import { useScrollMemory } from './scroll'
-import { usePush, useSessionNotices } from './notices'
+import { useCardNotices, usePush, useSessionNotices } from './notices'
 
 export function Page({ children, width = 'max-w-6xl', className }: { children: ReactNode; width?: string; className?: string }) {
   const { pathname } = useLocation()
@@ -41,7 +45,7 @@ export function PcFilter({ fleet }: { fleet: Fleet }) {
       {fleet.devices.map(device => {
         const inventory = fleet.inventories.get(device.id)
         const offline = fleet.offline.has(device.id)
-        const running = inventory?.sessions.filter(busy).length ?? 0
+        const running = inventory?.sessions.filter(session => sessionSituation(session) === 'working').length ?? 0
         return offline
           ? <MenuItem key={device.id} icon={WifiOff} hint="Offline · ver como conectar" onSelect={() => void navigate('/pcs/' + encodeURIComponent(device.id))}>{name(device.id)}</MenuItem>
           : <MenuItem key={device.id} icon={Monitor} checked={chosen === device.id} onSelect={() => pcFilter.set(chosen === device.id ? '' : device.id)}
@@ -89,13 +93,20 @@ export function Shell() {
   const inChat = pathname.startsWith('/s/')
   useSessionNotices(fleet.inventories)
   usePush()
-  const waitingCards = board.data?.cards.filter(c => c.flag === 'needs_you').length ?? 0
-  const attention = fleet.pending.length + waitingCards
+  useCardNotices(board.data?.cards)
+  // O selo da Entrada, o do ícone do app e o título da tela contam a mesma lista.
+  const inbox = useInbox(fleet)
+  const attention = inbox.needs.length
   useEffect(() => { tell('setBadge', attention ? String(attention) : '') }, [attention])
-  const counts: Record<string, number> = { '/': fleet.pending.length, '/kanban': waitingCards }
-  const waiting = new Set(fleet.pending.map(p => p.pc + '/' + p.session))
-  const rank = (s: Fleet['sessions'][number]) => waiting.has(s.pc + '/' + s.id) ? 3 : busy(s) ? 2 : s.pinned ? 1 : 0
-  const recent = fleet.sessions.filter(s => !s.archived).sort((a, b) => rank(b) - rank(a)).slice(0, 40)
+  const counts: Record<string, number> = { '/': attention, '/kanban': cardCount(inbox.needs) }
+  const asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending])
+  const recent = useMemo(() => {
+    const rank = (row: Fleet['sessions'][number]) => {
+      const { situation, info } = sessionView(row, { pending: asked.get(row.pc + '/' + row.id), offline: fleet.offline.has(row.pc) })
+      return info.needsYou ? 3 : situation === 'working' ? 2 : row.pinned ? 1 : 0
+    }
+    return fleet.sessions.filter(row => !row.archived).map(row => ({ row, rank: rank(row) })).sort((a, b) => b.rank - a.rank).slice(0, 40).map(item => item.row)
+  }, [fleet.sessions, fleet.offline, asked])
   const tab = 'relative grid min-h-14 content-center justify-items-center gap-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5'
 
   return (
@@ -122,7 +133,7 @@ export function Shell() {
             ))}
           </nav>
           <div className="mt-3 min-h-0 flex-1 overflow-y-auto border-t px-2 py-2" role="navigation" aria-label="Sessões recentes">
-            {recent.map(row => <SessionRow key={row.pc + row.id} row={row} waiting={waiting.has(row.pc + '/' + row.id)} compact />)}
+            {recent.map(row => <SessionRow key={row.pc + row.id} row={row} asked={asked.get(row.pc + '/' + row.id)} offline={fleet.offline.has(row.pc)} compact />)}
             {fleet.loading && !recent.length ? <Skeletons count={5} className="h-11" /> : null}
           </div>
           <div className="flex min-h-12 items-center justify-between gap-2 border-t px-3"><SyncLine fleet={fleet} />{board.data ? <StopAll controls={board.data.controls} compact /> : null}</div>
@@ -139,6 +150,7 @@ export function Shell() {
       )}
       <Palette />
       <NewSessionHost />
+      <CommandHost />
     </div>
   )
 }

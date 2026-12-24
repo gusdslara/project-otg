@@ -1,26 +1,34 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, Bot, CircleAlert, CircleCheck, Clock3, Copy, Ellipsis, FileDiff, Files, ListChecks, LoaderCircle, MessageSquareText, PanelRight, Pencil, Pin, PinOff, Sparkles, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, Bot, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, ListChecks, LoaderCircle, MessageSquareText, PanelRight, Pencil, Pin, PinOff, Sparkles, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Badge, Dot, Elapsed, Empty, Skeletons } from '@/components/ui/basics'
+import { CardLink, cardPath } from '@/components/CardLink'
+import { ProgressBar } from '@/components/Progress'
+import { SituationIcon } from '@/components/Situation'
+import { TestsChip } from '@/components/TestsChip'
+import { Elapsed, Empty, Skeletons } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { liveFor } from '@/features/auth/access'
 import { PendingCard } from '@/features/inbox/PendingCard'
+import { useBoard } from '@/features/kanban/api'
 import { interrupt, sessionAction } from '@/features/sessions/actions'
-import { copy, confirmDialog } from '@/features/shell/feedback'
+import { sessionView, stamp, type SessionView } from '@/features/sessions/view'
+import { attempt, copy, confirmDialog } from '@/features/shell/feedback'
 import { goBack } from '@/features/shell/nav'
-import { activityLabel, agentNames, describe, modelLabel, pickChoice, resolveAgents, sendMode } from '@/lib/agents'
+import { sharedToChat } from '@/features/shell/share'
+import { activityLabel, agentNames, modelLabel, pickChoice, resolveAgents, sendMode } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { createStore, saved, useStore } from '@/lib/store'
 import { clock, dayName, when } from '@/lib/time'
-import type { Attachment, Device, Message, Mode, Session, SessionDetail } from '@/lib/types'
+import type { Attachment, CardRef, Device, Message, Mode, Session, SessionDetail, Situation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useDevice, useInventory, useOlderMessages, usePcStatus, useProjectName, useSessionDetail } from '@/live/hooks'
 import { keys } from '@/live/live'
-import { AttachmentView } from './AttachmentView'
+import { Attachments } from './AttachmentView'
 import { CopyButton } from './CodeBlock'
 import { Composer, type LocalCommand } from './Composer'
+import { followsEnd } from './follow'
 import { Markdown } from './Markdown'
 import { QueueList } from './QueueList'
 import { ModeMenu, RunMenu } from './RunMenu'
@@ -67,8 +75,15 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
   const skew = liveFor(pc)?.skew ?? 0
   const [panel, setPanel] = useState<PanelTab | null>(null)
   const [optimistic, setOptimistic] = useState<Optimistic | null>(null)
-  const addFiles = useRef<((files: Iterable<File>) => void) | null>(null)
-  const onReady = useCallback((add: (files: Iterable<File>) => void) => { addFiles.current = add }, [])
+  const addFiles = useRef<((files: Iterable<File>, text?: string) => void) | null>(null)
+  const onReady = useCallback((add: (files: Iterable<File>, text?: string) => void) => { addFiles.current = add }, [])
+  // O que foi compartilhado de outro app para esta conversa entra no campo de mensagem, para revisar antes de enviar.
+  const shared = useStore(sharedToChat)
+  useEffect(() => {
+    if (!shared || shared.pc !== pc || shared.session !== id || !addFiles.current) return
+    addFiles.current(shared.files, shared.text)
+    sharedToChat.set(null)
+  }, [shared, pc, id])
 
   const mode = sendMode(session)
   const agent = resolveAgents(inventory).find(a => a.id === session.agent)
@@ -81,8 +96,16 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
   const row = inventory?.sessions.find(s => s.id === id)
   const pinned = session.pinned ?? row?.pinned
   const archived = session.archived ?? row?.archived
-  const info = describe(session, data.pending.length > 0, data.activity)
-  const card = data.card ?? session.card
+  // A linha da lista e o detalhe recebem os mesmos eventos; a lista cobre o que um detalhe antigo não traz.
+  const shown: Session = { ...row, ...session }
+  const offline = status.error === 'PC offline' || status.link === 'offline'
+  const view = sessionView(shown, { pending: data.pending, offline, activity: data.activity })
+  const board = useBoard().data
+  const cardId = shown.cardRef?.id ?? data.card ?? shown.card
+  const onBoard = cardId ? board?.cards.find(item => item.id === cardId) : undefined
+  const card: CardRef | undefined = shown.cardRef ?? (onBoard && { id: onBoard.id, number: onBoard.number, title: onBoard.title })
+  // Com o PC desligado nada do que depende dele é oferecido: o botão não teria efeito.
+  const canStop = data.running && mode === 'message' && !offline
   // A mensagem otimista some quando a verdadeira chega ou quando o PC a colocou na fila.
   const shownOptimistic = optimistic && !data.messages.some(m => m.role === 'user' && m.sequence > optimistic.after) ? optimistic : null
 
@@ -118,7 +141,7 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
     ...(session.agent === 'antigravity' ? [] : [{ name: 'automatico', description: 'Muda para o modo automático', run: () => choose({ mode: 'auto' }) }]),
     { name: 'renomear', description: 'Muda o título da conversa', run: () => void sessionAction(pc, session, 'rename') },
     { name: 'arquivar', description: 'Tira a conversa da lista', run: () => void sessionAction(pc, session, 'archive') },
-    ...(data.running ? [{ name: 'parar', description: 'Interrompe o agente', run: () => void interrupt(pc, id) }] : []),
+    ...(canStop ? [{ name: 'parar', description: 'Interrompe o agente', run: () => void interrupt(pc, id) }] : []),
   ]
   const trouble = status.error ?? (failure ? failure.message : status.link === 'reconnecting' ? 'Reconectando' : undefined)
   const note = trouble ? (trouble === 'PC offline' ? 'PC offline.' : trouble === 'Reconectando' ? 'Conexão perdida.' : 'Sem conexão com o PC.') + ' Tentando de novo…'
@@ -132,39 +155,40 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[0.95rem] font-semibold tracking-normal">{session.title}</h1>
           <p className="flex items-center gap-1.5 text-xs text-muted">
-            <Dot tone={info.tone} className="size-1.5 ring-0" /><span className="truncate">{[info.tone === 'done' ? 'Concluída ' + info.label : info.label, agentNames[session.agent], projectName(session.project), inventory?.machine.name, data.branch].filter(Boolean).join(' · ')}</span>
-            {info.since ? <Elapsed since={info.since} skew={skew} /> : null}
+            <SituationIcon value={view.situation} decorative className="size-3.5" /><span className="truncate"><span data-situation={view.situation} className={cn(view.info.needsYou && 'font-medium text-ink')}>{view.info.label}{view.at ? ' ' + stamp(view.at) : ''}</span>{[agentNames[session.agent], projectName(session.project), inventory?.machine.name, data.branch].filter(Boolean).map(part => ' · ' + part).join('')}</span>
+            {view.since ? <Elapsed since={view.since} skew={skew} /> : null}
           </p>
         </div>
-        {card ? <Link to={'/kanban/' + card} className="hidden @lg:block"><Badge tone="done"><SquareKanban aria-hidden />Card</Badge></Link> : null}
-        {data.running && mode === 'message' ? <Button size="sm" variant="danger" icon={Square} className="hidden @md:inline-flex" onClick={() => void interrupt(pc, id)}>Interromper</Button> : null}
-        <IconButton icon={PanelRight} label={panel ? 'Fechar painel' : 'Abrir painel'} aria-pressed={Boolean(panel)} onClick={() => setPanel(panel ? null : 'changes')} />
+        {canStop ? <Button size="sm" variant="danger" icon={Square} className="hidden @md:inline-flex" onClick={() => void interrupt(pc, id)}>Interromper</Button> : null}
+        <IconButton icon={PanelRight} label={panel ? 'Fechar painel' : 'Abrir painel'} aria-pressed={Boolean(panel)} disabled={offline && !panel} onClick={() => setPanel(panel ? null : 'changes')} />
         <Menu label="Ações da conversa" trigger={<IconButton icon={Ellipsis} label="Ações da conversa" />}>
-          {panelTabs.map(t => <MenuItem key={t.id} icon={t.icon} onSelect={() => setPanel(t.id)}>{t.label}</MenuItem>)}
+          {panelTabs.map(t => <MenuItem key={t.id} icon={t.icon} disabled={offline} onSelect={() => setPanel(t.id)}>{t.label}</MenuItem>)}
           <MenuSeparator />
-          <MenuItem icon={Pencil} onSelect={() => void sessionAction(pc, session, 'rename')}>Renomear</MenuItem>
-          <MenuItem icon={pinned ? PinOff : Pin} onSelect={() => void sessionAction(pc, session, pinned ? 'unpin' : 'pin')}>{pinned ? 'Desafixar' : 'Fixar'}</MenuItem>
-          <MenuItem icon={archived ? ArchiveRestore : Archive} onSelect={() => void sessionAction(pc, session, archived ? 'unarchive' : 'archive')}>{archived ? 'Desarquivar' : 'Arquivar'}</MenuItem>
-          {card ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/kanban/' + card)}>Abrir card</MenuItem> : null}
+          <MenuItem icon={Pencil} disabled={offline} onSelect={() => void sessionAction(pc, session, 'rename')}>Renomear</MenuItem>
+          <MenuItem icon={pinned ? PinOff : Pin} disabled={offline} onSelect={() => void sessionAction(pc, session, pinned ? 'unpin' : 'pin')}>{pinned ? 'Desafixar' : 'Fixar'}</MenuItem>
+          <MenuItem icon={archived ? ArchiveRestore : Archive} disabled={offline} onSelect={() => void sessionAction(pc, session, archived ? 'unarchive' : 'archive')}>{archived ? 'Desarquivar' : 'Arquivar'}</MenuItem>
+          {cardId ? <MenuItem icon={SquareKanban} onSelect={() => void navigate(cardPath(cardId))}>Abrir card</MenuItem> : null}
           {data.cwd ?? session.cwd ? <MenuItem icon={Copy} onSelect={() => void copy(String(data.cwd ?? session.cwd), 'Caminho copiado.')}>Copiar caminho da pasta</MenuItem> : null}
-          {data.running && mode === 'message' ? <MenuItem icon={Square} danger onSelect={() => void interrupt(pc, id)}>Interromper</MenuItem> : null}
+          {canStop ? <MenuItem icon={Square} danger onSelect={() => void interrupt(pc, id)}>Interromper</MenuItem> : null}
         </Menu>
         {several ? <IconButton icon={X} label="Fechar conversa" onClick={onClose} /> : null}
       </header>
+      <Progress view={view} session={shown} card={card} />
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <Feed pc={pc} id={id} device={device} data={data} optimistic={shownOptimistic} skew={skew} />
+          <Feed pc={pc} id={id} device={device} data={data} view={view} optimistic={shownOptimistic} skew={skew} />
           <div className="mx-auto grid max-h-[70%] w-full max-w-3xl shrink-0 gap-2 overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 [&:has([role=listbox])]:overflow-visible">
-            {data.pending.map(item => <PendingCard key={item.id} item={item} pc={pc} />)}
+            {data.pending.map(item => <PendingCard key={item.id} item={item} pc={pc} offline={offline} />)}
+            {data.running || shownOptimistic ? null : <StopNotice view={view} stoppedBy={shown.stoppedBy} onAct={mode === 'hook' || mode === 'blocked' || offline ? undefined : text => attempt(() => send({ text, attachments: [], now: false }))} />}
             {data.queue.length ? <QueueList pc={pc} device={device} session={id} items={data.queue} /> : null}
             {mode === 'hook' ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">Esta conversa roda no terminal do PC. Por aqui você responde permissões e perguntas; para conversar, use o terminal.</p> : (
               <Composer draftKey={'otg-draft/' + key} device={device} target={{ session: id }} commands={agent?.commands} localCommands={localCommands} onReady={onReady}
                 label="Mensagem" placeholder={mode === 'fork' ? 'Continuar em uma cópia…' : 'Mensagem para ' + (agentNames[session.agent] ?? 'o agente')} sendLabel={mode === 'fork' ? 'Enviar em uma cópia' : 'Enviar'}
-                busy={data.running && mode === 'message'} onStop={() => void interrupt(pc, id)} autoFocus={!several}
-                blocked={mode === 'blocked' ? 'Esta sessão já está rodando fora do OTG. Encerre no PC para continuar daqui.' : undefined} note={note}
+                busy={canStop} onStop={() => void interrupt(pc, id)} autoFocus={!several}
+                blocked={offline ? 'O PC está desligado. O que você escrever fica guardado aqui e dá para enviar quando ele ligar.' : mode === 'blocked' ? 'Esta sessão já está rodando fora do OTG. Encerre no PC para continuar daqui.' : undefined} note={note}
                 controls={agent ? <>
                   <RunMenu agent={agent} model={model} effort={effort} onModel={value => { choose({ model: value }); saved.set('otg-model/' + agent.id, value) }} onEffort={value => { choose({ effort: value }); saved.set('otg-effort/' + agent.id, value) }} note={data.running ? 'Vale a partir da próxima mensagem.' : undefined} />
-                  <ModeMenu agent={session.agent} value={runMode} onChange={value => choose({ mode: value })} />
+                  <ModeMenu agent={agent} value={runMode} onChange={value => choose({ mode: value })} />
                   {data.usage ? <UsageMeter usage={data.usage} model={modelLabel(session.model ?? model)} /> : null}
                 </> : null}
                 onSend={send} />
@@ -177,9 +201,47 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
   )
 }
 
+/** Logo abaixo do título, em qualquer largura: quanto falta e em que tarefa a IA está, como foram os testes e o card da conversa. */
+function Progress({ view, session, card }: { view: SessionView; session: Session; card?: CardRef }) {
+  const working = view.situation === 'working'
+  const progress = session.progress && (working || session.progress.percent !== null || session.progress.total > 0) ? session.progress : null
+  if (!progress && !session.tests && !card) return null
+  return (
+    <section aria-label="Andamento" className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 lg:px-4">
+      {progress ? <ProgressBar progress={progress} label="Progresso da conversa" tone={view.info.tone} waiting={working} className="min-w-0 flex-1 basis-64" /> : null}
+      <TestsChip tests={session.tests} />
+      <CardLink card={card} compact className="ml-auto @lg:hidden" /><CardLink card={card} className="ml-auto hidden max-w-80 @lg:inline-flex" />
+    </section>
+  )
+}
+
+/** O que dizer e o que oferecer quando a conversa parou sem terminar. */
+const STOPS: Partial<Record<Situation, { text: string; action?: string; message?: string }>> = {
+  interrupted: { text: 'A IA parou antes de terminar.', action: 'Continuar', message: 'Continue de onde parou.' },
+  error: { text: 'A IA parou por causa de um erro.', action: 'Tentar de novo', message: 'Tente de novo.' },
+  blocked: { text: 'A IA não consegue continuar sozinha.', action: 'Tentar de novo', message: 'Tente de novo.' },
+  offline: { text: 'O PC está desligado.' },
+}
+const STOPPED_BY: Record<string, string> = { user: 'Você interrompeu a IA.', restart: 'O OTG foi reiniciado no PC e a IA parou no meio.', agent: 'A IA parou sozinha, sem terminar.' }
+
+/** Impedida, falhou, interrompida ou PC desligado: o motivo por extenso e, quando dá para escrever, a ação que retoma. */
+function StopNotice({ view, stoppedBy, onAct }: { view: SessionView; stoppedBy: Session['stoppedBy']; onAct?(message: string): Promise<unknown> }) {
+  const [sending, setSending] = useState(false)
+  const stop = STOPS[view.situation]
+  if (!stop) return null
+  const { action, message } = stop
+  return (
+    <section aria-label={view.info.label} data-tone={view.info.tone} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-tone bg-tone-soft px-3.5 py-3">
+      <SituationIcon value={view.situation} decorative className="self-start mt-0.5" />
+      <div className="min-w-0 flex-1 basis-56"><h3>{view.info.label}</h3><p className="whitespace-pre-wrap text-sm">{view.text || (view.situation === 'interrupted' && stoppedBy ? STOPPED_BY[stoppedBy] : undefined) || stop.text}</p></div>
+      {action && message && onAct ? <Button size="sm" variant="tonal" busy={sending} onClick={() => { setSending(true); void onAct(message).finally(() => setSending(false)) }}>{action}</Button> : null}
+    </section>
+  )
+}
+
 const phaseIcon: Record<string, typeof Wrench> = { starting: Clock3, thinking: Sparkles, tool: Wrench, writing: Pencil }
 
-function Feed({ pc, id, device, data, optimistic, skew }: { pc: string; id: string; device: Device; data: SessionDetail; optimistic: Optimistic | null; skew: number }) {
+function Feed({ pc, id, device, data, view, optimistic, skew }: { pc: string; id: string; device: Device; data: SessionDetail; view: SessionView; optimistic: Optimistic | null; skew: number }) {
   const { items, children } = useMemo(() => buildTimeline(data.messages), [data.messages])
   const loadOlder = useOlderMessages(pc, id)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -188,6 +250,7 @@ function Feed({ pc, id, device, data, optimistic, skew }: { pc: string; id: stri
   const box = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const lastTop = useRef(0)
   const anchor = useRef<number | null>(null)
   const { session } = data
   const memory = pc + '/' + id
@@ -217,11 +280,12 @@ function Feed({ pc, id, device, data, optimistic, skew }: { pc: string; id: stri
   useEffect(() => { if (optimistic && box.current) { stick.current = true; box.current.scrollTop = box.current.scrollHeight } }, [optimistic])
   const onScroll = () => {
     const element = box.current!
-    const near = element.scrollHeight - element.scrollTop - element.clientHeight < 120
-    stick.current = near
-    if (near) feedScroll.delete(memory); else feedScroll.set(memory, element.scrollTop)
-    setAway(!near)
-    if (near) setFresh(false)
+    const follows = followsEnd(stick.current, lastTop.current, element)
+    stick.current = follows
+    lastTop.current = element.scrollTop
+    if (follows) feedScroll.delete(memory); else feedScroll.set(memory, element.scrollTop)
+    setAway(!follows)
+    if (follows) setFresh(false)
   }
   const older = async () => {
     setLoadingOlder(true)
@@ -232,7 +296,8 @@ function Feed({ pc, id, device, data, optimistic, skew }: { pc: string; id: stri
   const working = (data.running || optimistic) && !data.pending.length
   const activity = data.activity ?? { phase: 'starting', since: 0 }
   const Phase = phaseIcon[activity.phase] ?? Sparkles
-  const failed = session.status === 'erro'
+  // Só o que terminou bem ganha a linha de fecho; o que parou sem terminar tem o aviso com o motivo, logo acima do campo de mensagem.
+  const ended = !data.running && !session.external && view.at && view.situation === 'done'
 
   return (
     <div className="relative min-h-0 flex-1">
@@ -240,13 +305,13 @@ function Feed({ pc, id, device, data, optimistic, skew }: { pc: string; id: stri
         <div ref={list} className="mx-auto grid max-w-3xl gap-4 px-3 py-5 sm:px-4">
           {data.before !== null ? <Button variant="link" size="sm" busy={loadingOlder} className="mx-auto" onClick={() => void older()}>Mensagens anteriores</Button> : null}
           {items.map(item => item.kind === 'day' ? <div key={item.key} className="flex items-center gap-3 text-xs text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">{dayName(item.at)}</div>
-            : item.kind === 'tools' ? <ToolGroup key={item.key} messages={item.messages} nested={children} pc={pc} />
+            : item.kind === 'tools' ? <ToolGroup key={item.key} messages={item.messages} nested={children} pc={pc} device={device} live={data.running} />
             : <Bubble key={item.key} message={item.message} device={device} />)}
-          {!items.length && !optimistic && !data.running ? <Empty icon={MessageSquareText} title="Conversa vazia">Envie a primeira mensagem para começar.</Empty> : null}
+          {!items.length && !optimistic && !data.running && !STOPS[view.situation] ? <Empty icon={MessageSquareText} title="Conversa vazia">Envie a primeira mensagem para começar.</Empty> : null}
           {optimistic ? <div className="opacity-60"><Bubble device={device} message={{ sequence: -1, role: 'user', text: optimistic.text, attachments: optimistic.attachments }} /></div> : null}
           {data.draft ? <div className="streaming min-w-0"><Markdown text={data.draft} /></div> : null}
           {working ? <p className="flex items-center gap-2.5 px-2 text-sm text-muted"><LoaderCircle className="size-4 animate-spin text-busy" aria-hidden /><Phase className="size-4" aria-hidden /><span className="min-w-0 truncate">{activityLabel(activity)}</span>{activity.since ? <Elapsed since={activity.since} skew={skew} /> : null}</p>
-            : !data.running && session.finished && !session.external && items.length ? <p className={cn('flex items-center gap-2 px-2 text-xs', failed ? 'text-danger' : 'text-muted')}>{failed ? <CircleAlert className="size-3.5" aria-hidden /> : <CircleCheck className="size-3.5" aria-hidden />}{(failed ? 'Falhou ' : session.status === 'interrompida' ? 'Interrompida ' : 'Concluída ') + when(session.finished)}</p> : null}
+            : ended && items.length ? <p data-situation={view.situation} className="flex items-center gap-2 px-2 text-xs text-muted"><SituationIcon value={view.situation} decorative className="size-3.5" />{view.info.label + ' ' + when(view.at!)}</p> : null}
         </div>
       </div>
       {away ? <Button size="sm" variant={fresh ? 'primary' : 'outline'} icon={ArrowDown} className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-lift" aria-label="Ir para o fim"
@@ -256,7 +321,7 @@ function Feed({ pc, id, device, data, optimistic, skew }: { pc: string; id: stri
 }
 
 const Bubble = memo(function Bubble({ message, device }: { message: Message; device: Device }) {
-  const attachments = message.attachments?.length ? <div className={cn('flex flex-wrap gap-2', message.role === 'user' && 'justify-end')}>{message.attachments.map(item => <AttachmentView key={item.id} item={item} device={device} />)}</div> : null
+  const attachments = message.attachments?.length ? <Attachments items={message.attachments} device={device} end={message.role === 'user'} /> : null
   if (message.role === 'system') return <p className="flex items-start gap-2.5 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden /><span className="min-w-0 whitespace-pre-wrap">{message.text}</span></p>
   if (message.role === 'user') return (
     <div className="ml-auto grid min-w-0 max-w-[88%] justify-items-end gap-1.5">

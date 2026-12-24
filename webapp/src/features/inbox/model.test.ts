@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import { card, session } from '@/test/helpers'
+import type { Card, Session } from '@/lib/types'
+import type { PendingRow, Row } from '@/live/hooks'
+import { buildInbox, cardCount, STUCK_WINDOW } from './model'
+
+const NOW = new Date(2026, 11, 24, 15, 0).getTime()
+const row = (change: Partial<Session> & { pc?: string } = {}): Row => ({ ...session({ status: 'pronta', updated: NOW - 60_000, ...change }), pc: change.pc ?? 'casa', pcName: 'Casa' })
+const ask = (row: Row, kind = 'permission', id = 'pd-' + row.id): PendingRow => ({ id, session: row.id, kind, pc: row.pc, row })
+const build = (input: { sessions?: Row[]; pending?: PendingRow[]; cards?: Card[]; offline?: string[] }) =>
+  buildInbox({ sessions: input.sessions ?? [], pending: input.pending ?? [], cards: input.cards ?? [], offline: new Set(input.offline), now: NOW })
+const keys = (items: { key: string }[]) => items.map(item => item.key)
+
+describe('Entrada', () => {
+  it('une o pedido e o card da mesma conversa em uma linha só', () => {
+    const perm = row({ id: 's-perm', situation: 'permission', status: 'aguardando' })
+    const linked = card({ id: 'c6', number: 6, flag: 'needs_you', hold: 'pending', situation: 'permission', session: { host: 'casa', id: 's-perm' } })
+    const inbox = build({ sessions: [perm], pending: [ask(perm)], cards: [linked] })
+    expect(keys(inbox.needs)).toEqual(['pcasa/pd-s-perm'])
+    expect(inbox.needs[0]).toMatchObject({ kind: 'pending', situation: 'permission', card: { number: 6 } })
+    expect(cardCount(inbox.needs)).toBe(1)
+  })
+  it('liga pelo cardRef da conversa quando o card não traz a sessão', () => {
+    const asking = row({ id: 's-q', situation: 'question', status: 'aguardando', cardRef: { id: 'c9', number: 9, title: 'Card' } })
+    const inbox = build({ sessions: [asking], pending: [ask(asking, 'question')], cards: [card({ id: 'c9', number: 9, situation: 'question', flag: 'needs_you', hold: 'question' })] })
+    expect(inbox.needs).toHaveLength(1)
+    expect(inbox.needs[0]).toMatchObject({ situation: 'question', card: { id: 'c9' } })
+  })
+  it('lista os cards que esperam o dono: aprovar, revisar e publicar, do mais urgente para o menos', () => {
+    const inbox = build({ cards: [
+      card({ id: 'rev', situation: 'review', column: 'ready', stage: 'waiting_review' }), card({ id: 'pub', situation: 'publish', column: 'review', stage: 'waiting_publish' }),
+      card({ id: 'blk', situation: 'blocked', flag: 'needs_you', hold: 'limit' }), card({ id: 'fila', situation: 'queued', stage: 'queued' }), card({ id: 'pausa', situation: 'paused', flag: 'paused' }),
+    ] })
+    expect(keys(inbox.needs)).toEqual(['cblk', 'cpub', 'crev'])
+    expect([inbox.working, inbox.stuck, inbox.finished].flat()).toEqual([])
+  })
+  it('um card que espera review aparece mesmo com a conversa dele já concluída', () => {
+    const done = row({ id: 's-relay', situation: 'done', finished: NOW - 120_000, situationAt: NOW - 120_000 })
+    const inbox = build({ sessions: [done], cards: [card({ id: 'c7', situation: 'review', session: { host: 'casa', id: 's-relay' } })] })
+    expect(keys(inbox.needs)).toEqual(['cc7'])
+    expect(keys(inbox.finished)).toEqual(['scasa/s-relay'])
+  })
+  it('separa o que travou do que terminou', () => {
+    const inbox = build({ sessions: [
+      row({ id: 'ok', situation: 'done', situationAt: NOW - 1000 }), row({ id: 'limite', situation: 'blocked', status: 'erro', situationAt: NOW - 2000 }),
+      row({ id: 'erro', situation: 'error', status: 'erro', situationAt: NOW - 3000 }), row({ id: 'parada', situation: 'interrupted', status: 'interrompida', situationAt: NOW - 4000 }),
+      row({ id: 'velha', situation: 'error', status: 'erro', situationAt: NOW - STUCK_WINDOW - 1 }), row({ id: 'arquivada', situation: 'error', status: 'erro', archived: true }),
+    ], cards: [card({ id: 'falhou', situation: 'error', flag: 'failed', situationAt: NOW - 2500 })] })
+    expect(keys(inbox.stuck)).toEqual(['scasa/limite', 'cfalhou', 'scasa/erro', 'scasa/parada'])
+    expect(keys(inbox.finished)).toEqual(['scasa/ok'])
+    expect(inbox.finishedToday).toBe(1)
+  })
+  it('com o PC desligado o pedido não fica respondível: a conversa aparece como PC desligado', () => {
+    const perm = row({ id: 's-perm', situation: 'permission', status: 'aguardando' }), busy = row({ id: 's-fila', situation: 'working', status: 'em execução' })
+    const other = row({ id: 's-site', pc: 'notebook', situation: 'working', status: 'em execução' })
+    const inbox = build({ sessions: [perm, busy, other], pending: [ask(perm)], offline: ['casa'] })
+    expect(inbox.needs).toEqual([])
+    expect(inbox.stuck.map(item => [item.key, item.situation])).toEqual([['scasa/s-perm', 'offline'], ['scasa/s-fila', 'offline']])
+    expect(keys(inbox.working)).toEqual(['snotebook/s-site'])
+  })
+  it('com o PC desligado, o card da conversa não aparece trabalhando nem pedindo resposta em outra lista', () => {
+    const perm = row({ id: 's-perm', situation: 'permission', status: 'aguardando' }), busy = row({ id: 's-fila', situation: 'working', status: 'em execução' })
+    const cards = [card({ id: 'c5', number: 5, situation: 'working', session: { host: 'casa', id: 's-fila' } }), card({ id: 'c6', number: 6, flag: 'needs_you', hold: 'pending', situation: 'permission', session: { host: 'casa', id: 's-perm' } }),
+      card({ id: 'c8', number: 8, situation: 'publish', session: { host: 'casa', id: 's-antiga' } })]
+    const inbox = build({ sessions: [perm, busy], pending: [ask(perm)], cards, offline: ['casa'] })
+    expect(inbox.working).toEqual([])
+    expect(keys(inbox.needs)).toEqual(['cc8'])
+    expect(inbox.stuck.map(item => [item.key, item.situation, item.kind !== 'card' && item.card?.number])).toEqual([['scasa/s-perm', 'offline', 6], ['scasa/s-fila', 'offline', 5]])
+  })
+  it('conversa que espera resposta sem pedido registrado (aberta no terminal) também precisa do dono', () => {
+    const inbox = build({ sessions: [row({ id: 's-term', situation: 'question', status: 'aguardando', external: true })] })
+    expect(inbox.needs[0]).toMatchObject({ kind: 'session', situation: 'question' })
+  })
+  it('o card em andamento aparece dentro da conversa que o desenvolve; sem conversa à vista, aparece sozinho', () => {
+    const busy = row({ id: 's-fila', situation: 'working', status: 'em execução' })
+    const inbox = build({ sessions: [busy], cards: [card({ id: 'c5', situation: 'working', stage: 'testing', column: 'coding', session: { host: 'casa', id: 's-fila' } }), card({ id: 'c17', situation: 'working', stage: 'reviewing', column: 'review' })] })
+    expect(inbox.working.map(item => [item.key, item.kind === 'session' ? item.card?.id : undefined])).toEqual(expect.arrayContaining([['scasa/s-fila', 'c5'], ['cc17', undefined]]))
+    expect(inbox.working).toHaveLength(2)
+  })
+  it('entregue conta em "terminou hoje" só no dia', () => {
+    const inbox = build({ cards: [card({ id: 'hoje', situation: 'delivered', column: 'delivered', situationAt: NOW - 3_600_000 }), card({ id: 'ontem', situation: 'delivered', column: 'delivered', situationAt: NOW - 30 * 3_600_000 })] })
+    expect(keys(inbox.finished)).toEqual(['choje'])
+    expect(inbox.finishedToday).toBe(1)
+  })
+})

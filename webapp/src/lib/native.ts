@@ -6,32 +6,51 @@ export interface OtgNative {
   openExternal(url: string): void
   haptic(kind: 'tick' | 'success' | 'error'): void
   setBadge(text: string): void
+  /** Ditado do Android; o texto volta por window.otgDictation com o mesmo id. Falta em versões antigas do app. */
+  dictate?(id: string): void
+  stopDictation?(id: string): void
 }
+export interface DictationEvent { id: string; state: 'listening' | 'partial' | 'final' | 'error'; text?: string }
 declare global {
   interface Window {
     OtgNative?: OtgNative
     otgBack?: () => boolean
     otgOpen?: (hash: string) => void
-    otgShare?: (files: unknown) => void
+    otgShare?: (files: unknown, text?: string) => void
+    otgDictation?: (event: DictationEvent) => void
   }
 }
 export const native = (): OtgNative | undefined => window.OtgNative
+type Told = 'expired' | 'openExternal' | 'haptic' | 'setBadge' | 'dictate' | 'stopDictation'
+/** A ponte tem este método? Um app antigo pode não ter os mais novos. */
+export const can = (method: Told) => typeof (native() as Record<string, unknown> | undefined)?.[method] === 'function'
 /** Um método que falte numa versão antiga do app não pode derrubar o console. */
-export function tell<K extends 'expired' | 'openExternal' | 'haptic' | 'setBadge'>(method: K, value: Parameters<OtgNative[K]>[0]): boolean {
+export function tell<K extends Told>(method: K, value: Parameters<NonNullable<OtgNative[K]>>[0]): boolean {
   try {
-    const bridge = native() as Record<string, unknown> | undefined
-    if (!bridge || typeof bridge[method] !== 'function') return false
+    if (!can(method)) return false
     // A ponte da WebView exige ser chamada no próprio objeto.
-    ;(bridge as unknown as Record<K, (v: unknown) => void>)[method](value)
+    ;(native() as unknown as Record<K, (v: unknown) => void>)[method](value)
     return true
   } catch { return false }
 }
-export interface NativeSession { pcs: { id: string; name: string; prefix: string; token: string }[]; theme?: string }
+export interface NativeSession {
+  pcs: { id: string; name: string; prefix: string; token: string }[]
+  /** O app manda o tema do aparelho, mas o console não usa: a WebView já segue prefers-color-scheme, e gravar esse valor apagava o tema escolhido em Ajustes. */
+  theme?: string
+}
 export function nativeSession(): NativeSession | undefined {
   try {
     const value = JSON.parse(native()!.session()) as Partial<NativeSession>
-    return { pcs: (value.pcs ?? []).filter(pc => pc?.id && pc.token && /^(\/pc\/[\w.%-]+)?$/.test(pc.prefix ?? '')), theme: value.theme }
+    return { pcs: (value.pcs ?? []).filter(pc => pc?.id && pc.token && /^(\/pc\/[\w.%-]+)?$/.test(pc.prefix ?? '')) }
   } catch { return undefined }
+}
+
+const dictations = new Map<string, (event: DictationEvent) => void>()
+/** Liga o ditado nativo para um id e devolve como parar de ouvir as respostas dele. */
+export function onDictation(id: string, handler: (event: DictationEvent) => void): () => void {
+  window.otgDictation ??= event => { if (event && typeof event.id === 'string') dictations.get(event.id)?.(event) }
+  dictations.set(id, handler)
+  return () => { dictations.delete(id) }
 }
 
 /** Aceita File ou {name, mime, data: base64 ou data:URL}, em lista, sozinho ou como JSON. */

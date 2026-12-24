@@ -1,10 +1,11 @@
-import { Bot, ChevronRight, CircleAlert, FilePen, FileText, Globe, ListChecks, LoaderCircle, Search, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { Bot, ChevronRight, CircleAlert, CircleStop, FilePen, FileText, Globe, ListChecks, LoaderCircle, Search, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { liveFor } from '@/features/auth/access'
 import { Elapsed } from '@/components/ui/basics'
 import { duration } from '@/lib/time'
-import type { Message, Todo, ToolCall, ToolKind } from '@/lib/types'
+import type { Device, Message, Todo, ToolCall, ToolKind } from '@/lib/types'
 import { cn, plural } from '@/lib/utils'
+import { Attachments } from './AttachmentView'
 import { Counts } from './Counts'
 import { CopyButton } from './CodeBlock'
 
@@ -35,7 +36,8 @@ export function TodoList({ todos }: { todos: Todo[] }) {
   ))}</ul>
 }
 
-export function ToolRow({ message, nested = [], pc }: { message: Message; nested?: Message[]; pc: string }) {
+/** live diz se a IA ainda trabalha: uma ação "em execução" de uma conversa que parou aparece como parada, sem relógio. */
+export function ToolRow({ message, nested = [], pc, live }: { message: Message; nested?: Message[]; pc: string; live: boolean }) {
   const tool = message.tool
   const [open, setOpen] = useState(false)
   // PCs desatualizados só mandam o resumo em texto.
@@ -45,13 +47,15 @@ export function ToolRow({ message, nested = [], pc }: { message: Message; nested
   const output = asText(tool.output)
   const added = tool.diff?.reduce((sum, f) => sum + f.added, 0)
   const removed = tool.diff?.reduce((sum, f) => sum + f.removed, 0)
+  const running = tool.state === 'running' && live
+  const stopped = tool.state === 'running' && !live
   return (
     <div className="min-w-0">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm hover:bg-surface-2 pointer-coarse:min-h-11">
-        {tool.state === 'running' ? <LoaderCircle className="size-4 shrink-0 animate-spin text-busy" aria-label="Em execução" /> : tool.state === 'error' ? <CircleAlert className="size-4 shrink-0 text-danger" aria-label="Falhou" /> : <Icon className="size-4 shrink-0 text-muted" aria-hidden />}
+        {running ? <LoaderCircle className="size-4 shrink-0 animate-spin text-busy" aria-label="Em execução" /> : stopped ? <CircleStop className="size-4 shrink-0 text-muted" aria-label="Parou sem terminar" /> : tool.state === 'error' ? <CircleAlert className="size-4 shrink-0 text-danger" aria-label="Falhou" /> : <Icon className="size-4 shrink-0 text-muted" aria-hidden />}
         <span className={cn('min-w-0 flex-1 truncate', tool.kind === 'command' ? 'font-mono text-[0.8rem]' : '')}>{tool.title || message.text || tool.name}</span>
         {tool.diff?.length ? <Counts added={added} removed={removed} /> : null}
-        {tool.state === 'running' && tool.startedAt ? <Elapsed since={tool.startedAt} skew={liveFor(pc)?.skew} /> : tool.startedAt && tool.endedAt ? <span className="font-mono text-xs text-muted">{duration(tool.endedAt - tool.startedAt)}</span> : null}
+        {running && tool.startedAt ? <Elapsed since={tool.startedAt} skew={liveFor(pc)?.skew} /> : tool.startedAt && tool.endedAt ? <span className="font-mono text-xs text-muted">{duration(tool.endedAt - tool.startedAt)}</span> : null}
         <ChevronRight className={cn('size-3.5 shrink-0 text-muted transition-transform', open && 'rotate-90')} aria-hidden />
       </button>
       {open ? (
@@ -59,23 +63,31 @@ export function ToolRow({ message, nested = [], pc }: { message: Message; nested
           {tool.todos?.length ? <TodoList todos={tool.todos} /> : null}
           {tool.diff?.length ? <Suspense fallback={<div className="skeleton h-20" />}><DiffView files={tool.diff} /></Suspense> : null}
           {input && !tool.todos?.length && !tool.diff?.length ? <Block label={tool.kind === 'command' ? 'Comando' : 'Entrada'} text={input} /> : null}
-          {output ? <Block label="Saída" text={output} error={tool.state === 'error'} /> : tool.state === 'running' ? <p className="text-sm text-muted">Ainda sem saída.</p> : null}
+          {output ? <Block label="Saída" text={output} error={tool.state === 'error'} /> : running ? <p className="text-sm text-muted">Ainda sem saída.</p> : stopped ? <p className="text-sm text-muted">Parou antes de terminar, sem saída.</p> : null}
           {tool.truncated ? <p className="text-xs text-muted">Saída cortada pelo PC por ser muito longa.</p> : null}
-          {nested.length ? <div>{nested.map(m => <ToolRow key={m.sequence} message={m} pc={pc} />)}</div> : null}
+          {nested.length ? <div>{nested.map(m => <ToolRow key={m.sequence} message={m} pc={pc} live={live} />)}</div> : null}
         </div>
       ) : null}
     </div>
   )
 }
 
-/** Ações seguidas viram uma linha só; a última fica à vista e as outras abrem num toque. */
-export function ToolGroup({ messages, nested, pc }: { messages: Message[]; nested: Map<string, Message[]>; pc: string }) {
+/** Ações seguidas viram uma linha só; a última fica à vista e as outras abrem num toque. As imagens que elas produziram ficam sempre à vista. */
+export function ToolGroup({ messages, nested, pc, device, live }: { messages: Message[]; nested: Map<string, Message[]>; pc: string; device: Device; live: boolean }) {
+  const pictures = useMemo(() => messages.flatMap(m => m.attachments ?? []), [messages])
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      {messages.length === 1 ? <ToolRow message={messages[0]!} nested={messages[0]!.tool ? nested.get(messages[0]!.tool.id) : undefined} pc={pc} live={live} /> : <ToolList messages={messages} nested={nested} pc={pc} live={live} />}
+      <Attachments items={pictures} device={device} label="Imagens da IA" className="pl-8" />
+    </div>
+  )
+}
+function ToolList({ messages, nested, pc, live }: { messages: Message[]; nested: Map<string, Message[]>; pc: string; live: boolean }) {
   const [open, setOpen] = useState(false)
   const nestedOf = (m: Message) => m.tool ? nested.get(m.tool.id) : undefined
-  if (messages.length === 1) return <ToolRow message={messages[0]!} nested={nestedOf(messages[0]!)} pc={pc} />
   const last = messages.at(-1)!
   const failed = messages.filter(m => m.tool?.state === 'error').length
-  const running = messages.some(m => m.tool?.state === 'running')
+  const running = live && messages.some(m => m.tool?.state === 'running')
   return (
     <div className="min-w-0">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-muted hover:bg-surface-2 pointer-coarse:min-h-11">
@@ -84,7 +96,7 @@ export function ToolGroup({ messages, nested, pc }: { messages: Message[]; neste
         {open ? null : <span className="min-w-0 truncate">{last.tool?.title ?? last.text}</span>}
         <ChevronRight className={cn('ml-auto size-3.5 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden />
       </button>
-      {open ? <div className="ml-4 border-l pl-2">{messages.map(m => <ToolRow key={m.sequence} message={m} nested={nestedOf(m)} pc={pc} />)}</div> : null}
+      {open ? <div className="ml-4 border-l pl-2">{messages.map(m => <ToolRow key={m.sequence} message={m} nested={nestedOf(m)} pc={pc} live={live} />)}</div> : null}
     </div>
   )
 }

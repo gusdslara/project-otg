@@ -1,9 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { request, rootRequest } from '@/lib/api'
+import { request, rootRequest, sessionExpired } from '@/lib/api'
 import { createStore } from '@/lib/store'
 import type { Board, Card, CardEvent, Device, HostEvent, Inventory, SessionDetail } from '@/lib/types'
 import { EventLink, type LinkState } from './link'
-import { addCardEvent, mergeSnapshot, normalizeDetail, reduceBoard, reduceInventory, reduceSession } from './reduce'
+import { addCardEvent, liveCard, mergeSnapshot, normalizeDetail, reduceBoard, reduceInventory, reduceSession } from './reduce'
 
 export const keys = {
   inventory: (pc: string) => ['inventory', pc] as const,
@@ -62,6 +62,8 @@ export class HostLive {
         const before = this.status.get()
         this.status.set({ ...before, link: state, ...(state === 'live' ? { error: undefined } : {}) })
         if (state === 'live' && before.error) void queries.invalidateQueries({ queryKey: keys.inventory(device.id) })
+        // O fluxo de eventos para de tentar no 401; sem este aviso a tela ficaria em "Nenhum PC conectado".
+        if (state === 'unauthorized') sessionExpired(device)
       },
     }).start()
   }
@@ -121,7 +123,7 @@ export class KanbanLive {
     this.device = device
     this.link = new EventLink({
       url: '/v1/kanban/events', token: device.token,
-      onState: state => this.status.set(state),
+      onState: state => { this.status.set(state); if (state === 'unauthorized') sessionExpired({ prefix: '', token: device.token }) },
       onReset: () => void queries.invalidateQueries({ queryKey: ['kanban'] }),
       onEvents: events => {
         this.recent.push(events)
@@ -134,6 +136,7 @@ export class KanbanLive {
             if (open && open.card.version !== event.card.version) void queries.invalidateQueries({ queryKey: keys.card(event.card.id) })
           }
           if (event.type === 'card.event') queries.setQueryData<{ card: Card; events: CardEvent[] }>(keys.card(event.card), c => c && { ...c, events: addCardEvent(c.events, event.event) })
+          if (event.type === 'card.live') queries.setQueryData<{ card: Card; events: CardEvent[] }>(keys.card(event.card), c => c && { ...c, card: liveCard(c.card, event) })
         }
       },
     }).start()

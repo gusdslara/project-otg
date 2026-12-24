@@ -1,23 +1,35 @@
 import { useQuery } from '@tanstack/react-query'
 import { Download, FileText, LoaderCircle, Music, Play } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { Gallery } from '@/components/Thumb'
 import { downloadAttachment } from '@/features/uploads/uploads'
+import { uploadImage } from '@/lib/images'
 import type { Attachment, Device } from '@/lib/types'
 import { cn, fileSize } from '@/lib/utils'
-import { Dialog } from '@/components/ui/dialog'
 
-/** Imagens até 8 MB carregam sozinhas; o resto só quando a pessoa pede, para não gastar dados à toa. */
+// As mesmas imagens que lib/images sabe mostrar; SVG e outros formatos ficam como arquivo para baixar.
+const PICTURE = /^image\/(png|jpeg|webp|gif|avif|bmp)$/
+
+/** Anexos de uma mensagem ou de uma ferramenta: as imagens viram miniaturas que abrem no visualizador; o resto, um item para tocar. */
+export function Attachments({ items, device, label = 'Imagens', end, className }: { items: Attachment[]; device: Device; label?: string; end?: boolean; className?: string }) {
+  const pictures = useMemo(() => items.filter(item => PICTURE.test(item.mime)).map(item => uploadImage(device, item)), [items, device])
+  const rest = items.filter(item => !PICTURE.test(item.mime))
+  if (!items.length) return null
+  return (
+    <div className={cn('grid min-w-0 gap-2', end && 'justify-items-end', className)}>
+      <Gallery images={pictures} label={label} className={end ? 'justify-end' : undefined} />
+      {rest.length ? <div className={cn('flex flex-wrap gap-2', end && 'justify-end')}>{rest.map(item => <AttachmentView key={item.id} item={item} device={device} />)}</div> : null}
+    </div>
+  )
+}
+
+/** Vídeo, áudio e arquivos só são baixados quando a pessoa pede, para não gastar dados à toa. */
 export function AttachmentView({ item, device }: { item: Attachment; device?: Device }) {
-  const [wanted, setWanted] = useState(item.kind === 'image' && item.size <= 8 * 1024 * 1024)
-  const [zoom, setZoom] = useState(false)
+  const [wanted, setWanted] = useState(false)
   const { data: url, isFetching, error } = useQuery({
     queryKey: ['attachment', device?.id, item.id], enabled: wanted && Boolean(device), staleTime: Infinity, gcTime: Infinity, retry: 1,
     queryFn: ({ signal }) => downloadAttachment(device!, item, signal),
   })
-  if (url && item.kind === 'image') return <>
-    <button type="button" className="overflow-hidden rounded-xl border" onClick={() => setZoom(true)} aria-label={'Ampliar ' + item.name}><img src={url} alt={item.name} className="max-h-64 max-w-full object-contain" /></button>
-    {zoom ? <Dialog wide title={item.name} onClose={() => setZoom(false)}><img src={url} alt={item.name} className="mx-auto max-h-[75dvh] max-w-full object-contain" /></Dialog> : null}
-  </>
   if (url && item.kind === 'video') return <video src={url} controls className="max-h-80 max-w-full rounded-xl border" aria-label={item.name} />
   if (url && item.kind === 'audio') return <audio src={url} controls className="w-full min-w-60 max-w-sm" aria-label={item.name} />
   const Icon = isFetching ? LoaderCircle : item.kind === 'audio' ? Music : item.kind === 'video' ? Play : item.kind === 'image' ? Download : FileText

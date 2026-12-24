@@ -1,19 +1,21 @@
 import type { LucideIcon } from 'lucide-react'
 import { useId, type ComponentProps, type ReactNode } from 'react'
 import { elapsed, remaining, useNow } from '@/lib/time'
+import type { ToneName } from '@/lib/situations'
 import { cn } from '@/lib/utils'
 
+/** Tons das telas antigas. As cores são as da tabela única (shared/situations.json); telas novas usam <SituationChip>. */
 export type Tone = 'warn' | 'busy' | 'done' | 'error' | 'idle' | 'live'
+const shared: Record<Tone, ToneName> = { warn: 'warn', busy: 'busy', done: 'ok', live: 'ok', error: 'danger', idle: 'muted' }
+// "Ao vivo" é um anel vazado: a mesma cor de concluída, com outra forma.
 const dotTone: Record<Tone, string> = {
-  warn: 'bg-warn ring-3 ring-warn-soft', busy: 'bg-busy ring-3 ring-busy-soft animate-pulse-dot', done: 'bg-accent', live: 'bg-accent', error: 'bg-danger', idle: 'bg-line-strong',
+  warn: 'bg-tone ring-3 ring-tone-soft', busy: 'bg-tone ring-3 ring-tone-soft animate-pulse-dot', done: 'bg-tone', live: 'border-2 border-tone', error: 'bg-tone', idle: 'bg-tone',
 }
-export const Dot = ({ tone, className }: { tone: Tone; className?: string }) => <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dotTone[tone], className)} />
+export const Dot = ({ tone, className }: { tone: Tone; className?: string }) => <span aria-hidden data-tone={shared[tone]} className={cn('size-2 shrink-0 rounded-full', dotTone[tone], className)} />
 
-const badgeTone: Record<Tone, string> = {
-  warn: 'bg-warn text-bg', busy: 'bg-busy-soft text-busy', done: 'bg-accent-soft text-accent', live: 'bg-accent-soft text-accent', error: 'bg-danger-soft text-danger', idle: 'bg-surface-2 text-muted',
-}
 export const Badge = ({ tone = 'idle', className, ...props }: ComponentProps<'span'> & { tone?: Tone }) =>
-  <span className={cn('inline-flex h-5 min-w-5 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 text-[0.72rem] font-semibold [&_svg]:size-3', badgeTone[tone], className)} {...props} />
+  <span data-tone={shared[tone]} className={cn('inline-flex h-5 min-w-5 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 text-[0.72rem] font-semibold [&_svg]:size-3',
+    tone === 'warn' ? 'bg-tone text-bg' : tone === 'idle' ? 'bg-surface-2 text-muted' : 'bg-tone-soft text-tone-ink', className)} {...props} />
 
 export const Mono = ({ className, ...props }: ComponentProps<'span'>) => <span className={cn('font-mono text-[0.8rem] text-muted', className)} {...props} />
 export const Hint = ({ className, ...props }: ComponentProps<'p'>) => <p className={cn('text-sm text-muted', className)} {...props} />

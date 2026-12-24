@@ -12,8 +12,7 @@ import { useBoard } from '@/features/kanban/api'
 import { columnLabel } from '@/features/kanban/model'
 import { newSession } from '@/features/sessions/NewSession'
 import { useFleet } from '@/live/hooks'
-import { runCommand } from './command'
-import { attempt } from './feedback'
+import { openCommand } from './CommandDialog'
 import { chatPath, navItems } from './nav'
 
 export const paletteOpen = createStore(false)
@@ -84,7 +83,7 @@ function PaletteBody() {
         <Command.Group heading="Ações" className={group}>
           <Item icon={Plus} value="nova sessão conversa iniciar" onSelect={() => newSession()}>Nova sessão</Item>
           <Item icon={SquarePlus} value="novo card kanban criar tarefa" onSelect={() => void navigate('/kanban?novo=1')}>Novo card</Item>
-          <Item icon={Mic} value="comando rápido voz interpretar" onSelect={() => void attempt(() => runCommand(term, path => void navigate(path)))}>Comando rápido</Item>
+          <Item icon={Mic} value="comando rápido voz interpretar" onSelect={() => openCommand(term)}>Comando rápido</Item>
           <Item icon={Ban} value="parada geral pausar automação kanban" onSelect={() => void navigate('/kanban')}>Parada geral do Kanban</Item>
           {navItems.map(item => <Item key={item.to} icon={item.icon} value={'ir para ' + item.label} onSelect={() => void navigate(item.to)}>{item.label}</Item>)}
         </Command.Group>

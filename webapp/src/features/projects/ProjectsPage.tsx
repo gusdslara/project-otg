@@ -1,9 +1,10 @@
-import { CircleDot, FolderGit2, Plus, Search, SquareKanban } from 'lucide-react'
+import { CircleDot, FolderGit2, FolderX, Plus, Search, SlidersHorizontal, SquareKanban } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Badge, Empty, Input, Mono, PageHead, Skeletons } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
 import { useBoard } from '@/features/kanban/api'
+import { tally } from '@/features/kanban/model'
 import { newSession } from '@/features/sessions/NewSession'
 import { Page, PcFilter } from '@/features/shell/Shell'
 import { busy } from '@/lib/agents'
@@ -36,19 +37,23 @@ export default function ProjectsPage() {
       {fleet.loading && !projects.length ? <Skeletons /> : projects.length ? (
         <ul className="divide-y border-y">{projects.map(project => {
           const item = stats.get(project.pc + '/' + project.id)
-          const cards = board.data?.cards.filter(c => c.project.id === project.id || project.repos?.includes(c.project.repo ?? '')).filter(c => c.column !== 'delivered').length ?? 0
           const kanbanId = board.data?.projects.find(p => p.id === project.id || project.repos?.includes(p.repo ?? ''))?.id
+          const cards = tally(board.data?.cards.filter(c => c.project.id === project.id || project.repos?.includes(c.project.repo ?? '')) ?? [])
+          const gone = project.available === false
+          const boardHref = '#/kanban?projeto=' + encodeURIComponent(kanbanId ?? '')
           return (
             <li key={project.pc + project.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
               <Link to={'/sessoes?busca=' + encodeURIComponent(project.name)} className="group min-w-0 flex-1 basis-64">
-                <span className="flex items-center gap-2 font-medium group-hover:underline"><span className="truncate">{project.name}</span>{item?.active ? <Badge tone="busy">{plural(item.active, 'ativa', 'ativas')}</Badge> : null}</span>
+                <span className="flex items-center gap-2 font-medium group-hover:underline"><span className={gone ? 'truncate text-muted' : 'truncate'}>{project.name}</span>{gone ? <Badge tone="error"><FolderX aria-hidden />Indisponível</Badge> : null}{item?.active ? <Badge tone="busy">{plural(item.active, 'ativa', 'ativas')}</Badge> : null}</span>
                 <Mono className="block truncate">{project.repos?.length ? project.repos.join(' · ') : 'Sem repositório GitHub'}</Mono>
                 <span className="text-xs text-muted">{[fleet.devices.length > 1 ? project.pcName : '', plural(item?.count ?? 0, 'sessão', 'sessões'), item?.last ? ago(item.last) : ''].filter(Boolean).join(' · ')}</span>
+                {gone ? <span className="block text-xs text-danger">{project.reason || 'A pasta deste projeto não pode ser lida neste PC.'}</span> : null}
               </Link>
               <div className="flex flex-wrap gap-1.5">
-                {kanbanId ? <LinkButton size="sm" variant="ghost" href={'#/kanban?projeto=' + encodeURIComponent(kanbanId)} icon={SquareKanban}>{cards ? plural(cards, 'card', 'cards') : 'Kanban'}</LinkButton> : null}
+                {kanbanId ? <LinkButton size="sm" variant="ghost" href={boardHref} icon={SquareKanban}>{cards.open ? plural(cards.open, 'card', 'cards') : 'Kanban'}{cards.you ? <Badge tone="warn">{cards.you === 1 ? '1 precisa de você' : cards.you + ' precisam de você'}</Badge> : cards.working ? <Badge tone="busy">{plural(cards.working, 'andando', 'andando')}</Badge> : null}</LinkButton> : null}
+                {kanbanId ? <LinkButton size="sm" variant="ghost" href={boardHref + '&ajustes=' + encodeURIComponent(kanbanId)} icon={SlidersHorizontal}>Ajustes</LinkButton> : null}
                 {project.repos?.length ? <LinkButton size="sm" variant="ghost" href={'#/issues/' + encodeURIComponent(project.pc) + '/' + encodeURIComponent(project.id)} icon={CircleDot}>Issues</LinkButton> : null}
-                <Button size="sm" variant="tonal" icon={Plus} onClick={() => newSession({ pc: project.pc, project: project.id })}>Nova sessão</Button>
+                <Button size="sm" variant="tonal" icon={Plus} disabled={gone} title={gone ? 'Projeto indisponível neste PC' : undefined} onClick={() => newSession({ pc: project.pc, project: project.id })}>Nova sessão</Button>
               </div>
             </li>
           )

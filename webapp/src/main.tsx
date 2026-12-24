@@ -4,13 +4,11 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import { App } from './app'
 import { queryClient } from './features/auth/access'
-import { applyTheme, setTheme } from './features/settings/theme'
+import { applyTheme } from './features/settings/theme'
 import { installBridge } from './features/shell/bridge'
-import { native, nativeSession } from './lib/native'
+import { native } from './lib/native'
 
-const wanted = native() ? nativeSession()?.theme : undefined
-if (wanted === 'light' || wanted === 'dark' || wanted === 'system') setTheme(wanted)
-else applyTheme()
+applyTheme()
 installBridge()
 createRoot(document.getElementById('root')!).render(
   <StrictMode><QueryClientProvider client={queryClient}><App /></QueryClientProvider></StrictMode>,

@@ -19,7 +19,7 @@ test('dentro do app usa as credenciais dele, abre notificações e trata o botã
   const token = ((await (await page.request.post('/v1/login', { data: { password: PASSWORD } })).json()) as { token: string }).token
   await page.addInitScript(value => {
     const calls: string[] = []
-    Object.assign(window, { calls, OtgNative: { session: () => JSON.stringify({ theme: 'dark', pcs: [{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: value }] }), expired: () => {}, back: () => {}, openExternal: (url: string) => calls.push('abrir ' + url), haptic: () => {}, setBadge: (text: string) => calls.push('selo ' + text) } })
+    Object.assign(window, { calls, OtgNative: { session: () => JSON.stringify({ theme: 'dark', pcs: [{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: value }] }), expired: () => {}, back: () => {}, openExternal: (url: string) => calls.push('abrir ' + url), haptic: () => {}, setBadge: (text: string) => calls.push('selo ' + text), settings: () => calls.push('ajustes do app') } })
   }, token)
   await page.goto('/?app=android')
   await expect(page.getByRole('heading', { name: 'Entrada' })).toBeVisible()
@@ -36,9 +36,104 @@ test('dentro do app usa as credenciais dele, abre notificações e trata o botã
   await expect(page.getByRole('complementary', { name: 'Painel da conversa' })).toBeHidden()
   await page.evaluate(() => window.otgBack!())
   await expect(page.getByRole('heading', { name: 'Entrada' })).toBeVisible()
-  await page.evaluate(() => window.otgShare!([{ name: 'foto.txt', mime: 'text/plain', data: btoa('oi') }]))
-  await expect(page.getByRole('dialog', { name: 'Nova sessão' }).getByRole('listitem', { name: 'foto.txt' })).toBeVisible()
-  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(expect.arrayContaining(['abrir https://html.spec.whatwg.org/multipage/server-sent-events.html']))
+  // Compartilhar agora pergunta o destino (antes abria sempre uma conversa nova) e o texto chega como texto, não como arquivo.
+  await page.evaluate(() => window.otgShare!([{ name: 'foto.txt', mime: 'text/plain', data: btoa('oi') }], 'Olha este erro'))
+  const where = page.getByRole('dialog', { name: 'Onde colocar o que você compartilhou?' })
+  await expect(where.getByRole('button', { name: /^Conversa: / })).toHaveCount(4)
+  await where.getByRole('button', { name: 'Nova conversa' }).click()
+  const fresh = page.getByRole('dialog', { name: 'Nova sessão' })
+  await expect(fresh.getByRole('listitem', { name: 'foto.txt' })).toBeVisible()
+  await expect(fresh.getByRole('textbox')).toHaveValue('Olha este erro')
+  // Uma notificação tocada com um diálogo aberto fecha o diálogo antes de abrir a conversa.
+  await page.evaluate(() => window.otgOpen!('#/s/s-relay?pc=casa'))
+  await expect(page.getByRole('heading', { name: 'Reconexão corrigida' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // Compartilhado para a conversa aberta: entra no campo de mensagem, para revisar antes de enviar.
+  await page.evaluate(() => window.otgShare!([{ name: 'tela.txt', mime: 'text/plain', data: btoa('oi') }], 'Veja o log'))
+  await page.getByRole('dialog', { name: 'Onde colocar o que você compartilhou?' }).getByRole('button', { name: 'Conversa aberta: Corrigir a reconexão do relay' }).click()
+  await expect(page.getByRole('textbox', { name: 'Mensagem', exact: true })).toHaveValue('Veja o log')
+  await expect(page.getByRole('listitem', { name: 'tela.txt' })).toBeVisible()
+  // Dentro do app os avisos são do app: a tela leva aos ajustes dele em vez de dizer que o navegador não avisa.
+  await page.evaluate(() => window.otgOpen!('#/ajustes'))
+  await expect(page.getByText('Este navegador não oferece notificações.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Avisos do app' }).click()
+  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(expect.arrayContaining(['abrir https://html.spec.whatwg.org/multipage/server-sent-events.html', 'ajustes do app', 'selo 5']))
+})
+
+test('uma conversa aberta por notificação volta para a lista sem laço', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'O botão Voltar da conversa só existe em telas estreitas.')
+  await login(page, '#/s/casa/s-relay')
+  await expect(page.getByRole('heading', { name: 'Reconexão corrigida' })).toBeVisible()
+  const entries = await page.evaluate(() => history.length)
+  await page.getByRole('button', { name: 'Voltar' }).click()
+  await expect(page.getByRole('heading', { name: 'Sessões' })).toBeVisible()
+  // A lista entrou no lugar da conversa: um Voltar a mais não cai de novo na conversa.
+  expect(await page.evaluate(() => history.length)).toBe(entries)
+})
+
+test('a Entrada mostra em uma olhada o que precisa de você, o que trabalha, o que parou e o que terminou', async ({ page, isMobile }) => {
+  await login(page)
+  const summary = page.getByRole('navigation', { name: 'Resumo' })
+  for (const label of ['Precisa de você: 5', 'Trabalhando: 3', 'Parou sem terminar: 5', 'Terminou hoje: 3']) await expect(summary.getByRole('button', { name: label })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Seções' }).first().getByRole('link', { name: /Entrada/ })).toContainText('5')
+  // O pedido e o card da mesma conversa são um item só, com o card a um toque.
+  const needs = page.getByRole('region', { name: 'Precisa de você' })
+  await expect(needs.getByRole('article', { name: 'Executar comando' }).getByRole('link', { name: /^Abrir o card 6: / })).toBeVisible()
+  await expect(needs.getByRole('link', { name: /^#6 / })).toHaveCount(0)
+  // Cards que esperam o dono sem pedido aberto: publicar, revisar e o que bateu no limite.
+  await expect(needs.getByRole('link', { name: /#8 Busca de lojas por nome/ })).toContainText('Publicar')
+  await expect(needs.getByRole('link', { name: /#7 Reconexão sem perder mensagens/ })).toContainText('Revisar')
+  await expect(needs.getByRole('link', { name: /#12 Avisar no relógio/ })).toContainText('Limite de uso do Claude atingido. Volta às 18h.')
+  // O que parou sem terminar tem lista própria, com o motivo, fora das últimas respostas.
+  const stuck = page.getByRole('region', { name: 'Parou sem terminar' })
+  await expect(stuck.getByRole('link', { name: /Trocar o robô de preços por filas/ })).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
+  await expect(stuck.getByRole('link', { name: /#11 Exportar relatórios em PDF/ })).toContainText('4 de 131 falharam')
+  await expect(stuck.getByRole('link', { name: /Atualizar dependências/ })).toContainText('O agente foi fechado no meio do trabalho.')
+  const answered = page.getByRole('region', { name: 'Últimas respostas' })
+  await expect(answered).toContainText('Corrigir a reconexão do relay')
+  await expect(answered).not.toContainText('Atualizar dependências')
+  // Quem trabalha mostra o progresso e os testes na própria linha.
+  const working = page.getByRole('region', { name: 'Trabalhando' })
+  await expect(working.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toBeVisible()
+  await expect(working.getByRole('link', { name: /Fila de mensagens editável/ })).toContainText('Testes rodando')
+  await summary.getByRole('button', { name: 'Parou sem terminar: 5' }).click()
+  await expect(stuck.getByRole('heading', { name: 'Parou sem terminar' })).toBeInViewport()
+  // No celular o compositor fica recolhido para as listas caberem na primeira tela.
+  const start = page.getByRole('form', { name: 'O que vamos construir agora?' })
+  if (isMobile) {
+    await expect(start).toHaveCount(0)
+    await page.getByRole('button', { name: 'Pedir algo a uma IA' }).click()
+  }
+  await expect(start.getByRole('textbox')).toBeVisible()
+})
+
+test('com os PCs desligados nada que dependa deles é oferecido, e os cards continuam à vista', async ({ page }) => {
+  await login(page, '#/s/casa/s-perm')
+  const request = page.getByRole('article', { name: 'Executar comando' })
+  await expect(request.getByRole('button', { name: 'Permitir', exact: true })).toBeEnabled()
+  for (const pc of ['casa', 'notebook']) await mock(page, 'online', { pc, online: false })
+  await expect(request.getByRole('status')).toContainText('O PC está desligado. Dá para responder quando ele ligar.', { timeout: 15_000 })
+  await expect(request.getByRole('button', { name: 'Permitir', exact: true })).toBeDisabled()
+  await expect(page.getByRole('form', { name: 'Mensagem' })).toContainText('O PC está desligado.')
+  await expect(page.getByRole('button', { name: 'Abrir painel' })).toBeDisabled()
+  await page.goto('/#/')
+  await expect(page.getByRole('status').filter({ hasText: 'Nenhum PC conectado' })).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Executar comando' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Parou sem terminar' }).getByRole('link', { name: /Migrar o cadastro de lojas/ })).toContainText('PC desligado')
+  await expect(page.getByRole('region', { name: 'Precisa de você' }).getByRole('link', { name: /#8 Busca de lojas por nome/ })).toBeVisible()
+  await expect(page.getByRole('form', { name: 'O que vamos construir agora?' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Pedir algo a uma IA' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Comando', exact: true })).toHaveCount(0)
+})
+
+test('ajustes: card automático das conversas e transcrição por voz, por PC', async ({ page }) => {
+  await login(page, '#/ajustes')
+  await page.getByLabel('Card automático das conversas').selectOption('off')
+  await expect(page.getByRole('status').filter({ hasText: 'Salvo no PC.' })).toBeVisible()
+  await expect(page.getByLabel('Card automático das conversas')).toHaveValue('off')
+  await expect(page.getByLabel(/^Transcrição e ditado por voz/)).toBeVisible()
+  const { items } = await mock(page, 'log')
+  expect(items!.filter(i => i.path.endsWith('/settings')).map(i => i.body)).toEqual([{ key: 'autoCards', value: 'off' }])
 })
 
 test('servidores: túnel, logs, domínio local e DNS público', async ({ page }) => {

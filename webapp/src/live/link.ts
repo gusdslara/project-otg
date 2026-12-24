@@ -56,7 +56,8 @@ export class EventLink {
       this.options.onReset()
       return
     }
-    if (typeof event.seq === 'number') {
+    // card.live chega sem seq: é só o instante atual, não move o cursor.
+    if ('seq' in event && typeof event.seq === 'number') {
       if (this.seq !== undefined && event.seq <= this.seq) return
       this.seq = event.seq
     }

@@ -49,6 +49,14 @@ describe('EventLink', () => {
     t.link.receive({ type: 'reset' })
     expect(t.onReset).toHaveBeenCalledTimes(2)
   })
+  it('card.live chega sem seq: é entregue, não é tomado por repetido e não move o cursor', () => {
+    const t = setup()
+    t.link.receive({ type: 'hello', epoch: 'E1', seq: 10 })
+    const live = { type: 'card.live', card: 'c1', percent: 40, now: 'Testando', situation: 'working', situationText: '', tests: null } as const
+    t.link.receive(live); t.link.receive({ ...live, percent: 41 }); t.link.flush()
+    expect(t.received).toEqual([live, { ...live, percent: 41 }])
+    expect(t.link.seq).toBe(10)
+  })
   it('refaz a conexão depois de 40 s em silêncio; um ping conta como vida', async () => {
     const first = feed()
     request.mockImplementationOnce((_url, init) => { init.signal!.addEventListener('abort', () => { try { first.close() } catch { /* já fechado */ } }); return Promise.resolve(first.response) }).mockResolvedValue(feed().response)

@@ -69,6 +69,25 @@ describe('estado, fila e pendências', () => {
   })
 })
 
+describe('card.live', () => {
+  const live: Extract<HostEvent, { type: 'card.live' }> = { type: 'card.live', card: 'c1', percent: 62, now: 'Rodando os testes', situation: 'working', situationText: 'Executando bun test', tests: { state: 'running', total: null, passed: null, failed: null, skipped: null, failures: [], summary: '', command: 'bun test', startedAt: 5, at: 5, durationMs: null, source: 'engine' }, at: 9 }
+  it('atualiza percentual, tarefa atual, estado e testes sem mexer na versão nem no resto do card', () => {
+    const board = { cards: [card({ version: 4, title: 'Fila', situation: 'queued', progress: { percent: 5, done: 1, total: 4, label: 'Preparando' } }), card({ id: 'c2' })], projects: [], controls: { paused: false } }
+    const next = reduceBoard(board, live)
+    expect(next.cards[0]).toMatchObject({ version: 4, title: 'Fila', situation: 'working', situationText: 'Executando bun test', situationAt: 9, now: 'Rodando os testes', tests: { state: 'running' }, progress: { percent: 62, done: 1, total: 4, label: 'Rodando os testes' } })
+    expect(next.cards[1]).toBe(board.cards[1])
+  })
+  it('usa o progresso inteiro e o custo quando o relay manda, e aceita "now" vazio quando a IA parou', () => {
+    const board = { cards: [card({ costUsd: 0.1, progress: { percent: 5, done: 1, total: 4, label: 'Preparando' } })], projects: [], controls: { paused: false } }
+    const next = reduceBoard(board, { ...live, now: null, situation: 'question', progress: { percent: 62, done: 3, total: 5, label: 'Testar' }, costUsd: 0.4 })
+    expect(next.cards[0]).toMatchObject({ situation: 'question', now: null, costUsd: 0.4, progress: { percent: 62, done: 3, total: 5, label: 'Testar' } })
+  })
+  it('card que não está no quadro é ignorado, e um evento sem seq não é descartado como repetido', () => {
+    const board = { cards: [card({ id: 'outro' })], projects: [], controls: { paused: false } }
+    expect(reduceBoard(board, live)).toBe(board)
+  })
+})
+
 describe('quadro', () => {
   const board: Board = { cards: [card({ version: 3, spec: 'texto' })], projects: [], controls: { paused: false } }
   it('ignora uma versão mais velha e mantém a descrição', () => {

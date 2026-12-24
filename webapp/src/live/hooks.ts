@@ -1,6 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { access, liveFor } from '@/features/auth/access'
+import { voicePc } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { createStore, useStore, type Store } from '@/lib/store'
 import type { Device, Inventory, Pending, Project, Session, SessionDetail } from '@/lib/types'
@@ -103,6 +104,15 @@ export function useOlderMessages(pc: string, id: string) {
     const page = normalizeDetail(await request<SessionDetail>(device, 'sessions/' + encodeURIComponent(id) + '?full=1&before=' + before))
     queries.setQueryData<SessionDetail>(keys.session(pc, id), current => current && prependOlder(current, page))
   }, [device, id, pc, queries])
+}
+
+/**
+ * PC que transcreve um ditado: o da conversa quando ele está ligado; senão (comentário de card, comando) o primeiro
+ * ligado com a transcrição pronta. Passe o resultado ao <MicButton>.
+ */
+export function useVoicePc(preferred?: string) {
+  const fleet = useFleet(true)
+  return voicePc(fleet.devices.filter(device => fleet.inventories.has(device.id) && !fleet.offline.has(device.id)), id => fleet.inventories.get(id), preferred)
 }
 
 export function useProjectName(pc: string) {

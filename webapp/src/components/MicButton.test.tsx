@@ -1,0 +1,103 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useRef, useState } from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Textarea } from './ui/basics'
+import { MicButton } from './MicButton'
+
+class FakeRecognition {
+  static last: FakeRecognition
+  lang = ''; continuous = false; interimResults = false
+  onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+  start = vi.fn(); abort = vi.fn()
+  stop = vi.fn(() => this.onend?.())
+  constructor() { FakeRecognition.last = this }
+  say(text: string, isFinal = false) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal, 0: { transcript: text } }] })) }
+}
+function Field({ start = '' }: { start?: string }) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  const [text, setText] = useState(start)
+  return <><Textarea ref={field} aria-label="Mensagem" value={text} onChange={event => setText(event.target.value)} /><MicButton field={field} value={text} onChange={setText} /></>
+}
+const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Mensagem' })
+beforeEach(() => { Object.assign(window, { webkitSpeechRecognition: FakeRecognition }) })
+afterEach(() => { Reflect.deleteProperty(window, 'webkitSpeechRecognition'); delete window.OtgNative; delete window.otgDictation })
+
+it('dita no cursor sem apagar o que estava escrito, mostra o parcial e deixa o cursor depois do texto', async () => {
+  render(<Field start="Corrija o teste. Depois avise." />)
+  box().focus(); box().setSelectionRange(16, 16)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  expect(screen.getByRole('button', { name: 'Parar o ditado' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('status')).toHaveTextContent('Ouvindo…')
+  expect(FakeRecognition.last.lang).toBe('pt-BR')
+  FakeRecognition.last.say('rode')
+  expect(box()).toHaveValue('Corrija o teste. rode Depois avise.')
+  FakeRecognition.last.say('rode a suíte inteira')
+  expect(box()).toHaveValue('Corrija o teste. rode a suíte inteira Depois avise.')
+  await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
+  expect(box()).toHaveValue('Corrija o teste. rode a suíte inteira Depois avise.')
+  expect(box().selectionStart).toBe('Corrija o teste. rode a suíte inteira'.length)
+  expect(screen.getByRole('button', { name: 'Ditar' })).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByRole('status')).toHaveTextContent('')
+})
+it('troca só o trecho selecionado, e um segundo ditado entra depois do primeiro', async () => {
+  render(<Field start="Use o banco velho hoje" />)
+  box().focus(); box().setSelectionRange(12, 17)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  FakeRecognition.last.say('novo', true)
+  await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
+  expect(box()).toHaveValue('Use o banco novo hoje')
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  FakeRecognition.last.say('de testes', true)
+  await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
+  expect(box()).toHaveValue('Use o banco novo de testes hoje')
+})
+it('se a pessoa digita no meio do ditado, a fala seguinte não sobrescreve o que ela digitou', async () => {
+  render(<Field />)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  FakeRecognition.last.say('olá')
+  await userEvent.clear(box())
+  await userEvent.type(box(), 'Digitado')
+  FakeRecognition.last.say('olá mundo')
+  expect(box()).toHaveValue('Digitado olá mundo')
+})
+it('erro aparece ao lado do botão, não mexe no texto e dá para tentar de novo', async () => {
+  render(<Field start="rascunho" />)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  act(() => FakeRecognition.last.onerror!({ error: 'not-allowed' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Microfone bloqueado. Libere o acesso nas permissões do navegador.')
+  expect(box()).toHaveValue('rascunho')
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Ouvindo…')
+})
+it('sem ditado possível o botão fica desligado e o toque mostra o motivo', async () => {
+  Reflect.deleteProperty(window, 'webkitSpeechRecognition')
+  render(<Field />)
+  const button = screen.getByRole('button', { name: 'Ditado indisponível: Este navegador não tem ditado nem grava áudio.' })
+  expect(button).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.click(button)
+  expect(screen.getByRole('status')).toHaveTextContent('Este navegador não tem ditado nem grava áudio.')
+})
+it('dentro do app Android usa OtgNative.dictate e escreve o que o aparelho devolve', async () => {
+  const [dictate, stopDictation, haptic] = [vi.fn(), vi.fn(), vi.fn()]
+  Object.assign(window, { OtgNative: { dictate, stopDictation, haptic } })
+  const browser = FakeRecognition.last
+  render(<Field start="Card: " />)
+  box().setSelectionRange(6, 6)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  const id = dictate.mock.calls[0]![0] as string
+  // O reconhecedor do navegador não é nem criado dentro do app.
+  expect(FakeRecognition.last).toBe(browser)
+  act(() => window.otgDictation!({ id, state: 'listening' }))
+  act(() => window.otgDictation!({ id, state: 'partial', text: 'exportar' }))
+  expect(box()).toHaveValue('Card: exportar')
+  await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
+  expect(stopDictation).toHaveBeenCalledWith(id)
+  act(() => window.otgDictation!({ id, state: 'final', text: 'exportar a conversa' }))
+  expect(box()).toHaveValue('Card: exportar a conversa')
+  expect(haptic).toHaveBeenCalledWith('success')
+})
+it('o botão tem alvo de 44 px no toque', () => {
+  render(<Field />)
+  expect(screen.getByRole('button', { name: 'Ditar' })).toHaveClass('pointer-coarse:size-11')
+})

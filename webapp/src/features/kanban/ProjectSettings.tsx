@@ -6,17 +6,18 @@ import { Dialog } from '@/components/ui/dialog'
 import { liveFor } from '@/features/auth/access'
 import { confirmDialog, toast } from '@/features/shell/feedback'
 import { errorText, request } from '@/lib/api'
-import type { AgentPick, KanbanProject } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import type { AgentPick, DevEnvironment, KanbanProject } from '@/lib/types'
 import { useDevices } from '@/live/hooks'
 import { AgentPicker, pickBody } from './AgentPicker'
 import { useKanban } from './api'
-import { domainOk, nameOk } from './model'
+import { devProblems, domainOk, nameOk } from './model'
 
 export function ProjectSettings({ projects, initial, onClose }: { projects: KanbanProject[]; initial?: string; onClose(): void }) {
   const [id, setId] = useState(initial || projects[0]?.id || '')
   const project = projects.find(p => p.id === id)
   return (
-    <Dialog wide title="Automação por projeto" onClose={onClose}>
+    <Dialog wide title="Ajustes do projeto" onClose={onClose}>
       {project ? <div className="grid gap-5">
         <Field label="Projeto"><Select value={id} onChange={event => setId(event.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}{p.enabled ? '' : ' (desligado)'}</option>)}</Select></Field>
         {project.repo ? <Mono className="-mt-3">{project.repo}{project.host ? ' em ' + project.host : ''}</Mono> : null}
@@ -30,6 +31,10 @@ export function ProjectSettings({ projects, initial, onClose }: { projects: Kanb
 function SettingsForm({ project }: { project: KanbanProject }) {
   const { project: save } = useKanban()
   const [form, setForm] = useState<KanbanProject>(() => ({ ...project, url: project.urlDetected ? '' : project.url }))
+  const dev: DevEnvironment = form.dev ?? { enabled: false, branch: 'dev' }
+  const setDev = (change: Partial<DevEnvironment>) => set({ dev: { ...dev, ...change } })
+  // Conferido com o endereço que vale em produção, mesmo quando ele foi detectado e o campo está vazio.
+  const missing = devProblems({ ...form, url: form.url || project.url })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (change: Partial<KanbanProject>) => setForm(current => ({ ...current, ...change }))
@@ -40,6 +45,8 @@ function SettingsForm({ project }: { project: KanbanProject }) {
     try { await save(project.id, {
       enabled, targetBranch: targetBranch || 'main', testCommand: testCommand || null, deployCommand: deployCommand || null, url: url || null, autoStart, autoReview, autoPublish,
       ...(coder ? { coder: pickBody(coder) as AgentPick } : {}), ...(reviewer ? { reviewer: pickBody(reviewer) as AgentPick } : {}), maxAttempts, maxMinutes, budgetUsd: budgetUsd || null,
+      // Um relay antigo não tem ambiente de dev e ignoraria o campo calado: aí ele nem é enviado.
+      ...(project.dev ? { dev: { enabled: dev.enabled, branch: dev.branch.trim() || 'dev', deployCommand: dev.deployCommand?.trim() || null, url: dev.url?.trim() || null } } : {}),
     }); toast('Configuração salva.') }
     catch (failure) { setError(errorText(failure)) } finally { setBusy(false) }
   }
@@ -48,7 +55,7 @@ function SettingsForm({ project }: { project: KanbanProject }) {
       {project.pausedReason && !project.enabled ? <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-sm">{project.pausedReason}</p> : null}
       <Toggle label="Automação ligada" hint="Desligada, a IA não pega nenhum card deste projeto." checked={form.enabled ?? false} onChange={enabled => set({ enabled })} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Branch de destino" hint="Para onde vai o merge."><Input value={form.targetBranch ?? ''} placeholder="main" onChange={event => set({ targetBranch: event.target.value })} /></Field>
+        <Field label="Branch de destino" hint="Para onde vai o merge. Por enquanto, a main."><Input value={form.targetBranch ?? ''} placeholder="main" onChange={event => set({ targetBranch: event.target.value })} /></Field>
         <Field label="Endereço publicado"><Input type="url" value={form.url ?? ''} placeholder={project.urlDetected && project.url ? project.url : 'https://'} onChange={event => set({ url: event.target.value })} /></Field>
         <Field label="Comando de testes"><Input className="font-mono" value={form.testCommand ?? ''} placeholder={project.detectedTestCommand ?? 'bun test'} onChange={event => set({ testCommand: event.target.value })} /></Field>
         <Field label="Comando de publicação"><Input className="font-mono" value={form.deployCommand ?? ''} placeholder="deployer up" onChange={event => set({ deployCommand: event.target.value })} /></Field>
@@ -58,13 +65,26 @@ function SettingsForm({ project }: { project: KanbanProject }) {
         <Toggle label="Revisar sozinha" hint="A revisora pega os cards em Pronto e faz o merge se aprovar." checked={form.autoReview ?? false} onChange={autoReview => set({ autoReview })} />
         <Toggle label="Publicar sozinha" hint="Publica depois do merge. Desligado, espera o botão Publicar." checked={form.autoPublish ?? false} onChange={autoPublish => set({ autoPublish })} />
       </div>
-      <AgentPicker label="Quem programa" value={form.coder} onChange={coder => set({ coder })} host={project.host} fallback="Escolher" />
-      <AgentPicker label="Quem revisa" value={form.reviewer} onChange={reviewer => set({ reviewer })} host={project.host} fallback="Escolher" />
+      <AgentPicker label="Quem programa" role="coder" value={form.coder} onChange={coder => set({ coder })} host={project.host} fallback="Escolher" />
+      <AgentPicker label="Quem revisa" role="reviewer" value={form.reviewer} onChange={reviewer => set({ reviewer })} host={project.host} fallback="Escolher" />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Tentativas por card"><Input type="number" min={1} max={10} value={form.maxAttempts ?? ''} placeholder="3" onChange={event => set({ maxAttempts: number(event.target.value) })} /></Field>
         <Field label="Minutos por tentativa"><Input type="number" min={5} max={1440} value={form.maxMinutes ?? ''} placeholder="60" onChange={event => set({ maxMinutes: number(event.target.value) })} /></Field>
         <Field label="Limite de custo (US$)"><Input type="number" min={0} step="0.5" value={form.budgetUsd ?? ''} placeholder="Sem limite" onChange={event => set({ budgetUsd: number(event.target.value) })} /></Field>
       </div>
+      <section aria-label="Ambiente de dev" className="grid gap-3 rounded-xl border p-3.5">
+        <div><h3>Ambiente de dev</h3>
+          <Hint>{dev.enabled ? 'Ligado: os cards novos nascem da branch de dev, fazem merge nela e publicam no endereço de dev.' : 'Desligado: tudo segue na main. Os cards saem da branch de destino, fazem merge nela e publicam com o comando de produção.'} Levar de dev para a main é um passo seu, ainda não automático.</Hint></div>
+        {project.dev ? <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Branch de dev"><Input className="font-mono" value={dev.branch} placeholder="dev" onChange={event => setDev({ branch: event.target.value })} /></Field>
+            <Field label="Publicação em dev"><Input className="font-mono" value={dev.deployCommand ?? ''} placeholder="deployer up --env dev" onChange={event => setDev({ deployCommand: event.target.value })} /></Field>
+            <Field label="Endereço de dev"><Input type="url" value={dev.url ?? ''} placeholder="https://dev." onChange={event => setDev({ url: event.target.value })} /></Field>
+          </div>
+          <Toggle label="Usar o ambiente de dev" hint={missing.length ? 'Só liga com os três campos preenchidos e diferentes dos de produção.' : 'Vale para os cards criados daqui em diante.'} checked={dev.enabled} disabled={!dev.enabled && missing.length > 0} onChange={enabled => setDev({ enabled })} />
+          {missing.length ? <ul aria-label="O que falta para ligar o ambiente de dev" className={cn('grid gap-0.5 text-xs', dev.enabled ? 'text-danger' : 'text-muted')}>{missing.map(item => <li key={item}>{item}</li>)}</ul> : null}
+        </> : <Hint>O relay desta instalação ainda não tem ambiente de dev. Atualize o relay para configurar.</Hint>}
+      </section>
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       <Button type="submit" variant="primary" busy={busy} className="justify-self-end">Salvar configuração</Button>
     </form>

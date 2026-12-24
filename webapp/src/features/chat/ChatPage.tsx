@@ -2,25 +2,16 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Splitter } from '@/components/ui/split'
 import { panesPath, parsePanes } from '@/features/sessions/panes'
+import { useMedia } from '@/features/shell/media'
 import { ChatView } from './ChatView'
 
-function useWide() {
-  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
-  useEffect(() => {
-    const query = window.matchMedia('(min-width: 1024px)')
-    const update = () => setWide(query.matches)
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
-  return wide
-}
 const MIN = 300
 
 export default function ChatPage() {
   const { pc = '', id = '' } = useParams()
   const { search } = useLocation()
   const navigate = useNavigate()
-  const wide = useWide()
+  const wide = useMedia('(min-width: 1024px)')
   const panes = wide ? parsePanes(pc, id, search) : [{ pc, id }]
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)

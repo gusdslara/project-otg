@@ -17,6 +17,8 @@
   --accent: light-dark(oklch(0.48 0.11 165), oklch(0.84 0.11 165));
   --accent-ink: light-dark(oklch(0.99 0 0), oklch(0.2 0.03 170));
   --accent-soft: light-dark(oklch(0.52 0.11 165 / 0.11), oklch(0.84 0.11 165 / 0.14));
+  /* Texto de destaque sobre fundos tingidos (botão tonal dentro de um aviso): o --accent puro fica abaixo de 4,5:1 ali. */
+  --accent-deep: color-mix(in srgb, var(--accent) 80%, var(--text));
   --user: light-dark(oklch(0.91 0.045 165), oklch(0.3 0.045 170));
   --warn: light-dark(oklch(0.5 0.12 65), oklch(0.83 0.14 80));
   --warn-soft: light-dark(oklch(0.7 0.15 75 / 0.14), oklch(0.83 0.14 80 / 0.13));
@@ -31,7 +33,13 @@
   --tok-str: light-dark(oklch(0.47 0.11 150), oklch(0.83 0.11 150));
   --tok-num: light-dark(oklch(0.5 0.13 50), oklch(0.82 0.11 65));
   --tok-fn: light-dark(oklch(0.47 0.13 245), oklch(0.81 0.1 235));
+  /* Tom de estado: data-tone="busy" troca --tone. As regras de cada tom são geradas de shared/situations.json e entram no fim deste arquivo (vite.config.ts). */
+  --tone: var(--muted);
+  --tone-soft: color-mix(in srgb, var(--tone) 14%, transparent);
+  --tone-ink: color-mix(in srgb, var(--tone) 75%, var(--text));
 }
+/* Uma variável herdada já chega calculada, então as derivadas são refeitas em quem troca o tom. */
+[data-tone] { --tone-soft: color-mix(in srgb, var(--tone) 14%, transparent); --tone-ink: color-mix(in srgb, var(--tone) 75%, var(--text)); }
 :root[data-theme='dark'] { color-scheme: dark; }
 :root[data-theme='light'] { color-scheme: light; }
 
@@ -49,6 +57,10 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-deep: var(--accent-deep);
+  --color-tone: var(--tone);
+  --color-tone-soft: var(--tone-soft);
+  --color-tone-ink: var(--tone-ink);
   --color-user: var(--user);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
@@ -67,7 +79,9 @@
   --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-pop: pop 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
   --animate-sheet: sheet 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+  --animate-sweep: sweep 1.6s ease-in-out infinite;
 }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @keyframes pulse-dot { 50% { opacity: 0.35; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(0.985); } }
@@ -110,6 +124,13 @@
   animation: shimmer 1.4s linear infinite;
 }
 @utility tap { @media (pointer: coarse) { min-height: 2.75rem; min-width: 2.75rem; } }
+/* Links e ações pequenas dentro de texto: no toque a área útil chega a 44 px sem mexer no desenho. */
+@utility hit {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 2.75rem); height: max(100%, 2.75rem); transform: translate(-50%, -50%); }
+  }
+}
 
 /* ---------- texto rico ---------- */
 .rich { display: grid; gap: 0.7rem; min-width: 0; line-height: 1.6; }

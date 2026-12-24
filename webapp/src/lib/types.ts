@@ -1,6 +1,31 @@
+import type table from '../../../shared/situations.json'
+
 export type Json = Record<string, unknown>
 export type AgentId = 'claude' | 'codex' | 'antigravity' | (string & {})
 export type Mode = 'default' | 'acceptEdits' | 'plan' | 'auto'
+
+// ---------- contrato v2.1: um só vocabulário de estado para sessões e cards ----------
+/** Os valores vêm de shared/situations.json; rótulo, cor e ícone ficam em lib/situations. */
+export type Situation = keyof typeof table.situations
+/** Sessões usam só estes; os outros (fila, review, publicar, PC desligado, pausada, entregue) são de cards. */
+export type SessionSituation = Extract<Situation, 'working' | 'question' | 'permission' | 'blocked' | 'interrupted' | 'error' | 'done' | 'idle'>
+/** percent é null enquanto não há lista de tarefas: a tela nunca inventa um número. */
+export interface Progress { percent: number | null; done: number; total: number; label: string }
+export interface TestReport {
+  state: 'running' | 'passed' | 'failed'; total: number | null; passed: number | null; failed: number | null; skipped: number | null
+  /** Até cinco nomes de testes que falharam. */
+  failures: string[]; summary: string; command: string; startedAt: number | null; at: number; durationMs: number | null
+  /** engine: o motor rodou e vale para o merge; agent: só foi visto na conversa. */
+  source: 'engine' | 'agent'
+}
+export interface CardRef { id: string; number: number; title: string }
+/** Uma opção que o PC ou o agente oferece; desligada, a tela mostra o motivo. */
+export interface Capability { ready: boolean; reason?: string | null }
+export interface AgentCapabilities extends Capability {
+  modes: Mode[]; attachments: AttachmentKind[]; questions: boolean; plan: boolean
+  cards: { coder: boolean; reviewer: boolean; reason?: string | null }
+}
+export interface PcCapabilities { command: Capability; transcription: Capability; terminal: Capability; images: Capability }
 
 /** Um PC que este navegador alcança. O token fica só na memória (ou no cofre cifrado). */
 export interface Device { id: string; name: string; prefix: string; token: string; online?: boolean }
@@ -17,6 +42,13 @@ export interface Session {
   updated?: number; started?: number; finished?: number; answered?: number
   activity?: Activity | null; subagentsCount?: number; subagents?: Subagent[]
   pinned?: boolean; archived?: boolean; cwd?: string; branch?: string; card?: string | null
+  /** v2.1. Faltam em PCs que ainda não atualizaram: use sessionSituation() de lib/situations. */
+  situation?: SessionSituation; situationText?: string; situationAt?: number
+  progress?: Progress | null; tests?: TestReport | null; cardRef?: CardRef | null
+  /** Quem parou uma conversa interrompida, e o motivo de uma parada com erro ou impedimento. */
+  stoppedBy?: 'user' | 'restart' | 'agent' | null; reason?: string | null
+  /** ai: o título foi escrito pela IA a partir do pedido. */
+  titleBy?: 'auto' | 'ai' | 'user'; providerId?: string | null; queued?: number
 }
 export interface QuestionOption { label: string; description?: string }
 export interface Question { question: string; header?: string; multiSelect?: boolean; options?: QuestionOption[] }
@@ -28,12 +60,18 @@ export interface Pending {
   schema?: { properties?: Record<string, SchemaField>; required?: string[] }
 }
 export interface Choice { id: string; label: string; default?: boolean }
-export interface AgentInfo { id: AgentId; name: string; available: boolean; version: string; models: Choice[]; defaultModel: string; efforts: Choice[]; defaultEffort: string; commands: { name: string; description?: string }[] }
-export interface Project { id: string; name: string; repos?: string[] }
+export interface AgentInfo {
+  id: AgentId; name: string; available: boolean; version: string; models: Choice[]; defaultModel: string; efforts: Choice[]; defaultEffort: string; commands: { name: string; description?: string }[]
+  /** Ausente em PC antigo, que não informa: aí valem as regras de reserva de lib/agents. */
+  capabilities?: AgentCapabilities
+}
+/** available false: a pasta sumiu ou não pode ser lida; o projeto aparece desligado, com o motivo. */
+export interface Project { id: string; name: string; repos?: string[]; available?: boolean; reason?: string | null }
 export interface Inventory {
   machine: { id: string; name: string }
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
-  settings?: { codexPolicy?: string; transcription?: string; autoResume?: string; voiceKind?: string; voiceModel?: string; configured?: string[] }
+  settings?: { codexPolicy?: string; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[] }
+  capabilities?: PcCapabilities
   agents?: unknown; projects: Project[]; sessions: Session[]; pending: Pending[]
 }
 
@@ -78,6 +116,8 @@ export type HostEvent =
     | { type: 'project'; project: KanbanProject }
     | { type: 'controls'; controls: Partial<Board['controls']> }
   ))
+  // Chega sem id: não move o cursor nem fica gravado. O GET /board já traz o valor atual.
+  | { type: 'card.live'; card: string; percent: number | null; progress?: Progress; now: string | null; situation: Situation; situationText: string; tests: TestReport | null; costUsd?: number; at?: number }
 
 export type Column = 'ideas' | 'todo' | 'coding' | 'ready' | 'review' | 'delivered'
 export type Stage = 'idle' | 'queued' | 'preparing' | 'coding' | 'testing' | 'opening_pr' | 'waiting_review' | 'reviewing' | 'merging' | 'waiting_publish' | 'publishing' | 'checking' | 'done'
@@ -90,19 +130,40 @@ export interface Card {
   project: CardProject; coder?: AgentPick; reviewer?: AgentPick; automation?: { review: boolean; publish: boolean }
   attempt?: number; maxAttempts?: number; session?: { host: string; id: string } | null; reviewSession?: { host: string; id: string } | null
   branch?: string | null; pr?: { number: number; url: string; state: string } | null
-  tests?: { state: string; summary?: string } | null; review?: { state: string; summary?: string } | null
+  /** TestReport no v2.1; um relay antigo manda só {state, summary}. */
+  tests?: TestReport | { state: string; summary?: string } | null; review?: { state: string; summary?: string } | null
   deployment?: { state: string; url?: string | null; sha?: string; healthy?: boolean | null; checkedAt?: number | null } | null
   url?: string | null; costUsd?: number; createdAt: number; updatedAt: number
+  /** v2.1. Use cardSituation() de lib/situations, que também entende um relay antigo. */
+  situation?: Situation; situationText?: string; situationAt?: number; progress?: Progress | null
+  /** O que a IA faz agora, em poucas palavras. */
+  now?: string | null
+  /** session: card criado sozinho a partir de uma conversa; o motor nunca assume esses. */
+  origin?: 'board' | 'session' | (string & {}); environment?: 'main' | 'dev'
+  /** Quem parou um card interrompido; e quando o motor tenta de novo sozinho (limite de uso). */
+  stoppedBy?: 'user' | 'other' | null; retryAt?: number | null; titleBy?: 'auto' | 'ai' | 'user'
 }
+export interface EvidenceImage { id: string; width: number; height: number; caption?: string | null; mime: string }
 export interface CardEvent {
   seq: number; card: string; author: 'user' | 'coder' | 'reviewer' | 'system'
-  kind: 'comment' | 'plan' | 'decision' | 'blocker' | 'state' | 'pr' | 'tests' | 'review' | 'merge' | 'publish'
+  /** 'evidence' (prints, v2.1) e o que um relay mais novo mandar chegam como texto: a tela precisa de um ícone de reserva. */
+  kind: 'comment' | 'plan' | 'decision' | 'blocker' | 'state' | 'pr' | 'tests' | 'review' | 'merge' | 'publish' | (string & {})
   text: string; url?: string; at: number; important: boolean
+  /** Prints do evento (kind 'evidence'); cada um abre por GET /v1/kanban/evidence/:id. */
+  images?: EvidenceImage[]
 }
+export type CardAction = 'start' | 'pause' | 'resume' | 'take_over' | 'retry' | 'cancel' | 'publish' | 'archive' | 'conclude' | 'reopen'
+/** Resposta de um comentário enviado à IA: entregue agora, na próxima rodada ou reabrindo o card. */
+export interface CommentReply { card?: Card; delivered?: 'now' | 'next_round' | 'reopened' }
+/** GET .../content?size=thumb e GET /v1/kanban/evidence/:id. */
+export interface ImageData { data: string; mime: string; width: number; height: number }
+export interface DevEnvironment { enabled: boolean; branch: string; deployCommand?: string | null; url?: string | null }
 export interface KanbanProject extends CardProject {
   enabled?: boolean; targetBranch?: string; testCommand?: string | null; deployCommand?: string | null; url?: string | null; urlDetected?: boolean; detectedTestCommand?: string | null; available?: boolean; pausedReason?: string | null
   autoStart?: boolean; autoReview?: boolean; autoPublish?: boolean; coder?: AgentPick; reviewer?: AgentPick
-  maxAttempts?: number; maxMinutes?: number; budgetUsd?: number | null
+  maxAttempts?: number; maxMinutes?: number; budgetUsd?: number | null; failures?: number
+  /** Ambiente de dev: desligado por padrão; ligado, o card nasce e faz merge na branch de dev. */
+  dev?: DevEnvironment | null
 }
 export interface Board { cards: Card[]; projects: KanbanProject[]; controls: { paused: boolean; reason?: string | null; running?: number; perHost?: number }; seq?: number }
 

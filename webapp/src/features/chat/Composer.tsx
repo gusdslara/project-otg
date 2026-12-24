@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUp, Camera, CircleAlert, File as FileIcon, FileText, Folder, ListPlus, Mic, Paperclip, Pause, Play, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { MicButton } from '@/components/MicButton'
 import { Elapsed } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem } from '@/components/ui/menu'
@@ -10,6 +11,7 @@ import { errorText, request } from '@/lib/api'
 import { drafts } from '@/lib/store'
 import type { Attachment, Device } from '@/lib/types'
 import { cn, fileSize } from '@/lib/utils'
+import { useVoicePc } from '@/live/hooks'
 import { startRecording, type Recording } from './recorder'
 import { applySuggestion, findTrigger, splitPath, type Trigger } from './suggest'
 
@@ -24,8 +26,8 @@ export interface ComposerProps {
   busy?: boolean; onStop?(): void
   controls?: ReactNode; note?: ReactNode
   onSend(message: { text: string; attachments: Attachment[]; now: boolean }): Promise<void>
-  /** Recebe a função que anexa arquivos soltos em qualquer ponto da conversa. */
-  onReady?(add: (files: Iterable<File>) => void): void
+  /** Recebe a função que põe no campo arquivos (soltos em qualquer ponto da conversa) e texto vindos de fora, sem enviar. */
+  onReady?(add: (files: Iterable<File>, text?: string) => void): void
 }
 interface Entry { name: string; path: string; dir: boolean }
 interface Option { key: string; label: string; hint?: string; dir?: boolean; choose(): void }
@@ -46,6 +48,7 @@ export function Composer(props: ComposerProps) {
   const files = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const listId = useId()
+  const voice = useVoicePc(device?.id)
 
   const { initialFiles } = props
   useEffect(() => {
@@ -62,7 +65,13 @@ export function Composer(props: ComposerProps) {
   const write = (value: string) => { setText(value); drafts.set(draftKey, value) }
   const add = (list: Iterable<File>) => { for (const reason of uploads.add(list)) toast(reason, 'error') }
   const { onReady } = props
-  useEffect(() => { onReady?.(list => { for (const reason of uploads.add(list)) toast(reason, 'error') }) }, [onReady, uploads])
+  useEffect(() => {
+    onReady?.((list, extra) => {
+      for (const reason of uploads.add(list)) toast(reason, 'error')
+      // Entra depois do que já estava escrito, para nada do rascunho se perder.
+      if (extra) setText(current => { const next = current.trim() ? current.trimEnd() + '\n' + extra : extra; drafts.set(draftKey, next); return next })
+    })
+  }, [onReady, uploads, draftKey])
   useEffect(() => () => recording?.cancel(), [recording])
 
   const path = trigger?.kind === 'file' ? splitPath(trigger.query) : null
@@ -144,7 +153,7 @@ export function Composer(props: ComposerProps) {
         }} />
       <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
         {recording ? (
-          <div className="flex flex-1 items-center gap-2 pl-1.5" role="status"><span className="size-2.5 animate-pulse-dot rounded-full bg-danger" aria-hidden /><span className="text-sm">Gravando</span><Elapsed since={recording.startedAt} />
+          <div className="flex flex-1 items-center gap-2 pl-1.5" role="status"><span className="size-2.5 animate-pulse-dot rounded-full bg-danger" aria-hidden /><span className="whitespace-nowrap text-sm">Gravando</span><Elapsed since={recording.startedAt} />
             <span className="ml-auto flex gap-1.5"><Button size="sm" variant="ghost" icon={Trash2} onClick={() => { recording.cancel(); setRecording(null) }}>Descartar</Button><Button size="sm" variant="primary" icon={Square} onClick={() => void finishRecording()}>Anexar</Button></span></div>
         ) : <>
           <Menu align="start" label="Anexar" trigger={<IconButton icon={Paperclip} label="Anexar" disabled={!device} />}>
@@ -152,6 +161,7 @@ export function Composer(props: ComposerProps) {
             {fine() ? null : <MenuItem icon={Camera} onSelect={() => camera.current?.click()}>Câmera</MenuItem>}
             <MenuItem icon={Mic} onSelect={() => void record()}>Gravar áudio</MenuItem>
           </Menu>
+          <MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} />
           {props.controls}
           <span className="ml-auto flex items-center gap-1.5">
             {busy && !empty ? <Button size="sm" variant="ghost" icon={Zap} disabled={!canSend} title="Interrompe o agente e envia (Ctrl+Enter)" onClick={() => void send(true)}>Enviar agora</Button> : null}

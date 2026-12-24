@@ -1,50 +1,75 @@
-import { ArrowRightLeft, CircleCheck, CircleX, ExternalLink, GitPullRequest, GripVertical } from 'lucide-react'
+import { ArrowRightLeft, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, GitPullRequest, GripVertical, MessagesSquare } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
-import { Badge, Dot, Mono } from '@/components/ui/basics'
+import { ProgressBar } from '@/components/Progress'
+import { SituationChip } from '@/components/Situation'
+import { TestsChip } from '@/components/TestsChip'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel } from '@/components/ui/menu'
+import { agentNames } from '@/lib/agents'
+import { cardSituation, percentOf, situationInfo } from '@/lib/situations'
 import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
-import { cardUrl, columnLabel, flagLabel, moveHint, moveTargets, priorityLabel, stageLabel, stageTone } from './model'
+import { columnLabel, moveHint, moveTargets, ownUrl, priorityLabel } from './model'
 
 export function MoveMenu({ card, onMove, trigger }: { card: Card; onMove(column: Column): void; trigger: ReactNode }) {
   const targets = moveTargets(card)
+  const empty = card.origin === 'session' ? 'Este card acompanha a conversa' : 'A automação cuida deste card agora'
   return (
     <Menu label={'Mover card ' + card.number} trigger={trigger}>
       <MenuLabel>Mover para</MenuLabel>
-      {targets.length ? targets.map(t => <MenuItem key={t.id} hint={moveHint(card.column, t.id)} onSelect={() => onMove(t.id)}>{t.label}</MenuItem>) : <MenuItem disabled>A automação cuida deste card agora</MenuItem>}
+      {targets.length ? targets.map(t => <MenuItem key={t.id} hint={moveHint(card.column, t.id)} onSelect={() => onMove(t.id)}>{t.label}</MenuItem>) : <MenuItem disabled>{empty}</MenuItem>}
     </Menu>
   )
 }
 
-const passed = (state?: string) => /pass|ok|success|approved|aprov/i.test(state ?? '')
-export function StateChip({ label, state, title }: { label: string; state?: string; title?: string }) {
-  if (!state) return null
-  const good = passed(state), bad = /fail|erro|reject|changes/i.test(state)
-  return <span title={title} className={cn('inline-flex items-center gap-1 text-xs', good ? 'text-accent' : bad ? 'text-danger' : 'text-muted')}>{good ? <CircleCheck className="size-3.5" aria-hidden /> : bad ? <CircleX className="size-3.5" aria-hidden /> : null}{label}<span className="sr-only">{good ? ' passou' : bad ? ' falhou' : ' ' + state}</span></span>
-}
+const mark = 'inline-flex min-w-0 items-center gap-1 [&_svg]:size-3.5 [&_svg]:shrink-0'
+const out = 'hit relative z-1 inline-flex min-w-0 items-center gap-1 rounded hover:underline [&_svg]:size-3.5 [&_svg]:shrink-0'
 
+/**
+ * Um card no quadro, para ler num relance: o estado (ícone, texto e cor da tabela única), quanto falta,
+ * o que a IA faz agora, os testes com contagem, quem programa e de onde o card veio.
+ */
 export function CardTile({ card, onOpen, onMove, handle, dragging, overlay, ...props }: { card: Card; onOpen(): void; onMove(column: Column): void; handle?: ComponentProps<'button'>; dragging?: boolean; overlay?: boolean } & Omit<ComponentProps<'article'>, 'onMouseMove'>) {
-  const url = safeUrl(cardUrl(card))
+  const situation = cardSituation(card)
+  const info = situationInfo(situation)
+  const working = situation === 'working'
+  const url = safeUrl(ownUrl(card))
   const pr = safeUrl(card.pr?.url)
+  // Trabalhando, a linha é a tarefa atual, ao vivo; parado, é o motivo que o relay deu.
+  const line = working ? card.now || card.progress?.label : situation === 'idle' || situation === 'delivered' ? '' : card.situationText ?? card.flagReason
+  const started = card.column !== 'ideas' && card.column !== 'todo'
+  const percent = percentOf(card.progress)
+  const reviewing = card.stage === 'reviewing'
+  const agent = (reviewing ? card.reviewer : card.coder)?.agent
+  const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
-    <article aria-label={'#' + card.number + ' ' + card.title} {...props}
-      className={cn('group relative grid gap-2 rounded-xl border bg-surface p-3 transition-colors hover:border-line-strong', card.flag === 'needs_you' && 'border-warn/60', card.flag === 'failed' && 'border-danger/50', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
-      <div className="flex items-start gap-1">
-        <button type="button" onClick={onOpen} className="min-w-0 flex-1 rounded text-left font-medium leading-snug after:absolute after:inset-0 after:rounded-xl"><span className="mr-1.5 font-mono text-xs font-normal text-muted">#{card.number}</span>{card.title}</button>
-        {handle ? <button type="button" {...handle} aria-label={'Arrastar card ' + card.number} className="relative z-1 -mr-1.5 -mt-1 hidden size-7 shrink-0 cursor-grab place-items-center rounded-lg text-muted opacity-0 hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 lg:grid"><GripVertical className="size-4" aria-hidden /></button> : null}
+    <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
+      className={cn('group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <SituationChip value={situation} short solid={info.needsYou} detail={card.situationText} className="min-w-0 shrink" />
+        <span className="ml-auto shrink-0 font-mono text-xs text-muted">#{card.number}</span>
+        {handle ? <button type="button" {...handle} aria-label={'Arrastar card ' + card.number} className="absolute right-1 top-1.5 z-1 hidden size-7 cursor-grab place-items-center rounded-lg bg-surface text-muted opacity-0 hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 sm:grid"><GripVertical className="size-4" aria-hidden /></button> : null}
       </div>
-      {card.flag ? <div className="flex items-start gap-2 text-sm"><Badge tone={card.flag === 'needs_you' ? 'warn' : card.flag === 'failed' ? 'error' : 'idle'}>{flagLabel[card.flag]}</Badge>{card.flagReason ? <span className="line-clamp-2 min-w-0 text-xs leading-5 text-muted">{card.flagReason}</span> : null}</div> : null}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-        <span className="flex items-center gap-1.5"><Dot tone={stageTone(card)} className="size-1.5 ring-0" />{stageLabel[card.stage] ?? card.stage}</span>
-        <Mono className="text-xs">{card.project.name}</Mono>
-        {card.priority !== 'normal' ? <span className={cn(card.priority === 'high' && 'font-medium text-warn')}>{priorityLabel[card.priority]}</span> : null}
-        <StateChip label="Testes" state={card.tests?.state} title={card.tests?.summary} />
-      </div>
-      <div className="flex min-w-0 items-center gap-2 text-xs">
-        {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className="relative z-1 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded text-muted hover:text-ink hover:underline pointer-coarse:min-h-11"><GitPullRequest className="size-3.5" aria-hidden />PR {card.pr.number}</a> : null}
-        {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="relative z-1 inline-flex min-w-0 items-center gap-1 rounded text-accent hover:underline pointer-coarse:min-h-11"><ExternalLink className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
-        <span className="relative z-1 -mb-1 -mr-1.5 ml-auto"><MoveMenu card={card} onMove={onMove} trigger={<IconButton icon={ArrowRightLeft} label={'Mover para… (está em ' + columnLabel(card.column) + ')'} className="size-8" />} /></span>
+      <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl">{card.title}</button>
+      {line && line !== info.label ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
+      {started && (percent !== null || working) ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={'Progresso do card ' + card.number} />
+          {percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}
+        </div>
+      ) : null}
+      {card.tests ? <TestsChip tests={card.tests} /> : null}
+      <div className="flex min-w-0 items-end gap-1">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+          <span className="min-w-0 truncate font-mono">{card.project.name}</span>
+          {agent ? <span className={mark} title={reviewing ? 'Quem revisa' : 'Quem programa'}>{reviewing ? <Eye aria-hidden /> : <Bot aria-hidden />}<span className="sr-only">{reviewing ? 'Revisa: ' : 'Programa: '}</span>{agentNames[agent] ?? agent}</span> : null}
+          {card.origin === 'session' ? <span className={mark} title="Card criado sozinho a partir de uma conversa"><MessagesSquare aria-hidden />Conversa</span> : null}
+          {card.environment === 'dev' ? <span className="rounded border px-1 font-mono text-[0.7rem]" title="Ambiente de dev">dev</span> : null}
+          {card.priority !== 'normal' ? <span className={cn(mark, card.priority === 'high' && 'font-medium text-ink')}><Priority aria-hidden /><span className="sr-only">Prioridade </span>{priorityLabel[card.priority]}</span> : null}
+          {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />PR {card.pr.number}</a> : null}
+          {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(out, 'text-accent')}><ExternalLink aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
+        </div>
+        <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} trigger={<IconButton icon={ArrowRightLeft} label={'Mover para… (está em ' + columnLabel(card.column) + ')'} className="size-8" />} /></span>
       </div>
     </article>
   )

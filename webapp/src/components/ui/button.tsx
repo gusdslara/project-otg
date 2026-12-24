@@ -4,13 +4,13 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex shrink-0 select-none items-center justify-center gap-2 rounded-lg border font-medium leading-tight transition-[background-color,border-color,transform,opacity] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex shrink-0 select-none items-center justify-center gap-2 rounded-lg border font-medium leading-tight transition-[background-color,border-color,transform,opacity] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
         outline: 'border-line-strong bg-surface text-ink hover:bg-surface-2',
         primary: 'border-transparent bg-accent text-accent-ink font-semibold hover:bg-accent/88',
-        tonal: 'border-transparent bg-accent-soft text-accent hover:bg-accent/22',
+        tonal: 'border-transparent bg-accent-soft text-accent-deep hover:bg-accent/22',
         ghost: 'border-transparent bg-transparent text-muted hover:bg-surface-2 hover:text-ink',
         danger: 'border-danger/45 bg-transparent text-danger hover:bg-danger-soft',
         solidDanger: 'border-transparent bg-danger text-bg font-semibold hover:bg-danger/88',

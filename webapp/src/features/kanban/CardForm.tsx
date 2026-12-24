@@ -1,9 +1,11 @@
 import { Plus, X } from 'lucide-react'
-import { useState } from 'react'
-import { Field, Input, Select, Textarea } from '@/components/ui/basics'
+import { useRef, useState } from 'react'
+import { MicButton } from '@/components/MicButton'
+import { Field, Hint, Input, Select, Textarea } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { errorText } from '@/lib/api'
 import type { Card, KanbanProject } from '@/lib/types'
+import { useVoicePc } from '@/live/hooks'
 import { AgentPicker, pickBody } from './AgentPicker'
 import { priorityLabel } from './model'
 
@@ -25,27 +27,43 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
   const [publish, setPublish] = useState<boolean | null>(card && !card.inherits?.publish ? card.automation?.publish ?? null : null)
   // O projeto só pode mudar antes de a IA começar.
   const fixed = Boolean(card && (!['ideas', 'todo'].includes(card.column) || card.branch))
+  // Um card de conversa segue a conversa: o relay recusa trocar projeto, agentes e automação.
+  const follows = card?.origin === 'session'
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const titleField = useRef<HTMLInputElement>(null)
+  const specField = useRef<HTMLTextAreaElement>(null)
   const chosen = projects.find(p => p.id === project)
+  const host = chosen?.host ?? card?.project.host
+  const voice = useVoicePc(host)
   const submit = async () => {
     setBusy(true); setError('')
     try {
       await onSubmit({
         title: title.trim(), spec: spec.trim(), acceptance: acceptance.filter(a => a.text.trim()).map(a => ({ text: a.text.trim(), done: a.done })), priority,
-        ...(card ? (project !== card.project.id ? { project } : {}) : { project, column }), coder: pickBody(coder), reviewer: pickBody(reviewer), automation: { review, publish },
+        ...(follows ? {} : { ...(card ? (project !== card.project.id ? { project } : {}) : { project, column }), coder: pickBody(coder), reviewer: pickBody(reviewer), automation: { review, publish } }),
       })
     } catch (failure) { setError(errorText(failure)) } finally { setBusy(false) }
   }
   return (
     <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit() }}>
-      <Field label="Título"><Input value={title} onChange={event => setTitle(event.target.value)} required autoFocus maxLength={200} /></Field>
+      <div className="flex min-w-0 items-end gap-1.5">
+        <Field label="Título" className="min-w-0 flex-1"><Input ref={titleField} value={title} onChange={event => setTitle(event.target.value)} required autoFocus maxLength={200} /></Field>
+        <div role="group" aria-label="Falar o nome do card" className="flex max-w-[45%] shrink-0"><MicButton field={titleField} value={title} onChange={setTitle} device={voice.device} transcription={voice.transcription} /></div>
+      </div>
+      {follows ? <Hint>Este card acompanha uma conversa: o agente e o andamento são os dela. Aqui você muda o nome, a descrição, os critérios e a prioridade.</Hint> : null}
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Projeto" className="sm:col-span-1"><Select value={project} disabled={fixed} required onChange={event => setProject(event.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        {follows ? null : <Field label="Projeto" className="sm:col-span-1"><Select value={project} disabled={fixed} required onChange={event => setProject(event.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>}
         <Field label="Prioridade"><Select value={priority} onChange={event => setPriority(event.target.value as Card['priority'])}>{Object.entries(priorityLabel).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
         {card ? null : <Field label="Começa em"><Select value={column} onChange={event => setColumn(event.target.value)}><option value="ideas">Ideias</option><option value="todo">A fazer</option></Select></Field>}
       </div>
-      <Field label="Descrição" hint="Explique como para um colega: contexto, o que mudar e o que não mexer."><Textarea rows={7} value={spec} onChange={event => setSpec(event.target.value)} /></Field>
+      <div className="grid gap-1">
+        <Field label="Descrição"><Textarea ref={specField} rows={7} value={spec} onChange={event => setSpec(event.target.value)} /></Field>
+        <div className="flex min-w-0 items-center gap-2">
+          <div role="group" aria-label="Falar os detalhes do card" className="flex min-w-0 shrink-0"><MicButton field={specField} value={spec} onChange={setSpec} device={voice.device} transcription={voice.transcription} /></div>
+          <Hint className="min-w-0 text-xs">Explique como para um colega: contexto, o que mudar e o que não mexer.</Hint>
+        </div>
+      </div>
       <fieldset className="grid gap-2"><legend className="mb-1 text-sm font-medium text-muted">Critérios de aceite</legend>
         {acceptance.map((item, index) => (
           <div key={item.key} className="flex items-center gap-1.5">
@@ -55,14 +73,17 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
         ))}
         <Button size="sm" variant="ghost" icon={Plus} className="justify-self-start" onClick={() => setAcceptance(list => [...list, { text: '', done: false, key: Math.max(-1, ...list.map(a => a.key)) + 1 }])}>Adicionar critério</Button>
       </fieldset>
-      <AgentPicker label="Quem programa" value={coder} onChange={setCoder} host={chosen?.host ?? card?.project.host} fallback="Padrão do projeto" />
-      <AgentPicker label="Quem revisa" value={reviewer} onChange={setReviewer} host={chosen?.host ?? card?.project.host} fallback="Padrão do projeto" />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Review e merge"><Select value={String(review)} onChange={event => setReview(choice(event.target.value))}><option value="null">{'Padrão do projeto' + (chosen ? chosen.autoReview ? ' (automático)' : ' (espera você)' : '')}</option><option value="true">Automático, ao chegar em Pronto</option><option value="false">Só quando eu mover para Review</option></Select></Field>
-        <Field label="Publicação"><Select value={String(publish)} onChange={event => setPublish(choice(event.target.value))}><option value="null">{'Padrão do projeto' + (chosen ? chosen.autoPublish ? ' (automática)' : ' (espera você)' : '')}</option><option value="true">Automática, depois do merge</option><option value="false">Só quando eu mandar publicar</option></Select></Field>
-      </div>
+      {follows ? null : <>
+        <AgentPicker label="Quem programa" role="coder" value={coder} onChange={setCoder} host={host} fallback="Padrão do projeto" />
+        <AgentPicker label="Quem revisa" role="reviewer" value={reviewer} onChange={setReviewer} host={host} fallback="Padrão do projeto" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Review e merge"><Select value={String(review)} onChange={event => setReview(choice(event.target.value))}><option value="null">{'Padrão do projeto' + (chosen ? chosen.autoReview ? ' (automático)' : ' (espera você)' : '')}</option><option value="true">Automático, ao chegar em Pronto</option><option value="false">Só quando eu mover para Review</option></Select></Field>
+          <Field label="Publicação"><Select value={String(publish)} onChange={event => setPublish(choice(event.target.value))}><option value="null">{'Padrão do projeto' + (chosen ? chosen.autoPublish ? ' (automática)' : ' (espera você)' : '')}</option><option value="true">Automática, depois do merge</option><option value="false">Só quando eu mandar publicar</option></Select></Field>
+        </div>
+        {chosen?.dev?.enabled && !card ? <Hint>Este projeto usa o ambiente de dev: o card nasce da branch {chosen.dev.branch} e faz merge nela.</Hint> : null}
+      </>}
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-      <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-2 border-t bg-surface px-4 py-3 sm:-mx-5 sm:px-5"><Button variant="ghost" onClick={onCancel}>Cancelar</Button><Button type="submit" variant="primary" busy={busy} disabled={!title.trim() || !project}>{submitLabel}</Button></div>
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-2 border-t bg-surface px-4 py-3 sm:-mx-5 sm:px-5"><Button variant="ghost" onClick={onCancel}>Cancelar</Button><Button type="submit" variant="primary" busy={busy} disabled={!title.trim() || (!follows && !project)}>{submitLabel}</Button></div>
     </form>
   )
 }

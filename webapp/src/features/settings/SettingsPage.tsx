@@ -1,11 +1,12 @@
-import { Bell, KeyRound, Lock, LogOut, Monitor, Palette, Plus, SlidersHorizontal, Unplug } from 'lucide-react'
+import { Bell, BellRing, KeyRound, Lock, LogOut, Monitor, Palette, Plus, SlidersHorizontal, Unplug } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Dot, Field, Hint, Input, PageHead, Section, Select, Skeletons, Tabs, Toggle } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
 import { access, logout, unpair } from '@/features/auth/access'
 import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
-import { notifyOn, toggleNotify } from '@/features/shell/notices'
+import { notifyOn, notifySupported, toggleNotify } from '@/features/shell/notices'
 import { Page } from '@/features/shell/Shell'
+import { pcCapability } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import { pcFilter, useFleet, useInventory } from '@/live/hooks'
@@ -29,7 +30,8 @@ export default function SettingsPage() {
   const device = online.find(d => d.id === chosen) ?? online[0]
   const name = (id: string) => fleet.inventories.get(id)?.machine.name ?? fleet.devices.find(d => d.id === id)?.name ?? id
   const managed = passwordLogin || Boolean(native())
-  const supported = typeof Notification !== 'undefined'
+  // Dentro do app Android quem avisa é o app (som, vibração e quais situações): o ajuste fica na tela dele.
+  const app = native() as { settings?(): void } | undefined
   return (
     <Page width="max-w-3xl" className="gap-9">
       <PageHead title="Ajustes" />
@@ -37,7 +39,12 @@ export default function SettingsPage() {
         <Tabs<Theme> label="Tema" className="sm:w-80" value={theme} onChange={next => { setTheme(next); setThemeState(next) }} items={[{ id: 'system', label: 'Sistema' }, { id: 'light', label: 'Claro' }, { id: 'dark', label: 'Escuro' }]} />
       </Section>
       <Section title="Notificações" icon={Bell}>
-        {supported ? <Toggle label="Avisar neste navegador" hint="Quando uma sessão termina, falha ou precisa de você." checked={notify} onChange={() => void attempt(toggleNotify)} /> : <Hint>Este navegador não oferece notificações.</Hint>}
+        {native() ? <div className="flex flex-wrap items-center justify-between gap-3">
+          <Hint className="min-w-0 flex-1 basis-64">Neste celular quem avisa é o app do OTG: quando uma IA termina, falha, fica impedida ou precisa de você. O som, a vibração e o que avisa ficam nos ajustes do app.</Hint>
+          {typeof app?.settings === 'function' ? <Button icon={BellRing} onClick={() => app.settings!()}>Avisos do app</Button> : null}
+        </div>
+          : notifySupported() ? <Toggle label="Avisar neste navegador" hint="Quando uma IA termina, falha, fica impedida ou precisa de você." checked={notify} onChange={() => void attempt(toggleNotify)} />
+          : <Hint>Este navegador não oferece notificações.</Hint>}
       </Section>
       <Section title="PCs" icon={Monitor} count={fleet.devices.length} action={managed ? null : <Button size="sm" icon={Plus} onClick={() => access.set(s => ({ ...s, adding: true }))}>Adicionar PC</Button>}>
         <ul className="divide-y border-y">{fleet.devices.map(d => {
@@ -62,6 +69,7 @@ function PcSettings({ device }: { device: Device }) {
   const settings = data?.settings
   const save = (key: string, value: string) => attempt(async () => { await request(device, 'settings', { key, value }); toast('Salvo no PC.'); await refetch(); return true })
   if (!data) return <Skeletons />
+  const transcription = pcCapability(data, 'transcription')
   return (
     <>
       <Section title="Integrações" icon={KeyRound}>
@@ -79,7 +87,8 @@ function PcSettings({ device }: { device: Device }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Aprovação do Codex"><Select value={settings?.codexPolicy || 'default'} onChange={event => void save('codexPolicy', event.target.value)}><option value="default">Pedir quando necessário</option><option value="review">Revisar cada comando</option></Select></Field>
           <Field label="IA do comando rápido"><Select value={settings?.voiceKind || 'gemini'} onChange={event => void save('voiceKind', event.target.value)}><option value="gemini">Gemini</option><option value="openai">OpenAI</option></Select></Field>
-          {settings?.transcription !== undefined ? <Field label="Transcrição de áudio e vídeo" hint="O áudio é enviado ao serviço escolhido, com a chave deste PC."><Select value={settings.transcription || 'off'} onChange={event => void save('transcription', event.target.value)}><option value="off">Desligada</option><option value="gemini">Gemini</option><option value="openai">OpenAI</option></Select></Field> : null}
+          {settings?.autoCards !== undefined ? <Field label="Card automático das conversas" hint="Uma conversa iniciada sem card ganha um no Kanban, com o nome dado pela IA."><Select value={settings.autoCards} onChange={event => void save('autoCards', event.target.value)}><option value="all">Toda conversa nova</option><option value="otg">Só as iniciadas pelo OTG</option><option value="off">Não criar</option></Select></Field> : null}
+          {settings?.transcription !== undefined ? <Field label="Transcrição e ditado por voz" hint={(settings.transcription || 'off') !== 'off' && !transcription.ready && transcription.reason ? transcription.reason : 'Usada no microfone dos campos de texto e nos áudios anexados. O áudio vai ao serviço escolhido, com a chave deste PC.'}><Select value={settings.transcription || 'off'} onChange={event => void save('transcription', event.target.value)}><option value="off">Desligada</option><option value="gemini">Gemini</option><option value="openai">OpenAI</option></Select></Field> : null}
           {settings?.autoResume !== undefined ? <Field label="Depois de reiniciar o OTG" hint="Vale para conversas interrompidas pelo reinício."><Select value={settings.autoResume} onChange={event => void save('autoResume', event.target.value)}><option value="on">Continuar as conversas</option><option value="off">Esperar por mim</option></Select></Field> : null}
         </div>
         <form className="grid grid-cols-[1fr_auto] items-end gap-2" onSubmit={event => { event.preventDefault(); void save('voiceModel', String(new FormData(event.currentTarget).get('model') ?? '')) }}>

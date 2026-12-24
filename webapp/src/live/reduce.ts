@@ -98,6 +98,16 @@ export function reduceInventory(inventory: Inventory, event: HostEvent): Invento
   }
 }
 
+/** card.live: o que muda a cada instante (percentual, tarefa atual, estado e testes), sem mexer na versão do card. */
+export function liveCard(card: Card, event: Extract<HostEvent, { type: 'card.live' }>): Card {
+  return {
+    ...card, situation: event.situation, situationText: event.situationText, now: event.now, tests: event.tests, ...(event.costUsd === undefined ? {} : { costUsd: event.costUsd }),
+    // O relay manda o progresso inteiro; o percentual solto fica para um relay que ainda não manda.
+    progress: event.progress ?? { done: card.progress?.done ?? 0, total: card.progress?.total ?? 0, label: event.now || card.progress?.label || '', percent: event.percent },
+    ...(event.situation !== card.situation ? { situationAt: event.at ?? Date.now() } : {}),
+  }
+}
+
 export const newerCard = (current: Card | undefined, next: Card) => !current || next.version > current.version || (next.version === current.version && next.updatedAt >= current.updatedAt)
 
 export function reduceBoard(board: Board, event: HostEvent): Board {
@@ -105,6 +115,10 @@ export function reduceBoard(board: Board, event: HostEvent): Board {
   if (event.type === 'project') {
     const known = board.projects.some(p => p.id === event.project.id)
     return { ...board, projects: known ? board.projects.map(p => p.id === event.project.id ? { ...p, ...event.project } : p) : [...board.projects, event.project] }
+  }
+  if (event.type === 'card.live') {
+    const index = board.cards.findIndex(card => card.id === event.card)
+    return index < 0 ? board : { ...board, cards: board.cards.with(index, liveCard(board.cards[index]!, event)) }
   }
   if (event.type !== 'card') return board
   if (event.card.archivedAt) return { ...board, cards: board.cards.filter(card => card.id !== event.card.id) }

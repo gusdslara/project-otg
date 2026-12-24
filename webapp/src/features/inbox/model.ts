@@ -1,0 +1,67 @@
+import { pendingBySession, sessionView, whileAway, type SessionView } from '@/features/sessions/view'
+import { cardSituation, situationInfo } from '@/lib/situations'
+import { dayKey } from '@/lib/time'
+import type { Card, Situation } from '@/lib/types'
+import type { PendingRow, Row } from '@/live/hooks'
+
+/** Uma linha da Entrada: um pedido aberto, uma conversa ou um card. O card ligado à conversa vem junto, nunca em outra linha. */
+export type InboxItem =
+  | { kind: 'pending'; key: string; situation: Situation; at: number; pending: PendingRow; card?: Card }
+  | { kind: 'session'; key: string; situation: Situation; at: number; row: Row; view: SessionView; card?: Card }
+  | { kind: 'card'; key: string; situation: Situation; at: number; card: Card }
+export interface Inbox {
+  /** Espera uma resposta ou decisão do dono. */
+  needs: InboxItem[]
+  working: InboxItem[]
+  /** Parou sem terminar: impedida, falhou, interrompida ou PC desligado. */
+  stuck: InboxItem[]
+  /** Terminou, do mais recente para o mais antigo. */
+  finished: InboxItem[]
+  finishedToday: number
+}
+type Group = 'needs' | 'working' | 'stuck' | 'finished'
+
+/** Uma conversa que parou há mais tempo que isto já foi vista; ela continua em Sessões. */
+export const STUCK_WINDOW = 72 * 3_600_000
+const SESSION_GROUP: Partial<Record<Situation, Group>> = { question: 'needs', permission: 'needs', working: 'working', blocked: 'stuck', error: 'stuck', interrupted: 'stuck', offline: 'stuck', done: 'finished' }
+const CARD_GROUP: Partial<Record<Situation, Group>> = { question: 'needs', permission: 'needs', blocked: 'needs', publish: 'needs', review: 'needs', working: 'working', error: 'stuck', interrupted: 'stuck', offline: 'stuck', done: 'finished', delivered: 'finished' }
+
+export function buildInbox({ sessions, pending, cards, offline, now }: { sessions: Row[]; pending: PendingRow[]; cards: Card[]; offline: ReadonlySet<string>; now: number }): Inbox {
+  const groups: Record<Group, InboxItem[]> = { needs: [], working: [], stuck: [], finished: [] }
+  const byId = new Map(cards.map(card => [card.id, card]))
+  const bySession = new Map(cards.flatMap(card => card.session ? [[card.session.host + '/' + card.session.id, card] as const] : []))
+  const cardOf = (row: Row | undefined) => row && (bySession.get(row.pc + '/' + row.id) ?? byId.get(row.cardRef?.id ?? row.card ?? ''))
+  /** Cards que já aparecem dentro de uma linha de conversa do mesmo grupo. */
+  const shown = new Set<string>()
+  const put = (group: Group, item: InboxItem) => { groups[group].push(item); if (item.kind !== 'card' && item.card) shown.add(group + item.card.id) }
+
+  const asked = pendingBySession(pending)
+  // Com o PC desligado não há como responder: o pedido some daqui e a conversa aparece em "Travou" como PC desligado.
+  for (const item of pending) if (!offline.has(item.pc)) put('needs', { kind: 'pending', key: 'p' + item.pc + '/' + item.id, situation: item.kind === 'permission' ? 'permission' : 'question', at: item.row?.situationAt ?? item.row?.updated ?? now, pending: item, card: cardOf(item.row) })
+  for (const row of sessions) {
+    if (row.archived) continue
+    const key = row.pc + '/' + row.id, away = offline.has(row.pc)
+    if (asked.has(key) && !away) continue
+    const view = sessionView(row, { pending: asked.get(key), offline: away })
+    const group = SESSION_GROUP[view.situation]
+    const at = view.since ?? view.at ?? row.updated ?? 0
+    if (!group || (group === 'stuck' && view.situation !== 'offline' && now - at > STUCK_WINDOW)) continue
+    put(group, { kind: 'session', key: 's' + key, situation: view.situation, at, row, view, card: cardOf(row) })
+  }
+  for (const card of cards) {
+    // O quadro pode ainda dizer "trabalhando" de um card cuja conversa está num PC desligado: vale o que a conversa mostra.
+    const own = cardSituation(card), situation = card.session && offline.has(card.session.host) ? whileAway(own) : own, group = CARD_GROUP[situation]
+    const at = card.situationAt ?? card.updatedAt
+    if (!group || shown.has(group + card.id) || (group === 'finished' && dayKey(at) !== dayKey(now))) continue
+    put(group, { kind: 'card', key: 'c' + card.id, situation, at, card })
+  }
+  const urgent = (a: InboxItem, b: InboxItem) => situationInfo(a.situation).rank - situationInfo(b.situation).rank || b.at - a.at
+  groups.needs.sort(urgent)
+  groups.stuck.sort(urgent)
+  groups.working.sort((a, b) => b.at - a.at)
+  groups.finished.sort((a, b) => b.at - a.at)
+  return { ...groups, finishedToday: groups.finished.filter(item => dayKey(item.at) === dayKey(now)).length }
+}
+
+/** Quantos cards da lista são do quadro (para o selo do Kanban): os que vêm sozinhos ou junto de um pedido. */
+export const cardCount = (items: InboxItem[]) => items.filter(item => item.kind === 'card' || item.card).length

@@ -11,9 +11,11 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:contract": "node --test mock/contract.test.ts",
     "e2e": "playwright test",
     "e2e:real": "playwright test -c playwright.real.config.ts",
-    "check": "bun run typecheck && bun run lint && bun run test && bun run build && bun run e2e"
+    "e2e:base": "playwright test -c playwright.base.config.ts",
+    "check": "bun run typecheck && bun run lint && bun run test && bun run test:contract && bun run build && bun run e2e && bun run e2e:base"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

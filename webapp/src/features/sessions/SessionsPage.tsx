@@ -6,13 +6,14 @@ import { Button } from '@/components/ui/button'
 import { chatPath } from '@/features/shell/nav'
 import { useSessionSearch } from '@/features/shell/Palette'
 import { Page, PcFilter } from '@/features/shell/Shell'
-import { agentNames, busy } from '@/lib/agents'
+import { agentNames } from '@/lib/agents'
 import { createStore, useStore } from '@/lib/store'
 import { when } from '@/lib/time'
 import { cn, plural } from '@/lib/utils'
 import { useFleet, type Row } from '@/live/hooks'
 import { newSession } from './NewSession'
 import { SessionRow } from './SessionRow'
+import { pendingBySession, sessionView } from './view'
 
 // Fora do componente: voltar de uma conversa encontra os mesmos grupos abertos e a mesma rolagem.
 const groupOpen = createStore(new Map<string, boolean>())
@@ -31,8 +32,10 @@ export function SessionsPage() {
   const limits = useStore(groupLimit)
   const names = useMemo(() => new Map(fleet.projects.map(p => [p.pc + '/' + p.id, p.name])), [fleet.projects])
   const nameOf = (row: { pc: string; project: string }) => names.get(row.pc + '/' + row.project) ?? row.project
-  const waiting = new Set(fleet.pending.map(p => p.pc + '/' + p.session))
-  const isWaiting = (row: Row) => waiting.has(row.pc + '/' + row.id) || row.status === 'aguardando'
+  const asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending])
+  const askedOf = (row: Row) => asked.get(row.pc + '/' + row.id)
+  const viewOf = (row: Row) => sessionView(row, { pending: askedOf(row), offline: fleet.offline.has(row.pc) })
+  const line = (row: Row, showPc?: boolean) => <SessionRow key={row.pc + row.id} row={row} asked={askedOf(row)} offline={fleet.offline.has(row.pc)} showPc={showPc} />
 
   const wanted = term.trim().toLocaleLowerCase()
   const rows = fleet.sessions.filter(row => (agent === 'all' || row.agent === agent) && Boolean(row.archived) === (show === 'arquivadas')
@@ -58,23 +61,24 @@ export function SessionsPage() {
         <Select aria-label="Mostrar" value={show} onChange={event => set('ver', event.target.value === 'ativas' ? '' : event.target.value)}><option value="ativas">Ativas</option><option value="arquivadas">Arquivadas</option></Select>
       </div>
       {fleet.loading && !rows.length ? <Skeletons count={6} className="h-14" /> : null}
-      {pinned.length ? <section aria-label="Fixadas" className="grid gap-1"><h2 className="px-1">Fixadas</h2><div>{pinned.map(row => <SessionRow key={row.pc + row.id} row={row} waiting={isWaiting(row)} showPc={fleet.devices.length > 1} />)}</div></section> : null}
+      {pinned.length ? <section aria-label="Fixadas" className="grid gap-1"><h2 className="px-1">Fixadas</h2><div>{pinned.map(row => line(row, fleet.devices.length > 1))}</div></section> : null}
       <div className="grid gap-2">
         {[...groups].map(([key, list], index) => {
-          const score = (row: Row) => isWaiting(row) ? 2 : busy(row) ? 1 : 0
+          const views = new Map(list.map(row => [row, viewOf(row)]))
+          const score = (row: Row) => views.get(row)!.info.needsYou ? 2 : views.get(row)!.situation === 'working' ? 1 : 0
           list.sort((a, b) => score(b) - score(a) || Number(b.updated ?? 0) - Number(a.updated ?? 0))
           const open = Boolean(wanted) || (opened.get(key) ?? (index < 3 || list.some(row => score(row) > 0)))
           const limit = limits.get(key) ?? 5
-          const attention = list.filter(isWaiting).length
-          const working = list.filter(row => busy(row) && !isWaiting(row)).length
+          const attention = list.filter(row => score(row) === 2).length
+          const working = list.filter(row => score(row) === 1).length
           return (
             <section key={key} aria-label={nameOf(list[0]!)} className="border-b pb-2 last:border-0">
               <button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left" onClick={() => groupOpen.set(map => new Map(map).set(key, !open))}>
                 <ChevronRight className={cn('size-4 text-muted transition-transform', open && 'rotate-90')} aria-hidden />
                 <span className="min-w-0 truncate font-semibold">{nameOf(list[0]!)}</span>{fleet.devices.length > 1 ? <Mono className="shrink-0">{list[0]!.pcName}</Mono> : null}
-                <span className="ml-auto flex items-center gap-1.5">{attention ? <Badge tone="warn">{attention}</Badge> : null}{working ? <Badge tone="busy">{working}</Badge> : null}<Mono>{list.length}</Mono></span>
+                <span className="ml-auto flex items-center gap-1.5">{attention ? <Badge tone="warn" aria-label={plural(attention, 'precisa', 'precisam') + ' de você'}>{attention}</Badge> : null}{working ? <Badge tone="busy" aria-label={working + ' trabalhando'}>{working}</Badge> : null}<Mono>{list.length}</Mono></span>
               </button>
-              {open ? <div>{list.slice(0, limit).map(row => <SessionRow key={row.pc + row.id} row={row} waiting={isWaiting(row)} />)}
+              {open ? <div>{list.slice(0, limit).map(row => line(row))}
                 {list.length > limit ? <Button variant="link" size="sm" className="ml-3" onClick={() => groupLimit.set(map => new Map(map).set(key, limit + 10))}>Mostrar mais {Math.min(10, list.length - limit)}</Button> : null}</div> : null}
             </section>
           )
