@@ -10,7 +10,7 @@ as credenciais dos PCs continuam os mesmos.
 ## 0. Antes de começar
 
 - O dono aprovou, o código está na `main` e a suíte está verde: `OTG_TEST_LOOPBACK=1 node --test "test/**/*.test.ts"` e `bun run check` no `webapp`.
-- O dono decidiu `autoCards` de cada PC. O padrão `all` cria um card para **toda** conversa que trabalhar, inclusive as abertas no terminal. Dá para mudar depois em Ajustes.
+- `autoCards` fica em `all` em todos os PCs, por decisão do dono em 24/12/2026: **toda** conversa que trabalhar ganha um card, inclusive as abertas no terminal. É o padrão, então não há o que configurar. Dá para mudar depois em Ajustes.
 - A VPS tem uns 3 GB livres (`df -h`). As imagens ocupam perto de 1 GB (relay 440 MB, Postgres 450 MB), e a construção usa mais 1 GB de cache.
 - Nenhuma IA está no meio de um trabalho importante. A troca do relay leva segundos e os turnos continuam no PC; reiniciar o PC corta o turno, que depois é retomado.
 
