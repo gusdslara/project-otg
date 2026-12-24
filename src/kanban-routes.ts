@@ -86,7 +86,9 @@ export async function kanbanNotices(kanban: Pick<Kanban, 'subscribe' | 'handleCl
     known.set(card.id, now)
     const tag = 'card:' + card.id
     push.cancel(tag)
-    if (now) push.notify({ title: SITUATIONS[card.situation as Situation].label, body: `#${card.number} ${card.title}`.slice(0, 200), tag, hash: '#/kanban/' + card.id }, now)
+    // A provisional title is a piece of what the owner wrote, and a notice shows on a locked screen.
+    const name = card.titleBy === 'auto' ? `Card #${card.number}` : `#${card.number} ${card.title}`
+    if (now) push.notify({ title: SITUATIONS[card.situation as Situation].label, body: name.slice(0, 200), tag, hash: '#/kanban/' + card.id }, now)
   })
 }
 

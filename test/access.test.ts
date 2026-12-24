@@ -44,6 +44,11 @@ test('o quadro separa os PCs: aparelho pareado com um não lê, comenta nem conc
   assert.equal((await ask('POST', '/controls', { paused: true })).status, 403)
   assert.equal((await board.card(mine.id)).version, mine.version, 'nada mudou no card do outro PC')
   assert.equal((await ask('POST', '/cards/' + theirs.id + '/comment', { text: 'do dono dele' })).status, 201, 'no próprio PC continua valendo')
+  // A picture is found by an id of its own, so the answer says of which PC it is.
+  const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  const picture = async (card: string) => '/evidence/' + (await board.client('POST', '/cards/' + card + '/evidence', { name: 'a.png', data: dot })).body.image.id
+  const [ours, his] = [await picture(theirs.id), await picture(mine.id)]
+  assert.deepEqual([(await ask('GET', ours)).body.host, (await ask('GET', his)).status, (await ask('GET', his, undefined, 'fone-casa')).body.host], ['outro', 404, 'casa'])
   const feed = (await ask('GET', '/events/')).body.events
   assert.ok(feed.length && feed.every((item: Data) => (item.card?.id ?? item.card ?? theirs.id) === theirs.id && (item.project?.host ?? 'outro') === 'outro'))
 

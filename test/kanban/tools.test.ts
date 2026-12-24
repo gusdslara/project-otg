@@ -8,9 +8,9 @@ import { detectTest, manifestUrl } from '../../src/engine/discover.ts'
 import { createGit } from '../../src/engine/git.ts'
 import { createGithubCli, parsePr } from '../../src/engine/github.ts'
 import { agentEnv, protectedFiles, scriptsChanged, secretFile } from '../../src/engine/guard.ts'
-import { coderTools, createCardMcp, serveCardMcp } from '../../src/engine/mcp.ts'
+import { coderTools, createCardMcp, reviewerTools, serveCardMcp } from '../../src/engine/mcp.ts'
 import { commandDeployer, runSteps } from '../../src/engine/process.ts'
-import { readVerdict } from '../../src/engine/prompts.ts'
+import { coderPrompt, readVerdict, reviewerPrompt } from '../../src/engine/prompts.ts'
 import { parseCommand } from '../../src/kanban/command.ts'
 import { localEnv, remoteEnv, repository, sh, temporary, until } from './support.ts'
 
@@ -41,6 +41,18 @@ test('MCP: token abre só o próprio card, e só enquanto a execução dura', as
     assert.deepEqual(calls, ['a:card_get', 'b:card_get'])
     assert.equal(open('a'), a)
   } finally { await server.close() }
+})
+
+test('a orientação do card traz os argumentos de todas as ferramentas e manda não procurar os esquemas', () => {
+  const snapshot = { title: 'Soma', spec: '', acceptance: [] }
+  for (const [text, tools] of [[coderPrompt(1, snapshot, 'feature/1-soma', null, ''), coderTools], [reviewerPrompt(1, snapshot, 'main', 'a'.repeat(40), 'passaram'), reviewerTools]] as const) {
+    for (const tool of tools) {
+      const line = text.split('\n').find(item => item.startsWith('- ' + tool.name + ' {'))!
+      for (const key of Object.keys(tool.inputSchema.properties)) assert.match(line, new RegExp('\\b' + key + '\\??: '), tool.name)
+    }
+    assert.match(text, /Não liste nem leia a pasta de esquemas/)
+  }
+  assert.match(coderPrompt(1, snapshot, 'b', null, ''), /- card_check_criterion \{index: número, done\?: true \| false\}/)
 })
 
 test('ambiente da IA não leva credenciais', () => {

@@ -32,6 +32,13 @@ export const reviewerTools: Tool[] = [
       findings: { type: 'array', maxItems: 30, items: text('Problema, com arquivo e linha.', 1500) } }, ['verdict', 'head_sha', 'summary']) },
 ]
 
+/** The tools with their arguments, in one line each, so that the agent has no reason to look for their description elsewhere. */
+export const toolLines = (tools: Tool[]) => tools.map(({ name, inputSchema }) => {
+  const fields = Object.entries<Data>(inputSchema.properties).map(([key, field]) => key + (inputSchema.required.includes(key) ? '' : '?') + ': '
+    + (field.enum ? field.enum.map((value: string) => '"' + value + '"').join(' | ') : field.type === 'array' ? 'lista de textos' : field.type === 'string' ? 'texto' : field.type === 'integer' ? 'número' : 'true | false'))
+  return '- ' + name + (fields.length ? ' {' + fields.join(', ') + '}' : ' {}')
+})
+
 /**
  * Minimal MCP server over Streamable HTTP (JSON answers, no session and no stream). Each token opens one card, for one role,
  * and only while that run is registered.

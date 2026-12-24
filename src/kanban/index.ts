@@ -234,8 +234,8 @@ export async function createKanban(options: KanbanOptions) {
         const size = new URL(request.path, 'http://otg.invalid').searchParams.get('size') ?? request.query?.size ?? 'full'
         if (!['thumb', 'full'].includes(size)) throw new HttpError(400, 'Tamanho inválido.')
         return transaction(async repo => {
-          const { data, mime, width, height } = await repo.evidence(uuid(picture[1], 'Imagem'), size === 'thumb')
-          return reply({ data, mime, width, height })
+          const { data, mime, width, height, host } = await repo.evidence(uuid(picture[1], 'Imagem'), size === 'thumb')
+          return reply({ data, mime, width, height, host })
         })
       }
       const detail = /^\/cards\/([^/]+)$/.exec(path)
@@ -303,7 +303,7 @@ export async function createKanban(options: KanbanOptions) {
     if (!action) throw new HttpError(404, 'Operação inexistente.')
     return once('client', request, async repo => {
       const row = await locked(repo, action[1], action[2] === 'move' ? versionOf(body) : undefined)
-      if (action[2] === 'action') return reply({ card: await view(repo, await apply(repo, row, act(row.card, body.action, inEnvironment(row.card, row.project), repo.now))) })
+      if (action[2] === 'action') return reply({ card: await view(repo, await apply(repo, row, act(row.card, body.action, inEnvironment(row.card, row.project), repo.now, body.force === true))) })
       if (action[2] === 'move') {
         const change = move(row.card, body.column, repo.now)
         if (change.card.column !== row.card.column || body.before !== undefined) {

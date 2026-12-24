@@ -215,6 +215,41 @@ test('capacidades explicam o que falta, transcrição sem provedor pede configur
   } finally { a.close() }
 })
 
+test('o inventário diz quem transcreve e quem interpreta de verdade, e o Claude do PC pode ser escolhido', async () => {
+  const a = hostApp()
+  try {
+    const effective = async () => (await a.call('GET', 'inventory')).body.settings.effective
+    const set = async (key: string, value: string) => assert.equal((await a.call('POST', 'settings', { key, value })).status, 200, key + ' ' + value)
+    assert.deepEqual(await effective(), { transcription: null, dictation: null, command: 'claude' })
+    // One key is enough to dictate, but not for the sound of an attachment to leave the PC, nor to interpret without a model.
+    await set('openaiKey', 'chave-de-teste')
+    await set('voiceKind', 'openai')
+    assert.deepEqual(await effective(), { transcription: null, dictation: 'openai', command: 'claude' })
+    await set('voiceModel', 'modelo')
+    await set('transcription', 'openai')
+    assert.deepEqual(await effective(), { transcription: 'openai', dictation: 'openai', command: 'openai' })
+    // A key of Claude does not make it an outside provider.
+    await set('claudeKey', 'chave-de-teste')
+    await set('voiceKind', 'claude')
+    await set('transcription', 'off')
+    assert.deepEqual(await effective(), { transcription: null, dictation: null, command: 'claude' })
+    assert.equal((await a.call('GET', 'inventory')).body.settings.voiceKind, 'claude')
+    assert.equal((await a.call('POST', 'settings', { key: 'voiceKind', value: 'outro' })).status, 400)
+  } finally { a.close() }
+})
+
+test('resposta de várias escolhas comporta todas as opções e mais o texto livre', async () => {
+  const a = hostApp({ config: { claudeHooks: true } })
+  try {
+    const labels = Array.from({ length: 10 }, (_, i) => 'Opção ' + i), question = 'Quais telas?'
+    a.store.openHook({ id: 'h1', project: 'otg', providerId: 'term-1', expiry: Date.now() + 60_000, data: { kind: 'question', title: 'Pergunta', questions: [{ question, multiSelect: true, options: labels.map(label => ({ label })) }] } })
+    await until(async () => (await a.call('GET', 'inventory')).body.pending.length)
+    const send = (answer: string[]) => a.call('POST', 'decision', { pending: 'h1', answers: { [question]: answer } })
+    assert.equal((await send([...labels, 'texto livre', 'sobrou'])).status, 400)
+    assert.equal((await send([...labels, 'texto livre'])).status, 200)
+  } finally { a.close() }
+})
+
 test('reinício retoma o turno cortado; se não der, conta o motivo em vez de sumir', async () => {
   const a = hostApp()
   try {

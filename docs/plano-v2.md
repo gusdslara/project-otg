@@ -26,7 +26,8 @@ Claude Desktop e um Kanban em que a IA programa, testa, revisa, faz merge e publ
 - [x] 1b. Avisos cifrados no navegador (Android usa o fluxo de eventos em primeiro plano)
 - [ ] 2. Chat: web em React, ferramentas, diffs, planos, subagentes, painéis
 - [x] 3. Anexos (servidor): imagem, áudio, vídeo e arquivos com envio retomável
-- [ ] 4. Kanban assistido: repos, worktree, testes, PR, review, comentários, URL
+- [x] 4. Kanban assistido (servidor): repos, worktree, testes, PR, review, comentários, URL
 - [x] 5. Sem SSH (servidor): terminal, arquivos e git
-- [ ] 6. Automático: merge, publicação, limites e parada geral
+- [x] 6. Automático (servidor): merge, publicação, limites e parada geral
 - [ ] Android e Wear OS acompanham cada fase
+- [ ] Produção: só depois do ok do dono, pelo passo a passo de [implantacao-v2.md](implantacao-v2.md)

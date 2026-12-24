@@ -65,7 +65,7 @@ export function activities(rows: Data[], change: SessionChange, mine: string[] =
   }
   if (ended) {
     const turn = rows.slice(at + 1)
-    const touched = files(turn), commands = turn.filter(row => row.tool?.kind === 'command').length
+    const touched = files(turn), commands = turn.filter(row => row.tool?.kind === 'command' && !row.tool.unfinished).length
     const work = [touched.length ? 'Mudou ' + plural(touched.length, 'arquivo', 'arquivos') + ': ' + touched.slice(0, 8).join(', ') + (touched.length > 8 ? '…' : '') : '',
       commands ? 'rodou ' + plural(commands, 'comando', 'comandos') : ''].filter(Boolean).join('; ')
     if (work) events.push({ key: 'w' + turn.at(-1)!.sequence, author: 'coder', kind: 'state', text: work[0].toUpperCase() + work.slice(1) + '.' })

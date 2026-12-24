@@ -195,6 +195,10 @@ test('título provisório e atividades saem do que aconteceu', () => {
   assert.deepEqual(activities(rows, change('done')).map(item => [item.key, item.kind, item.text]), [['m1', 'comment', 'faça'], ['m3', 'plan', '1. fazer'], ['w4', 'state', 'Mudou 1 arquivo: b.ts.'], ['m4', 'comment', 'pronto, veja b.ts']])
   assert.deepEqual(activities(rows, change('working')).map(item => item.key), ['m1', 'm3'])
   assert.equal(activities(rows, change('question')).at(-1)!.text, 'Qual cor?')
+  // A command that was refused or cut never ran.
+  const command = (unfinished?: true) => ({ sequence: 5, role: 'tool', text: '', tool: { name: 'Bash', kind: 'command', ...(unfinished ? { unfinished } : {}) } })
+  const work = (...more: Data[]) => activities([rows[0], ...more], change('done')).find(item => item.kind === 'state')?.text
+  assert.deepEqual([work(command(), command(true)), work(command(true))], ['Rodou 1 comando.', undefined])
 })
 
 test('só o que o dono escreve na conversa do card vai para o card, com as respostas às perguntas', async () => {

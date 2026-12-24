@@ -1,7 +1,7 @@
 import { isIP } from 'node:net'
 import { HttpError, object, string, type Data } from '../common.ts'
 import { SITUATIONS, type Progress, type Situation, type TestReport } from '../contract.ts'
-import { parseCommand } from './command.ts'
+import { savedCommand } from './command.ts'
 import { clip, mask } from './text.ts'
 
 // Pure rules: no clock, database or network. Every function receives a state and returns the next one.
@@ -40,7 +40,9 @@ export type Card = {
   projectId: string; coder: Agent | null; reviewer: Agent | null; autoReview: boolean | null; autoPublish: boolean | null
   attempt: number; sessionHost: string | null; sessionId: string | null; reviewSession: string | null
   branch: string | null; worktree: string | null; pr: Pr | null; tests: Tests | null; review: Evidence | null; deployment: Data | null
-  url: string | null; costUsd: number; createdAt: number; updatedAt: number; archivedAt: number | null
+  /** Null while no agent told what it spent: agy and Codex never do. */
+  costUsd: number | null
+  url: string | null; createdAt: number; updatedAt: number; archivedAt: number | null
   /** Text the agents are working from; editing the card does not touch it. */
   snapshot: Data | null; contentVersion: number; runVersion: number
   hold: Hold; holdKey: string | null; approvals: string[]
@@ -136,9 +138,13 @@ export function criteria(value: unknown): Criterion[] {
 
 export type CardInput = Partial<Pick<Card, 'title' | 'spec' | 'acceptance' | 'priority' | 'coder' | 'reviewer' | 'autoReview' | 'autoPublish' | 'projectId'>>
 
+const TITLE_MAX = 200
 export function cardInput(data: Data): CardInput {
   const out: CardInput = {}
-  if (data.title !== undefined) out.title = string(data.title, 'Título', 200).trim()
+  if (data.title !== undefined) {
+    if (typeof data.title === 'string' && data.title.length > TITLE_MAX) throw new HttpError(400, `O título tem ${data.title.length} caracteres e o limite é ${TITLE_MAX}. Encurte o título e ponha o resto na descrição.`)
+    out.title = string(data.title, 'Título', TITLE_MAX).trim()
+  }
   if (data.spec !== undefined) {
     if (typeof data.spec !== 'string' || data.spec.length > 40_000) throw new HttpError(400, 'Descrição inválida.')
     out.spec = data.spec
@@ -169,7 +175,7 @@ export function projectInput(data: Data): Partial<Project> {
   const nullable = <K extends 'testCommand' | 'deployCommand' | 'url' | 'budgetUsd'>(key: K, parse: (value: unknown) => Project[K]) => {
     if (data[key] !== undefined) out[key] = (data[key] === null || data[key] === '' ? null : parse(data[key])) as Project[K]
   }
-  const command = (label: string) => (value: unknown) => { parseCommand(value, label); return (value as string).trim() }
+  const command = (label: string) => (value: unknown) => savedCommand(value, label)
   for (const key of ['enabled', 'autoStart', 'autoReview', 'autoPublish'] as const) if (data[key] !== undefined) out[key] = bool(data[key], key)
   if (data.targetBranch !== undefined) out.targetBranch = branchName(data.targetBranch, 'Branch de destino')
   nullable('testCommand', command('Comando de teste'))
@@ -426,7 +432,7 @@ function snapshot(card: Card, project: Project) {
   card.runVersion = card.contentVersion
 }
 
-export function act(before: Card, value: unknown, project: Project, now: number): Change {
+export function act(before: Card, value: unknown, project: Project, now: number, force = false): Change {
   let action = one(value, ACTIONS, 'Ação')
   const card = copy(before)
   const done = (text: string, command?: Change['command'], important = false): Change => {
@@ -447,6 +453,10 @@ export function act(before: Card, value: unknown, project: Project, now: number)
     if (action === 'conclude') {
       if (card.column === 'delivered') return same
       if (card.column === 'coding' && card.signal?.situation === 'working') throw new Conflict('A IA ainda está trabalhando. Espere terminar ou interrompa a conversa.')
+      const asked = card.signal?.situation
+      if (!force && (asked === 'question' || asked === 'permission')) {
+        throw new Conflict('A conversa ainda espera ' + (asked === 'question' ? 'a resposta de uma pergunta' : 'uma permissão') + '. Responda antes, ou confirme para concluir mesmo assim.', { force: true })
+      }
       unflag(card)
       card.column = 'delivered'
       card.stage = 'done'
@@ -897,7 +907,7 @@ export function reportInput(data: Data): Report {
         healthy: typeof raw.deployment.healthy === 'boolean' ? raw.deployment.healthy : null, checkedAt: Number(raw.deployment.checkedAt) || null }
     }
     if (raw.url) patch.url = webUrl(raw.url)
-    if (raw.costUsd !== undefined) patch.costUsd = cost(raw.costUsd)
+    if (raw.costUsd !== undefined) patch.costUsd = raw.costUsd === null ? null : cost(raw.costUsd)
     out.patch = patch
   }
   if (data.criteria !== undefined) out.criteria = criteria(data.criteria)

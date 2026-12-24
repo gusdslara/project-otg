@@ -733,7 +733,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       for (const question of entry.data.questions) {
         const answer = answers[question.question]
         if (!Object.hasOwn(answers, question.question)) throw new HttpError(400, 'Responda a todas as perguntas.')
-        if (Array.isArray(answer) && question.multiSelect && answer.length > 0 && answer.length <= 8) {
+        // All the options and the free text fit in one answer.
+        if (Array.isArray(answer) && question.multiSelect && answer.length > 0 && answer.length <= Math.max(8, (question.options?.length ?? 0) + 1)) {
           clean[question.question] = answer.map(value => string(value, 'Resposta', 2000))
         } else {
           clean[question.question] = string(answer, 'Resposta', 2000)
@@ -995,19 +996,22 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   }
 
   /** The sound of an attachment only leaves the PC for the provider the owner chose. Speech the owner dictates may use any saved key, unless it is turned off. */
-  function transcriber(dictation = false) {
+  function transcription(dictation = false) {
     const kind = store.setting('transcription') ?? (dictation ? ['gemini', 'openai'].find(name => store.setting(name + 'Key')) : undefined)
-    const key = kind && store.setting(kind + 'Key')
+    return kind && store.setting(kind + 'Key') ? kind : undefined
+  }
+  function transcriber(dictation = false) {
+    const kind = transcription(dictation), key = kind && store.setting(kind + 'Key')
     return kind && key ? (item: LocalAttachment) => transcribe(kind, key, item, kind === 'gemini' && store.setting('voiceKind') === 'gemini' ? store.setting('voiceModel') : undefined) : undefined
   }
 
   async function dictated(upload: unknown): Promise<string> {
     const [item] = uploads.use([upload])
     if (!['audio', 'video'].includes(item.kind)) throw new HttpError(415, 'Este anexo não tem som para transcrever.')
-    const transcription = transcriber(true)
-    if (!transcription) throw new HttpError(503, 'Escolha Gemini ou OpenAI para transcrever a fala neste PC.', { setup: true })
+    const listen = transcriber(true)
+    if (!listen) throw new HttpError(503, 'Escolha Gemini ou OpenAI para transcrever a fala neste PC.', { setup: true })
     if (!installed('ffmpeg')) throw new HttpError(503, 'Instale o ffmpeg neste PC para transcrever a fala.', { setup: true })
-    try { return await transcription(item) } catch (error) {
+    try { return await listen(item) } catch (error) {
       if (error instanceof HttpError) throw error
       throw new HttpError(422, 'Não foi possível transcrever este áudio.')
     }
@@ -1027,19 +1031,31 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     return { ...picture, data: data.toString('base64') }
   }
 
-  const voiceKey = (kind: string | undefined) => Boolean(kind && (store.setting(kind + 'Key') || process.env[kind === 'gemini' ? 'OTG_GEMINI_API_KEY' : 'OTG_OPENAI_API_KEY']))
+  /** Who understands the spoken commands. Without a key and a model, or by choice, the PC itself answers, through Claude Code. */
+  function interpreter() {
+    const kind = store.setting('voiceKind') || voice?.kind, model = store.setting('voiceModel') || voice?.model
+    if ((kind !== 'gemini' && kind !== 'openai') || !model) return undefined
+    const apiKey = store.setting(kind + 'Key')
+    return apiKey || process.env[kind === 'gemini' ? 'OTG_GEMINI_API_KEY' : 'OTG_OPENAI_API_KEY'] ? { kind, model, apiKey } : undefined
+  }
   const installed = (name: string) => (agentEnv().PATH ?? '').split(delimiter).some(folder => folder && existsSync(join(folder, name)))
 
   /** What this PC can do, with the reason shown beside a disabled button. */
   function abilities() {
     const when = (ready: unknown, reason: string) => ({ ready: Boolean(ready), reason: ready ? null : reason })
-    const kind = store.setting('voiceKind') || voice?.kind, ffmpeg = installed('ffmpeg')
+    const ffmpeg = installed('ffmpeg')
     return {
-      command: when(voiceKey(kind) || installed('claude'), 'Instale o Claude Code neste PC ou salve uma chave do Gemini ou da OpenAI.'),
+      command: when(interpreter() || installed('claude'), 'Instale o Claude Code neste PC, ou salve uma chave e um modelo do Gemini ou da OpenAI.'),
       transcription: !ffmpeg ? when(false, 'Instale o ffmpeg neste PC para transcrever a fala.') : when(transcriber(true), 'Salve uma chave do Gemini ou da OpenAI em Ajustes.'),
       terminal: when(installed('tmux'), 'Instale o tmux neste PC para usar o terminal.'),
       images: when(ffmpeg, 'Instale o ffmpeg neste PC para ver miniaturas.'),
     }
+  }
+
+  /** The choices above as they really are, after what is missing: null is nobody. */
+  function inEffect() {
+    const sound = installed('ffmpeg')
+    return { transcription: (sound && transcription()) || null, dictation: (sound && transcription(true)) || null, command: interpreter()?.kind ?? (installed('claude') ? 'claude' : null) }
   }
 
   // Turns cut by a restart continue on their own, at most once every ten minutes per conversation.
@@ -1204,7 +1220,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (request.path === '/v1/settings') {
       const key = String(data.key)
       if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','transcription','autoResume','autoCards'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
-      if (key === 'voiceKind' && !['gemini','openai'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
+      if (key === 'voiceKind' && !['gemini','openai','claude'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
       if (key === 'transcription' && !['', 'off', 'gemini', 'openai'].includes(data.value)) throw new HttpError(400, 'Transcrição inválida.')
       if (key === 'autoCards' && !AUTO_CARDS.includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'autoResume' && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
@@ -1443,7 +1459,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
           .map(row => row.external ? row : line(row))
         return reply({
           sessionsTotal: known.length,
-          machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model,
+          machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
             configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), now: Date.now(),
           agents, capabilities: abilities(),
           projects: [...[...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null })), ...rejected],
@@ -1506,11 +1522,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       if (request.path === '/v1/dns') return reply(await dns.action(data))
       if (request.path === '/v1/github' && ['issues','boards','cards'].includes(data.action)) return reply(await githubCall(data))
       if (request.path === '/v1/command') {
-        const kind = store.setting('voiceKind') || voice?.kind
-        const model = store.setting('voiceModel') || voice?.model
-        // Without a key the PC itself answers, through Claude Code.
-        const provider = voiceKey(kind) && model ? { kind, model, apiKey: store.setting(kind + 'Key') } : undefined
-        return reply(await interpret(provider, string(data.text, 'Comando', 4000), store.setting('claudeKey')))
+        return reply(await interpret(interpreter(), string(data.text, 'Comando', 4000), store.setting('claudeKey')))
       }
       if (request.path === '/v1/transcribe') return reply({ text: await dictated(data.upload) })
       if (request.path === '/v1/revoke') {

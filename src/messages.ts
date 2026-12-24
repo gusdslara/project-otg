@@ -149,8 +149,11 @@ export function finishTool(tool: Tool, block: Data, detail?: unknown): Tool {
 
 const acpKinds: Record<string, ToolKind> = { read: 'read', edit: 'edit', delete: 'edit', move: 'edit', search: 'search', execute: 'command', fetch: 'web', think: 'other' }
 
+/** The title of a question of any agent: the name of the tool says nothing to the owner. */
+export const ASKED = 'Fez uma pergunta'
+
 /** Tools of Antigravity whose own title is only "Run <name>". */
-const acpTitles: Record<string, string> = { update_steps: 'Atualizou a lista de tarefas', ask_question: 'Fez uma pergunta' }
+const acpTitles: Record<string, string> = { update_steps: 'Atualizou a lista de tarefas', ask_question: ASKED }
 
 /** Builds or updates a tool from an ACP `tool_call` or `tool_call_update`; missing fields keep their previous value. */
 export function acpTool(update: Data, previous?: Tool): Tool {

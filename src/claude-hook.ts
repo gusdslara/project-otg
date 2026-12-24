@@ -166,7 +166,7 @@ export async function claudeHook(config: Data, store: Store, input: Data, every 
   const persistent = input.tool_name !== 'ExitPlanMode'
   const data = question ? { kind: 'question', title: 'Pergunta do Claude', questions: args.questions ?? [] } : {
     kind: 'permission', title: 'Claude quer usar ' + input.tool_name, tool: input.tool_name,
-    summary: toolSummary(input.tool_name, args), detail: JSON.stringify(args, null, 2), options: claudeOptions(persistent),
+    summary: toolSummary(input.tool_name, args, typeof input.cwd === 'string' ? input.cwd : undefined), detail: JSON.stringify(args, null, 2), options: claudeOptions(persistent),
   }
   const id = randomUUID()
   const expiry = Date.now() + deadline(config)

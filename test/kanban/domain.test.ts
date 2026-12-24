@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseCommand } from '../../src/kanban/command.ts'
-import { act, advance, branchName, claim, claimable, COLUMNS, edit, move, projectAfter, projectInput, publicWebUrl, type Card, type Project } from '../../src/kanban/domain.ts'
+import { act, advance, branchName, cardInput, claim, claimable, COLUMNS, edit, move, projectAfter, projectInput, publicWebUrl, type Card, type Project } from '../../src/kanban/domain.ts'
 import { namesFromDns, provision } from '../../src/kanban/names.ts'
 import { cardOf as card, projectOf } from './support.ts'
 import { gist, mask, plainLinks, untrusted } from '../../src/kanban/text.ts'
@@ -119,6 +119,19 @@ test('comandos não passam por shell', () => {
   assert.deepEqual(parseCommand('CI=1 bun run "meu teste" && go test ./...'), [
     { env: { CI: '1' }, file: 'bun', args: ['run', 'meu teste'] }, { env: {}, file: 'go', args: ['test', './...'] }])
   for (const bad of ['a | b', 'a; b', 'a > b', 'a $(b)', 'a "$B"', 'a &', 'a &&', '', 'a\nb', "a 'b", 'ls *']) assert.throws(() => parseCommand(bad), HttpError, bad)
+})
+
+test('comando salvo no projeto não leva código dentro dele; script do projeto pode', () => {
+  const save = (command: string) => [projectInput({ testCommand: command }), projectInput({ deployCommand: command }), projectInput({ dev: { deployCommand: command } })]
+  for (const bad of ['bash -c "npm test"', '/bin/sh -c x', 'sh -ec x', 'bash -lc x', 'bash -o pipefail -c x', 'bash -eo pipefail -c x', 'bash --norc -c x', 'zsh -c x', 'fish --command x', 'python3 -c x',
+    'python3.12 -Bc x', 'python -W ignore -c x', 'env A=1 bash -c x', 'timeout 60 sh -c x', 'npm test && bash -c x']) assert.throws(() => save(bad), /dentro do comando/, bad)
+  for (const good of ['sh teste.sh', 'bash scripts/deploy.sh -c prod', 'python3 -m pytest -c pytest.ini', 'python3 -W ignore teste.py', 'npm run test -- -c x', 'docker compose -f c.yaml up', 'go test -c ./...', 'bash -o pipefail x.sh']) save(good)
+})
+
+test('título grande demais diz o tamanho e o limite', () => {
+  assert.throws(() => cardInput({ title: 'a'.repeat(201) }), /201 caracteres e o limite é 200/)
+  assert.equal(cardInput({ title: 'a'.repeat(200) }).title!.length, 200)
+  assert.throws(() => cardInput({ title: ' ' }), /Título inválido/)
 })
 
 test('branches e endereços perigosos são recusados', () => {

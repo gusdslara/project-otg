@@ -255,6 +255,34 @@ test('ambiente de dev pela tela: incompleto é recusado e o card nasce na branch
   await w.service.close()
 })
 
+test('concluir com pergunta aberta é recusado com o motivo; confirmar conclui', { skip }, async () => {
+  const w = await kanban()
+  await w.project()
+  const { id } = (await talk(w)).body.card
+  await talk(w, { situation: 'question', situationText: 'Qual banco?' })
+  const conclude = (extra: Data = {}) => w.client('POST', '/cards/' + id + '/action', { action: 'conclude', ...extra })
+  for (const extra of [{}, { force: 'sim' }]) {
+    const refused = await conclude(extra)
+    assert.deepEqual([refused.status, refused.body.force, /resposta de uma pergunta/.test(refused.body.error)], [409, true, true])
+  }
+  assert.equal((await w.card(id)).column, 'coding')
+  assert.equal((await conclude({ force: true })).body.card.column, 'delivered')
+  await w.service.close()
+})
+
+test('custo que ninguém informou fica vazio, no quadro e na conversa; o informado aparece, mesmo zero', { skip }, async () => {
+  const w = await kanban()
+  const { id, report } = await coding(w)
+  assert.equal((await w.card(id)).costUsd, null)
+  await report({ patch: { costUsd: null } })
+  assert.equal((await w.card(id)).costUsd, null)
+  await report({ patch: { costUsd: 0.25 } })
+  assert.equal((await w.card(id)).costUsd, 0.25)
+  const talked = async (patch?: Data) => (await w.card((await talk(w, patch)).body.card.id)).costUsd
+  assert.deepEqual([await talked(), await talked({ costUsd: 0 })], [null, 0])
+  await w.service.close()
+})
+
 test('registrar os mesmos projetos de novo não gera novidade; o PC diz o que o Codex pode fazer', { skip }, async () => {
   const w = await kanban()
   const found = [{ path: '/repos/a', name: 'a', repo: 'dono/a' }, { path: '/repos/b', name: 'b', repo: 'dono/b' }]
@@ -289,6 +317,12 @@ test('avisos: um por mudança que interessa, com o nome do estado, e também qua
   await talk(w, { situation: 'done', situationText: 'Pronto' })
   await until(() => notices.length === 2)
   assert.equal(notices[1].title, 'Concluída')
+  // The provisional title is what the owner wrote: the notice says only which card it is, until there is a real name.
+  assert.match(notices[1].body, /^Card #\d+$/)
+  await talk(w, { title: 'Criar a tela de login', titleBy: 'ai' })
+  await talk(w, { situation: 'done', situationText: 'De novo' })
+  await until(() => notices.length === 3)
+  assert.match(notices[2].body, /^#\d+ Criar a tela de login$/)
   const project = (await w.card(id)).project.id
   for (let i = 0; i < 3; i++) {
     const card = await w.create(project)

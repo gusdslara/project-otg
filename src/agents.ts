@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { probeCodex, type CodexProbe } from './codex.ts'
 import { HttpError, type Data } from './common.ts'
 import type { Outcome, ToolImage } from './contract.ts'
-import { claudeTool, closeTool, finishTool, isTaskTool, resultImages, TodoTracker, type Todo, type Tool } from './messages.ts'
+import { ASKED, claudeTool, closeTool, finishTool, isTaskTool, resultImages, TodoTracker, type Todo, type Tool } from './messages.ts'
 import type { Policy } from './policy.ts'
 import { brief, failure } from './situation.ts'
 
@@ -130,7 +130,14 @@ function remember(grants: Grants | undefined, updates: Data[]) {
   for (const update of updates) for (const rule of update.rules ?? []) grants?.add('rule:' + ruleText(rule))
 }
 
-export function toolSummary(name: string, input: Data = {}): string {
+/** Inside the project a path starts at its folder: the whole address hides the name of the file on a phone. */
+function nearPath(path: string, cwd = ''): string {
+  const folder = cwd.replace(/\/+$/, '') + '/'
+  return cwd && path.startsWith(folder) ? path.slice(folder.length) || path : path
+}
+
+export function toolSummary(name: string, input: Data = {}, cwd?: string): string {
+  if (name === 'AskUserQuestion') return ASKED
   if (/^(invoke_subagent|subagent|agent|task)$/i.test(name)) {
     const role = input.Role ?? input.role ?? input.subagent_type ?? input.name
     const prompt = input.description ?? input.prompt ?? input.Prompt
@@ -140,7 +147,8 @@ export function toolSummary(name: string, input: Data = {}): string {
     if (roleText) return `${name}: ${roleText}`.slice(0, 220)
     if (promptText) return `${name}: ${promptText}`.slice(0, 220)
   }
-  const detail = input.command ?? input.CommandLine ?? input.subject ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt
+  const file = input.file_path ?? input.path
+  const detail = input.command ?? input.CommandLine ?? input.subject ?? (typeof file === 'string' ? nearPath(file, cwd) : file) ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt
   const text = typeof detail === 'string' ? detail.replace(/\s+/g, ' ').trim() : ''
   return (name + (text ? ': ' + text : '')).slice(0, 220)
 }
@@ -234,10 +242,13 @@ export async function askHaiku(instructions: string, text: string, { schema, api
 
 const TITLE = 60
 
+/** What a model writes before the title when it repeats the order: "Título:", "Gera o título desta conversa:". */
+const TITLE_LABEL = /^(?:(?:gera|gerar|gere|aqui est[áa]|segue|sugest[ãa]o de|o|um)\s+)*t[íi]tulo\b[^:"“]{0,40}:\s*/i
+
 /** One line without the label and the quotes that models like to add. */
 function cleanTitle(value: unknown): string {
   const line = String(value ?? '').split('\n').map(item => item.trim()).find(Boolean) ?? ''
-  const text = line.replace(/^[#*\s]+/, '').replace(/^t[íi]tulo\s*:\s*/i, '').replace(/^["“'*]+|["”'*.]+$/g, '').replace(/\s+/g, ' ').trim()
+  const text = line.replace(/^[#*\s]+/, '').replace(TITLE_LABEL, '').replace(/^["“'*]+|["”'*.]+$/g, '').replace(/\s+/g, ' ').trim()
   if (text.length <= TITLE) return text
   const cut = text.slice(0, TITLE - 1)
   return (cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut) + '…'
@@ -473,7 +484,7 @@ export async function claudeMessages(cwd: string, session: string) {
     if (!Array.isArray(content)) continue
     for (const block of content) {
       if (row.type === 'assistant' && block.type === 'tool_use') {
-        const title = toolSummary(String(block.name), block.input ?? {})
+        const title = toolSummary(String(block.name), block.input ?? {}, cwd)
         const tool = claudeTool(block, title)
         const entry: Data = { role: 'tool', text: title, ...(at ? { at } : {}), tool: { ...tool, startedAt: at ?? 0 } }
         messages.push(entry)
@@ -583,7 +594,7 @@ export async function claudeTurn(
         }
         const decision = await ask({
           kind: 'permission', title: 'Claude quer usar ' + name, toolUse: context.toolUseID,
-          tool: name, summary: toolSummary(name, args), detail: JSON.stringify(args, null, 2),
+          tool: name, summary: toolSummary(name, args, cwd), detail: JSON.stringify(args, null, 2),
           options: claudeOptions(persistent),
         })
         if (!String(decision.option ?? '').startsWith('allow')) {
@@ -648,7 +659,7 @@ export async function claudeTurn(
           if (block.type === 'text') { if (!seen.error) answer = event('assistant', block.text) ?? undefined }
           else if (block.type === 'tool_use') {
             answer = undefined
-            const summary = toolSummary(block.name, block.input)
+            const summary = toolSummary(block.name, block.input, cwd)
             const tool = claudeTool(block, summary)
             const todos = block.name === 'TodoWrite' ? tool.todos : isTaskTool(block.name) ? (await tasks()).use(block.name, block.input, block.id) : undefined
             if (todos) { tool.todos = todos; extra.todos?.(todos) }

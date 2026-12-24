@@ -194,6 +194,13 @@ test('card de conversa: acompanha, espera o dono concluir e volta quando a conve
   assert.equal(tell({ situation: 'question', situationText: 'Qual banco?' }), 'question')
   assert.equal(card.flag, 'needs_you')
   conflict(() => act({ ...card, signal: { situation: 'working', text: '' } }, 'conclude', project, 0))
+  // An open request is not concluded by accident; who confirms is believed, but never while the agent works.
+  for (const [situation, words] of [['question', /resposta de uma pergunta/], ['permission', /espera uma permissão/]] as const) {
+    const asking = { ...card, signal: { situation, text: '' } }
+    assert.throws(() => act(asking, 'conclude', project, 0), (error: any) => error.status === 409 && error.extra.force === true && words.test(error.message))
+    assert.equal(act(asking, 'conclude', project, 0, true).card.column, 'delivered')
+  }
+  conflict(() => act({ ...card, signal: { situation: 'working', text: '' } }, 'conclude', project, 0, true))
   assert.equal(tell({ situation: 'done', situationText: 'Terminei.', progress: list(3, 3) }), 'done')
   assert.deepEqual([card.column, percent(), card.flag], ['ready', 95, null])
   card = settle(act(card, 'conclude', project, 0).card)

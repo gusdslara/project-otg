@@ -127,7 +127,7 @@ Toda linha de sessão (inventário, evento `session`, detalhe) traz:
 - `situationAt`: quando entrou nesse estado
 - `progress`: `{percent, done, total, label}`. Vem da lista de tarefas da IA; `percent` é null sem lista. `label` é a tarefa atual
 - `tests`: último resultado visto na conversa (`TestReport`, `source: agent`) ou null
-- `cardRef`: `{id, number, title}` do card ligado, do motor ou automático, ou null
+- `cardRef`: `{id, number, title, titleBy}` do card ligado, do motor ou automático, ou null. `titleBy`: `auto` (provisório), `ai` ou `user`
 
 Regras: pergunta e permissão vêm do pedido aberto; recusa, limite de uso ou de tokens e login vencido são `blocked` com motivo; fim sem resultado ou
 processo morto é `error`; interrupção é `interrupted`; conversa sem turno é `idle`. Entre dois itens da fila continua `working`.
@@ -146,7 +146,7 @@ O inventário ganha `capabilities`: `{command, transcription, terminal, images}`
 ## Imagens
 - Imagens que a IA abre ou produz em ferramentas viram `attachments` da mensagem da ferramenta.
 - `GET /v1/uploads/:id/content?size=thumb` devolve `{data, mime, width, height}` com até 320 px e 60 KB. Sem `size`, como antes.
-- Card: evento `kind: 'evidence'` com `images: [{id, width, height, caption, mime}]`. `GET /v1/kanban/evidence/:id?size=thumb|full` → `{data, mime, width, height}`.
+- Card: evento `kind: 'evidence'` com `images: [{id, width, height, caption, mime}]`. `GET /v1/kanban/evidence/:id?size=thumb|full` → `{data, mime, width, height, host}`; imagem de card de outro PC responde 404.
 - `POST /v1/kanban/cards/:id/evidence {name, mime, data, caption?}` (até 1,5 MB): print enviado pelo dono. Funciona com o PC desligado.
 - Anexo desconhecido em comentário é recusado com 400, nunca descartado calado.
 
@@ -166,7 +166,8 @@ Sessão sem card vira card na hora, com título provisório e depois com o títu
   events: [{key, author, kind, text, important, images?}]}` → `{card: CardRef, archived}`. Repetível: a chave é a sessão.
 - Colunas: trabalhando, pergunta, permissão, impedida, falha → `coding`; terminou → `ready` com `situation: done`; `delivered` só com a ação `conclude`. Nova mensagem na
   conversa volta para `coding`. Progresso até 95 enquanto não for concluído.
-- Ações aceitas: `conclude`, `reopen`, `archive`. As outras respondem 409. Comentário vira mensagem para a sessão. Editar título ou descrição é do dono e vale para sempre.
+- Ações aceitas: `conclude`, `reopen`, `archive`. As outras respondem 409. `conclude` com a IA trabalhando responde 409; com pergunta ou permissão aberta responde
+  `409 {error, force: true}`, e a tela pode repetir com `{action: 'conclude', force: true}` depois de o dono confirmar. Concluir não responde o pedido. Comentário vira mensagem para a sessão. Editar título ou descrição é do dono e vale para sempre.
 - Título: `summary` do Claude, título do agy, nome do Codex; sem isso, uma chamada curta e barata; sempre em português, até 60 caracteres, dizendo o que está sendo feito.
 - Ajuste por PC em `/v1/settings`: `autoCards: all | otg | off` (padrão `all`: também as abertas no terminal, só as que trabalharem depois da ativação).
 - Parado em `ready` por 7 dias: arquiva sozinho, com registro.
@@ -180,9 +181,48 @@ Aceito em `coder` e `reviewer` quando `capabilities.cards` do PC permitir. Ambie
 
 ## Voz
 - `POST /v1/transcribe {upload}` → `{text}`; sem provedor, 503 com `setup: true`.
+- `settings.voiceKind`: `gemini | openai | claude`. `claude` usa sempre o Claude do PC. Gemini e OpenAI só valem com chave e modelo; sem um dos dois, responde o Claude.
+- O inventário traz `settings.effective: {transcription, dictation, command}`, o que vale de verdade agora, já descontado o que falta. `transcription`: quem transcreve os áudios anexados
+  (`gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`).
+  `settings.transcription` e `settings.voiceKind` continuam sendo a escolha salva.
 - `POST /v1/command {text}` sem Gemini nem OpenAI usa o Claude Haiku do próprio PC. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
 - Ponte Android: `OtgNative.dictate(id)` e `OtgNative.stopDictation(id)`; o app chama `window.otgDictation({id, state: 'listening'|'partial'|'final'|'error', text})`.
 - `window.otgShare(files, text)`: o console pergunta o destino (conversa atual, recente, card ou nova).
 
 ## Interrupção
 `POST /v1/interrupt` em sessão de card para o motor: o card fica `interrupted` com "Você interrompeu a IA" e só volta com `resume` ou mensagem do dono.
+
+## Detalhes que valem para todas as telas
+
+### Mensagens e ferramentas
+- `tool.unfinished: true`: a ferramenta não rodou ou não chegou ao fim (recusada, cancelada, cortada). A tela não a mostra como falha do comando; ela não conta como
+  resultado de testes nem em "rodou N comandos".
+- `interrupted: true` numa mensagem da IA: o texto foi cortado no meio.
+- `final: true` numa mensagem da IA: resposta completa. Se o serviço cair logo depois, a conversa fecha como concluída e nada é repetido.
+- Resposta de várias escolhas em `POST /v1/decision`: cabem todas as opções da pergunta mais o texto livre (e nunca menos de 8 itens).
+
+### Card
+- `costUsd` é `null` enquanto nenhuma IA informou quanto gastou; `0` quer dizer que informou zero. Antigravity e Codex não informam. Com IAs misturadas no mesmo card, é a soma só do
+  que foi informado. O mesmo vale para `card.live` e `usage.costUsd`.
+- `tests.previous` e `review.previous`: `true` quando o resultado é da tentativa anterior à que está em andamento. Mostrar apagado, nunca como o estado atual.
+- Título: até 200 caracteres; acima disso, 400 com o tamanho e o limite na mensagem.
+- `testCommand`, `deployCommand` e `dev.deployCommand` rodam sem shell. `bash -c`, `sh -lc`, `python -c` e parecidos são recusados com 400, também atrás de `env` ou `timeout`: use um script do projeto.
+- Mudar um desses comandos exige senha confirmada há pouco ou aparelho com terminal liberado: `403 {error, elevate: true}`. No web, `POST /v1/elevate` e repetir. Salvar sem mudar o comando não pede nada.
+- Ação do PC `POST /host/:pc/kanban/history {card}` → `{events}`: o que já foi dito no card, para o motor informar a IA.
+
+### Quem vê o quê
+- Um aparelho pareado por código vê só o quadro dos PCs em que está pareado: listas e eventos vêm filtrados, o resto responde 404, e a parada geral (`/controls`), 403.
+  Quem entra com a senha do site vê tudo, e também os aparelhos criados por quem entrou com ela.
+- O relay guarda em `access.json`, na pasta de estado, só resumos (hash) dos logins, das confirmações de senha e dos aparelhos do dono. Login vale 8 h, também depois de reiniciar; a confirmação,
+  1 h desde o último uso. Trocar a senha do site encerra todos os logins.
+- Túnel: só abre para o `tunnel.target` do `host.json`. Sem ele, 409; pedido com outro destino, 403.
+
+### Avisos
+- Aviso: `{title, body, tag, hash, clear?, silent?}`. `silent: true` aparece sem som nem vibração. `clear: true` quer dizer que o motivo passou: a tela tira o aviso daquele `tag`. Como o navegador
+  exige mostrar algo quando o console não está à vista, ali o texto novo troca o antigo, sem som. Um service worker antigo só mostra o texto.
+- Título provisório (`titleBy: 'auto'`) é um pedaço do que o dono escreveu e nunca vai no aviso: card aparece como "Card #7"; conversa, pelo nome do projeto ou do PC.
+
+### Rotas do console e ponte do app
+- `#/nova` abre a janela de nova sessão por cima da Entrada. `#/s/<pc>/<sessão>` abre a conversa; `?lado=<pc>~<sessão>,…` abre outras ao lado. `#/s/<sessão>?pc=<pc>` continua valendo.
+- `OtgNative.settings()` abre os ajustes do app (avisos, som, vibração). Pode faltar num app antigo: conferir antes de mostrar o botão.
+- `window.otgSession(json)`: o app chama quando um PC é pareado, removido ou troca de credencial. O console passa a usar a lista nova sem recarregar a página; se a função não existir, o app recarrega.

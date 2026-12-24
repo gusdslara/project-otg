@@ -30,7 +30,8 @@ services:
     volumes:
       - database:/var/lib/postgresql
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U otg -d otg]
+      # Over TCP: while the image prepares a new database it answers only on the local socket.
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U otg -d otg]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -46,13 +47,15 @@ services:
       PGPASSWORD: ${OTG_DB_PASSWORD:?defina em deploy/.env}
     volumes:
       - ./backups:/backups
+    # The image reserves this folder for a server; here it only dumps, and each start would leave an empty volume behind.
+    tmpfs: [/var/lib/postgresql]
     entrypoint: [/bin/sh, -c]
     command:
       - |
         umask 077
         while true; do
           name=/backups/otg-$$(date +%F).dump
-          if pg_dump -Fc -f $$name.tmp; then mv $$name.tmp $$name; else rm -f $$name.tmp; echo 'Falha no backup do Kanban.'; fi
+          if pg_dump -Fc -f $$name.tmp; then mv $$name.tmp $$name; else rm -f $$name.tmp; echo 'Falha no backup do Kanban. Nova tentativa em 5 minutos.'; sleep 300; continue; fi
           find /backups -name 'otg-*.dump' -mtime +14 -delete
           sleep 86400
         done

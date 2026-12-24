@@ -4,6 +4,7 @@ import test from 'node:test'
 import { claudeFailure, claudeOutcome, claudeTurn, claudeUpdates, limitText, usableTitle, type Extra } from '../../src/agents.ts'
 import type { Data } from '../../src/common.ts'
 import { finishTool, resultImages, TodoTracker } from '../../src/messages.ts'
+import { workingText } from '../../src/situation.ts'
 
 // The SDK is replaced before the first turn asks for it; each test says what the agent does.
 const fake: { run: (options: Data) => AsyncGenerator<Data>; saved: Data[]; info?: Data } = { run: async function* () {}, saved: [] }
@@ -64,6 +65,20 @@ test('imagem devolvida por uma ferramenta é entregue com o id dela', async () =
   assert.equal(finishTool({ id: 'r', name: 'Read', kind: 'read', title: '', state: 'running', startedAt: 0 }, { content: [image] }).output, '[imagem]')
 })
 
+test('arquivo do projeto aparece pelo caminho curto e a pergunta não aparece pelo nome da ferramenta', async () => {
+  const asked: Data[] = [], use2 = [use('e', 'Edit', { file_path: '/tmp/loja/preco.js', old_string: 'a', new_string: 'b' }), use('f', 'Read', { file_path: '/etc/hosts' }), use('g', 'AskUserQuestion', { questions: [] })]
+  const seen = await turn(async function* (options) {
+    yield* use2
+    await options.canUseTool('Edit', { file_path: '/tmp/loja/preco.js' }, { toolUseID: 'e' })
+    yield success
+  }, {}, null, undefined, async data => { asked.push(data); return { option: 'allow' } })
+  // The turn runs in /tmp: what is inside loses that part, what is outside keeps the whole address.
+  assert.deepEqual(seen.events.filter(([role]: string[]) => role === 'tool').map(([, text]: string[]) => text), ['Edit: loja/preco.js', 'Read: /etc/hosts', 'Fez uma pergunta'])
+  assert.equal(asked[0].summary, 'Edit: loja/preco.js')
+  assert.match(asked[0].detail, /\/tmp\/loja\/preco\.js/, 'o endereço inteiro continua nos detalhes')
+  assert.equal(workingText({ phase: 'tool', label: 'Fez uma pergunta' }), 'Pensando')
+})
+
 test('título só é aceito em português e quando não repete o pedido', async () => {
   fake.info = { summary: 'Corrige o login sem internet', firstPrompt: 'o login não abre' }
   assert.deepEqual((await turn(async function* () { yield { ...success, session_id: 's' } })).titles, ['Corrige o login sem internet'])
@@ -73,6 +88,8 @@ test('título só é aceito em português e quando não repete o pedido', async 
   assert.equal(usableTitle('Fix the login screen'), undefined)
   assert.equal(usableTitle('Merge Agy Extensions Pull Request'), undefined, 'na dúvida, outro título é feito')
   assert.equal(usableTitle('Título: "Cria tela de relatórios"'), 'Cria tela de relatórios')
+  assert.equal(usableTitle('Gera o título desta conversa: "Cria rotas.txt com rotas escolhidas"'), 'Cria rotas.txt com rotas escolhidas')
+  assert.equal(usableTitle('Corrige título da página: rodapé cortado'), 'Corrige título da página: rodapé cortado')
   assert.ok(usableTitle('Cria uma tela de relatórios de vendas com filtros por período e por vendedor')!.length <= 60)
 })
 

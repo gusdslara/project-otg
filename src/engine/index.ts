@@ -122,7 +122,8 @@ export function createEngine(options: EngineOptions) {
   /** Repeats the same report until the relay answers; the key makes the repetition harmless. */
   async function tell(run: Run, body: Data, final = false): Promise<Data> {
     const key = randomUUID()
-    const costUsd = Object.values<number>(run.diary.costs).reduce((sum, value) => sum + value, 0)
+    // Without any number from the agents the cost is unknown, which is not the same as free.
+    const costs = Object.values<number>(run.diary.costs), costUsd = costs.length ? costs.reduce((sum, value) => sum + value, 0) : null
     // Messages already given to the agent are confirmed in the same step, so the relay knows if there is another one to read.
     const done = run.comments.filter(item => run.diary.read.includes(item.id)).map(item => item.id)
     const payload = { ...run.live, ...body, card: run.id, fence: run.fence, done, patch: { ...body.patch, costUsd } }

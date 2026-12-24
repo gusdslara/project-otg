@@ -196,13 +196,13 @@ Para desligar, abra o Claude sem esse arquivo ou tire os hooks que copiou. Quand
 O que ainda pede mais do que o pareamento:
 
 - **Terminal**: confirmar a senha do site, ou liberar o aparelho no PC com `allow-terminal`.
-- **Comandos de teste e de publicação de um projeto** no quadro: a mesma exigência do terminal, porque eles rodam no PC sem passar pela IA.
+- **Comandos de teste e de publicação de um projeto** no quadro: a mesma exigência do terminal, porque eles rodam no PC sem passar pela IA. Código dentro do comando (`bash -c`, `python -c`) é recusado.
 - **Túnel SSH**: só abre para o `tunnel.target` escrito no `host.json`. O endereço nunca vem do pedido.
 - **Quadro**: um aparelho vê os projetos e cards dos PCs em que está pareado; quem entra com a senha do site vê todos.
 
 ### Provedor de voz
 
-Defina `voice.kind` como `gemini` ou `openai` e `voice.model` como o nome de um modelo com suporte a saída estruturada. Configure `OTG_GEMINI_API_KEY` ou `OTG_OPENAI_API_KEY` no ambiente do processo OTG. O serviço de usuário pode ler `~/.config/project-otg/voice.env` com modo `600`. Mensagens redigidas ou ditadas no campo **Mensagem** seguem para o agente selecionado. Só **Comando de voz** passa pelo interpretador. O interpretador propõe uma operação e o usuário confirma no app. Sem chave do Gemini nem da OpenAI, o comando é interpretado pelo Claude Code do próprio PC. Transcrever áudio gravado no app exige uma dessas chaves e o `ffmpeg`; sem elas, o inventário informa o motivo.
+Defina `voice.kind` como `gemini` ou `openai` e `voice.model` como o nome de um modelo com suporte a saída estruturada. Configure `OTG_GEMINI_API_KEY` ou `OTG_OPENAI_API_KEY` no ambiente do processo OTG. O serviço de usuário pode ler `~/.config/project-otg/voice.env` com modo `600`. Mensagens redigidas ou ditadas no campo **Mensagem** seguem para o agente selecionado. Só **Comando de voz** passa pelo interpretador. O interpretador propõe uma operação e o usuário confirma no app. Sem chave ou sem modelo do Gemini e da OpenAI, ou com o provedor `claude` escolhido em Ajustes, o comando é interpretado pelo Claude Code do próprio PC. O inventário diz quem está valendo de verdade em `settings.effective`. Transcrever áudio gravado no app exige uma dessas chaves e o `ffmpeg`; sem elas, o inventário informa o motivo.
 
 ### Quando algo falha
 
@@ -227,6 +227,8 @@ Os serviços do systemd usam `RestartSteps` e `RestartMaxDelaySec` (systemd 254 
 - O controle ao vivo de uma sessão Antigravity aberta antes do OTG, o Claude Desktop Code e as sessões locais antigas do Cowork continuam pendentes. A primeira versão entrega o fluxo das sessões gerenciadas e a ponte opt-in para perguntas e permissões do Claude no terminal. Os APKs atuais usam consultas em primeiro plano. Notificações remotas em segundo plano ainda precisam da integração com FCM. A ponte Wear OS Data Layer foi compilada, mas ainda precisa de teste em um celular e um relógio pareados.
 
 ### Acesso publicado e integrações
+
+Para levar a v2 a uma instalação que já existe, siga [docs/implantacao-v2.md](docs/implantacao-v2.md).
 
 O relay em Docker usa o arquivo deploy/compose.yaml e participa da rede externa caddy-net. No Caddy que já atende outros sites, o upstream desse serviço é project-otg-relay:8787. Gere uma credencial separada para cada PC. Configure behindProxy como true no relay quando o HTTPS terminar no Caddy. A VPS pode ler o tráfego encaminhado, inclusive durante o cadastro das chaves.
 

@@ -37,3 +37,28 @@ export function parseCommand(value: unknown, label = 'Comando'): Step[] {
     return { env, file: words[0], args: words.slice(1) }
   })
 }
+
+/** Shells and Python, with the short options that take the next word as their value. */
+const INTERPRETERS: [name: RegExp, code: RegExp, valued: RegExp][] = [
+  [/^(?:ba|z|da|a|k|mk|c|tc|fi)?sh$/, /^(?:-[a-zA-Z]*c|--command(?:=|$))/, /^(?:[-+][a-zA-Z]*[oO]|--rcfile|--init-file)$/],
+  [/^(?:python|pypy)[\d.]*$/, /^-[^-mWX]*c/, /^-[a-zA-Z]*[WX]$/],
+]
+
+/** Code written inside the command would be a shell again, by another door: "bash -c", also behind "env" or "timeout". */
+function inlineCode({ file, args }: Step): boolean {
+  const words = [file, ...args]
+  return words.some((word, at) => INTERPRETERS.some(([name, code, valued]) => {
+    if (!name.test(word.split('/').at(-1)!)) return false
+    for (let i = at + 1; /^[-+]./.test(words[i] ?? ''); i++) {
+      if (code.test(words[i])) return true
+      if (valued.test(words[i])) i++
+    }
+    return false
+  }))
+}
+
+/** A command the owner saves in a project, to run later without anybody looking. */
+export function savedCommand(value: unknown, label: string): string {
+  if (parseCommand(value, label).some(inlineCode)) throw new HttpError(400, label + ': código dentro do comando (como “bash -c”) não é aceito. Coloque a lógica em um script do projeto.')
+  return (value as string).trim()
+}

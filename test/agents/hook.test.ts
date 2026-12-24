@@ -35,6 +35,11 @@ test('projeto com pasta inexistente não desliga os pedidos dos outros', async (
     pc.store.resolveHook(row.id, { option: 'allow_session' })
     const { decision } = (await answer).hookSpecificOutput
     assert.deepEqual([decision.behavior, decision.updatedPermissions[0].rules], ['allow', [{ toolName: 'Bash', ruleContent: 'npm test' }]])
+    const edit = pc.send('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: join(pc.cwd, 'src/a.ts') } })
+    const [other] = await pc.waiting()
+    assert.equal(other.data.summary, 'Edit: src/a.ts', 'o arquivo do projeto aparece pelo caminho curto')
+    pc.store.resolveHook(other.id, { option: 'deny' })
+    await edit
     assert.deepEqual(await claudeHook({ claudeHooks: true, projects: [] }, pc.store, { hook_event_name: 'Stop', session_id: 's', cwd: pc.cwd }), {})
   } finally { pc.close() }
 })

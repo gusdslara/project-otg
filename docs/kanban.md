@@ -102,7 +102,7 @@ Uma conversa que começa a trabalhar sem card ganha um (`origin: 'session'`). O 
 - O nome começa com o pedido e é trocado uma vez pelo que a IA escreve. Depois só o dono muda. Enquanto o pedido de uma conversa do terminal não é
   conhecido, o card se chama "Conversa em" e a pasta.
 - O card registra pedidos, plano, resumo do que foi mexido, resposta final, testes, imagens, perguntas e interrupções.
-- Quando a IA termina, o card vai para Pronto e espera a ação `conclude`. Se a conversa continua, o mesmo card volta. Depois de 7 dias parado é arquivado, e
+- Quando a IA termina, o card vai para Pronto e espera a ação `conclude`. Com pergunta ou permissão aberta, concluir é recusado com o motivo, a não ser que o dono confirme (`force: true`). Se a conversa continua, o mesmo card volta. Depois de 7 dias parado é arquivado, e
   volta se a conversa continuar; se foi o dono quem arquivou, não volta.
 - Comentário no card vira mensagem na conversa, uma vez só. Conversa aberta no terminal do PC não recebe: responda lá ou continue pelo OTG.
 - A opção `autoCards` aceita `all`, `otg` (sem os terminais do PC) ou `off`. Sem rede, o card é criado quando ela volta.
@@ -135,6 +135,9 @@ migrations que já existem e scripts de teste ou de instalação do `package.jso
 - Saída de testes, achados da review e nomes vindos do GitHub entram no prompt cercados como dados não confiáveis.
 - O acesso MCP vale para um card, um papel e enquanto a execução durar.
 - Comandos configurados rodam sem shell. `&&`, aspas e `NOME=valor` funcionam; para o resto, use um script do projeto.
+  Código dentro do comando (`bash -c`, `python -c`) é recusado ao salvar, porque seria um shell de novo.
+- Mudar o comando de testes ou de publicação pede a senha outra vez, ou um aparelho com terminal liberado.
+- Um aparelho pareado por código só vê cards, eventos e imagens dos PCs dele.
 
 **Não garantido: a IA roda com o mesmo usuário do sistema que o host**
 - Ela consegue ler o que esse usuário lê: `~/.ssh`, `~/.config/gh`, a configuração do host e outros projetos. Limpar o ambiente evita uso
@@ -157,13 +160,18 @@ repositórios do próprio dono.
 - Depois da entrega a pasta do card é removida se estiver limpa; a branch fica. A conversa continua legível, mas sem pasta para continuar.
 - Programador e revisor podem ser Claude Code, Antigravity ou Codex. O Codex só é aceito quando o isolamento dele funciona no PC; sem isso o quadro recusa e diz
   o motivo.
-- O custo depende de o agente informar. O Codex não informa em dólares, então com ele só valem os limites de tempo e de tentativas.
+- O custo depende de o agente informar. O Antigravity e o Codex não informam em dólares: o card mostra custo desconhecido (`costUsd: null`), nunca zero, e com eles só
+  valem os limites de tempo e de tentativas.
+- O Antigravity guarda os esquemas das ferramentas do card numa pasta dele, fora da pasta do card. A orientação da IA já traz os argumentos e manda não ir lá. O OTG não
+  libera essa pasta: se o agy pedir permissão, o pedido vai para o dono (programador) ou é negado (revisor). Um arquivo de lá o próprio agy abre sem perguntar.
 
 ## Configuração
 
 O banco é um Postgres 17 ou mais novo, acessado só pelo relay. As migrations de `src/kanban/migrations/` rodam no início, com trava, antes de abrir a
 porta; se falharem, o relay não sobe. Nunca edite uma migration aplicada: a soma dela é conferida. Se o usuário do banco for superusuário, cada
 transação troca para o papel `otg_kanban_app`, sem poder de ignorar o isolamento por tenant.
+
+Para levar a produção, com cópia, ordem e volta atrás: [implantacao-v2.md](implantacao-v2.md).
 
 Testes: `node --test test/kanban/*.test.ts`. Usam git real e Postgres real, pelo pacote `embedded-postgres` ou por `KANBAN_TEST_DATABASE_URL`
 (superusuário de um servidor descartável). Sem nenhum dos dois, os que precisam de banco são pulados com o motivo.

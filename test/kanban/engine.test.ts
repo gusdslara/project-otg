@@ -37,6 +37,14 @@ test('do card à entrega: testes, PR, review, merge, publicação e endereço co
   await s.close()
 })
 
+test('IA que não informa o custo não vira card de graça', { skip }, async () => {
+  const s = await scene(message => { const text = soma(message); return { ...(typeof text === 'object' ? text : {}), costUsd: undefined } as Data })
+  const { id } = await s.create(s.project.id)
+  const card = await s.drive(s.start(), id, s.settled)
+  assert.deepEqual([card.column, card.costUsd], ['delivered', null])
+  await s.close()
+})
+
 test('sem review automática, o card espera em Pronto até uma pessoa mover; sem comando de publicação, vai direto para Entregue', { skip }, async () => {
   const s = await scene(soma, { autoReview: false })
   const engine = s.start()

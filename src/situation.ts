@@ -1,7 +1,7 @@
 import type { Data } from './common.ts'
 import type { Outcome, Progress, Situation } from './contract.ts'
 import { clip, mask } from './kanban/text.ts'
-import { toolKind, type Todo } from './messages.ts'
+import { ASKED, toolKind, type Todo } from './messages.ts'
 
 /** One short line, without credentials, that fits a watch. */
 export const brief = (text: unknown, max = 140) => clip(mask(String(text ?? '')).replace(/\s+/g, ' ').trim(), max)
@@ -29,7 +29,7 @@ const VERBS: Partial<Record<ReturnType<typeof toolKind>, string>> = {
 export function workingText(activity: Data | undefined): string {
   if (activity?.phase === 'writing') return 'Escrevendo a resposta'
   if (activity?.phase === 'starting') return 'Começando'
-  if (activity?.phase !== 'tool' || !activity.label) return 'Pensando'
+  if (activity?.phase !== 'tool' || !activity.label || activity.label === ASKED) return 'Pensando'
   const [, name, detail] = /^([^:]{1,80})(?:: ?(.*))?$/s.exec(String(activity.label)) ?? [, '', String(activity.label)]
   const verb = /^comando$/i.test(name!) ? 'Executando' : /^editar$/i.test(name!) ? 'Editando' : VERBS[toolKind(name!)]
   if (verb) return brief(detail ? verb + ' ' + detail : verb)
