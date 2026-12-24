@@ -1,0 +1,91 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, CircleAlert, GitBranch, GitCommitHorizontal, Minus, Plus, RotateCw, Undo2 } from 'lucide-react'
+import { useState } from 'react'
+import { Empty, Hint, Mono, Skeletons, Tabs, Textarea } from '@/components/ui/basics'
+import { Button, IconButton } from '@/components/ui/button'
+import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
+import { request } from '@/lib/api'
+import { ago } from '@/lib/time'
+import type { Device, FileDiff, GitFile, GitStatus } from '@/lib/types'
+import { cn, plural } from '@/lib/utils'
+import { Counts } from './Counts'
+import { Patch } from './DiffView'
+
+type Target = { session: string } | { project: string }
+interface Commit { sha: string; subject?: string; message?: string; author?: string; at?: number }
+const letter: Record<string, string> = { M: 'modificado', A: 'novo', D: 'apagado', R: 'renomeado', '?': 'novo', U: 'conflito' }
+const has = (value: string) => Boolean(value.trim()) && value !== '.'
+
+export default function GitPanel({ device, target, busy }: { device: Device; target: Target; busy: boolean }) {
+  const queries = useQueryClient()
+  const [view, setView] = useState<'files' | 'log'>('files')
+  const [message, setMessage] = useState('')
+  const [running, setRunning] = useState('')
+  const git = <T,>(action: string, args: object = {}, signal?: AbortSignal) => request<T>(device, 'git', { target, action, ...args }, { signal })
+  const base = ['git', device.id, target]
+  const status = useQuery({ queryKey: [...base, 'status'], queryFn: ({ signal }) => git<GitStatus>('status', {}, signal), retry: false, refetchInterval: busy ? 5000 : 20_000 })
+  const log = useQuery({ queryKey: [...base, 'log'], enabled: view === 'log', retry: false, queryFn: ({ signal }) => git<{ items?: Commit[]; commits?: Commit[] }>('log', {}, signal) })
+  const act = (action: string, args: object = {}, done?: string) => attempt(async () => {
+    setRunning(action)
+    try { await git(action, args); if (done) toast(done); await queries.invalidateQueries({ queryKey: base }); return true } finally { setRunning('') }
+  })
+  if (status.isPending) return <div className="p-4"><Skeletons /></div>
+  if (!status.data) return <Empty icon={CircleAlert} title="Não foi possível ler o git" action={<Button onClick={() => void status.refetch()}>Tentar de novo</Button>}>{status.error?.message}</Empty>
+  const { files, branch, upstream, ahead, behind } = status.data
+  const staged = files.filter(f => has(f.index) && f.index !== '?')
+  const pending = files.filter(f => has(f.worktree) || f.index === '?')
+  const commits = log.data?.items ?? log.data?.commits ?? []
+  return (
+    <div className="grid content-start gap-4 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <GitBranch className="size-4 text-muted" aria-hidden /><Mono className="min-w-0 truncate text-ink">{branch}</Mono>
+        <span className="ml-auto flex gap-1.5">
+          <Button size="sm" icon={ArrowDownToLine} busy={running === 'pull'} onClick={() => void act('pull', {}, 'Atualizado.')}>Pull{behind ? ' ' + behind : ''}</Button>
+          <Button size="sm" icon={ArrowUpFromLine} busy={running === 'push'} variant={ahead ? 'tonal' : 'outline'} disabled={!ahead && Boolean(upstream)} onClick={() => void attempt(async () => { if (await confirmDialog('Enviar para o repositório?', plural(ahead, 'commit vai', 'commits vão') + ' de ' + branch + ' para ' + (upstream || 'origin') + '.', 'Fazer push')) await act('push', { confirm: true }, 'Push feito.') })}>Push{ahead ? ' ' + ahead : ''}</Button>
+          <IconButton icon={RotateCw} label="Atualizar" onClick={() => void queries.invalidateQueries({ queryKey: base })} />
+        </span>
+      </div>
+      <Tabs<'files' | 'log'> label="Git" value={view} onChange={setView} items={[{ id: 'files', label: 'Arquivos ' + files.length }, { id: 'log', label: 'Commits' }]} />
+      {view === 'log' ? (log.isPending ? <Skeletons /> : log.error ? <Hint>{log.error.message}</Hint> : <ul className="divide-y">{commits.map(c => <li key={c.sha} className="flex items-start gap-2.5 py-2"><GitCommitHorizontal className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden /><span className="min-w-0 flex-1 text-sm"><span className="block">{c.subject ?? c.message}</span><Mono className="text-xs">{c.sha.slice(0, 7)}{c.author ? ' · ' + c.author : ''}{c.at ? ' · ' + ago(c.at) : ''}</Mono></span></li>)}</ul>)
+        : files.length ? <>
+          {staged.length ? <FileGroup title="Preparados" files={staged} staged git={git} base={base} act={act} /> : null}
+          {pending.length ? <FileGroup title="Mudanças" files={pending} git={git} base={base} act={act} /> : null}
+          <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void act('commit', { message: message.trim() }, 'Commit criado.').then(ok => { if (ok) setMessage('') }) }}>
+            <Textarea rows={2} aria-label="Mensagem do commit" placeholder="Mensagem do commit" value={message} onChange={event => setMessage(event.target.value)} />
+            <Button type="submit" variant="primary" busy={running === 'commit'} disabled={!message.trim() || !staged.length}>{staged.length ? 'Criar commit com ' + plural(staged.length, 'arquivo', 'arquivos') : 'Prepare arquivos para o commit'}</Button>
+          </form>
+        </> : <Empty icon={GitBranch} title="Nada mudou">A pasta está igual ao último commit.</Empty>}
+    </div>
+  )
+}
+
+type Git = <T>(action: string, args?: object, signal?: AbortSignal) => Promise<T>
+function FileGroup({ title, files, staged = false, git, base, act }: { title: string; files: GitFile[]; staged?: boolean; git: Git; base: unknown[]; act(action: string, args?: object, done?: string): Promise<unknown> }) {
+  return (
+    <section aria-label={title} className="min-w-0">
+      <div className="flex min-h-9 items-center justify-between"><h2 className="text-sm">{title} <Mono>{files.length}</Mono></h2><Button variant="link" size="sm" onClick={() => void attempt(async () => { await act(staged ? 'unstage' : 'stage') })}>{staged ? 'Tirar todos' : 'Preparar todos'}</Button></div>
+      <div className="divide-y border-y">{files.map(file => <FileRow key={file.path} file={file} staged={staged} git={git} base={base} act={act} />)}</div>
+    </section>
+  )
+}
+function FileRow({ file, staged, git, base, act }: { file: GitFile; staged: boolean; git: Git; base: unknown[]; act(action: string, args?: object, done?: string): Promise<unknown> }) {
+  const [open, setOpen] = useState(false)
+  const diff = useQuery({ queryKey: [...base, 'diff', file.path, staged], enabled: open, retry: false, queryFn: ({ signal }) => git<{ files: FileDiff[] }>('diff', { path: file.path, staged }, signal) })
+  const code = staged ? file.index : file.index === '?' ? '?' : file.worktree
+  const cut = file.path.lastIndexOf('/')
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-0.5">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left text-sm pointer-coarse:min-h-11" title={file.path}>
+          <ChevronRight className={cn('size-3.5 shrink-0 text-muted transition-transform', open && 'rotate-90')} aria-hidden />
+          <span className={cn('w-3 shrink-0 font-mono text-xs', code === 'D' ? 'text-danger' : code === 'M' ? 'text-warn' : 'text-accent')} title={letter[code] ?? code}>{code === '?' ? 'A' : code}</span>
+          <span className="min-w-0 flex-1 truncate">{file.path.slice(cut + 1)}<span className="ml-1.5 text-xs text-muted">{cut > 0 ? file.path.slice(0, cut) : ''}</span></span>
+          {file.added !== undefined ? <Counts added={file.added} removed={file.removed} /> : null}
+        </button>
+        {staged || code === '?' ? null : <IconButton icon={Undo2} label={'Descartar mudanças de ' + file.path} onClick={() => void attempt(async () => { if (await confirmDialog('Descartar mudanças?', file.path + ' volta ao último commit. Não dá para desfazer.', 'Descartar', true)) await act('discard', { path: file.path, confirm: true }, 'Mudanças descartadas.') })} />}
+        <IconButton icon={staged ? Minus : Plus} label={(staged ? 'Tirar do commit ' : 'Preparar ') + file.path} onClick={() => void act(staged ? 'unstage' : 'stage', { path: file.path })} />
+      </div>
+      {open ? <div className="mb-2 overflow-hidden rounded-lg border">{diff.isPending ? <div className="skeleton h-20" /> : diff.data ? diff.data.files.map(f => <Patch key={f.path} patch={f.patch} />) : <p className="p-3 text-sm text-danger">{diff.error?.message}</p>}</div> : null}
+    </div>
+  )
+}

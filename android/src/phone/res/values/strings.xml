@@ -1,0 +1,5 @@
+<resources>
+    <string name="share_label">Enviar a um agente</string>
+    <string name="shortcut_kanban">Kanban</string>
+    <string name="shortcut_settings">Ajustes do aparelho</string>
+</resources>

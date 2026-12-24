@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- A versão publicada tem outra assinatura: num build de depuração a oferta de atualização nunca instalaria. -->
+        <meta-data android:name="pro.gustavolara.apps.DEBUG_BUILDS" android:value="false"/>
+    </application>
+</manifest>

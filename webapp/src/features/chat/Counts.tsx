@@ -1,0 +1,1 @@
+export const Counts = ({ added = 0, removed = 0 }: { added?: number; removed?: number }) => <span className="shrink-0 font-mono text-xs"><span className="text-accent">+{added}</span> <span className="text-danger">−{removed}</span></span>

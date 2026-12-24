@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <application android:icon="@mipmap/otg_launcher" android:roundIcon="@mipmap/otg_launcher" android:label="@string/app_name"
+        android:theme="@style/Theme.Otg" android:allowBackup="false" android:dataExtractionRules="@xml/no_backup"
+        android:networkSecurityConfig="@xml/network" android:supportsRtl="true">
+        <meta-data android:name="pro.gustavolara.apps.APP_ID" android:value="project-otg"/>
+        <meta-data android:name="pro.gustavolara.apps.NOTIFICATION_ICON" android:resource="@drawable/otg_notification"/>
+        <service android:name="otg.SessionAlerts" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+        <receiver android:name="otg.ActionReceiver" android:exported="false"/>
+        <receiver android:name="otg.StartReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

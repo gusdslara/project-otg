@@ -1,0 +1,145 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist/index.css';
+@import '@fontsource-variable/geist-mono/index.css';
+
+@custom-variant hocus (&:hover, &:focus-visible);
+
+:root {
+  color-scheme: dark light;
+  --bg: light-dark(oklch(0.975 0.004 170), oklch(0.165 0.012 200));
+  --side: light-dark(oklch(0.955 0.006 170), oklch(0.19 0.013 200));
+  --surface: light-dark(oklch(1 0 0), oklch(0.22 0.014 200));
+  --surface-2: light-dark(oklch(0.94 0.008 170), oklch(0.265 0.016 200));
+  --border: light-dark(oklch(0.89 0.01 170), oklch(0.31 0.018 195));
+  --border-strong: light-dark(oklch(0.78 0.015 170), oklch(0.4 0.02 195));
+  --text: light-dark(oklch(0.23 0.02 200), oklch(0.95 0.008 170));
+  --muted: light-dark(oklch(0.47 0.02 200), oklch(0.72 0.02 185));
+  --accent: light-dark(oklch(0.48 0.11 165), oklch(0.84 0.11 165));
+  --accent-ink: light-dark(oklch(0.99 0 0), oklch(0.2 0.03 170));
+  --accent-soft: light-dark(oklch(0.52 0.11 165 / 0.11), oklch(0.84 0.11 165 / 0.14));
+  --user: light-dark(oklch(0.91 0.045 165), oklch(0.3 0.045 170));
+  --warn: light-dark(oklch(0.5 0.12 65), oklch(0.83 0.14 80));
+  --warn-soft: light-dark(oklch(0.7 0.15 75 / 0.14), oklch(0.83 0.14 80 / 0.13));
+  --busy: light-dark(oklch(0.48 0.14 245), oklch(0.8 0.12 235));
+  --busy-soft: light-dark(oklch(0.55 0.14 245 / 0.1), oklch(0.8 0.12 235 / 0.14));
+  --danger: light-dark(oklch(0.5 0.19 25), oklch(0.74 0.16 25));
+  --danger-soft: light-dark(oklch(0.55 0.19 25 / 0.09), oklch(0.7 0.17 25 / 0.14));
+  --add-soft: light-dark(oklch(0.7 0.14 155 / 0.16), oklch(0.7 0.14 155 / 0.16));
+  --scroll: light-dark(oklch(0.8 0.012 170), oklch(0.42 0.02 195));
+  --lift: light-dark(oklch(0.3 0.02 200 / 0.14), oklch(0 0 0 / 0.4));
+  --tok-key: light-dark(oklch(0.48 0.15 300), oklch(0.8 0.1 300));
+  --tok-str: light-dark(oklch(0.47 0.11 150), oklch(0.83 0.11 150));
+  --tok-num: light-dark(oklch(0.5 0.13 50), oklch(0.82 0.11 65));
+  --tok-fn: light-dark(oklch(0.47 0.13 245), oklch(0.81 0.1 235));
+}
+:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
+
+@theme inline {
+  --color-*: initial;
+  --color-black: #000;
+  --color-bg: var(--bg);
+  --color-side: var(--side);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-user: var(--user);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-busy: var(--busy);
+  --color-busy-soft: var(--busy-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-add-soft: var(--add-soft);
+  --font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --text-xs: 0.765rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --shadow-lift: 0 12px 32px var(--lift);
+  --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.4s linear infinite;
+  --animate-pop: pop 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+  --animate-sheet: sheet 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes pulse-dot { 50% { opacity: 0.35; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(4px) scale(0.985); } }
+@keyframes sheet { from { opacity: 0; transform: translateY(24px); } }
+
+@layer base {
+  * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; border-color: var(--border); }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 0.9375rem; line-height: 1.5; overflow: hidden; overflow-wrap: anywhere; }
+  #root { height: 100dvh; }
+  /* Sem isto a coluna implícita cresce com o conteúdo e corta a tela no celular. */
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  h1 { font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.02em; font-weight: 650; }
+  h2 { font-size: 1rem; line-height: 1.3; font-weight: 620; }
+  h3 { font-size: 0.9375rem; line-height: 1.35; font-weight: 600; }
+  button:not(:disabled), summary, select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  ::placeholder { color: var(--muted); opacity: 1; }
+}
+
+@utility field {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  padding: 0.45rem 0.7rem;
+  color: var(--text);
+  &:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  &:disabled { opacity: 0.55; }
+  /* Menos de 16 px faz o iOS dar zoom ao focar. */
+  @media (pointer: coarse) { min-height: 2.75rem; font-size: 1rem; }
+}
+@utility skeleton {
+  border-radius: 0.6rem;
+  background: linear-gradient(90deg, var(--surface), var(--surface-2), var(--surface));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@utility tap { @media (pointer: coarse) { min-height: 2.75rem; min-width: 2.75rem; } }
+
+/* ---------- texto rico ---------- */
+.rich { display: grid; gap: 0.7rem; min-width: 0; line-height: 1.6; }
+.rich > * { min-width: 0; }
+.rich h1, .rich h2, .rich h3, .rich h4 { font-weight: 640; line-height: 1.3; margin-top: 0.35rem; }
+.rich h1 { font-size: 1.2rem; } .rich h2 { font-size: 1.1rem; } .rich h3, .rich h4 { font-size: 1rem; }
+.rich ul, .rich ol { padding-left: 1.35rem; display: grid; gap: 0.25rem; }
+.rich ul { list-style: disc; } .rich ol { list-style: decimal; }
+.rich li > ul, .rich li > ol { margin-top: 0.25rem; }
+.rich li::marker { color: var(--muted); }
+.rich .contains-task-list { list-style: none; padding-left: 0.1rem; }
+.rich .task-list-item > input { margin-right: 0.5rem; accent-color: var(--accent); }
+.rich a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.rich blockquote { border-left: 2px solid var(--border-strong); padding-left: 0.85rem; color: var(--muted); }
+.rich hr { border: 0; border-top: 1px solid var(--border); }
+.rich :not(pre) > code { font-family: var(--font-mono); font-size: 0.86em; background: var(--surface-2); border-radius: 0.3rem; padding: 0.12em 0.35em; }
+.rich table { border-collapse: collapse; font-size: 0.875rem; }
+.rich th, .rich td { border-bottom: 1px solid var(--border); padding: 0.4rem 0.75rem 0.4rem 0; text-align: left; vertical-align: top; min-width: 5rem; }
+.rich th { font-weight: 620; border-color: var(--border-strong); }
+
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-meta, .hljs-doctag { color: var(--tok-key); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attr-value { color: var(--tok-str); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable, .hljs-template-variable { color: var(--tok-num); }
+.hljs-title, .hljs-name, .hljs-section, .hljs-attr, .hljs-attribute, .hljs-type, .hljs-built_in { color: var(--tok-fn); }
+.hljs-comment, .hljs-quote { color: var(--muted); font-style: italic; }
+.hljs-deletion { color: var(--danger); }
+
+.streaming > .rich > :last-child:not(div):not(ul):not(ol)::after, .streaming > .rich > :is(ul, ol):last-child > li:last-child::after { content: ''; display: inline-block; width: 0.5ch; height: 1em; margin-left: 0.15ch; vertical-align: text-bottom; background: var(--accent); animation: pulse-dot 1s steps(2) infinite; }
+.dragging-split, .dragging-split * { cursor: col-resize !important; user-select: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

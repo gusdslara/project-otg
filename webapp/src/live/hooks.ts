@@ -1,0 +1,112 @@
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useMemo } from 'react'
+import { access, liveFor } from '@/features/auth/access'
+import { request } from '@/lib/api'
+import { createStore, useStore, type Store } from '@/lib/store'
+import type { Device, Inventory, Pending, Project, Session, SessionDetail } from '@/lib/types'
+import { keys, type PcStatus } from './live'
+import { normalizeDetail, prependOlder } from './reduce'
+
+export const useDevices = () => useStore(access).devices
+export const useDevice = (pc: string | undefined) => useDevices().find(device => device.id === pc)
+
+const none: Store<PcStatus> = createStore<PcStatus>({ link: 'offline', lastSync: 0 })
+export const usePcStatus = (pc: string | undefined) => useStore((pc && liveFor(pc)?.status) || none)
+
+export interface Row extends Session { pc: string; pcName: string }
+export interface PendingRow extends Pending { pc: string; row?: Row }
+export interface ProjectRow extends Project { pc: string; pcName: string }
+export interface Fleet {
+  devices: Device[]; inventories: Map<string, Inventory>; offline: Set<string>
+  sessions: Row[]; pending: PendingRow[]; projects: ProjectRow[]; loading: boolean
+  /** Sessões que existem nos PCs mas ficaram fora da lista (limite de 500 por PC). */
+  hidden: number
+}
+
+export function inventoryQuery(device: Device) {
+  return {
+    queryKey: keys.inventory(device.id),
+    queryFn: ({ signal }: { signal: AbortSignal }) => liveFor(device.id)!.fetchInventory(signal),
+    staleTime: 10_000, retry: false,
+    refetchInterval: (query: { state: { data?: Inventory; error: unknown } }) => {
+      if (query.state.error) return 5000
+      if (liveFor(device.id)?.status.get().link === 'live') return 60_000
+      const data = query.state.data
+      const active = data && (data.pending.length > 0 || data.sessions.some(s => s.activity || s.status === 'em execução' || s.live === 'busy'))
+      return document.hidden ? 15_000 : active ? 2500 : 5000
+    },
+  }
+}
+
+export const pcFilter = createStore<string>('')
+
+/** Todos os PCs juntos, já com o filtro escolhido na barra lateral. */
+export function useFleet(all = false): Fleet {
+  const devices = useDevices()
+  const chosen = useStore(pcFilter)
+  const filter = all ? '' : chosen
+  const combine = useCallback((results: { data?: Inventory; error: unknown; isPending: boolean }[]): Fleet => {
+    const inventories = new Map<string, Inventory>()
+    const offline = new Set<string>()
+    const sessions: Row[] = [], pending: PendingRow[] = [], projects: ProjectRow[] = []
+    let loading = false
+    let hidden = 0
+    devices.forEach((device, index) => {
+      const result = results[index]
+      if (!result) return
+      if (result.error) offline.add(device.id)
+      if (result.data) inventories.set(device.id, result.data)
+      if (filter && filter !== device.id) return
+      if (result.isPending) loading = true
+      if (!result.data) return
+      const pcName = result.data.machine.name
+      const byId = new Map<string, Row>()
+      for (const session of result.data.sessions) { const row = { ...session, pc: device.id, pcName }; byId.set(row.id, row); sessions.push(row) }
+      for (const item of result.data.pending) pending.push({ ...item, pc: device.id, row: byId.get(item.session) })
+      for (const project of result.data.projects) projects.push({ ...project, pc: device.id, pcName })
+      hidden += Math.max(0, (result.data.sessionsTotal ?? 0) - result.data.sessions.length)
+    })
+    sessions.sort((a, b) => Number(b.updated ?? 0) - Number(a.updated ?? 0))
+    return { devices, inventories, offline, sessions, pending, projects, loading, hidden }
+  }, [devices, filter])
+  return useQueries({ queries: devices.map(inventoryQuery), combine })
+}
+
+export function useInventory(pc: string | undefined) {
+  const device = useDevice(pc)
+  return useQuery({ ...inventoryQuery(device ?? { id: '-', name: '', prefix: '', token: '' }), enabled: Boolean(device) })
+}
+
+export function useSessionDetail(pc: string, id: string) {
+  const device = useDevice(pc)
+  return useQuery<SessionDetail>({
+    queryKey: keys.session(pc, id), enabled: Boolean(device), retry: false, staleTime: 5000, gcTime: 120_000,
+    queryFn: ({ signal }) => liveFor(pc)!.fetchSession(id, signal),
+    refetchInterval: query => {
+      const data = query.state.data
+      if (!data) return query.state.error ? 5000 : false
+      const running = data.running || data.pending.length > 0
+      // Sessões abertas no terminal não passam pelo OTG, então só a releitura mostra o que mudou nelas.
+      if (data.session.external) return data.session.live === 'busy' ? 3000 : 8000
+      if (liveFor(pc)?.status.get().link === 'live') return running ? 30_000 : false
+      return running ? 1200 : 5000
+    },
+  })
+}
+
+export function useOlderMessages(pc: string, id: string) {
+  const device = useDevice(pc)
+  const queries = useQueryClient()
+  return useCallback(async () => {
+    const before = queries.getQueryData<SessionDetail>(keys.session(pc, id))?.before
+    if (!device || before === null || before === undefined) return
+    const page = normalizeDetail(await request<SessionDetail>(device, 'sessions/' + encodeURIComponent(id) + '?full=1&before=' + before))
+    queries.setQueryData<SessionDetail>(keys.session(pc, id), current => current && prependOlder(current, page))
+  }, [device, id, pc, queries])
+}
+
+export function useProjectName(pc: string) {
+  const { data } = useInventory(pc)
+  const projects = data?.projects
+  return useMemo(() => { const names = new Map(projects?.map(p => [p.id, p.name])); return (id: string) => names.get(id) ?? id }, [projects])
+}

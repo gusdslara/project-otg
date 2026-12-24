@@ -1,0 +1,4 @@
+<resources>
+    <string name="tile_label">Agentes</string>
+    <string name="tile_about">Quantos agentes esperam por você e quantos estão trabalhando</string>
+</resources>

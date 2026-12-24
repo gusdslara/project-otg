@@ -1,0 +1,96 @@
+import type { LucideIcon } from 'lucide-react'
+import { useId, type ComponentProps, type ReactNode } from 'react'
+import { elapsed, remaining, useNow } from '@/lib/time'
+import { cn } from '@/lib/utils'
+
+export type Tone = 'warn' | 'busy' | 'done' | 'error' | 'idle' | 'live'
+const dotTone: Record<Tone, string> = {
+  warn: 'bg-warn ring-3 ring-warn-soft', busy: 'bg-busy ring-3 ring-busy-soft animate-pulse-dot', done: 'bg-accent', live: 'bg-accent', error: 'bg-danger', idle: 'bg-line-strong',
+}
+export const Dot = ({ tone, className }: { tone: Tone; className?: string }) => <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dotTone[tone], className)} />
+
+const badgeTone: Record<Tone, string> = {
+  warn: 'bg-warn text-bg', busy: 'bg-busy-soft text-busy', done: 'bg-accent-soft text-accent', live: 'bg-accent-soft text-accent', error: 'bg-danger-soft text-danger', idle: 'bg-surface-2 text-muted',
+}
+export const Badge = ({ tone = 'idle', className, ...props }: ComponentProps<'span'> & { tone?: Tone }) =>
+  <span className={cn('inline-flex h-5 min-w-5 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 text-[0.72rem] font-semibold [&_svg]:size-3', badgeTone[tone], className)} {...props} />
+
+export const Mono = ({ className, ...props }: ComponentProps<'span'>) => <span className={cn('font-mono text-[0.8rem] text-muted', className)} {...props} />
+export const Hint = ({ className, ...props }: ComponentProps<'p'>) => <p className={cn('text-sm text-muted', className)} {...props} />
+export const Input = ({ className, ...props }: ComponentProps<'input'>) => <input className={cn('field', className)} {...props} />
+export const Textarea = ({ className, ...props }: ComponentProps<'textarea'>) => <textarea className={cn('field resize-y', className)} {...props} />
+// O <select> nativo abre o seletor do próprio aparelho e não injeta <style> (o da Radix injeta, e a CSP bloqueia).
+export const Select = ({ className, ...props }: ComponentProps<'select'>) => <select className={cn('field pr-7', className)} {...props} />
+
+export function Field({ label, hint, className, children }: { label: string; hint?: ReactNode; className?: string; children: ReactNode }) {
+  return <label className={cn('grid content-start gap-1 text-sm text-muted', className)}><span className="font-medium">{label}</span>{children}{hint ? <span className="text-xs">{hint}</span> : null}</label>
+}
+export function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint?: string; checked: boolean; onChange(value: boolean): void; disabled?: boolean }) {
+  const id = useId()
+  return (
+    <div className="flex min-h-11 items-center gap-3">
+      <button type="button" role="switch" id={id} aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
+        className={cn('relative h-6 w-10 shrink-0 rounded-full border transition-colors disabled:opacity-50 before:absolute before:-inset-2.5', checked ? 'border-transparent bg-accent' : 'border-line-strong bg-surface-2')}>
+        <span aria-hidden className={cn('absolute left-0.5 top-1/2 size-4.5 -translate-y-1/2 rounded-full transition-transform', checked ? 'translate-x-4 bg-accent-ink' : 'bg-muted')} />
+      </button>
+      <label htmlFor={id} className="min-w-0"><span className="block text-sm font-medium">{label}</span>{hint ? <span className="block text-xs text-muted">{hint}</span> : null}</label>
+    </div>
+  )
+}
+export function Tabs<T extends string>({ label, value, onChange, items, className }: { label: string; value: T; onChange(value: T): void; items: { id: T; label: ReactNode; name?: string }[]; className?: string }) {
+  return (
+    <div role="tablist" aria-label={label} className={cn('flex gap-0.5 overflow-x-auto rounded-lg bg-surface-2 p-0.5', className)}
+      onKeyDown={event => {
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+        if (!step) return
+        event.preventDefault()
+        const next = items[(items.findIndex(item => item.id === value) + step + items.length) % items.length]!
+        onChange(next.id)
+        event.currentTarget.querySelectorAll<HTMLElement>('[role=tab]')[items.indexOf(next)]?.focus()
+      }}>
+      {items.map(item => (
+        <button key={item.id} type="button" role="tab" aria-selected={value === item.id} aria-label={item.name} tabIndex={value === item.id ? 0 : -1} onClick={() => onChange(item.id)}
+          className={cn('inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[0.82rem] font-medium transition-colors pointer-coarse:min-h-11 [&_svg]:size-4',
+            value === item.id ? 'bg-surface text-ink shadow-[0_1px_3px_var(--lift)] ring-1 ring-inset ring-line-strong/60' : 'text-muted hover:text-ink')}>{item.label}</button>
+      ))}
+    </div>
+  )
+}
+export function Empty({ icon: Icon, title, children, action, className }: { icon: LucideIcon; title: string; children?: ReactNode; action?: ReactNode; className?: string }) {
+  return (
+    <div className={cn('mx-auto grid max-w-md justify-items-center gap-2 px-4 py-10 text-center text-muted', className)}>
+      <Icon className="size-7" strokeWidth={1.5} aria-hidden /><strong className="font-semibold text-ink">{title}</strong>
+      {children ? <p className="text-sm">{children}</p> : null}{action ? <div className="mt-2">{action}</div> : null}
+    </div>
+  )
+}
+export const Skeletons = ({ count = 3, className = 'h-16' }: { count?: number; className?: string }) =>
+  <div className="grid gap-3" role="status" aria-label="Carregando">{Array.from({ length: count }, (_, i) => <div key={i} className={cn('skeleton', className)} />)}</div>
+
+export function Elapsed({ since, skew = 0, className }: { since: number; skew?: number; className?: string }) {
+  const now = useNow() + skew
+  return <span className={cn('shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted', className)}>{elapsed(since, now)}</span>
+}
+export function Expires({ until, skew = 0 }: { until: number; skew?: number }) {
+  const now = useNow() + skew
+  return <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted">expira em {remaining(until, now)}</span>
+}
+export function PageHead({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0"><h1>{title}</h1>{subtitle ? <Hint className="mt-0.5">{subtitle}</Hint> : null}</div>
+      {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
+    </header>
+  )
+}
+export function Section({ title, count, icon: Icon, action, children, className }: { title: string; count?: ReactNode; icon?: LucideIcon; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cn('grid content-start gap-3', className)} aria-label={title}>
+      <div className="flex min-h-8 items-center gap-2">
+        {Icon ? <Icon className="size-4 text-muted" aria-hidden /> : null}<h2>{title}</h2>{count !== undefined ? <Mono>{count}</Mono> : null}
+        {action ? <div className="ml-auto flex gap-2">{action}</div> : null}
+      </div>
+      {children}
+    </section>
+  )
+}

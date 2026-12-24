@@ -1,0 +1,195 @@
+package otg
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/** Até onde este aparelho já leu uma fonte de eventos. */
+data class Cursor(val epoch: String, val seq: Long)
+
+interface CursorStore {
+    fun load(): Cursor?
+    fun save(cursor: Cursor?)
+}
+
+enum class LinkState { CONNECTING, LIVE, OFFLINE, EXPIRED, UNSUPPORTED }
+
+interface Feed {
+    /** Relê o estado inteiro. Lança se não conseguir: a conexão é refeita. */
+    suspend fun snapshot()
+
+    suspend fun item(item: JSONObject)
+
+    fun state(state: LinkState) {}
+}
+
+/** Junta linhas de text/event-stream em itens. */
+class SseParser {
+    private val data = StringBuilder()
+
+    /** Número do último item lido (linha "id:"). */
+    var id = 0L
+        private set
+
+    /** Devolve o conteúdo do item quando a linha em branco o encerra. */
+    fun line(line: String): String? {
+        if (line.isEmpty()) return data.toString().takeIf { it.isNotEmpty() }.also { data.clear() }
+        if (line.startsWith("id:")) id = line.substring(3).trim().toLongOrNull() ?: id
+        if (line.startsWith("data:")) {
+            if (data.isNotEmpty()) data.append('\n')
+            data.append(line, if (line.startsWith("data: ")) 6 else 5, line.length)
+        }
+        return null
+    }
+}
+
+object Backoff {
+    private const val CAP = 120_000L
+
+    /** Espera crescente com sorteio. PC desligado (503) e servidor sem eventos (404) esperam mais: insistir só gasta bateria. */
+    fun delay(attempt: Int, status: Int, random: Double = Random.nextDouble()): Long {
+        val cap = if (status == 503 || status == 404) 300_000L else CAP
+        val base = (1_000L shl attempt.coerceIn(0, 12)).coerceAtMost(cap)
+        return (base * (0.5 + random / 2)).toLong()
+    }
+}
+
+/**
+ * Conexão com um fluxo de eventos, com retomada por after/epoch. Um item é entregue uma vez e o cursor só avança
+ * depois de ele ser tratado; se a época mudou ou o histórico não alcança, o estado é lido de novo.
+ */
+class EventStream(
+    private val http: OkHttpClient,
+    private val url: () -> String,
+    private val token: String,
+    private val cursors: CursorStore,
+    private val feed: Feed,
+    /** Dorme até a próxima tentativa; pode acordar antes quando a rede volta. */
+    private val pause: suspend (Long) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    /** Roda até ser cancelado ou até a credencial ser recusada. */
+    suspend fun run() {
+        var attempt = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val started = clock()
+            feed.state(LinkState.CONNECTING)
+            val status = try {
+                connect()
+                0
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Failure) {
+                error.status
+            } catch (_: IOException) {
+                0
+            }
+            if (status == 401) {
+                feed.state(LinkState.EXPIRED)
+                return
+            }
+            // Uma conexão que durou recomeça a contagem; cair logo depois de abrir continua contando.
+            if (clock() - started > 30_000) attempt = 0
+            if (status == 404) {
+                // Servidor sem eventos: ao menos mantém o estado em dia a cada tentativa.
+                feed.state(LinkState.UNSUPPORTED)
+                try {
+                    feed.snapshot()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                }
+            } else {
+                feed.state(LinkState.OFFLINE)
+            }
+            pause(Backoff.delay(attempt++, status))
+        }
+    }
+
+    private suspend fun connect() = withContext(Dispatchers.IO) {
+        val known = cursors.load()
+        val address = url() + if (known == null) "" else "?after=${known.seq}&epoch=${known.epoch}"
+        val request = Request.Builder().url(address).header("Accept", "text/event-stream").header("Authorization", "Bearer $token").build()
+        val call = http.newBuilder().readTimeout(Api.SILENCE, TimeUnit.SECONDS).build().newCall(request)
+        // Uma leitura bloqueada só acorda quando a conexão é fechada.
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
+        var position = known
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw Failure(response.code, "Eventos indisponíveis.")
+                if (response.body.contentType()?.subtype != "event-stream") throw Failure(404, "Servidor sem eventos.")
+                val source = response.body.source()
+                val parser = SseParser()
+                var greeted: Cursor? = null
+                while (true) {
+                    val line = runInterruptible { source.readUtf8Line() } ?: break
+                    val data = parser.line(line) ?: continue
+                    if (noise(data)) {
+                        position = position?.let { if (parser.id > it.seq) it.copy(seq = parser.id) else it }
+                        continue
+                    }
+                    val item = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                    when (item.text("type")) {
+                        "hello" -> {
+                            greeted = Cursor(item.text("epoch"), item.optLong("seq"))
+                            // Sem ponto de partida: o estado lido agora já inclui tudo até aqui.
+                            if (position == null) position = refresh(greeted)
+                            feed.state(LinkState.LIVE)
+                        }
+                        "reset" -> greeted?.let {
+                            // Só vale depois de reler tudo: cair no meio recomeça do zero.
+                            position = null
+                            cursors.save(null)
+                            position = refresh(it)
+                        }
+                        else -> {
+                            val seq = item.optLong("seq")
+                            val at = position ?: continue
+                            if (seq <= at.seq) continue
+                            feed.item(item)
+                            position = at.copy(seq = seq).also(cursors::save)
+                        }
+                    }
+                }
+            }
+        } finally {
+            guard.cancel()
+            position?.let(cursors::save)
+        }
+    }
+
+    private suspend fun refresh(from: Cursor): Cursor {
+        feed.snapshot()
+        cursors.save(from)
+        return from
+    }
+
+    /** O texto ao vivo passa por aqui várias vezes por segundo e não interessa: descarta sem interpretar. */
+    private fun noise(data: String): Boolean {
+        val tail = data.takeLast(90)
+        return NOISE.any { it in tail }
+    }
+
+    private companion object {
+        val NOISE = listOf("draft", "activity", "usage", "terminal", "upload", "message", "message.update", "queue").map { "\"type\":\"$it\"" }
+    }
+}

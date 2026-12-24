@@ -1,0 +1,51 @@
+// Casca offline e notificações. Respostas da API (/v1 e /pc) nunca passam por aqui nem ficam guardadas.
+const SHELL = 'otg-shell-v2'
+const isShell = url => url.origin === self.location.origin
+  && (url.pathname === '/' || url.pathname.startsWith('/assets/') || /^\/(favicon\.(svg|ico)|apple-touch-icon\.png|icon-\d+\.png|manifest\.webmanifest)$/.test(url.pathname))
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(['/', '/favicon.svg', '/icon-192.png'])).then(() => self.skipWaiting()))
+})
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== SHELL).map(key => caches.delete(key)))).then(() => self.clients.claim()))
+})
+self.addEventListener('fetch', event => {
+  const { request } = event
+  const url = new URL(request.url)
+  if (request.method !== 'GET' || !isShell(url)) return
+  event.respondWith((async () => {
+    const cache = await caches.open(SHELL)
+    // Arquivos com hash não mudam; a página inicial sempre tenta a rede primeiro.
+    if (url.pathname.startsWith('/assets/')) {
+      const saved = await cache.match(request)
+      if (saved) return saved
+    }
+    try {
+      const response = await fetch(request)
+      if (response.ok) await cache.put(request, response.clone())
+      return response
+    } catch (error) {
+      const saved = await cache.match(url.pathname === '/' ? '/' : request)
+      if (saved) return saved
+      throw error
+    }
+  })())
+})
+self.addEventListener('push', event => {
+  let data = {}
+  try { data = event.data ? event.data.json() : {} } catch { /* Aviso sem conteúdo legível. */ }
+  event.waitUntil(self.registration.showNotification(String(data.title || 'Project OTG'), {
+    body: String(data.body || ''), tag: data.tag ? String(data.tag) : undefined, icon: '/icon-192.png', badge: '/icon-192.png',
+    data: { hash: typeof data.hash === 'string' && data.hash.startsWith('#/') ? data.hash : '#/' },
+  }))
+})
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  const hash = event.notification.data?.hash || '#/'
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    const open = windows[0]
+    if (open) { open.postMessage({ type: 'open', hash }); return open.focus() }
+    return self.clients.openWindow('/' + hash)
+  })())
+})

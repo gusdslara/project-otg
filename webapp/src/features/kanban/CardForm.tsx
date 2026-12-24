@@ -1,0 +1,68 @@
+import { Plus, X } from 'lucide-react'
+import { useState } from 'react'
+import { Field, Input, Select, Textarea } from '@/components/ui/basics'
+import { Button, IconButton } from '@/components/ui/button'
+import { errorText } from '@/lib/api'
+import type { Card, KanbanProject } from '@/lib/types'
+import { AgentPicker, pickBody } from './AgentPicker'
+import { priorityLabel } from './model'
+
+const choice = (value: string) => value === 'null' ? null : value === 'true'
+
+export function CardForm({ card, projects, project: initialProject, submitLabel, onSubmit, onCancel }: {
+  card?: Card; projects: KanbanProject[]; project?: string; submitLabel: string; onSubmit(body: Record<string, unknown>): Promise<unknown>; onCancel(): void
+}) {
+  const [title, setTitle] = useState(card?.title ?? '')
+  const [spec, setSpec] = useState(card?.spec ?? '')
+  const [acceptance, setAcceptance] = useState(() => (card?.acceptance ?? []).map((a, index) => ({ ...a, key: index })))
+  const [project, setProject] = useState(card?.project.id ?? initialProject ?? projects[0]?.id ?? '')
+  const [priority, setPriority] = useState(card?.priority ?? 'normal')
+  const [column, setColumn] = useState('ideas')
+  const [coder, setCoder] = useState(card?.inherits?.coder ? undefined : card?.coder)
+  const [reviewer, setReviewer] = useState(card?.inherits?.reviewer ? undefined : card?.reviewer)
+  // null herda do projeto, em cada opção separadamente.
+  const [review, setReview] = useState<boolean | null>(card && !card.inherits?.review ? card.automation?.review ?? null : null)
+  const [publish, setPublish] = useState<boolean | null>(card && !card.inherits?.publish ? card.automation?.publish ?? null : null)
+  // O projeto só pode mudar antes de a IA começar.
+  const fixed = Boolean(card && (!['ideas', 'todo'].includes(card.column) || card.branch))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const chosen = projects.find(p => p.id === project)
+  const submit = async () => {
+    setBusy(true); setError('')
+    try {
+      await onSubmit({
+        title: title.trim(), spec: spec.trim(), acceptance: acceptance.filter(a => a.text.trim()).map(a => ({ text: a.text.trim(), done: a.done })), priority,
+        ...(card ? (project !== card.project.id ? { project } : {}) : { project, column }), coder: pickBody(coder), reviewer: pickBody(reviewer), automation: { review, publish },
+      })
+    } catch (failure) { setError(errorText(failure)) } finally { setBusy(false) }
+  }
+  return (
+    <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit() }}>
+      <Field label="Título"><Input value={title} onChange={event => setTitle(event.target.value)} required autoFocus maxLength={200} /></Field>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Projeto" className="sm:col-span-1"><Select value={project} disabled={fixed} required onChange={event => setProject(event.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        <Field label="Prioridade"><Select value={priority} onChange={event => setPriority(event.target.value as Card['priority'])}>{Object.entries(priorityLabel).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Select></Field>
+        {card ? null : <Field label="Começa em"><Select value={column} onChange={event => setColumn(event.target.value)}><option value="ideas">Ideias</option><option value="todo">A fazer</option></Select></Field>}
+      </div>
+      <Field label="Descrição" hint="Explique como para um colega: contexto, o que mudar e o que não mexer."><Textarea rows={7} value={spec} onChange={event => setSpec(event.target.value)} /></Field>
+      <fieldset className="grid gap-2"><legend className="mb-1 text-sm font-medium text-muted">Critérios de aceite</legend>
+        {acceptance.map((item, index) => (
+          <div key={item.key} className="flex items-center gap-1.5">
+            <Input aria-label={'Critério ' + (index + 1)} value={item.text} autoFocus={!item.text && item.key >= (card?.acceptance?.length ?? 0)} onChange={event => setAcceptance(list => list.map(a => a.key === item.key ? { ...a, text: event.target.value } : a))} />
+            <IconButton icon={X} label={'Remover critério ' + (index + 1)} onClick={() => setAcceptance(list => list.filter(a => a.key !== item.key))} />
+          </div>
+        ))}
+        <Button size="sm" variant="ghost" icon={Plus} className="justify-self-start" onClick={() => setAcceptance(list => [...list, { text: '', done: false, key: Math.max(-1, ...list.map(a => a.key)) + 1 }])}>Adicionar critério</Button>
+      </fieldset>
+      <AgentPicker label="Quem programa" value={coder} onChange={setCoder} host={chosen?.host ?? card?.project.host} fallback="Padrão do projeto" />
+      <AgentPicker label="Quem revisa" value={reviewer} onChange={setReviewer} host={chosen?.host ?? card?.project.host} fallback="Padrão do projeto" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Review e merge"><Select value={String(review)} onChange={event => setReview(choice(event.target.value))}><option value="null">{'Padrão do projeto' + (chosen ? chosen.autoReview ? ' (automático)' : ' (espera você)' : '')}</option><option value="true">Automático, ao chegar em Pronto</option><option value="false">Só quando eu mover para Review</option></Select></Field>
+        <Field label="Publicação"><Select value={String(publish)} onChange={event => setPublish(choice(event.target.value))}><option value="null">{'Padrão do projeto' + (chosen ? chosen.autoPublish ? ' (automática)' : ' (espera você)' : '')}</option><option value="true">Automática, depois do merge</option><option value="false">Só quando eu mandar publicar</option></Select></Field>
+      </div>
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-2 border-t bg-surface px-4 py-3 sm:-mx-5 sm:px-5"><Button variant="ghost" onClick={onCancel}>Cancelar</Button><Button type="submit" variant="primary" busy={busy} disabled={!title.trim() || !project}>{submitLabel}</Button></div>
+    </form>
+  )
+}

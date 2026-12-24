@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="oval"><solid android:color="#000000"/><size android:width="200dp" android:height="200dp"/></shape></item>
+    <item android:drawable="@drawable/otg_mark" android:gravity="center" android:width="130dp" android:height="130dp"/>
+</layer-list>
