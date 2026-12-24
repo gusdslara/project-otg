@@ -1,5 +1,6 @@
 package otg
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,6 +9,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 /** O bloco, a complicação e os avisos imediatos: o que dizem e quando ligam. */
 @RunWith(RobolectricTestRunner::class)
@@ -20,6 +22,12 @@ class GlanceTest {
     fun clean() {
         AlertCenter.visible = false
         Peer.setImmediate(context, true)
+    }
+
+    @After
+    fun alone() {
+        AlertCenter.configure(context, enabled = false, live = false)
+        Peer.covered(context, false)
     }
 
     @Test
@@ -79,24 +87,96 @@ class GlanceTest {
     }
 
     @Test
-    fun `sem o celular, a conexão contínua liga só enquanto há o que avisar`() {
+    fun `sem o celular, a conexão contínua fica ligada mesmo com tudo parado`() {
         AlertCenter.configure(context, enabled = true, live = false)
-        Peer.store(context, Counts(0, 1, null, active), now)
+        // Quem contaria que um trabalho começou no PC é a própria conexão: desligada por não haver nada, ela não ligaria mais.
+        Peer.store(context, Counts(0, 0), now)
         Peer.covered(context, false)
         assertTrue(Peer.alone)
-        Peer.review(context) { true }
-        assertTrue("sozinho, com credencial própria e algo rodando", AlertCenter.live(context))
-        Peer.store(context, Counts(0, 0), now)
-        Peer.review(context) { true }
-        assertFalse("nada roda nem espera: volta à verificação periódica", AlertCenter.live(context))
-        Peer.store(context, Counts(1, 0, urgent), now)
         Peer.review(context) { false }
         assertFalse("só pelo celular não há com quem manter conexão", AlertCenter.live(context))
         Peer.review(context) { true }
-        assertTrue(AlertCenter.live(context))
+        assertTrue("sozinho e com credencial própria", AlertCenter.live(context))
         Peer.covered(context, true)
         assertFalse("o celular voltou: ele avisa", AlertCenter.live(context))
         assertFalse(Peer.shouldNotify(context))
+    }
+
+    @Test
+    fun `se o sistema não deixou a conexão subir, a próxima conferência tenta de novo`() {
+        AlertCenter.configure(context, enabled = true, live = false)
+        Peer.covered(context, false)
+        Peer.review(context) { true }
+        val app = shadowOf(context as android.app.Application)
+        while (app.nextStartedService != null) Unit
+        assertFalse("o serviço não está de pé", LiveService.running)
+        Peer.review(context) { true }
+        assertEquals(LiveService::class.java.name, app.nextStartedService?.component?.className)
+    }
+
+    @Test
+    fun `abrir o app não derruba a conexão enquanto ainda procura o celular`() {
+        AlertCenter.configure(context, enabled = true, live = false)
+        Peer.covered(context, false)
+        Peer.review(context) { true }
+        assertTrue(AlertCenter.live(context))
+        // Processo novo: ainda não perguntou quem está por perto.
+        org.robolectric.util.ReflectionHelpers.setStaticField(Peer::class.java, "covered", null)
+        Peer.review(context) { true }
+        assertTrue("sem saber, fica como estava", AlertCenter.live(context))
+        file().edit().putBoolean("immediate", false).commit()
+        Peer.review(context) { true }
+        assertFalse("mas o dono manda desligar a qualquer hora", AlertCenter.live(context))
+        file().edit().putBoolean("immediate", true).commit()
+        Peer.review(context) { true }
+        assertFalse(AlertCenter.live(context))
+        Peer.covered(context, true)
+        assertFalse(AlertCenter.live(context))
+    }
+
+    private fun file() = context.getSharedPreferences("glance", android.content.Context.MODE_PRIVATE)
+
+    @Test
+    fun `com o app fechado o sistema recusa a conexão, e um alarme a liga em seguida`() {
+        AlertCenter.configure(context, enabled = true, live = true)
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        val app = shadowOf(context as android.app.Application)
+        val alarms = shadowOf(context.getSystemService(android.app.AlarmManager::class.java))
+        while (app.nextStartedService != null) Unit
+        LiveService.insist(context)
+        assertNull("o sistema aceitou: não precisa de alarme", alarms.peekNextScheduledAlarm())
+        while (app.nextStartedService != null) Unit
+        val closed = object : android.content.ContextWrapper(context) {
+            override fun startForegroundService(service: android.content.Intent) = throw IllegalStateException("em segundo plano")
+        }
+        LiveService.insist(closed)
+        assertNull(app.nextStartedService)
+        val sent = shadowOf(alarms.nextScheduledAlarm!!.operation).savedIntent
+        assertEquals(StartReceiver::class.java.name, sent.component?.className)
+        StartReceiver().onReceive(context, sent)
+        assertEquals(LiveService::class.java.name, app.nextStartedService?.component?.className)
+        // Recusado também no alarme, espera a próxima conferência em vez de insistir sem fim.
+        StartReceiver().onReceive(closed, sent)
+        assertNull(alarms.peekNextScheduledAlarm())
+    }
+
+    @Test
+    fun `conferir os aparelhos e receber avisos ao mesmo tempo nunca trava`() {
+        Otg.sealer = TestSealer
+        vault().save(casa)
+        AlertCenter.configure(context, enabled = true, live = false)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8) { Thread(it).apply { isDaemon = true } }
+        val works = listOf<(Int) -> Unit>(
+            { Peer.covered(context, it % 2 == 0) }, { Peer.setImmediate(context, it % 3 != 0) }, { AlertCenter.tick(context) },
+            { AlertCenter.event(context, casa, json("type" to "session", "at" to it, "session" to row("s$it", if (it % 2 == 0) "working" else "error", it.toLong()))) },
+            { Peer.review(context) }, { AlertCenter.counts(context) }, { AlertCenter.configure(context, enabled = true, live = it % 2 == 0) }, { Peer.publish(context, Counts(it, 0)) },
+        )
+        val done = works.map { work -> pool.submit { repeat(150) { work(it) } } }
+        try {
+            for (item in done) item.get(40, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test

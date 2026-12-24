@@ -5,12 +5,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
 
 /** Executa o que foi tocado na notificação, sem abrir o app. */
 class ActionReceiver : BroadcastReceiver() {
@@ -23,16 +28,13 @@ class ActionReceiver : BroadcastReceiver() {
         AlertCenter.show(app, alert, status = "Enviando…", step = AlertCenter.Step.SENDING)
         // Só existe quando o sistema entregou o pedido; chamado direto, não há o que segurar.
         val result: PendingResult? = goAsync()
+        val sending = send(app, alert, kind, text)
         scope.launch {
-            val done = try {
-                perform(app, Otg.api(app), alert, kind, text)
-            } finally {
-                result?.finish()
-            }
-            if (done) {
-                delay(SHOWN)
-                AlertCenter.settle(app, alert)
-            }
+            // O sistema derruba o app que segura um toque por 10 segundos: um envio mais longo que isso segue em um serviço.
+            if (withTimeoutOrNull(hold) { sending.join() } == null) SendJob.schedule(app, alert, kind, text)
+            result?.finish()
+            sending.join()
+            SendJob.cancel(app, alert)
         }
     }
 
@@ -45,6 +47,33 @@ class ActionReceiver : BroadcastReceiver() {
         private const val SHOWN = 5_000L
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        /** Por quanto tempo segurar o toque. */
+        @VisibleForTesting var hold = 8_000L
+
+        /** Espera antes de conferir um envio que ficou sem resposta. */
+        @VisibleForTesting var pause = 2_000L
+        private const val TRIES = 3
+
+        /** Envios em andamento, pela chave: quem pedir o mesmo de novo acompanha o que já está indo. */
+        private val sending = ConcurrentHashMap<String, Job>()
+
+        /** Envia sem depender de quem pediu continuar vivo. */
+        fun send(app: Context, alert: Alert, kind: String, text: String?): Job = sending.compute(key(alert, kind, text)) { key, current ->
+            current?.takeIf { it.isActive } ?: scope.launch {
+                try {
+                    if (perform(app, Otg.api(app), alert, kind, text)) scope.launch {
+                        delay(SHOWN)
+                        AlertCenter.settle(app, alert)
+                    }
+                } finally {
+                    sending.remove(key, coroutineContext[Job])
+                }
+            }
+        }!!
+
+        /** A mesma chave na repetição deste aviso: se a primeira tentativa chegou, o PC devolve a mesma resposta. */
+        private fun key(alert: Alert, kind: String, text: String?) = "n-" + digest(listOf(alert.key, kind, text.orEmpty()).joinToString("|")).take(40)
+
         /** O endereço diferencia os PendingIntents: extras sozinhos não contam. */
         fun intent(context: Context, alert: Alert, kind: String, value: String?): Intent = Intent(context, ActionReceiver::class.java)
             .setData(Uri.Builder().scheme("otg").authority("action").appendQueryParameter("tag", alert.tag).appendQueryParameter("do", kind).build())
@@ -53,15 +82,30 @@ class ActionReceiver : BroadcastReceiver() {
 
         /** Devolve se não há mais o que responder neste aviso: enviado, ou já resolvido em outro lugar. */
         fun perform(context: Context, api: Api, alert: Alert, kind: String, text: String?): Boolean {
-            val status = try {
-                send(api, alert, kind, text)
-            } catch (error: Failure) {
-                // 409: outra tela já resolveu, ou o prazo passou. Não há mais o que responder aqui.
-                if (error.status != 409 || alert.pending == null) {
-                    AlertCenter.show(context, alert, status = "Não foi enviado: " + error.message)
-                    return false
+            var unsure = false
+            var left = TRIES
+            var status: String? = null
+            while (status == null) {
+                left--
+                status = try {
+                    post(api, alert, kind, text)
+                } catch (error: Failure) {
+                    unsure = unsure || error.unsure
+                    when {
+                        // Faltou só a resposta: dizer que não foi enviado seria chute. Repetir com a mesma chave confere sem enviar em dobro.
+                        unsure && left > 0 && (error.unsure || error.status == 0) -> {
+                            AlertCenter.show(context, alert, status = "Sem confirmação ainda, conferindo…", step = AlertCenter.Step.SENDING)
+                            Thread.sleep(pause)
+                            null
+                        }
+                        // 409: outra tela já resolveu, ou o prazo passou. Não há mais o que responder aqui.
+                        error.status == 409 && alert.pending != null -> "Já foi resolvido em outro lugar."
+                        else -> {
+                            AlertCenter.show(context, alert, status = if (unsure) "Não deu para confirmar o envio. Repetir a mesma resposta não envia em dobro." else "Não foi enviado: " + error.message)
+                            return false
+                        }
+                    }
                 }
-                "Já foi resolvido em outro lugar."
             }
             AlertCenter.answered(context, alert)
             // Só cancelar deixaria "Enviando…" preso: o Android segura o aviso que recebeu resposta escrita até ele ser atualizado.
@@ -70,9 +114,8 @@ class ActionReceiver : BroadcastReceiver() {
         }
 
         /** Envia e devolve a confirmação que o dono vai ler. */
-        private fun send(api: Api, alert: Alert, kind: String, text: String?): String {
-            // A mesma chave na repetição deste aviso: se a primeira tentativa chegou, o PC devolve a mesma resposta.
-            val key = "n-" + digest(listOf(alert.key, kind, text.orEmpty()).joinToString("|")).take(40)
+        private fun post(api: Api, alert: Alert, kind: String, text: String?): String {
+            val key = key(alert, kind, text)
             val pending = alert.pending
             if (pending != null) {
                 val body = when {

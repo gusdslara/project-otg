@@ -63,6 +63,24 @@ class LiveServiceTest {
     }
 
     @Test
+    fun `desligar com uma partida a caminho não derruba o app`() {
+        vault().save(server.machine())
+        run()
+        val app = shadowOf(context as android.app.Application)
+        while (app.nextStoppedService != null) Unit
+        AlertCenter.configure(context, enabled = true, live = false)
+        assertEquals("parar de fora, com uma partida pendente, o Android não perdoa", null, app.nextStoppedService)
+        // A partida que já estava a caminho chega depois: mostra o aviso fixo que o sistema exige e só então para por ela.
+        val seen = shadowOf(service.get() as Service)
+        (service.get() as Service).stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        assertEquals(true, seen.isForegroundStopped)
+        service.startCommand(0, 7)
+        assertEquals("o aviso fixo voltou antes de parar", false, seen.isForegroundStopped)
+        assertEquals(true, seen.isStoppedBySelf)
+        assertEquals(7, seen.stopSelfId)
+    }
+
+    @Test
     fun `acesso recusado não promete tentar de novo e avisa`() {
         vault().save(server.machine())
         feeds["casa"] = { FakeServer.status(401) }

@@ -141,7 +141,8 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
         if (!edit.commit()) throw IOException("Não foi possível salvar a sessão.")
     }
 
-    val server: String get() = login.getString("server", null) ?: DEFAULT_SERVER
+    /** O último servidor usado: o do login ou o de um PC pareado. */
+    val server: String get() = login.getString("server", null) ?: machines().firstOrNull { it.remote.isNotEmpty() }?.remote ?: DEFAULT_SERVER
 
     companion object {
         const val DEFAULT_SERVER = "https://projetos.gustavolara.pro"

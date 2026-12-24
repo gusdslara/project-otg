@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,8 +63,8 @@ internal fun Talks(state: WearState, model: WearModel, nav: NavHostController) {
     val several = state.machines.size > 1
     Screen {
         title("Conversas")
-        for ((name, error) in state.errors) note("$name: $error") { MaterialTheme.colorScheme.error }
         button("Nova sessão", R.drawable.otg_plus, colors = { primary() }) { nav.newSession(model, state) }
+        trouble(state)
         if (state.sessions.isEmpty()) note(if (state.loaded) "Nenhuma conversa ainda." else "Carregando…")
         if (waiting.isNotEmpty()) title("Precisam de você")
         for (talk in waiting) talkRow(talk, several, model, nav)
@@ -92,9 +93,11 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
     val chat = state.chat
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     val write = rememberInput("Mensagem") { text -> chat?.let { model.message(it.machine, it.id, text) } }
-    if (chat == null || !chat.loaded) {
+    // O PC da conversa saiu do relógio enquanto o app estava fechado.
+    if (chat == null) return LaunchedEffect(Unit) { nav.popBackStack() }
+    if (!chat.loaded) {
         return Screen {
-            title(chat?.title ?: "Conversa")
+            title(chat.title)
             loading()
         }
     }
@@ -104,8 +107,8 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
     val stopped = session?.situation == Situation.INTERRUPTED || session?.situation == Situation.ERROR
     val edge: (@Composable () -> Unit)? = if (chat.external) null else ({ Edge("Falar", R.drawable.otg_mic, enabled, click = write.speak) })
     // A conversa abre na última mensagem; o que vem antes dela na lista é o cabeçalho, o erro e "Mais antigas".
-    val last = 1 + (if (chat.error != null) 1 else 0) + (if (chat.before != null) 1 else 0) + chat.lines.size - 1
-    Screen(edge, last, chat.id.takeIf { chat.lines.isNotEmpty() }) {
+    val first = 1 + (if (chat.error != null) 1 else 0) + (if (chat.before != null) 1 else 0)
+    Screen(edge, Follow(chat.machine.id + chat.id, first, chat.lines.map { it.sequence }, chat.lines.lastOrNull()?.role == "user")) {
         plain("head") { modifier -> ChatHead(chat, modifier) }
         chat.error?.let { note(it, "error") { MaterialTheme.colorScheme.error } }
         if (chat.before != null) button("Mais antigas", R.drawable.otg_history, enabled = enabled, key = "older") { model.older() }
@@ -207,13 +210,14 @@ private fun Used(steps: Steps, modifier: Modifier, load: (Picture) -> Bitmap, op
 
 /** Imagem em tela cheia. A coroa aproxima, arrastar move e dois toques voltam ao tamanho da tela. */
 @Composable
-internal fun ShotScreen(state: WearState, model: WearModel) {
-    val shot = state.shot ?: return
+internal fun ShotScreen(state: WearState, model: WearModel, nav: NavHostController) {
+    val shot = state.shot ?: return LaunchedEffect(Unit) { nav.popBackStack() }
     val picture = shot.picture
-    // A miniatura aparece na hora; o print inteiro de um card troca de lugar com ela quando chega.
+    // A miniatura aparece na hora; a imagem inteira troca de lugar com ela quando chega. Ampliar a miniatura não deixava ler nada.
     val image by produceState<Result<Bitmap>?>(null, picture.id) {
         value = withContext(Dispatchers.IO) { runCatching { if (shot.machine == null) model.pictures.evidence(picture.id) else model.pictures.attachment(shot.machine, picture.id) } }
-        if (shot.machine == null) withContext(Dispatchers.IO) { runCatching { model.pictures.evidence(picture.id, full = true) } }.onSuccess { value = Result.success(it) }
+        withContext(Dispatchers.IO) { runCatching { if (shot.machine == null) model.pictures.evidence(picture.id, full = true) else model.pictures.attachment(shot.machine, picture.id, full = true) } }
+            .onSuccess { value = Result.success(it) }
     }
     var zoom by remember { mutableFloatStateOf(1f) }
     var move by remember { mutableStateOf(Offset.Zero) }

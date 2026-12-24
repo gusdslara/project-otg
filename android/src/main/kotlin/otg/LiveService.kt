@@ -1,5 +1,6 @@
 package otg
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -13,6 +14,7 @@ import android.net.Network
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +42,9 @@ class LiveService : Service() {
     /** Muda quando vale a pena tentar de novo já, sem esperar o fim da pausa. */
     private val nudge = MutableStateFlow(0)
     private var network: Network? = null
+
+    /** A última partida já atendida. Parar por ela deixa de pé o serviço que tem outra partida a caminho. */
+    @Volatile private var latest = 0
     private var shown = ""
 
     private val power = object : BroadcastReceiver() {
@@ -65,6 +70,7 @@ class LiveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        current = this
         AlertCenter.channels(this)
         foreground("Conectando…")
         registerReceiver(power, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
@@ -81,12 +87,14 @@ class LiveService : Service() {
 
     @Synchronized
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latest = startId
+        // Cada pedido de partida exige o aviso fixo, até o que já vai desligar: sem ele o Android derruba o app inteiro.
+        foreground(shown.ifEmpty { "Conectando…" })
         if (intent?.action == STOP) AlertCenter.configure(this, enabled = AlertCenter.enabled(this), live = false)
         if (!AlertCenter.live(this)) {
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        foreground(shown.ifEmpty { "Conectando…" })
         // O app foi aberto ou algo mudou: vale tentar já os PCs que estavam desligados.
         nudge.value++
         refresh()
@@ -95,6 +103,7 @@ class LiveService : Service() {
 
     override fun onDestroy() {
         streaming = false
+        current = null
         unregisterReceiver(power)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks)
         scope.cancel()
@@ -188,6 +197,7 @@ class LiveService : Service() {
         val stop = PendingIntent.getService(this, 0, Intent(this, LiveService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, AlertCenter.LINK_CHANNEL).setSmallIcon(R.drawable.otg_notification).setColor(AlertCenter.COLOR)
             .setContentTitle("Avisos ligados").setContentText(text).setContentIntent(AlertCenter.open(this, Links.HOME)).setOngoing(true)
+            .setGroup("link")
             .setShowWhen(false).setVisibility(Notification.VISIBILITY_SECRET)
             .addAction(Notification.Action.Builder(null, "Desligar", stop).build()).build()
         if (Build.VERSION.SDK_INT >= 34) {
@@ -223,6 +233,30 @@ class LiveService : Service() {
         @Volatile var streaming = false
             private set
 
+        /** O serviço está de pé. Querer que ele esteja (a preferência) não basta: em segundo plano o sistema pode recusar. */
+        val running get() = current != null
+
+        @Volatile private var current: LiveService? = null
+
+        /** Pede o serviço, se for o caso. Devolve se o sistema aceitou. */
+        fun start(context: Context): Boolean =
+            AlertCenter.live(context) && runCatching { context.startForegroundService(Intent(context, LiveService::class.java)) }.isSuccess
+
+        /**
+         * Pede o serviço e, se o sistema recusar por o app estar em segundo plano, pede de novo por um alarme exato: é uma das
+         * poucas horas em que o Android deixa ligar daqui. O relógio perde o celular quase sempre com o app fechado, e nele
+         * não existe tela para liberar o uso em segundo plano.
+         */
+        fun insist(context: Context) {
+            if (!AlertCenter.live(context) || start(context)) return
+            val alarms = context.getSystemService(AlarmManager::class.java)
+            if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) return
+            val again = PendingIntent.getBroadcast(context, 0, Intent(context, StartReceiver::class.java).setAction(START), PendingIntent.FLAG_IMMUTABLE)
+            alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 1000, again)
+        }
+
+        const val START = "otg.project.START"
+
         /**
          * Põe os avisos em dia: verificação agendada, avisos que faltam na bandeja e o serviço, ligado ou não conforme as
          * preferências e as credenciais atuais. Chamado sempre que o app abre, porque forçar a parada apaga os três.
@@ -230,20 +264,24 @@ class LiveService : Service() {
         fun sync(context: Context) {
             SessionAlerts.schedule(context)
             AlertCenter.restore(context)
-            val intent = Intent(context, LiveService::class.java)
             if (!AlertCenter.live(context)) {
-                context.stopService(intent)
+                // Nunca por stopService: com uma partida ainda a caminho, o Android derrubaria o app. Ela mesma vê que não é mais para ficar.
+                current?.let { it.stopSelf(it.latest) }
                 return
             }
-            // Em segundo plano o sistema pode recusar; a verificação periódica cobre até o app abrir de novo.
-            runCatching { context.startForegroundService(intent) }
+            // Se nem assim ligar, a verificação periódica cobre até a próxima tentativa.
+            insist(context)
         }
     }
 }
 
-/** Volta a avisar depois de reiniciar o aparelho ou atualizar o app. */
+/** Volta a avisar depois de reiniciar o aparelho, atualizar o app ou o sistema recusar a conexão em segundo plano. */
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == LiveService.START) {
+            LiveService.start(context)
+            return
+        }
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         AlertCenter.channels(context)
         LiveService.sync(context)

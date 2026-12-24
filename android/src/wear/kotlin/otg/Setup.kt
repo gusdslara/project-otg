@@ -8,11 +8,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -25,8 +31,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,54 +103,68 @@ internal fun PickAgent(state: WearState, model: WearModel, nav: NavHostControlle
 @Composable
 internal fun Connect(state: WearState, model: WearModel, nav: NavHostController) {
     var mode by rememberSaveable { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf(Vault.DEFAULT_SERVER) }
-    var pc by rememberSaveable { mutableStateOf("") }
-    var secret by remember { mutableStateOf("") }
-    LaunchedEffect(state.machines.size) { mode = "" }
-    val direct = state.machines.any { !it.viaPhone }
-    Screen {
-        title(if (state.machines.isEmpty()) "Project OTG" else "Ajustes")
-        if (mode.isEmpty()) {
-            for (machine in state.machines) {
-                button(machine.name, R.drawable.otg_monitor, state.errors[machine.name] ?: if (machine.viaPhone) "Pelo celular" else "Direto", key = "pc" + machine.id) {
-                    model.about(machine.id)
-                    nav.to("pc")
-                }
-            }
-            if (state.machines.isEmpty()) note("Cuide dos agentes dos seus PCs pelo celular pareado ou direto por Wi-Fi e LTE.")
-            if (state.machines.isNotEmpty()) {
-                row("immediate") { modifier, shape ->
-                    SwitchButton(
-                        state.immediate && direct, model::immediate, modifier, enabled = direct, transformation = shape,
-                        secondaryLabel = {
-                            Text(
-                                when {
-                                    !direct -> "Entre com a senha para avisar sem o celular"
-                                    !state.immediate -> "Sem o celular, confere a cada 15 min"
-                                    state.alone -> "Celular longe: avisando na hora"
-                                    else -> "Ligam sozinhos quando o celular some"
-                                },
-                                maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                    ) { Text("Avisos imediatos") }
-                }
-            }
-            button("Usar o celular", R.drawable.otg_phone, enabled = !state.busy, colors = { if (state.machines.isEmpty()) primary() else ButtonDefaults.filledTonalButtonColors() }) { model.usePhone() }
-            button("Entrar com a senha", R.drawable.otg_log_in, "Funciona sem o celular") { mode = "login" }
-            button("Parear com código", R.drawable.otg_plus) { mode = "pair" }
-        } else {
-            plain { modifier -> Field("Servidor", server, modifier, KeyboardType.Uri) { server = it } }
-            if (mode == "pair") plain { modifier -> Field("ID do PC", pc, modifier) { pc = it } }
-            plain { modifier -> Field(if (mode == "pair") "Código" else "Senha do console", secret, modifier, if (mode == "pair") KeyboardType.Text else KeyboardType.Password) { secret = it } }
-            button(if (mode == "pair") "Parear" else "Entrar", R.drawable.otg_check, enabled = secret.isNotBlank() && !state.busy, colors = { primary() }) {
-                val typed = secret
-                secret = ""
-                if (mode == "pair") model.pair(server, pc.trim(), typed.trim()) else model.login(server, typed)
-            }
-            button("Voltar", R.drawable.otg_back) { mode = "" }
+    val server = rememberTextFieldState(model.server)
+    val pc = rememberTextFieldState()
+    // A senha fica só na memória: não vai para o estado que o sistema guarda.
+    val secret = remember { TextFieldState() }
+    // Fecha só quando entrou. Com a senha errada, o que foi digitado continua aqui para corrigir.
+    LaunchedEffect(Unit) {
+        model.entered.collect {
+            mode = ""
+            secret.clearText()
         }
-        if (state.busy) plain { modifier -> Box(modifier, Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
+    }
+    val direct = state.machines.any { !it.viaPhone }
+    // Cada passo é uma lista própria: o formulário abre do começo, não na altura em que o botão estava.
+    key(mode) {
+        Screen {
+            title(if (state.machines.isEmpty()) "Project OTG" else "Ajustes")
+            if (mode.isEmpty()) {
+                for (machine in state.machines) {
+                    button(machine.name, R.drawable.otg_monitor, state.errors[machine.name] ?: if (machine.viaPhone) "Pelo celular" else "Direto", key = "pc" + machine.id) {
+                        model.about(machine.id)
+                        nav.to("pc")
+                    }
+                }
+                if (state.machines.isEmpty()) note("Cuide dos agentes dos seus PCs pelo celular pareado ou direto por Wi-Fi e LTE.")
+                if (state.machines.isNotEmpty()) {
+                    row("immediate") { modifier, shape ->
+                        SwitchButton(
+                            state.immediate && direct, model::immediate, modifier, enabled = direct, transformation = shape,
+                            secondaryLabel = {
+                                Text(
+                                    when {
+                                        !direct -> "Entre com a senha para avisar sem o celular"
+                                        !state.immediate -> "Sem o celular, confere a cada 15 min"
+                                        state.alone && state.live -> "Celular longe: avisando na hora"
+                                        state.alone -> "Celular longe: conferindo a cada 15 min"
+                                        else -> "Ligam sozinhos quando o celular some"
+                                    },
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        ) { Text("Avisos imediatos") }
+                    }
+                }
+                if (state.blocked) button("Avisos bloqueados", R.drawable.otg_bell, "Tocar para permitir", key = "blocked", colors = { toned(Tone.WARN) }) { model.permit(true) }
+                button("Usar o celular", R.drawable.otg_phone, enabled = !state.busy, colors = { if (state.machines.isEmpty()) primary() else ButtonDefaults.filledTonalButtonColors() }) { model.usePhone() }
+                button("Entrar com a senha", R.drawable.otg_log_in, "Funciona sem o celular") { mode = "login" }
+                button("Parear com código", R.drawable.otg_plus) { mode = "pair" }
+            } else {
+                plain { modifier -> Field("Servidor", server, modifier, KeyboardType.Uri) }
+                if (mode == "pair") plain { modifier -> Field("ID do PC", pc, modifier) }
+                plain { modifier -> Field(if (mode == "pair") "Código" else "Senha do console", secret, modifier, if (mode == "pair") KeyboardType.Text else KeyboardType.Password) }
+                button(if (mode == "pair") "Parear" else "Entrar", R.drawable.otg_check, enabled = secret.text.isNotBlank() && !state.busy, colors = { primary() }) {
+                    val typed = secret.text.toString()
+                    if (mode == "pair") model.pair(server.text.toString(), pc.text.trim().toString(), typed.trim()) else model.login(server.text.toString(), typed)
+                }
+                button("Voltar", R.drawable.otg_back) {
+                    mode = ""
+                    secret.clearText()
+                }
+            }
+            if (state.busy) plain { modifier -> Box(modifier, Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
+        }
     }
 }
 
@@ -179,15 +197,19 @@ private fun Rows.ability(name: String, ability: Ability) = plain("able$name") { 
 }
 
 @Composable
-private fun Field(label: String, value: String, modifier: Modifier, type: KeyboardType = KeyboardType.Text, change: (String) -> Unit) = Column(modifier) {
+private fun Field(label: String, state: TextFieldState, modifier: Modifier, type: KeyboardType = KeyboardType.Text) = Column(modifier) {
     // No meio: junto à margem, a curva do topo cortava a primeira letra.
     Text(label, Modifier.fillMaxWidth().padding(bottom = 2.dp), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
-    BasicTextField(
-        value, change, Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 16.dp, vertical = 14.dp).semantics { contentDescription = label },
-        singleLine = true, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        textStyle = MaterialTheme.typography.bodyMedium.copy(MaterialTheme.colorScheme.onSurface),
-        visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type),
-    )
+    val shape = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .padding(horizontal = 16.dp, vertical = 14.dp).semantics { contentDescription = label }
+    val style = MaterialTheme.typography.bodyMedium.copy(MaterialTheme.colorScheme.onSurface)
+    val cursor = SolidColor(MaterialTheme.colorScheme.primary)
+    if (type == KeyboardType.Password) {
+        BasicSecureTextField(state, shape, textStyle = style, cursorBrush = cursor)
+    } else {
+        BasicTextField(
+            state, shape, textStyle = style, cursorBrush = cursor, lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = type),
+        )
+    }
 }

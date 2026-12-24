@@ -95,6 +95,28 @@ class BridgeServerTest {
     }
 
     @Test
+    fun `a imagem inteira da conversa é montada no celular e sai do tamanho do relógio`() {
+        val bytes = Base64.decode(noisy(900), Base64.DEFAULT)
+        val size = 1_000_000
+        server.answer = { call ->
+            val part = call.path.substringAfter("part=").toInt()
+            val piece = bytes.copyOfRange(part * size, minOf(bytes.size, (part + 1) * size))
+            FakeServer.ok(json("data" to Base64.encodeToString(piece, Base64.NO_WRAP), "part" to part, "parts" to (bytes.size + size - 1) / size))
+        }
+        val (status, body) = pc("/v1/uploads/a-1/content?size=full")
+        assertEquals(200, status)
+        assertTrue(server.calls.size > 1)
+        assertTrue(body.getInt("width") in 100..640)
+    }
+
+    @Test
+    fun `envio sem confirmação chega ao relógio como dúvida, não como falha`() {
+        server.answer = { mockwebserver3.MockResponse.Builder().onResponseStart(mockwebserver3.SocketEffect.ShutdownConnection).build() }
+        assertEquals(504, pc("/v1/message", json("text" to "oi")).first)
+        assertEquals(503, pc("/v1/inventory").first)
+    }
+
+    @Test
     fun `a lista de projetos vai só com o que a escolha precisa`() {
         server.answer = { FakeServer.ok(json("projects" to list(json("id" to "p-1", "name" to "OTG", "enabled" to true, "deployCommand" to "segredo")))) }
         val row = board("/projects").second.getJSONArray("projects").getJSONObject(0)

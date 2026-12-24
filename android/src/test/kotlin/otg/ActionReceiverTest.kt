@@ -3,6 +3,7 @@ package otg
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
+import android.content.BroadcastReceiver
 import android.content.Intent
 import android.os.Bundle
 import org.junit.After
@@ -15,6 +16,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowBroadcastPendingResult
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
 class ActionReceiverTest {
@@ -31,6 +35,8 @@ class ActionReceiverTest {
         AlertCenter.configure(context, enabled = false, live = false)
         AlertCenter.configure(context, enabled = true, live = false)
         server.answer = { FakeServer.ok() }
+        ActionReceiver.pause = 10
+        ActionReceiver.hold = 8_000
     }
 
     @After
@@ -137,6 +143,66 @@ class ActionReceiverTest {
         finish(300)
         AlertCenter.settle(context, second)
         assertEquals(listOf("Responder"), shown().getValue("s/casa/s1").actions.map { it.title })
+    }
+
+    /** O que o sistema entrega junto com um toque de verdade e cobra de volta em 10 segundos. */
+    private fun pendingResult(receiver: ActionReceiver): BroadcastReceiver.PendingResult {
+        val result = ReflectionHelpers.callStaticMethod<BroadcastReceiver.PendingResult>(
+            ShadowBroadcastPendingResult::class.java, "create", ClassParameter.from(Int::class.java, 0), ClassParameter.from(String::class.java, null),
+            ClassParameter.from(Bundle::class.java, null), ClassParameter.from(Boolean::class.java, false),
+        )
+        ReflectionHelpers.callInstanceMethod<Any>(BroadcastReceiver::class.java, receiver, "setPendingResult", ClassParameter.from(BroadcastReceiver.PendingResult::class.java, result))
+        return result
+    }
+
+    private fun dropped() = mockwebserver3.MockResponse.Builder().onResponseStart(mockwebserver3.SocketEffect.ShutdownConnection).build()
+
+    @Test
+    fun `resposta que se perde no caminho é conferida com a mesma chave antes de falar em falha`() {
+        val alert = ask(question("q1", "s1"))
+        var calls = 0
+        server.answer = { if (calls++ == 0) dropped() else FakeServer.ok() }
+        assertTrue(ActionReceiver.perform(context, api, alert, "reply", "Postgres"))
+        assertEquals("Enviado", shown().getValue(alert.tag).text)
+        assertEquals(1, keys("/v1/decision").toSet().size)
+    }
+
+    @Test
+    fun `sem nenhuma confirmação o aviso não afirma que falhou e devolve os botões`() {
+        val alert = ask(question("q1", "s1"))
+        server.answer = { FakeServer.status(504, "O PC não confirmou a operação.") }
+        assertFalse(ActionReceiver.perform(context, api, alert, "reply", "Postgres"))
+        val notice = shown().getValue(alert.tag)
+        assertEquals("Não deu para confirmar o envio. Repetir a mesma resposta não envia em dobro.", notice.text)
+        assertEquals(listOf("Responder"), notice.actions.map { it.title })
+        assertEquals(3 to 1, keys("/v1/decision").let { it.size to it.toSet().size })
+    }
+
+    @Test
+    fun `envio demorado solta o toque antes do limite do sistema e segue em um serviço`() {
+        val alert = ask(question("q1", "s1"))
+        val arrive = java.util.concurrent.CountDownLatch(1)
+        server.answer = {
+            arrive.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            FakeServer.ok()
+        }
+        ActionReceiver.hold = 200
+        val jobs = context.getSystemService(android.app.job.JobScheduler::class.java)
+        fun waiting() = jobs.allPendingJobs.filter { it.service.className == SendJob::class.java.name }
+        val receiver = ActionReceiver()
+        val result = pendingResult(receiver)
+        receiver.onReceive(context, ActionReceiver.intent(context, alert, "reply", "Postgres"))
+        shadowOf(result).future.get(3, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals("Enviando…", shown().getValue(alert.tag).text)
+        wait("o serviço assumir") { waiting().size == 1 }
+        val extras = waiting().single().extras
+        assertEquals("reply" to "Postgres", extras.getString("kind") to extras.getString("text"))
+        // Se o processo morrer, a tarefa volta e repete com a mesma chave; com ele vivo, só acompanha.
+        ActionReceiver.send(context, alert, "reply", "Postgres")
+        arrive.countDown()
+        wait("a confirmação") { shown()[alert.tag]?.text == "Enviado" }
+        wait("a tarefa sair") { waiting().isEmpty() }
+        assertEquals(1, server.posts("/v1/decision").size)
     }
 
     @Test

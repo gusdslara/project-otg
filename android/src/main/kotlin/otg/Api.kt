@@ -11,6 +11,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -42,7 +45,7 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
             try {
                 return fetch(client(machine.pin), local + path, machine.token, if (body == null) "GET" else "POST", body, key)
             } catch (error: IOException) {
-                if (machine.route.isEmpty()) throw Failure(0, "Sem conexão com o PC nesta rede.")
+                if (machine.route.isEmpty()) throw lost(error, "Sem conexão com o PC nesta rede.", body != null)
             }
         }
         if (machine.route.isEmpty()) throw Failure(503, "Nenhum caminho disponível para este PC.")
@@ -52,7 +55,7 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
             if (error.status == 401 && machine.account) throw Failure(401, "Sessão expirada. Entre de novo com a senha.")
             throw error
         } catch (error: IOException) {
-            throw Failure(0, "Sem conexão com o servidor.")
+            throw lost(error, "Sem conexão com o servidor.", body != null)
         }
     }
 
@@ -73,10 +76,17 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
                 if (error.status != 401) throw error
                 denied = error
             } catch (error: IOException) {
-                throw Failure(0, "Sem conexão com o servidor.")
+                throw lost(error, "Sem conexão com o servidor.", body != null)
             }
         }
         throw denied!!
+    }
+
+    /** Sem chegar a conectar, nada foi enviado. Depois disso o pedido pode ter chegado, mesmo sem resposta. */
+    private fun lost(error: IOException, text: String, sending: Boolean): Failure {
+        val slow = error is SocketTimeoutException && !error.message.orEmpty().contains("connect", ignoreCase = true)
+        val unsure = sending && (slow || error !is SocketTimeoutException && error !is ConnectException && error !is UnknownHostException)
+        return Failure(0, if (unsure) "O servidor não confirmou. Confira antes de repetir." else if (slow) "O servidor demorou a responder." else text, unsure = unsure)
     }
 
     fun pair(link: Uri, device: String): Machine {

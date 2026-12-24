@@ -16,6 +16,8 @@
     look()
   })
   const open = async hash => {
+    // A tela pedida já é a que está aberta: navegar de novo a montaria outra vez, e o que estava anexado se perderia.
+    if (location.hash === hash) return
     const go = await when('otgOpen', 8000)
     if (go) go(hash)
     else location.hash = hash
@@ -91,6 +93,35 @@
   }, true)
   const click = HTMLAnchorElement.prototype.click
   HTMLAnchorElement.prototype.click = function () { if (this.isConnected || !take(this)) click.call(this) }
+
+  // O rascunho mora na sessão da página, que acaba quando o Android encerra o app em segundo plano. O app guarda uma cópia.
+  const MARK = 'otg.kept'
+  const drafts = () => { const all = { ...sessionStorage }; delete all[MARK]; return JSON.stringify(all) }
+  let kept = ''
+  try {
+    if (!sessionStorage.getItem(MARK)) {
+      sessionStorage.setItem(MARK, '1')
+      for (const [key, value] of Object.entries(JSON.parse(__KEPT__ || '{}'))) sessionStorage.setItem(key, value)
+    }
+    kept = drafts()
+  } catch { /* sem armazenamento */ }
+  const keep = () => {
+    try {
+      const now = drafts()
+      if (now !== kept) send('keep', kept = now)
+    } catch { /* sem armazenamento */ }
+  }
+  let typing = 0
+  addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(keep, 700) }, true)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keep() })
+  addEventListener('pagehide', keep)
+
+  // O tema escolhido no console vale também para as barras do Android e as telas do app.
+  const theme = () => send('theme', document.documentElement.dataset.theme || 'system')
+  addEventListener('DOMContentLoaded', () => {
+    theme()
+    new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  })
 
   const route = () => send('route', location.hash)
   for (const name of ['pushState', 'replaceState']) {

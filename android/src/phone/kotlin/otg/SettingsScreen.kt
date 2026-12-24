@@ -75,9 +75,11 @@ fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
     var watch by remember { mutableStateOf(Peer.sharing(context)) }
     var removing by remember { mutableStateOf<Machine?>(null) }
     var blocked by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(app.showsLocked()) }
     // Volta dos ajustes do Android com a resposta nova.
     LifecycleResumeEffect(Unit) {
         blocked = !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        open = app.showsLocked()
         onPauseOrDispose {}
     }
     val watches by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { Peer.watches(context) } }
@@ -97,6 +99,17 @@ fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
             Button(app::openNotices, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Liberar as notificações") }
         } else if (enabled) {
             TextButton(app::openNotices, Modifier.heightIn(min = 48.dp)) { Text("Som de cada tipo de aviso") }
+        }
+        if (enabled && !blocked && app.deviceSecure) {
+            Text(
+                when (open) {
+                    true -> "Com o celular bloqueado, o Android está mostrando o conteúdo dos avisos: conversa, pergunta e comando."
+                    false -> "Com o celular bloqueado, aparece só que há algo à espera."
+                    null -> "Com o celular bloqueado, o Android decide se o conteúdo dos avisos aparece."
+                },
+                Modifier.padding(top = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+            )
+            TextButton(app::openLockScreen, Modifier.heightIn(min = 48.dp)) { Text(if (open == false) "Mudar na tela de bloqueio" else "Esconder na tela de bloqueio") }
         }
         if (live) {
             TextButton({ runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }, Modifier.heightIn(min = 48.dp)) {

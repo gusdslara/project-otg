@@ -9,6 +9,10 @@ import org.json.JSONObject
  */
 object Trim {
     const val MESSAGES = 5
+
+    /** Quem pede as mais antigas quer ler para trás: vem um bloco maior, até encher o espaço. */
+    const val OLDER = 20
+    private const val OLDER_ROOM = 45_000
     const val TEXT = 3500
     private const val SESSIONS = 30
 
@@ -26,7 +30,7 @@ object Trim {
      * veio do PC pulava tudo o que foi cortado. Ferramentas não ocupam o lugar das mensagens: viram um resumo em `tools`
      * na mensagem seguinte, com as imagens que produziram; as que vieram depois da última ficam no `tools` da resposta.
      */
-    fun detail(source: JSONObject): JSONObject = once(source) {
+    fun detail(source: JSONObject, older: Boolean = false): JSONObject = once(source) {
         val messages = source.optJSONArray("messages") ?: return source
         val rows = messages.objects()
         val numbered = rows.any { it.has("sequence") }
@@ -42,7 +46,8 @@ object Trim {
                 }
             }
         }
-        val kept = readable.takeLast(MESSAGES)
+        var kept = readable.takeLast(if (older) OLDER else MESSAGES)
+        while (older && kept.size > 1 && kept.sumOf { it.toString().toByteArray().size } > OLDER_ROOM) kept = kept.drop(1)
         val dropped = readable.size - kept.size
         JSONObject(source, DETAIL).apply {
             put("before", if (dropped == 0) source.opt("before") ?: JSONObject.NULL else if (numbered) kept.first().getLong("sequence") else source.optLong("before") + dropped)

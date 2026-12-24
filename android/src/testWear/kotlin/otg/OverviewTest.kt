@@ -33,14 +33,44 @@ class OverviewTest {
                 Card.of(card("c2", "error", 4, "number" to 9, "session" to json("id" to "s5", "host" to "casa")))!!,
             ),
         )
-        val needs = Overview.needs(state)
+        val needs = Overview.needs(state, now = 10)
         // s1 aparece pelo pedido aberto (não pelo card nem pela conversa); s5 pelo card; s3, sem card, pela conversa.
         assertEquals(listOf("Asked", "Held", "Stuck"), needs.map { it::class.simpleName.orEmpty() }.sorted())
         assertEquals(needs.map { it.situation.rank }.sorted(), needs.map { it.situation.rank })
-        val counts = Overview.counts(state)
+        val counts = Overview.counts(state, now = 10)
         assertEquals(3 to 1, counts.needs to counts.running)
         assertEquals(needs.first().brief, counts.urgent)
         assertEquals("Conversa s4", counts.active?.title)
+    }
+
+    @Test
+    fun `a tela e os avisos fazem a mesma conta, com e sem card, com PC desligado e com histórico`() {
+        val now = System.currentTimeMillis()
+        val longe = Machine("longe", "Longe", "https://exemplo.test", token = "t")
+        val here = listOf(
+            row("s1", "question", now), row("s2", "blocked", now - 1), row("s3", "working", now, "updated" to now), row("s4", "error", now - Tally.WINDOW - 5), row("s5", "error", now - 9, "card" to "c2"),
+            row("t1", "question", now - 3, "external" to true), row("s6", "working", now, "updated" to now - 5), row("s7", "done", now),
+        )
+        val far = listOf(row("l1", "working", now, "updated" to now + 9), row("l2", "blocked", now))
+        val cards = listOf(
+            card("c1", "working", now, "session" to json("id" to "s3", "host" to "casa")), card("c2", "error", now - 9, "session" to json("id" to "s5", "host" to "casa")), card("c3", "review", now - 2), card("c4", "working", now - 8),
+        )
+        val book = AlertBook()
+        book.inventory(casa, snapshot(now, here, listOf(question("p1", "s1", "Sim", "Não"))))
+        book.inventory(longe, snapshot(now, far))
+        book.board(json("cards" to org.json.JSONArray(cards)))
+        val state = WearState(
+            machines = listOf(casa, longe), asks = listOf(ask(question("p1", "s1", "Sim", "Não"), here[0])), cards = cards.map { Card.of(it)!! },
+            sessions = here.map { talk(it) } + far.map { Talk(longe, Session.of(it)!!, "") },
+        )
+        // Pedido, impedida, terminal, impedida do outro PC e os cards c2 e c3; andam c1 (com s3), c4, s6 e l1.
+        assertEquals(6 to 4, Overview.counts(state).let { it.needs to it.running })
+        assertEquals(Overview.counts(state), book.counts)
+        assertEquals(Overview.needs(state).size, book.counts.needs)
+        book.away(longe, now)
+        val near = state.copy(sessions = state.sessions.filter { it.machine == casa })
+        assertEquals(5 to 3, book.counts.let { it.needs to it.running })
+        assertEquals(Overview.counts(near), book.counts)
     }
 
     @Test
@@ -51,7 +81,8 @@ class OverviewTest {
         )
         val work = Overview.works(state).single()
         assertEquals("#5 Tela de login" to 40, work.title to work.percent)
-        assertEquals(Links.card("c1"), work.brief.link)
+        val counts = Overview.counts(state)
+        assertEquals("um trabalho só na conta também", 1 to Links.card("c1"), counts.running to counts.active?.link)
     }
 
     @Test

@@ -1,6 +1,11 @@
 package otg
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Looper
+import android.os.SystemClock
+import android.speech.RecognizerIntent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -13,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -20,6 +26,7 @@ import org.json.JSONObject
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowDialog
 import java.time.Duration
 
@@ -33,9 +40,12 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     val link = MutableStateFlow<String?>(null)
     val model: WearModel
     private val screen = Robolectric.buildActivity(ComponentActivity::class.java)
-    private val activity: ComponentActivity
+    val activity: ComponentActivity
 
     init {
+        // Sem um intervalo entre os quadros, o giro de carregamento prende a thread principal: ele sempre pede mais um.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         RuntimeEnvironment.setQualifiers("w${dp}dp-h${dp}dp-round-xhdpi")
         RuntimeEnvironment.setFontScale(font)
         val vault = vault()
@@ -54,7 +64,7 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     }
 
     /** Deixa o tempo passar e a tela se arrumar. A JVM não desenha, então é o teste que pede a medida e a posição de tudo. */
-    fun settle() = repeat(8) {
+    fun settle(times: Int = 8) = repeat(times) {
         // Entre um teste e outro o Robolectric esvazia a fila da thread principal, e o aviso de que o estado mudou pode ir junto.
         Snapshot.sendApplyNotifications()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
@@ -80,7 +90,7 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         (dialogs().lastOrNull { it.isNotEmpty() } ?: roots(activity.window.decorView)).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
 
     private fun words(node: SemanticsNode): List<String> = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
-        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + listOfNotNull(node.config.getOrNull(SemanticsProperties.StateDescription))
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + listOfNotNull(node.config.getOrNull(SemanticsProperties.StateDescription), node.config.getOrNull(SemanticsProperties.EditableText)?.text)
 
     /** Tudo o que está escrito ou é lido em voz alta na janela de cima, de cima para baixo. */
     fun texts(): List<String> = nodes().sortedBy { it.boundsInRoot.top }.flatMap(::words)
@@ -94,8 +104,11 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
 
     fun shows(text: String) = find(text, false) != null
 
+    /** A lista da tela. A faixa do botão principal também rola, mas o que está nela não é da lista. */
+    private fun list() = nodes().filter { it.config.getOrNull(SemanticsActions.ScrollBy) != null }.maxByOrNull { it.boundsInRoot.height }
+
     private fun scroll(pixels: Float): Boolean {
-        val list = nodes().firstOrNull { it.config.getOrNull(SemanticsActions.ScrollBy) != null } ?: return false
+        val list = list() ?: return false
         list.config[SemanticsActions.ScrollBy].action!!.invoke(0f, pixels)
         settle()
         return true
@@ -112,6 +125,14 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
 
     /** Toca no que tem o texto: no próprio item ou no botão que o contém. */
     fun tap(text: String, exact: Boolean = false) {
+        see(text, exact)
+        // Quem usa lê antes de tocar: o botão principal ignora o toque dado no instante em que muda de função.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(Guard.WAIT))
+        press(text, exact)
+    }
+
+    /** O toque imediato, como o segundo de quem toca duas vezes. */
+    fun press(text: String, exact: Boolean = false) {
         val node = see(text, exact)
         val click = generateSequence(node) { it.parent }.firstNotNullOfOrNull { it.config.getOrNull(SemanticsActions.OnClick) }
             ?: throw AssertionError("\"$text\" não aceita toque.")
@@ -119,6 +140,42 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         click.action!!.invoke()
         settle()
     }
+
+    /** Devolve o que o dono disse à tela que pediu a fala. `times`: quanto a tela tem para se arrumar depois. */
+    fun say(text: String, times: Int = 8) {
+        val asked = shadowOf(activity).nextStartedActivityForResult ?: throw AssertionError("Ninguém pediu para ouvir.")
+        val heard = Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf(text))
+        shadowOf(activity).receiveResult(asked.intent, Activity.RESULT_OK, heard)
+        settle(times)
+    }
+
+    /** Escreve no campo que tem o rótulo. */
+    fun write(label: String, text: String) {
+        val field = generateSequence(see(label)) { it.parent }.firstOrNull { it.config.getOrNull(SemanticsActions.SetText) != null }
+            ?: nodes().first { it.config.getOrNull(SemanticsActions.SetText) != null && label in words(it) }
+        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+        settle()
+    }
+
+    /** Arrasta o dedo para cima a partir do meio do que tem o texto. */
+    fun swipe(text: String, dp: Float) {
+        val from = see(text).boundsInRoot.center
+        val view = activity.window.decorView
+        val start = SystemClock.uptimeMillis()
+        fun touch(action: Int, step: Int) {
+            val event = MotionEvent.obtain(start, start + step * 16L, action, from.x, from.y - dp * density * step / 10, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        }
+        touch(MotionEvent.ACTION_DOWN, 0)
+        for (step in 1..10) touch(MotionEvent.ACTION_MOVE, step)
+        touch(MotionEvent.ACTION_UP, 10)
+        settle()
+    }
+
+    /** Rola em pixels de tela: positivo desce. */
+    fun drag(dp: Float) = scroll(dp * density)
 
     /** Espera a ação em curso terminar. */
     fun idle() = until("a ação terminar") { !model.state.value.busy }
@@ -129,11 +186,11 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     /** Toca no botão de confirmar da caixa aberta. */
     fun confirm() {
         check(asking()) { "Nenhuma confirmação aberta. Na tela: " + texts() }
-        tap("Confirm", exact = true)
+        tap("Confirmar", exact = true)
     }
 
     /** Toca no botão de desistir da caixa aberta. */
-    fun dismiss() = tap("Dismiss", exact = true)
+    fun dismiss() = tap("Cancelar", exact = true)
 
     fun enabled(text: String): Boolean = generateSequence(see(text)) { it.parent }.none { it.config.getOrNull(SemanticsProperties.Disabled) != null }
 
@@ -146,7 +203,8 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     /** Textos visíveis que passam da largura da tela ou ficam por cima um do outro. */
     fun broken(): List<String> {
         // Só o que está na lista: o botão principal fica parado por cima dela de propósito.
-        fun listed(node: SemanticsNode) = generateSequence(node) { it.parent }.any { it.config.getOrNull(SemanticsActions.ScrollBy) != null }
+        val list = list()?.id
+        fun listed(node: SemanticsNode) = generateSequence(node) { it.parent }.any { it.id == list }
         val shown = nodes().filter { inside(it) && listed(it) && it.config.getOrNull(SemanticsProperties.Text) != null }.sortedBy { it.boundsInRoot.top }
         val wide = shown.filter { it.boundsInRoot.left < 0f || it.boundsInRoot.right > dp * density + 0.5f }.map { "fora da tela: " + words(it) }
         val over = shown.zipWithNext().filter { (a, b) -> a.parent != b.parent && a.boundsInRoot.overlaps(b.boundsInRoot.deflate(1f)) && a.boundsInRoot.intersect(b.boundsInRoot).height > 2f }

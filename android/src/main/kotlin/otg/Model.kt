@@ -3,8 +3,11 @@ package otg
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Falha com o status HTTP do servidor (0 quando a rede nem respondeu). `data` é o corpo que veio junto. */
-class Failure(val status: Int, message: String, val data: JSONObject = JSONObject()) : Exception(message) {
+/**
+ * Falha com o status HTTP do servidor (0 quando a rede nem respondeu). `data` é o corpo que veio junto. `unsure`: o pedido
+ * pode ter chegado, só faltou a resposta; repetir é seguro apenas com a mesma chave.
+ */
+class Failure(val status: Int, message: String, val data: JSONObject = JSONObject(), val unsure: Boolean = status == 504) : Exception(message) {
     /** O servidor respondeu, mas o PC está desligado ou sem rede. */
     val pcOff get() = status == 503 && data.optBoolean("offline")
 }
@@ -288,6 +291,7 @@ data class Card(
     /** Quem interrompeu: `user` é o dono, que não precisa ser avisado do que ele mesmo fez. */
     val stoppedBy: String,
 ) {
+    val name get() = "#$number $title"
     val working get() = stage in WORKING && flag.isEmpty()
     val headline get() = now.ifBlank { situationText }.ifBlank { situation.label }
 

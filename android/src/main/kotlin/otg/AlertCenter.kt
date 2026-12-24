@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
@@ -32,6 +33,14 @@ object AlertCenter {
     /** Qual ocorrência está em cada etiqueta da bandeja, para a resposta a uma não cobrir nem levar embora a seguinte. */
     private val showing = mutableMapOf<String, String>()
 
+    /** O que o resumo do grupo precisa saber de cada aviso da bandeja. */
+    private class Entry(val alert: Alert, val at: Long)
+
+    private val tray = mutableMapOf<String, Entry>()
+
+    /** O resumo que está na bandeja, para não publicar de novo o mesmo. */
+    private var summed = ""
+
     /** Última contagem mandada ao relógio e quando. */
     private var told: Counts? = null
     private var toldAt = 0L
@@ -46,6 +55,9 @@ object AlertCenter {
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
     fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
+
+    /** Os avisos estão ligados aqui, mas o Android não mostra nada: falta a permissão. */
+    fun blocked(context: Context) = enabled(context) && !manager(context).areNotificationsEnabled()
 
     /** Fluxo contínuo (serviço em primeiro plano) em vez da verificação a cada 15 minutos. */
     fun live(context: Context) = enabled(context) && prefs(context).getBoolean("live", false)
@@ -98,6 +110,12 @@ object AlertCenter {
 
     fun boardEvent(context: Context, item: JSONObject) = apply(context, save = item.text("type") != "card.live") { it.boardEvent(item) }
 
+    /** Um PC não respondeu. Recusa e PC desligado mudam a conta e o que avisar; uma queda de rede não diz nada sobre ele. */
+    fun failed(context: Context, machine: Machine, error: Failure) {
+        if (error.status == 401) refused(context, machine)
+        if (error.pcOff) away(context, machine, error.data.optLong("since"))
+    }
+
     fun refused(context: Context, machine: Machine) = apply(context) { it.refused(machine) }
 
     /** O servidor respondeu que o PC está desligado. */
@@ -121,13 +139,26 @@ object AlertCenter {
         emptyList()
     }
 
-    fun hush(context: Context, alert: Alert) = apply(context) {
-        it.hush(alert)
-        emptyList()
+    @Synchronized
+    fun hush(context: Context, alert: Alert) {
+        apply(context) {
+            it.hush(alert)
+            emptyList()
+        }
+        if (showing[alert.tag] == alert.key) {
+            showing.remove(alert.tag)
+            tray.remove(alert.tag)
+            removed[alert.tag] = SystemClock.elapsedRealtime()
+        }
+        group(context)
     }
 
     /** Solta os avisos que dependem de tempo. Chamado de vez em quando por quem mantém a conexão. */
-    fun tick(context: Context) = apply(context) { emptyList() }
+    @Synchronized
+    fun tick(context: Context) {
+        apply(context) { emptyList() }
+        group(context)
+    }
 
     @Synchronized
     fun counts(context: Context): Counts = load(context).counts
@@ -180,6 +211,7 @@ object AlertCenter {
         prefs(app).edit { putString("tray", tray) }
         val shown = manager.activeNotifications.mapNotNull { it.tag }.toSet()
         for (alert in load(app).standing()) if (alert.tag !in shown && (emptied || alert.sticky)) show(app, alert, quiet = true)
+        group(app)
     }
 
     /** No relógio, avisar também quando o celular está por perto duplicaria a notificação que ele já espelha. */
@@ -190,7 +222,59 @@ object AlertCenter {
         if (status != null && showing.getOrDefault(alert.tag, alert.key) != alert.key) return
         showing[alert.tag] = alert.key
         channels(context)
-        manager(context).notify(alert.tag, 1, build(context, alert, quiet, status, step))
+        val notice = build(context, alert, quiet, status, step)
+        manager(context).notify(alert.tag, 1, notice)
+        tray[alert.tag] = Entry(alert, SystemClock.elapsedRealtime())
+        removed.remove(alert.tag)
+        group(context)
+    }
+
+    /**
+     * O resumo do grupo. Sem ele, com vários avisos o Android cria um por conta própria, com o ícone de um aviso qualquer:
+     * uma lista de falhas podia aparecer como concluída. Aqui ele leva o ícone e o canal do mais grave.
+     */
+    @Synchronized
+    private fun group(context: Context) {
+        val manager = manager(context)
+        val now = SystemClock.elapsedRealtime()
+        val there = manager.activeNotifications.filter { it.tag != null && it.notification.group == GROUP }.associateBy { it.tag }
+        // O que acabou de ser publicado pode ainda não constar; o que foi tocado sai da bandeja sem avisar o app.
+        tray.entries.removeAll { it.key !in there && now - it.value.at > SETTLING }
+        for ((tag, item) in there) if (tag !in tray && tag !in gone(now)) saved(item.notification)?.let { tray[tag] = Entry(it, 0) }
+        val alerts = tray.values.map { it.alert }.sortedBy { it.situation?.rank ?: Int.MAX_VALUE }
+        if (alerts.size < 2) {
+            if (summed.isNotEmpty() || manager.activeNotifications.any { it.id == SUMMARY }) manager.cancel(SUMMARY)
+            summed = ""
+            return
+        }
+        val state = alerts.joinToString("|") { it.tag + it.key + it.title + it.name }
+        if (state == summed) return
+        summed = state
+        manager.notify(SUMMARY, summary(context, alerts))
+    }
+
+    /** Avisos tirados há pouco: a bandeja ainda pode mostrá-los. */
+    private val removed = mutableMapOf<String, Long>()
+
+    private fun gone(now: Long): Set<String> {
+        removed.values.removeAll { now - it > SETTLING }
+        return removed.keys
+    }
+
+    private fun saved(notice: Notification): Alert? =
+        notice.extras.getString(SAVED)?.let { text -> runCatching { Alert.load(JSONObject(text)) }.getOrNull() }
+
+    private fun summary(context: Context, alerts: List<Alert>): Notification {
+        val worst = alerts.first()
+        val waiting = alerts.count { it.channel == Channel.NEEDS }
+        val text = if (waiting == 0) "Toque para ver as novidades" else if (waiting == 1) "1 precisa de você" else "$waiting precisam de você"
+        val lines = Notification.InboxStyle().setSummaryText(text)
+        for (alert in alerts.take(6)) lines.addLine(alert.title + if (alert.name.isBlank()) "" else ": " + alert.name)
+        fun builder() = Notification.Builder(context, worst.channel.id).setSmallIcon(worst.situation?.icon ?: R.drawable.otg_notification)
+            .setColor(worst.situation?.tone?.light ?: COLOR).setContentTitle("${alerts.size} avisos").setContentText(text)
+        return builder().setStyle(lines).setGroup(GROUP).setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(builder().build())
+            .setContentIntent(open(context, Links.HOME)).build()
     }
 
     /** `OPEN` aceita ação; `SENDING` espera o PC; `SENT` só confirma, até [settle]. */
@@ -199,7 +283,10 @@ object AlertCenter {
     @Synchronized
     fun cancel(context: Context, tag: String) {
         showing.remove(tag)
+        tray.remove(tag)
+        removed[tag] = SystemClock.elapsedRealtime()
         manager(context).cancel(tag, 1)
+        group(context)
     }
 
     /**
@@ -214,6 +301,10 @@ object AlertCenter {
     /** Tira da bandeja tudo o que este app avisou, menos o serviço e o atualizador. */
     private fun clear(context: Context) {
         for (item: StatusBarNotification in manager(context).activeNotifications) if (item.tag != null) manager(context).cancel(item.tag, item.id)
+        manager(context).cancel(SUMMARY)
+        tray.clear()
+        showing.clear()
+        summed = ""
     }
 
     fun cursors(context: Context, source: String): CursorStore = object : CursorStore {
@@ -251,8 +342,9 @@ object AlertCenter {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(open(context, alert.link)).setAutoCancel(!alert.sticky).setOnlyAlertOnce(quiet || status != null)
             .setCategory(if (alert.channel == Channel.NEEDS) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
-        // Um grupo em que só o resumo toca, sem resumo: a notificação entra calada.
-        if (quiet) builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY).setGroup("quiet")
+        // O resumo nunca toca. Deixar o som por conta dele é o jeito de um aviso entrar calado.
+        builder.setGroup(GROUP).setGroupAlertBehavior(if (quiet) Notification.GROUP_ALERT_SUMMARY else Notification.GROUP_ALERT_CHILDREN)
+        builder.addExtras(Bundle().apply { putString(SAVED, alert.copy(pending = null).save().toString()) })
         if (step == Step.SENT) return builder.build()
         builder.setDeleteIntent(broadcast(context, alert, "hush", null, PendingIntent.FLAG_IMMUTABLE))
         alert.pending?.expiry?.takeIf { it > System.currentTimeMillis() }?.let { builder.setTimeoutAfter(it - System.currentTimeMillis()) }
@@ -301,6 +393,13 @@ object AlertCenter {
             // Com o aparelho bloqueado, decidir exige desbloquear antes.
             if (Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true)
         }
+
+    private const val GROUP = "alerts"
+    private const val SUMMARY = 41
+    private const val SAVED = "otg.alert"
+
+    /** Quanto a lista da bandeja pode demorar a refletir o que o app acabou de fazer. */
+    private const val SETTLING = 2_000L
 
     const val COLOR = 0xFF2F8F72.toInt()
 

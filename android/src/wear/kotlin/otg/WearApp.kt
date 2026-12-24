@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -94,7 +95,7 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
                 composable("ask") { AskScreen(state, model, nav, phone) }
                 composable("talks") { Talks(state, model, nav) }
                 composable("chat") { ChatScreen(state, model, nav, phone) }
-                composable("shot") { ShotScreen(state, model) }
+                composable("shot") { ShotScreen(state, model, nav) }
                 composable("board") { Board(state, model, nav) }
                 composable("card") { CardScreen(state, model, nav, phone) }
                 composable("newSession") { NewSession(state, model, nav) }
@@ -159,7 +160,7 @@ internal fun Rows.needRow(need: Need, model: WearModel, nav: NavHostController) 
         is Need.Stuck -> entry(need.talk.session.title, said(situation, need.talk.session.headline, compact), "stuck" + need.talk.machine.id + need.talk.session.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) {
             nav.chat(model, need.talk.machine, need.talk.session.id)
         }
-        is Need.Held -> entry(Overview.name(need.card), said(situation, need.card.headline, compact), "held" + need.card.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) {
+        is Need.Held -> entry(need.card.name, said(situation, need.card.headline, compact), "held" + need.card.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) {
             nav.card(model, need.card.id)
         }
     }
@@ -207,7 +208,7 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, spe
     }
     val running = state.sessions.count { it.session.running }
     val moving = state.cards.count { it.situation == Situation.WORKING }
-    Screen(edge = { Edge("Falar", R.drawable.otg_mic, !state.busy, if (off == null) primary() else ButtonDefaults.filledTonalButtonColors(), talk) }) {
+    Screen(edge = { Edge("Falar", R.drawable.otg_mic, !state.busy, if (off == null) primary() else ButtonDefaults.filledTonalButtonColors(), click = talk) }) {
         title(
             when {
                 // Sem resposta de um PC não dá para afirmar que nada espera.
@@ -218,21 +219,36 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, spe
             },
         )
         if (!state.loaded) loading()
-        for ((name, error) in state.errors) note("$name: $error") { MaterialTheme.colorScheme.error }
+        // Sem nenhum PC, o motivo é a notícia. Com os outros respondendo, o que eles pedem vem antes.
+        val none = state.loaded && state.errors.size == state.machines.size
+        if (none) trouble(state)
         if (state.loaded) {
             for (need in needs.take(2)) needRow(need, model, nav)
             if (needs.size > 2) button("Mais ${needs.size - 2}", R.drawable.otg_bell, "Ver tudo o que espera", colors = { toned(Tone.WARN) }) { nav.to("needs") }
             for (work in works.take(3)) workRow(work, model, nav)
+            if (!none) trouble(state)
+            button("Novo card", R.drawable.otg_plus) { nav.newCard(model, state) }
+            button("Nova sessão", R.drawable.otg_plus) { nav.newSession(model, state) }
             button("Conversas", R.drawable.otg_message, if (running > 0) "$running rodando" else plural(state.sessions.size, "conversa", "conversas")) { nav.to("talks") }
             button(
                 "Kanban", R.drawable.otg_kanban,
                 state.boardError ?: if (state.paused == true) "Tudo pausado" else if (moving > 0) "$moving andando" else plural(state.cards.size, "card", "cards"),
             ) { nav.to("board") }
-            button("Nova sessão", R.drawable.otg_plus) { nav.newSession(model, state) }
-            button("Novo card", R.drawable.otg_plus) { nav.newCard(model, state) }
         }
-        button("Ajustes", R.drawable.otg_settings, state.machines.joinToString { it.name }) { nav.to("connect") }
+        if (state.blocked) {
+            button("Ajustes", R.drawable.otg_bell, "Avisos bloqueados", colors = { toned(Tone.WARN) }) { nav.to("connect") }
+        } else {
+            button("Ajustes", R.drawable.otg_settings, state.machines.joinToString { it.name }) { nav.to("connect") }
+        }
     }
+}
+
+/** Os PCs que não respondem, em um item só: cada um com o seu motivo enchia a tela pequena antes do que importa. */
+internal fun Rows.trouble(state: WearState) {
+    val errors = state.errors
+    if (errors.isEmpty()) return
+    val reason = errors.values.distinct().singleOrNull()
+    note(if (errors.size > 1 && reason == null) "Sem resposta: " + errors.keys.joinToString() else errors.keys.joinToString() + ": " + reason, "trouble") { MaterialTheme.colorScheme.error }
 }
 
 internal fun plural(count: Int, one: String, many: String) = if (count == 1) "1 $one" else "$count $many"
@@ -252,7 +268,8 @@ private fun Needs(state: WearState, model: WearModel, nav: NavHostController) {
 private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val ask = state.ask()
     if (ask == null) {
-        // Respondido aqui ou em outro lugar: não há mais o que mostrar.
+        // Logo depois de o app voltar os pedidos ainda estão chegando: só com eles aqui dá para dizer que este já foi respondido.
+        if (!state.loaded) return Screen { loading() }
         LaunchedEffect(Unit) { nav.popBackStack() }
         return
     }
@@ -260,13 +277,16 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
     val situation = ask.situation
     val simple = pending.simpleQuestion
     var confirm by remember { mutableStateOf<Confirm?>(null) }
-    var chosen by remember(pending.id) { mutableStateOf(mapOf<String, List<String>>()) }
-    var asked by remember { mutableStateOf("") }
+    // Guardado: enquanto o dono fala, o app está atrás da tela de voz e o sistema pode encerrá-lo.
+    var chosen by rememberSaveable(pending.id) { mutableStateOf(mapOf<String, List<String>>()) }
+    var asked by rememberSaveable { mutableStateOf("") }
     val voice = rememberInput("Sua resposta") { text ->
         if (simple != null) {
             pending.answerBody(text)?.let { model.decide(ask, it, "Resposta enviada") }
         } else {
-            chosen = chosen + (asked to listOf(text))
+            // Com várias escolhas, o que foi dito entra junto com o que já estava marcado.
+            val many = pending.questions.any { it.question == asked && it.multiSelect }
+            chosen = chosen + (asked to if (many) (chosen[asked].orEmpty() + text).distinct() else listOf(text))
         }
     }
     val risk = Risk.reason(pending)
@@ -276,9 +296,9 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
     val enabled = !state.busy
     val answers = pending.answersBody(chosen)
     val edge: (@Composable () -> Unit)? = when {
-        pending.permission && risk == null -> ({ Edge("Permitir", R.drawable.otg_check, enabled) { model.decide(ask, pending.allowBody()!!, "Permitido") } })
+        pending.permission && risk == null -> ({ Edge("Permitir", R.drawable.otg_check, enabled, about = pending.id) { model.decide(ask, pending.allowBody()!!, "Permitido") } })
         pending.permission && readable -> ({
-            Edge("Permitir", R.drawable.otg_check, enabled) {
+            Edge("Permitir", R.drawable.otg_check, enabled, about = pending.id) {
                 confirm = Confirm("Permitir mesmo assim?", "É uma ação de risco ou longa. Você leu o pedido inteiro?") { model.decide(ask, pending.allowBody()!!, "Permitido") }
             }
         })
@@ -344,8 +364,16 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
                         }
                     }
                 }
-                if (simple == null) {
-                    val own = picked.filter { it !in question.options }
+                val own = picked.filter { it !in question.options }
+                if (question.multiSelect) {
+                    for (text in own) row("own" + question.question + text) { modifier, shape ->
+                        CheckboxButton(true, { chosen = chosen + (question.question to picked - text) }, modifier, transformation = shape) { Text("“$text”", maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                    }
+                    button("Outra resposta", R.drawable.otg_mic, if (own.isEmpty()) null else "Somar mais uma", enabled, "v" + question.question) {
+                        asked = question.question
+                        voice.speak()
+                    }
+                } else if (simple == null) {
                     button(if (own.isEmpty()) "Outra resposta" else "“" + own.first() + "”", R.drawable.otg_mic, if (own.isEmpty()) null else "Tocar para falar de novo", enabled, "v" + question.question) {
                         asked = question.question
                         voice.speak()

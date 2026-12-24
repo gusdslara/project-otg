@@ -3,6 +3,7 @@ package otg
 import android.app.Activity
 import android.app.RemoteInput
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,6 +11,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -26,11 +29,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -51,9 +64,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnItemScope
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumnScope
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumnState
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.AlertDialog
 import androidx.wear.compose.material3.AlertDialogDefaults
@@ -75,6 +90,8 @@ import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import otg.project.R
 
@@ -143,44 +160,124 @@ internal class Rows(private val scope: TransformingLazyColumnScope, private val 
  * lista rola por trás: no relógio ela precisa estar à mão sem rolar até o fim.
  */
 @Composable
-internal fun Screen(edge: (@Composable () -> Unit)? = null, first: Int = 0, firstKey: Any? = null, content: Rows.() -> Unit) {
+internal fun Screen(edge: (@Composable () -> Unit)? = null, follow: Follow? = null, content: Rows.() -> Unit) = key(follow?.id) { Frame(edge, follow, content) }
+
+@Composable
+private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, content: Rows.() -> Unit) {
     val state = rememberTransformingLazyColumnState()
     val spec = rememberTransformationSpec()
     val compact = LocalCompact.current
-    // Abre em um item do meio da lista (a última mensagem), uma vez por conteúdo.
-    LaunchedEffect(firstKey) { if (firstKey != null && first > 0) state.scrollToItem(first) }
+    val news = follow?.let { track(it, state) }
+    val guard = remember { Guard() }
     ScreenScaffold(scrollState = state) { padding ->
         val side = padding.calculateStartPadding(LocalLayoutDirection.current)
+        // A hora fica por cima da lista: com a letra grande ela desce mais do que a margem comum do topo.
+        val clock = with(LocalDensity.current) { 17.sp.toDp() } + 12.dp
         TransformingLazyColumn(
-            contentPadding = if (edge == null) padding else PaddingValues(side, padding.calculateTopPadding(), side, edgeRoom(compact) + 6.dp),
+            contentPadding = PaddingValues(side, maxOf(padding.calculateTopPadding(), clock), side, if (edge == null) padding.calculateBottomPadding() else edgeRoom(compact) + 6.dp),
             state = state, verticalArrangement = Arrangement.spacedBy(4.dp),
         ) { Rows(this, spec, compact).content() }
-        if (edge != null) {
+        if (edge != null || news != null) {
+            // O dedo que começa a rolar em cima do botão também rola a lista.
             Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
-                // A lista some aos poucos atrás do botão, em vez de aparecer cortada.
-                Box(Modifier.fillMaxWidth().height(edgeRoom(compact) + 14.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black, Color.Black))))
-                edge()
+                Box(Modifier.fillMaxWidth().scrollable(state, Orientation.Vertical, reverseDirection = true), Alignment.BottomCenter) {
+                    // A lista some aos poucos atrás do botão, em vez de aparecer cortada.
+                    Box(Modifier.fillMaxWidth().height(edgeRoom(compact) + if (compact) 6.dp else 14.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black, Color.Black))))
+                    CompositionLocalProvider(LocalGuard provides guard) {
+                        if (news != null) Edge(if (compact) "Nova" else "Ver nova", R.drawable.otg_arrow_down, colors = primary(), click = news) else edge?.invoke()
+                    }
+                }
             }
         }
     }
 }
 
+/**
+ * Uma lista que cresce pelo fim, como uma conversa: abre no mais novo e acompanha o que chega sem tirar o dono do que
+ * está lendo. `first` é a posição do primeiro item de `keys`; `mine`: o último foi o próprio dono que mandou.
+ */
+internal class Follow(val id: String, val first: Int, val keys: List<Long>, val mine: Boolean)
+
+/** Devolve o que fazer para ver a novidade que chegou fora da tela; nulo quando não há. */
+@Composable
+private fun track(follow: Follow, state: TransformingLazyColumnState): (() -> Unit)? {
+    val scope = rememberCoroutineScope()
+    // Guardado: voltar de um print não pode levar a leitura para o fim.
+    var oldest by rememberSaveable { mutableLongStateOf(NONE) }
+    var newest by rememberSaveable { mutableLongStateOf(NONE) }
+    var fresh by rememberSaveable { mutableStateOf(false) }
+    val keys = follow.keys
+    LaunchedEffect(keys.firstOrNull(), keys.lastOrNull()) {
+        if (keys.isEmpty()) return@LaunchedEffect
+        val end = follow.first + keys.lastIndex
+        val known = keys.indexOf(newest)
+        val top = keys.indexOf(oldest)
+        val before = newest
+        oldest = keys.first()
+        newest = keys.last()
+        when {
+            before == NONE || known < 0 -> state.scrollToItem(end)
+            newest != before -> {
+                if (follow.mine || state.seen() >= follow.first + known) state.scrollToItem(end) else fresh = true
+            }
+            // Vieram mais antigas: a leitura segue da que fica logo acima da primeira que já estava aqui.
+            top > 0 -> state.scrollToItem(follow.first + top - 1)
+        }
+    }
+    val end = follow.first + keys.lastIndex
+    LaunchedEffect(fresh, end) {
+        if (fresh) snapshotFlow { state.seen() >= end }.first { it }
+        fresh = false
+    }
+    return if (fresh) ({ scope.launch { state.animateScrollToItem(end) } }) else null
+}
+
+/** O último item à vista. O que está atrás do botão principal não conta: ninguém o leu. */
+private fun TransformingLazyColumnState.seen() = with(layoutInfo) { visibleItems.lastOrNull { it.offset < viewportSize.height - afterContentPadding }?.index ?: 0 }
+
+private const val NONE = -1L
+
+/**
+ * O botão principal troca de função no mesmo lugar ("Falar" vira "Começar"). O segundo toque de quem tocou duas vezes
+ * cairia na função nova, então ela só vale depois de um instante.
+ */
+internal class Guard {
+    private var last: Any? = null
+    private var since = 0L
+
+    fun see(what: Any) {
+        if (last != null && last != what) since = SystemClock.uptimeMillis()
+        last = what
+    }
+
+    val ready get() = SystemClock.uptimeMillis() - since >= WAIT
+
+    companion object {
+        const val WAIT = 800L
+    }
+}
+
+private val LocalGuard = staticCompositionLocalOf { Guard() }
+
 /** A altura que a ação principal ocupa, com a folga que a curva da tela pede embaixo. */
-private fun edgeRoom(compact: Boolean) = EDGE_HEIGHT + 15.dp
+private fun edgeRoom(compact: Boolean) = EDGE_HEIGHT + if (compact) 10.dp else 15.dp
 
 private val EDGE_HEIGHT = 44.dp
 
 /**
  * A ação principal da tela. É um botão em pílula e não o EdgeButton: naquele, com a letra grande, só cabiam cinco letras
  * ("Per…"). Este é estreito o bastante para a curva de baixo não cortar os cantos e largo o bastante para "Responder".
+ * `about` diz sobre o que é a ação, quando o mesmo texto pode passar a valer para outra coisa.
  */
 @Composable
-internal fun Edge(label: String, @DrawableRes icon: Int, enabled: Boolean = true, colors: ButtonColors = ButtonDefaults.buttonColors(), click: () -> Unit) {
+internal fun Edge(label: String, @DrawableRes icon: Int, enabled: Boolean = true, colors: ButtonColors = ButtonDefaults.buttonColors(), about: String = "", click: () -> Unit) {
     val compact = LocalCompact.current
+    val guard = LocalGuard.current
+    SideEffect { guard.see(label + about) }
     // O ícone só entra quando sobra lugar: o texto diz mais do que ele.
     val room = label.length <= if (compact) 5 else 7
     Button(
-        click, Modifier.padding(bottom = edgeRoom(compact) - EDGE_HEIGHT).fillMaxWidth(if (compact) 0.64f else 0.58f).height(EDGE_HEIGHT), enabled = enabled, colors = colors,
+        { if (guard.ready) click() }, Modifier.padding(bottom = edgeRoom(compact) - EDGE_HEIGHT).fillMaxWidth(if (compact) 0.64f else 0.58f).height(EDGE_HEIGHT), enabled = enabled, colors = colors,
         contentPadding = PaddingValues(horizontal = 10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
@@ -214,10 +311,12 @@ internal fun Sign(situation: Situation, modifier: Modifier = Modifier.size(Butto
 @Composable
 internal fun Ring(percent: Int?, tone: Tone, modifier: Modifier = Modifier.size(ButtonDefaults.IconSize), stroke: Dp = 3.dp) {
     val colors = ProgressIndicatorDefaults.colors(indicatorColor = tone.color(), trackColor = tone.color().copy(alpha = 0.25f))
+    // O anel guarda a primeira função que recebe: ela precisa ler o valor atual, senão ele para no número com que abriu.
+    val current by rememberUpdatedState(percent)
     if (percent == null) {
         CircularProgressIndicator(modifier, colors, stroke)
     } else {
-        CircularProgressIndicator({ percent / 100f }, modifier, colors = colors, strokeWidth = stroke)
+        CircularProgressIndicator({ (current ?: 0) / 100f }, modifier, colors = colors, strokeWidth = stroke)
     }
 }
 
@@ -243,8 +342,9 @@ internal fun Confirmation(ask: Confirm?, close: () -> Unit) {
             AlertDialogDefaults.ConfirmButton({
                 close()
                 shown?.run?.invoke()
-            })
+            }) { Icon(painterResource(R.drawable.otg_check), "Confirmar", Modifier.size(28.dp)) }
         },
+        dismissButton = { AlertDialogDefaults.DismissButton(close) { Icon(painterResource(R.drawable.otg_x), "Cancelar", Modifier.size(28.dp)) } },
         title = { Text(shown?.title.orEmpty(), textAlign = TextAlign.Center) },
         text = shown?.text?.takeIf { it.isNotEmpty() }?.let { { Text(it, textAlign = TextAlign.Center) } },
     )

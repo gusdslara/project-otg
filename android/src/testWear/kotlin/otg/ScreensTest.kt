@@ -252,6 +252,197 @@ class ScreensTest(private val dp: Int) {
         stage.until("o PC sair do relógio") { vault().machines().isEmpty() }
     }
 
+    private fun many(vararg options: String) = question("p1", "s1", *options).apply { getJSONArray("questions").getJSONObject(0).put("multiSelect", true) }
+
+    @Test
+    fun `em várias escolhas, a resposta falada soma às marcadas e pode ser desmarcada`() {
+        desk.sessions = listOf(row("s1", "question", 5))
+        desk.pending = listOf(many("Postgres", "SQLite"))
+        val stage = stage()
+        stage.link.value = Glance.NEEDS
+        stage.settle()
+        stage.tap("Postgres")
+        stage.tap("Outra resposta")
+        stage.say("Redis para o cache")
+        stage.see("“Redis para o cache”")
+        stage.tap("Outra resposta")
+        stage.say("Kafka")
+        stage.tap("“Kafka”")
+        stage.tap("Enviar")
+        stage.until("as respostas chegarem ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        val sent = server.posts("/v1/decision").single().body.getJSONObject("answers").getJSONArray("Qual banco usar?")
+        assertEquals(listOf("Postgres", "Redis para o cache"), (0 until sent.length()).map { sent.getString(it) })
+    }
+
+    @Test
+    fun `o segundo toque de quem tocou duas vezes não cai na função nova do botão`() {
+        val stage = stage()
+        stage.tap("Nova sessão")
+        stage.tap("Falar")
+        stage.say("Corrija a busca", times = 3)
+        stage.press("Começar")
+        stage.settle()
+        assertTrue("um toque no mesmo instante da troca não começa nada", server.posts("/v1/start").isEmpty())
+        stage.tap("Começar")
+        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+    }
+
+    private fun talk(range: IntRange, before: Long? = null, situation: String = "done") = json(
+        "session" to row("s2", situation, 9), "running" to false, "before" to before, "pending" to JSONArray(), "queue" to JSONArray(),
+        "messages" to JSONArray(range.map { json("sequence" to it, "role" to if (it % 2 == 1) "user" else "assistant", "text" to "Mensagem $it " + "bem longa\n\n".repeat(12), "at" to it) }),
+    )
+
+    @Test
+    fun `Continuar manda a IA seguir de onde parou`() {
+        desk.sessions = listOf(row("s2", "interrupted", 9))
+        desk.details["s2"] = talk(1..2, situation = "interrupted")
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
+        stage.tap("Continuar")
+        stage.until("o pedido chegar ao PC") { server.posts("/v1/message").isNotEmpty() }
+        assertEquals("s2 Continue de onde parou.", server.posts("/v1/message").single().body.let { it.getString("session") + " " + it.getString("text") })
+    }
+
+    @Test
+    fun `a mensagem enviada aparece, a resposta não puxa quem está lendo e o botão leva até ela`() {
+        desk.sessions = listOf(row("s2", "done", 9))
+        desk.details["s2"] = talk(1..4)
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("abrir no fim") { stage.shows("Mensagem 4") }
+        desk.details["s2"] = talk(1..5)
+        stage.refresh()
+        assertTrue("a que o dono mandou: " + stage.texts(), stage.shows("Mensagem 5"))
+        // Lendo lá em cima, a resposta que chega não mexe na tela: só avisa.
+        while (!stage.shows("Mensagem 1 ")) stage.drag(-60f)
+        desk.details["s2"] = talk(1..6)
+        stage.refresh()
+        assertTrue(stage.shows("Mensagem 1 "))
+        assertFalse(stage.shows("Mensagem 6"))
+        stage.tap("Nova", exact = true)
+        stage.until("chegar na resposta") { stage.shows("Mensagem 6") && stage.shows("Falar") }
+    }
+
+    @Test
+    fun `Mais antigas traz um bloco grande e deixa a leitura na que vem logo antes`() {
+        desk.sessions = listOf(row("s2", "done", 9))
+        desk.reply = { call -> if ("before=" in call.path) FakeServer.ok(talk(1..19)) else null }
+        desk.details["s2"] = talk(1..24)
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("abrir no fim") { stage.shows("Mensagem 24") }
+        while (!stage.shows("Mais antigas")) stage.drag(-60f)
+        stage.tap("Mais antigas")
+        stage.until("as antigas chegarem") { stage.model.state.value.chat?.lines?.size == 24 }
+        assertTrue(stage.texts().toString(), stage.shows("Mensagem 19"))
+    }
+
+    @Test
+    fun `voltar de um print deixa a leitura onde estava`() {
+        val print = json("id" to "img1", "kind" to "image", "name" to "tela.png", "width" to 40, "height" to 40)
+        val out = java.io.ByteArrayOutputStream()
+        android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        desk.reply = { call -> if ("/uploads/" in call.path) FakeServer.ok(json("data" to java.util.Base64.getEncoder().encodeToString(out.toByteArray()))) else null }
+        desk.sessions = listOf(row("s2", "done", 9))
+        desk.details["s2"] = talk(1..4).also { it.getJSONArray("messages").getJSONObject(1).put("attachments", JSONArray().put(print)) }
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("abrir no fim") { stage.shows("Mensagem 4") }
+        while (!stage.shows("tela.png")) stage.drag(-60f)
+        stage.tap("tela.png")
+        stage.until("o print abrir") { stage.shows("Imagem ampliada") }
+        stage.activity.onBackPressedDispatcher.onBackPressed()
+        stage.until("voltar à conversa") { !stage.shows("Imagem ampliada") && stage.shows("Falar") }
+        assertTrue("a leitura foi para outro lugar: " + stage.texts(), stage.shows("tela.png"))
+        assertFalse(stage.shows("Mensagem 4"))
+    }
+
+    @Test
+    fun `avisos bloqueados aparecem no início e nos ajustes, com o caminho para liberar`() {
+        AlertCenter.configure(context, enabled = true, live = false)
+        org.robolectric.Shadows.shadowOf(manager).setNotificationsEnabled(false)
+        try {
+            val stage = stage()
+            val asked = mutableListOf<Boolean>()
+            stage.model.permit = { asked += it }
+            stage.tap("Avisos bloqueados")
+            stage.tap("Tocar para permitir")
+            assertEquals(listOf(true), asked)
+            org.robolectric.Shadows.shadowOf(manager).setNotificationsEnabled(true)
+            stage.refresh()
+            assertFalse(stage.model.state.value.blocked)
+            // Ligar os avisos imediatos também pede a permissão, sem insistir.
+            stage.model.immediate(true)
+            assertEquals(listOf(true, false), asked)
+        } finally {
+            org.robolectric.Shadows.shadowOf(manager).setNotificationsEnabled(true)
+            AlertCenter.configure(context, enabled = false, live = false)
+        }
+    }
+
+    @Test
+    fun `PCs que não respondem ocupam uma linha, depois do que espera o dono`() {
+        desk.sessions = listOf(row("s1", "question", 5))
+        desk.pending = listOf(question("p1", "s1", "Sim", "Não"))
+        val stage = stage()
+        for (id in listOf("longe", "outro")) vault().save(Machine(id, "PC $id", "http://localhost:9", token = "t"))
+        stage.refresh()
+        assertTrue("o pedido continua na primeira tela", stage.shows("Conversa s1"))
+        stage.see("PC longe, PC outro: Sem conexão com o servidor.")
+        assertEquals(emptyList<String>(), stage.broken())
+        vault().forget("longe")
+        vault().forget("outro")
+    }
+
+    @Test
+    fun `entrar de novo começa no servidor do dono e a senha errada não apaga o formulário`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/login")) FakeServer.status(401, "Senha incorreta.") else null }
+        val stage = stage()
+        stage.tap("Ajustes")
+        stage.tap("Entrar com a senha")
+        stage.see(server.address)
+        stage.write("Senha do console", "errada")
+        stage.tap("Entrar", exact = true)
+        stage.until("a recusa") { stage.model.state.value.notice == "Senha incorreta." }
+        stage.idle()
+        assertTrue("continua no formulário, com a senha digitada", stage.enabled("Entrar"))
+        stage.see("Senha do console")
+    }
+
+    @Test
+    fun `quem entra vê o formulário fechar, mesmo já tendo os PCs`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/login")) FakeServer.ok(json("token" to "sessao", "machines" to JSONArray().put(json("id" to "casa", "online" to false)))) else null }
+        val stage = stage()
+        stage.tap("Ajustes")
+        stage.tap("Entrar com a senha")
+        stage.write("Senha do console", "certa")
+        stage.tap("Entrar", exact = true)
+        stage.until("o formulário fechar") { !stage.shows("Senha do console") }
+        stage.see("Entrar com a senha")
+    }
+
+    @Test
+    fun `arrastar a partir do botão principal também rola a lista`() {
+        desk.sessions = (1..8).map { row("s$it", "interrupted", 9) }
+        desk.cards = (1..6).map { card("c$it", "error", 9) }
+        val stage = stage()
+        assertTrue(stage.shows("6 esperam você"))
+        stage.swipe("Falar", 90f)
+        assertFalse("a lista andou: " + stage.texts(), stage.shows("6 esperam você"))
+        assertTrue("e o botão não foi apertado", org.robolectric.Shadows.shadowOf(stage.activity).nextStartedActivity == null)
+    }
+
+    @Test
+    fun `card que não abre diz o motivo e deixa tentar de novo`() {
+        val stage = stage()
+        stage.link.value = Links.card("c9")
+        stage.until("o motivo") { stage.shows("Erro 404") }
+        desk.pages["c9"] = json("card" to card("c9", "idle", 5))
+        stage.tap("Tentar de novo")
+        stage.until("o card") { stage.shows("Tela de login") }
+    }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0} dp")

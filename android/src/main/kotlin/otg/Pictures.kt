@@ -15,20 +15,33 @@ class Pictures(private val api: Api) {
         api.kanban("/evidence/$id?size=" + if (full) "full" else "thumb").text("data")
     }
 
-    /** Miniatura de uma imagem da conversa. */
-    fun attachment(machine: Machine, id: String): Bitmap = cached(id, "u/${machine.id}/$id") {
-        api.get(machine, "/v1/uploads/$id/content?size=thumb").text("data")
+    /** Imagem da conversa: a miniatura ou a que foi anexada. Pelo celular, ele junta as partes e manda do tamanho da tela. */
+    fun attachment(machine: Machine, id: String, full: Boolean = false): Bitmap = cached(id, "u/${machine.id}/$id/$full") {
+        if (full && !machine.viaPhone) original(api, machine, id) else api.get(machine, "/v1/uploads/$id/content?size=" + if (full) "full" else "thumb").text("data")
     }
 
-    private fun cached(id: String, key: String, load: () -> String): Bitmap {
+    private fun cached(id: String, key: String, load: () -> Any): Bitmap {
         if (!ID.matches(id)) throw Failure(400, "Imagem inválida.")
         cache[key]?.let { return it }
         return decode(load()).also { cache.put(key, it) }
     }
 
     companion object {
-        private fun decode(data: String): Bitmap {
-            val bytes = runCatching { Base64.decode(data, Base64.DEFAULT) }.getOrDefault(ByteArray(0))
+        /** O anexo inteiro. O PC manda em partes, porque uma foto não cabe em uma resposta. */
+        fun original(api: Api, machine: Machine, id: String): ByteArray {
+            val out = ByteArrayOutputStream()
+            var part = 0
+            do {
+                val reply = api.get(machine, "/v1/uploads/$id/content?part=$part")
+                if (reply.optInt("parts", 1) > PARTS) throw Failure(413, "Imagem grande demais. Abra no celular.")
+                out.write(Base64.decode(reply.text("data"), Base64.DEFAULT))
+            } while (++part < reply.optInt("parts", 1))
+            return out.toByteArray()
+        }
+
+        /** `data`: os bytes da imagem ou eles em base64. */
+        private fun decode(data: Any): Bitmap {
+            val bytes = data as? ByteArray ?: runCatching { Base64.decode(data.toString(), Base64.DEFAULT) }.getOrDefault(ByteArray(0))
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
             // Um print de tela cheia ocupa dezenas de MB depois de aberto: metade, um quarto… até caber no que a tela mostra.
@@ -40,7 +53,7 @@ class Pictures(private val api: Api) {
         }
 
         /** A imagem em JPEG com o maior lado até `side` e, em base64, até `room` caracteres, no formato das respostas do servidor. */
-        fun shrink(data: String, side: Int, room: Int): JSONObject {
+        fun shrink(data: Any, side: Int, room: Int): JSONObject {
             val source = decode(data)
             var scale = minOf(1f, side.toFloat() / maxOf(source.width, source.height))
             while (true) {
@@ -55,6 +68,9 @@ class Pictures(private val api: Api) {
 
         /** Maior lado de uma imagem aberta. */
         private const val LARGEST = 1600
+
+        /** Maior anexo que se baixa inteiro, em partes de 1 MB. */
+        private const val PARTS = 12
 
         /** Em memória e pequeno: cerca de 20 miniaturas ou um print grande. O que está em uso na tela não depende dele. */
         private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {

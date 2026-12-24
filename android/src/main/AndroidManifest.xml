@@ -12,6 +12,7 @@
         <meta-data android:name="pro.gustavolara.apps.APP_ID" android:value="project-otg"/>
         <meta-data android:name="pro.gustavolara.apps.NOTIFICATION_ICON" android:resource="@drawable/otg_notification"/>
         <service android:name="otg.SessionAlerts" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+        <service android:name="otg.SendJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
         <receiver android:name="otg.ActionReceiver" android:exported="false"/>
         <receiver android:name="otg.StartReceiver" android:exported="false">
             <intent-filter>

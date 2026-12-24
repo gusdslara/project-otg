@@ -39,6 +39,21 @@ class PicturesTest {
     }
 
     @Test
+    fun `a imagem da conversa abre inteira, juntando as partes que o PC manda`() {
+        val bytes = Base64.decode(png(1200, 900), Base64.DEFAULT)
+        val half = bytes.size / 2
+        server.answer = { call ->
+            val part = call.path.substringAfter("part=").toInt()
+            val piece = if (part == 0) bytes.copyOfRange(0, half) else bytes.copyOfRange(half, bytes.size)
+            FakeServer.ok(json("data" to Base64.encodeToString(piece, Base64.NO_WRAP), "part" to part, "parts" to 2))
+        }
+        assertEquals(1200, pictures.attachment(machine, "foto-1", full = true).width)
+        assertEquals(listOf("part=0", "part=1"), server.calls.map { it.path.substringAfter("?") })
+        server.answer = { FakeServer.ok(json("data" to "AAAA", "part" to 0, "parts" to 90)) }
+        assertEquals("Imagem grande demais. Abra no celular.", assertThrows(Failure::class.java) { pictures.attachment(machine, "foto-2", full = true) }.message)
+    }
+
+    @Test
     fun `print do card tem miniatura e tamanho cheio reduzido ao que a tela mostra`() {
         server.answer = { FakeServer.ok(json("data" to if ("full" in it.path) png(3400, 100) else png(320, 10))) }
         assertEquals(320, pictures.evidence("print-1").width)

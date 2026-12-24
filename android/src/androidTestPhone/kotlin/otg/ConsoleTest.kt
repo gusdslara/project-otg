@@ -143,6 +143,55 @@ class ConsoleTest {
     }
 
     @Test
+    fun abrir_a_conversa_que_ja_esta_na_tela_nao_a_monta_de_novo() {
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse(Links.session("casa", "s1")), context, OtgActivity::class.java)
+        open(link).use { app ->
+            app.ready()
+            until("a conversa") { app.page("location.hash") == "\"#/s/casa/s1\"" }
+            app.page("window.opened = []; window.otgOpen = hash => opened.push(hash)")
+            app.read { it.console!!.open(Links.hash("otg", "session", listOf("casa", "s1"))!!) }
+            app.read { it.console!!.open("#/kanban") }
+            until("a outra tela") { app.page("opened.length") == "1" }
+            assertEquals("só a tela diferente navega", "\"#/kanban\"", app.page("opened.join()"))
+        }
+    }
+
+    @Test
+    fun o_rascunho_volta_depois_de_o_sistema_encerrar_o_app() {
+        val drafts = context.getSharedPreferences("drafts", android.content.Context.MODE_PRIVATE)
+        open().use { app ->
+            app.ready()
+            app.page("sessionStorage.setItem('otg.draft.casa.s1', 'texto \"com\" aspas e \\\\ barra'); document.getElementById('root').dispatchEvent(new Event('input', { bubbles: true }))")
+            until("a cópia no app") { drafts.all.values.any { "com" in it.toString() } }
+        }
+        // Outra tela é outra página, com a sessão vazia: como depois de o processo morrer.
+        open().use { app ->
+            app.ready()
+            assertEquals("\"texto \\\"com\\\" aspas e \\\\ barra\"", app.page("sessionStorage.getItem('otg.draft.casa.s1')"))
+            app.page("sessionStorage.removeItem('otg.draft.casa.s1'); document.getElementById('root').dispatchEvent(new Event('input', { bubbles: true }))")
+            until("enviado, some da cópia") { drafts.all.values.none { "com" in it.toString() } }
+        }
+    }
+
+    @Test
+    fun o_tema_escolhido_no_console_vale_para_as_barras() {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        try {
+            open().use { app ->
+                app.ready()
+                fun dark() = app.read { it.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES }
+                assertFalse(dark())
+                app.page("document.documentElement.dataset.theme = 'dark'")
+                until("as barras escuras") { dark() }
+                app.page("document.documentElement.dataset.theme = 'light'")
+                until("as barras claras") { !dark() }
+            }
+        } finally {
+            context.getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(android.app.UiModeManager.MODE_NIGHT_AUTO)
+        }
+    }
+
+    @Test
     fun sem_servidor_a_tela_se_recupera_sozinha_no_mesmo_lugar() {
         failing = true
         open(Intent(Intent.ACTION_VIEW, Uri.parse(Links.card("c-1")), context, OtgActivity::class.java)).use { app ->

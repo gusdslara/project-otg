@@ -28,6 +28,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.edit
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
@@ -55,6 +56,10 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     private val saving = HashMap<String, Saving>()
     private var session = ""
     private var failed = false
+
+    /** Cópia do que estava sendo escrito, para a página que abrir depois de o sistema encerrar o app. */
+    private val drafts = activity.getSharedPreferences(DRAFTS, Context.MODE_PRIVATE)
+    private val kept get() = drafts.getString(origin.rule, null) ?: "{}"
 
     /** A página já abriu inteira: daí em diante um arquivo que falte é problema dela, não do endereço. */
     private var opened = false
@@ -123,7 +128,7 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         val source = activity.assets.open("otg-native.js").bufferedReader().use { it.readText() }
         script?.remove()
         // JSON dentro de aspas JSON: o texto das credenciais nunca vira código.
-        script = WebViewCompat.addDocumentStartJavaScript(view, source.replace("__SESSION__", JSONObject.quote(session)), setOf(origin.rule))
+        script = WebViewCompat.addDocumentStartJavaScript(view, source.replace("__SESSION__", JSONObject.quote(session)).replace("__KEPT__", JSONObject.quote(kept)), setOf(origin.rule))
     }
 
     private fun post(message: JSONObject) {
@@ -200,6 +205,8 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
                     else -> HapticFeedbackConstants.CLOCK_TICK
                 },
             )
+            "keep" -> data.text("a").takeIf { it.length <= MAX_DRAFTS }?.let { drafts.edit { putString(origin.rule, it) } }
+            "theme" -> activity.theme(data.text("a"))
             "badge" -> badge(data.text("a"))
             "shared" -> Unit
             "share-failed" -> activity.say(data.text("a").take(200).ifEmpty { "Não foi possível anexar." })
@@ -348,6 +355,9 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
 
     companion object {
         private const val SHARE = "/.otg-compartilhado/"
+        /** Arquivo com os rascunhos guardados. */
+        const val DRAFTS = "drafts"
+        private const val MAX_DRAFTS = 200_000
         private const val MAX_SAVE = 300L * 1024 * 1024
 
         /** O estilo do console (cores oklch e @property) só funciona daqui em diante. */

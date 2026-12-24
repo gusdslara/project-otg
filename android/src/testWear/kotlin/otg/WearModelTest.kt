@@ -98,6 +98,55 @@ class WearModelTest {
     }
 
     @Test
+    fun `uma queda de rede não fecha a resposta pela metade, e o PC desligado sai`() {
+        desk.sessions = listOf(row("s1", "question", 5))
+        desk.pending = listOf(question("p1", "s1", "Sim", "Não"))
+        runBlocking { model.refresh() }
+        model.answer("p1")
+        desk.reply = { FakeServer.status(502) }
+        runBlocking { model.refresh() }
+        assertEquals("p1", model.state.value.ask()?.pending?.id)
+        assertEquals(setOf("Casa"), model.state.value.errors.keys)
+        desk.reply = { FakeServer.status(503, "PC offline.", "offline" to true) }
+        runBlocking { model.refresh() }
+        assertNull(model.state.value.ask())
+    }
+
+    @Test
+    fun `o que estava aberto volta depois de o sistema encerrar o app`() {
+        desk.sessions = listOf(row("s1", "question", 5))
+        desk.details["s1"] = json("session" to row("s1", "question", 5), "messages" to list(json("sequence" to 1, "role" to "user", "text" to "oi")))
+        desk.pages["c1"] = json("card" to card("c1", "working"))
+        model.openChat(server.machine(), "s1")
+        model.openCard("c1")
+        model.answer("p1")
+        model.compose(Draft("casa", "otg", "claude", text = "corrija o login"))
+        model.propose("rode o lint")
+        model.show(Shot(server.machine(), Picture("i1", 10, 20, "tela")))
+        val again = WearModel(context, Api(vault())).apply { restore(model.save()) }
+        wait("a conversa e o card voltarem") { again.state.value.let { it.chat?.loaded == true && it.card != null } }
+        val state = again.state.value
+        assertEquals(listOf("s1", "c1", "p1", "corrija o login", "rode o lint"), listOf(state.chat?.id, state.card?.card?.id, state.asking, state.draft.text, state.proposal))
+        assertEquals(Shot(server.machine(), Picture("i1", 10, 20, "tela")), state.shot)
+        // Sem nada aberto, também não quebra.
+        assertNull(WearModel(context, Api(vault())).apply { restore(WearModel(context, Api(vault())).save()) }.state.value.chat)
+    }
+
+    @Test
+    fun `com o app aberto e sem o celular, a leitura liga a conexão que faltava`() {
+        Otg.sealer = TestSealer
+        AlertCenter.configure(context, enabled = false, live = false)
+        Peer.setImmediate(context, true)
+        Peer.covered(context, false)
+        AlertCenter.configure(context, enabled = true, live = false)
+        assertTrue(!AlertCenter.live(context))
+        runBlocking { model.refresh() }
+        assertTrue(AlertCenter.live(context))
+        assertTrue("querer não é estar: a tela só diz que avisa na hora com o serviço de pé", !model.state.value.live)
+        AlertCenter.configure(context, enabled = false, live = false)
+    }
+
+    @Test
     fun `o bloco recebe a contagem da tela mesmo com um PC fora do ar, e não com todos`() {
         vault().save(Machine("longe", "Longe", "http://localhost:9", token = "t"))
         desk.sessions = listOf(row("s1", "question", 5), row("s2", "working", 9))

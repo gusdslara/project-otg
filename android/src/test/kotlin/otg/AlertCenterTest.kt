@@ -55,6 +55,53 @@ class AlertCenterTest {
         }
     }
 
+    private fun summary(): Notification? = manager.activeNotifications.firstOrNull { it.id == 41 }?.notification
+
+    @Test
+    fun `o resumo do grupo leva o estado mais grave, não toca e some quando sobra um`() {
+        event(row("s1", "working", 10))
+        event(row("s1", "done", 20))
+        assertNull("um aviso só não precisa de resumo", summary())
+        event(row("s2", "working", 10))
+        event(row("s2", "error", 20))
+        var group = summary()!!
+        assertEquals(Situation.ERROR.icon to Situation.ERROR.tone.light, group.smallIcon.resId to group.color)
+        assertEquals(listOf("2 avisos", "1 precisa de você", "needs"), listOf(group.title, group.text, group.channelId))
+        assertTrue("é o resumo do grupo, não mais um aviso", group.flags and Notification.FLAG_GROUP_SUMMARY != 0)
+        assertEquals("só os avisos tocam", Notification.GROUP_ALERT_CHILDREN, group.groupAlertBehavior)
+        assertTrue(shown().values.all { it.group == group.group && it.groupAlertBehavior == Notification.GROUP_ALERT_CHILDREN })
+        assertTrue("na tela de bloqueio, só o número", "Conversa" !in group.publicVersion.title + group.publicVersion.text)
+        pending(question("q1", "s3"))
+        group = summary()!!
+        assertEquals(Situation.QUESTION.icon.takeIf { Situation.QUESTION.rank < Situation.ERROR.rank } ?: Situation.ERROR.icon, group.smallIcon.resId)
+        assertEquals("2 precisam de você", group.text)
+        // Voltaram a trabalhar: sobra a pergunta, e o resumo sai junto.
+        event(row("s2", "working", 30))
+        event(row("s1", "working", 30))
+        assertEquals(setOf("p/casa/q1"), shown().keys)
+        assertNull(summary())
+    }
+
+    @Test
+    fun `dispensar, tocar e reiniciar o app mantêm o resumo certo`() {
+        for (id in listOf("s1", "s2", "s3")) {
+            event(row(id, "working", 10))
+            event(row(id, "error", 20))
+        }
+        assertEquals("3 avisos", summary()!!.title)
+        val gone = shown().getValue("s/casa/s1")
+        manager.cancel("s/casa/s1", 1)
+        ActionReceiver().onReceive(context, shadowOf(gone.deleteIntent).savedIntent)
+        assertEquals("2 avisos", summary()!!.title)
+        // Tocado, o aviso sai sem contar nada ao app: quem percebe é a próxima conferência.
+        manager.cancel("s/casa/s2", 1)
+        android.os.SystemClock.sleep(5_000)
+        AlertCenter.tick(context)
+        assertNull(summary())
+        AlertCenter.configure(context, enabled = false, live = false)
+        assertEquals(0, manager.activeNotifications.size)
+    }
+
     @Test
     fun `avisos pendentes aparecem quando a permissão é concedida depois`() {
         shadowOf(manager).setNotificationsEnabled(false)

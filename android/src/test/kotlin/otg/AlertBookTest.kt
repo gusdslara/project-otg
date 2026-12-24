@@ -109,7 +109,10 @@ class AlertBookTest {
         val changes = pending(permission("p2", "t2"))
         assertTrue("s/casa/t2" in changes.canceled())
         assertEquals(listOf("p/casa/p2"), changes.rang())
-        assertEquals(2, book.counts.needs)
+        // t1 ainda não avisou (o pedido chega em seguida), mas já conta: é o que a tela e o console web mostram.
+        assertEquals(3, book.counts.needs)
+        pending(question("q3", "t1"))
+        assertEquals("o pedido não conta de novo", 3, book.counts.needs)
     }
 
     @Test
@@ -323,9 +326,51 @@ class AlertBookTest {
     }
 
     @Test
+    fun `impedida sem card conta desde a primeira leitura, sai com o PC desligado e envelhece`() {
+        now = 500 * 3_600_000L
+        val rows = listOf(row("s1", "blocked", now - 1000), row("velha", "error", now - Tally.WINDOW - 1), row("s2", "working", now))
+        assertEquals("o histórico não toca", emptyList<String>(), book.inventory(casa, snapshot(now, rows)).rang())
+        assertEquals(Triple(1, 1, "Conversa s1"), book.counts.let { Triple(it.needs, it.running, it.urgent?.title) })
+        restart()
+        assertEquals(1 to 1, book.counts.let { it.needs to it.running })
+        // O card que nasce da conversa conta no lugar dela, não junto.
+        boardCard(card("c1", "blocked", now, "session" to json("id" to "s1", "host" to "casa")))
+        assertEquals(1, book.counts.needs)
+        book.away(casa, now)
+        assertEquals("do PC desligado sobra só o card, que o servidor conhece", 1 to 0, book.counts.let { it.needs to it.running })
+        book.back(casa)
+        assertEquals(1 to 1, book.counts.let { it.needs to it.running })
+        book.refused(casa)
+        assertEquals(0, book.counts.running)
+    }
+
+    @Test
+    fun `toda rota que o app abre existe no console`() {
+        val source = java.io.File("../webapp/src/app.tsx").readText()
+        val routes = Regex("path: '([^']+)'").findAll(source).map { it.groupValues[1] }.filter { it != "*" }.toList()
+        assertTrue(routes.toString(), "kanban/:card?" in routes)
+        fun known(hash: String): Boolean {
+            val parts = hash.removePrefix("#/").split("/").filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return true
+            return routes.any { route ->
+                val names = route.split("/")
+                parts.size <= names.size && names.withIndex().all { (at, name) -> if (at < parts.size) name.startsWith(":") || name == parts[at] else name.endsWith("?") }
+            }
+        }
+        val hosts = mapOf("session" to listOf("casa", "s1"), "card" to listOf("c1"), "kanban" to emptyList(), "home" to emptyList(), "new" to emptyList(), "sessions" to emptyList())
+        for ((host, path) in hosts) {
+            val hash = Links.hash("otg", host, path)!!
+            assertTrue("$host abre $hash, que não é uma rota do console", known(hash))
+        }
+        assertFalse(known("#/inexistente"))
+        // O endereço da conversa é o final: um desvio montaria a tela de novo.
+        assertTrue("s/:pc/:id" in routes)
+    }
+
+    @Test
     fun `endereços internos viram rotas do console`() {
-        assertEquals("#/s/s1?pc=casa", Links.hash("otg", "session", listOf("casa", "s1")))
-        assertEquals("#/s/s1?pc=casa", Links.hash("otg-session", "open", listOf("casa", "s1")))
+        assertEquals("#/s/casa/s1", Links.hash("otg", "session", listOf("casa", "s1")))
+        assertEquals("#/s/casa/s1", Links.hash("otg-session", "open", listOf("casa", "s1")))
         assertEquals("#/kanban/c1", Links.hash("otg", "card", listOf("c1")))
         assertEquals(null, Links.hash("otg", "card", listOf("../x")))
         assertEquals(null, Links.hash("https", "card", listOf("c1")))

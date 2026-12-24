@@ -83,14 +83,20 @@ object Peer {
     fun immediate(context: Context) = file(context).getBoolean("immediate", true)
 
     fun setImmediate(context: Context, on: Boolean) {
-        file(context).edit { putBoolean("immediate", on) }
-        review(context)
+        synchronized(AlertCenter) {
+            file(context).edit {
+                putBoolean("immediate", on)
+                // A escolha é de agora: um "Desligar" anterior, ainda não conferido, não pode desfazê-la.
+                if (!AlertCenter.live(context)) putBoolean("raised", false)
+            }
+            review(context)
+        }
     }
 
     /**
-     * Liga a conexão contínua só enquanto ela faz falta: relógio sem o celular, com credencial própria e com algo
-     * rodando ou esperando. Fora disso basta a verificação a cada 15 minutos, que gasta menos bateria. Usa a mesma
-     * trava do AlertCenter, que chama aqui já com ela na mão.
+     * Liga a conexão contínua só enquanto ela faz falta: relógio sem o celular e com credencial própria. Não depende de já
+     * haver algo rodando: quem contaria que um trabalho começou é a própria conexão. Se o sistema recusou ligar em segundo
+     * plano, tenta de novo a cada chamada. Usa a mesma trava do AlertCenter, que chama aqui já com ela na mão.
      */
     fun review(context: Context, direct: (Context) -> Boolean = { Otg.api(it).vault.machines().any { machine -> !machine.viaPhone } }) {
         synchronized(AlertCenter) {
@@ -103,8 +109,10 @@ object Peer {
                 file.edit { putBoolean("immediate", false).putBoolean("raised", false) }
                 raised = false
             }
-            val (counts, _) = glance(context)
-            val want = immediate(context) && alone && counts.needs + counts.running > 0 && direct(context)
+            // Sem saber ainda do celular, fica como está: desligar para religar um instante depois derrubava a conexão a cada abertura.
+            val far = covered?.not() ?: live
+            val want = immediate(context) && far && direct(context)
+            if (want && live && !LiveService.running) LiveService.insist(context)
             // Só mexe na conexão que ele mesmo ligou: a que foi ligada de outro jeito fica como está.
             if (want == live || live && !raised) return
             file.edit { putBoolean("raised", want) }
@@ -159,7 +167,7 @@ class GmsBridge(private val context: Context) : Bridge {
             } catch (_: ExecutionException) {
                 // Um aparelho pareado sem o Project OTG também aparece na lista.
             } catch (_: java.util.concurrent.TimeoutException) {
-                throw Failure(0, "O celular demorou a responder.")
+                throw Failure(0, "O celular demorou a responder.", unsure = payload.optJSONObject("body") != null)
             }
             // Uma ação pode ter chegado mesmo sem resposta: não repetir em outro aparelho.
             if (payload.optJSONObject("body") != null) break

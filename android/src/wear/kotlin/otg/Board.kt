@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +73,7 @@ private fun Rows.cardRow(card: Card, prefix: String, model: WearModel, nav: NavH
     // Na linha única da tela pequena o ícone já diz o estado: sobra lugar para o projeto.
     val second = if (situation.needsYou) said(situation, card.headline, compact) else listOfNotNull(percent?.takeIf { moving }?.let { "$it%" }, seal(card.tests), situation.short.takeIf { !moving && !compact }, card.project).joinToString(" · ")
     entry(
-        Overview.name(card), second, prefix + card.id, colors = { if (situation.needsYou) toned(situation.tone) else ButtonDefaults.filledTonalButtonColors() },
+        card.name, second, prefix + card.id, colors = { if (situation.needsYou) toned(situation.tone) else ButtonDefaults.filledTonalButtonColors() },
         lead = { if (moving) Ring(percent, situation.tone) else Sign(situation) },
     ) { nav.card(model, card.id) }
 }
@@ -111,13 +112,17 @@ private fun warning(action: CardAction) = when (action) {
 
 @Composable
 internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
-    val page = state.card
+    val page = state.card?.takeIf { it.card.id == state.cardId }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     val comment = rememberInput("Comentário") { text -> page?.let { model.comment(it.card.id, text) } }
     if (page == null) {
+        if (state.cardId.isEmpty()) LaunchedEffect(Unit) { nav.popBackStack() }
         return Screen {
             title("Card")
-            loading()
+            if (state.cardError == null) loading() else {
+                note(state.cardError) { MaterialTheme.colorScheme.error }
+                button("Tentar de novo", R.drawable.otg_refresh, colors = { primary() }) { model.openCard(state.cardId) }
+            }
         }
     }
     val card = page.card
@@ -184,20 +189,26 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
 
 /** Anel com a porcentagem no centro, o nome do card, o estado com ícone e cor, e o que a IA faz agora. */
 @Composable
-private fun CardHead(card: Card, modifier: Modifier) = Column(modifier.padding(horizontal = HEAD), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
-    val situation = card.situation
+private fun CardHead(card: Card, modifier: Modifier) {
+    val compact = LocalCompact.current
     val percent = card.progress?.percent
-    if (percent != null) {
-        Box(Modifier.size(64.dp).semantics(true) { stateDescription = "$percent% concluído" }, Alignment.Center) {
-            Ring(percent, situation.tone, Modifier.size(64.dp), 5.dp)
-            Text("$percent%", style = MaterialTheme.typography.titleMedium)
+    // Na tela pequena o anel menor deixa o nome e o estado aparecerem junto com ele, acima do botão. Abaixo do anel a tela já é larga.
+    val side = if (compact) 46.dp else 64.dp
+    val small = compact && percent != null
+    val situation = card.situation
+    Column(modifier.padding(horizontal = if (small) 8.dp else HEAD), Arrangement.spacedBy(if (small) 1.dp else 3.dp), Alignment.CenterHorizontally) {
+        if (percent != null) {
+            Box(Modifier.size(side).semantics(true) { stateDescription = "$percent% concluído" }, Alignment.Center) {
+                Ring(percent, situation.tone, Modifier.size(side), if (compact) 4.dp else 5.dp)
+                Text("$percent%", style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleMedium)
+            }
         }
+        Text(card.name, textAlign = TextAlign.Center, maxLines = if (small) 2 else 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+        Tag(situation.icon, situation.label, situation.tone.color())
+        if (card.headline != situation.label) Text(card.headline, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        val about = listOfNotNull(card.project.ifEmpty { null }, if (card.ofSession) "Card da conversa" else Card.column(card.column), card.progress?.takeIf { it.total > 0 }?.let { "${it.done} de ${it.total} tarefas" })
+        Text(about.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
     }
-    Text(Overview.name(card), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-    Tag(situation.icon, situation.label, situation.tone.color())
-    if (card.headline != situation.label) Text(card.headline, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-    val about = listOfNotNull(card.project.ifEmpty { null }, if (card.ofSession) "Card da conversa" else Card.column(card.column), card.progress?.takeIf { it.total > 0 }?.let { "${it.done} de ${it.total} tarefas" })
-    Text(about.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
 }
 
 /** Resultado dos testes: quantos, de quem (motor ou conversa) e, quando falham, quais. */

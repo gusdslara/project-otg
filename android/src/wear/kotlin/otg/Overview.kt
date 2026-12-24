@@ -18,56 +18,40 @@ sealed interface Need {
     data class Stuck(val talk: Talk) : Need {
         override val situation get() = talk.session.situation
         override val at get() = talk.session.situationAt
-        override val brief get() = Brief(situation, talk.session.title, talk.session.headline, null, Links.session(talk.machine.id, talk.session.id))
+        override val brief get() = Tally.brief(talk)
     }
 
     data class Held(val card: Card) : Need {
         override val situation get() = card.situation
         override val at get() = card.situationAt
-        override val brief get() = Brief(situation, Overview.name(card), card.headline, card.progress?.percent, Overview.link(card))
+        override val brief get() = Tally.brief(card)
     }
 }
 
 /** Trabalho em andamento: um card ou uma conversa sem card. */
-data class Work(val title: String, val text: String, val percent: Int?, val tests: Tests?, val at: Long, val card: Card?, val talk: Talk?) {
-    val brief get() = Brief(Situation.WORKING, title, text, percent, card?.let(Overview::link) ?: talk?.let { Links.session(it.machine.id, it.session.id) } ?: Links.HOME)
-}
+data class Work(val title: String, val text: String, val percent: Int?, val tests: Tests?, val at: Long, val card: Card?, val talk: Talk?)
 
 /** Pasta de um PC onde dá para começar uma sessão. */
 data class Folder(val machine: Machine, val project: ProjectFolder, val last: Long)
 
-/** O resumo que a tela inicial, o bloco e a complicação mostram: uma conta só, para os três dizerem o mesmo. */
+/** O que a tela inicial mostra, com a mesma conta ([Tally]) que os avisos, o bloco e a complicação usam. */
 object Overview {
-    fun name(card: Card) = "#${card.number} ${card.title}"
-
-    /** O card criado para uma conversa abre a conversa; os outros abrem no quadro. */
-    fun link(card: Card) = if (card.ofSession && ID.matches(card.sessionHost) && ID.matches(card.session)) Links.session(card.sessionHost, card.session) else Links.card(card.id)
-
     /** Do mais urgente para o menos. A conversa de um card conta uma vez só: pelo pedido aberto, senão pelo card. */
-    fun needs(state: WearState): List<Need> {
+    fun needs(state: WearState, now: Long = System.currentTimeMillis()): List<Need> {
         val asking = state.asks.map { it.machine.id to it.pending.session }.toSet()
-        val stuck = state.sessions.filter { it.session.situation.needsYou && (it.machine.id to it.session.id) !in asking && card(state, it) == null }
-        val held = state.cards.filter { it.situation.needsYou && (it.sessionHost to it.session) !in asking }
-        return (state.asks.map(Need::Asked) + stuck.map(Need::Stuck) + held.map(Need::Held)).sortedWith(compareBy<Need> { it.situation.rank }.thenByDescending { it.at })
+        val stuck = Tally.stuck(state.sessions, asking, state.cards, now)
+        return (state.asks.map(Need::Asked) + stuck.map(Need::Stuck) + Tally.held(state.cards, asking).map(Need::Held)).sortedWith(compareBy<Need> { it.situation.rank }.thenByDescending { it.at })
     }
 
     fun works(state: WearState): List<Work> {
-        val cards = state.cards.filter { it.situation == Situation.WORKING }
-        val talks = state.sessions.filter { talk -> talk.session.running && cards.none { it.id == card(state, talk)?.id } }
-        val list = cards.map { card -> Work(name(card), card.headline, card.progress?.percent, card.tests, card.situationAt, card, state.talk(card.sessionHost, card.session)) } +
-            talks.map { Work(it.session.title, it.session.headline, it.session.progress?.percent, it.session.tests, it.session.updated, null, it) }
+        val list = Tally.moving(state.cards).map { card -> Work(card.name, card.headline, card.progress?.percent, card.tests, card.situationAt, card, state.talk(card.sessionHost, card.session)) } +
+            Tally.talking(state.sessions, state.cards).map { Work(it.session.title, it.session.headline, it.session.progress?.percent, it.session.tests, it.session.updated, null, it) }
         return list.sortedByDescending { it.at }
     }
 
-    fun counts(state: WearState): Counts {
-        val needs = needs(state)
-        return Counts(needs.size, state.sessions.count { it.session.running }, needs.firstOrNull()?.brief, works(state).firstOrNull()?.brief)
-    }
-
-    /** O card que acompanha uma conversa, quando o quadro o conhece. */
-    fun card(state: WearState, talk: Talk): Card? = state.cards.firstOrNull { card ->
-        card.id == talk.session.card || card.id == talk.session.cardRef?.id || card.sessionHost == talk.machine.id && card.session == talk.session.id
-    }
+    fun counts(state: WearState, now: Long = System.currentTimeMillis()): Counts = Tally.counts(
+        state.asks.map { Asked(it.machine.id, it.pending.session, Need.Asked(it).brief, it.session?.situationAt ?: 0) }, state.sessions, state.cards, now,
+    )
 
     /** Onde começar: as pastas usadas por último vêm primeiro. */
     fun folders(state: WearState): List<Folder> = state.machines.flatMap { machine ->
@@ -138,7 +122,7 @@ object Command {
                 Destination.NewSession(Overview.session(state, Draft(folder?.machine?.id.orEmpty(), folder?.project?.id.orEmpty(), result.text("agent"), text = text)))
             }
             "card_create" -> Destination.NewCard(Overview.card(state, Draft(repo = state.repos.firstOrNull { wanted(it.name, result.text("project")) }?.id.orEmpty(), text = text)))
-            "card_start", "card_move" -> state.cards.filter { matches(Overview.name(it), result.text("session")) && matches(it.project, result.text("project")) }
+            "card_start", "card_move" -> state.cards.filter { matches(it.name, result.text("session")) && matches(it.project, result.text("project")) }
                 .minByOrNull { it.situation.rank }?.let { Destination.OfCard(it.id) } ?: Destination.Unknown("Card não encontrado.")
             "open_session", "message", "interrupt", "resume" -> {
                 val found = state.sessions.filter { row ->

@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -21,7 +22,9 @@ data class Ask(val machine: Machine, val pending: Pending, val session: Session?
 }
 
 /** Uma conversa de um PC, com o nome do projeto para mostrar. */
-data class Talk(val machine: Machine, val session: Session, val project: String)
+data class Talk(val machine: Machine, override val session: Session, val project: String) : Seat {
+    override val pc get() = machine.id
+}
 
 /** Ferramentas usadas antes de uma fala, resumidas em uma linha, com as imagens que produziram. */
 data class Steps(val count: Int, val failed: Int, val last: String, val images: List<Picture>) {
@@ -69,6 +72,9 @@ data class WearState(
     val loaded: Boolean = false,
     val chat: Chat? = null,
     val card: CardPage? = null,
+    /** O card pedido, que pode ainda não ter chegado, e por que não chegou. */
+    val cardId: String = "",
+    val cardError: String? = null,
     /** Pedido aberto na tela de resposta. */
     val asking: String = "",
     val draft: Draft = Draft(),
@@ -83,6 +89,10 @@ data class WearState(
     /** O celular não está por perto: os avisos dependem só do relógio. */
     val alone: Boolean = false,
     val immediate: Boolean = true,
+    /** A conexão que avisa na hora está de pé. */
+    val live: Boolean = false,
+    /** O relógio tem o que avisar, mas o Android não deixa: a permissão não foi dada ou foi tirada. */
+    val blocked: Boolean = false,
 ) {
     fun ask(id: String = asking): Ask? = asks.firstOrNull { it.pending.id == id }
         ?: chat?.let { open -> open.pending.firstOrNull { it.id == id }?.let { Ask(open.machine, it, open.session) } }
@@ -92,7 +102,7 @@ data class WearState(
 
 /** Estado das telas do relógio. Consulta só enquanto o app está aberto; fora dele, valem os avisos. */
 class WearModel(private val context: Context, private val api: Api, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
-    val state = MutableStateFlow(WearState(machines = api.vault.machines(), immediate = Peer.immediate(context)))
+    val state = MutableStateFlow(WearState(machines = api.vault.machines(), immediate = Peer.immediate(context), blocked = AlertCenter.blocked(context)))
     val pictures = Pictures(api)
 
     /** Vibração: true para aceito, false para recusado. */
@@ -100,6 +110,14 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     /** Leva a outra tela pelo endereço interno, depois de uma ação que cria ou encerra algo. */
     var open: (String) -> Unit = {}
+
+    /** Pede a permissão de notificar. `true`: o dono tocou para isso, então vale abrir os ajustes se o pedido não aparecer mais. */
+    var permit: (Boolean) -> Unit = {}
+
+    /** Um PC acabou de entrar: o formulário pode fechar. */
+    val entered = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    val server get() = api.vault.server
 
     suspend fun watch() {
         while (true) {
@@ -116,6 +134,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
         val results = machines.map { machine ->
             scope.async {
                 machine to runCatching { api.get(machine, "/v1/inventory").also { AlertCenter.inventory(context, machine, it) } }
+                    .onFailure { if (it is Failure) AlertCenter.failed(context, machine, it) }
             }
         }.awaitAll()
         val board = runCatching { api.kanban("/board").also { AlertCenter.board(context, it) } }
@@ -127,7 +146,14 @@ class WearModel(private val context: Context, private val api: Api, private val 
             for ((machine, result) in results) {
                 val snapshot = result.getOrNull()
                 if (snapshot == null) {
-                    errors[machine.name] = result.exceptionOrNull()?.message ?: "Sem conexão"
+                    val error = result.exceptionOrNull()
+                    errors[machine.name] = error?.message ?: "Sem conexão"
+                    // Uma queda de rede não muda o que o PC pediu: tirar daqui fecharia a resposta pela metade.
+                    if (error !is Failure || error.status != 401 && !error.pcOff) {
+                        asks += old.asks.filter { it.machine.id == machine.id }
+                        sessions += old.sessions.filter { it.machine.id == machine.id }
+                        old.pcs[machine.id]?.let { pcs[machine.id] = it }
+                    }
                     continue
                 }
                 val about = Abilities.of(snapshot)
@@ -148,8 +174,37 @@ class WearModel(private val context: Context, private val api: Api, private val 
         }
         // O bloco e a complicação mostram o mesmo que a tela inicial. Sem resposta de nenhum PC, fica o último número conhecido.
         if (next.errors.size < machines.size) Peer.store(context, Overview.counts(next), System.currentTimeMillis())
+        // Com o app na frente o sistema sempre deixa ligar a conexão: é a hora de ligar a que falta.
+        Peer.review(context)
+        state.update { it.copy(alone = Peer.alone, live = LiveService.streaming, blocked = AlertCenter.blocked(context)) }
         next.chat?.let { load(it.machine, it.id) }
-        next.card?.let { loadCard(it.card.id) }
+        if (next.cardId.isNotEmpty()) loadCard(next.cardId)
+    }
+
+    /** O que estava aberto, para continuar de onde parou se o sistema encerrar o app enquanto o dono fala ou olha outra coisa. */
+    fun save(): String = with(state.value) {
+        json(
+            "chat" to chat?.let { json("pc" to it.machine.id, "id" to it.id) }, "card" to cardId, "asking" to asking, "proposal" to proposal, "pc" to pc,
+            "draft" to json("pc" to draft.pc, "project" to draft.project, "agent" to draft.agent, "repo" to draft.repo, "text" to draft.text),
+            "shot" to shot?.let { json("pc" to it.machine?.id, "id" to it.picture.id, "width" to it.picture.width, "height" to it.picture.height, "caption" to it.picture.caption) },
+        ).toString()
+    }
+
+    fun restore(saved: String) {
+        val data = JSONObject(saved)
+        val draft = data.optJSONObject("draft") ?: JSONObject()
+        val shot = data.optJSONObject("shot")
+        val picture = shot?.let(Picture::of)
+        val home = shot?.text("pc").orEmpty()
+        state.update { old ->
+            old.copy(
+                asking = data.text("asking"), proposal = data.text("proposal"), pc = data.text("pc"),
+                draft = Draft(draft.text("pc"), draft.text("project"), draft.text("agent"), draft.text("repo"), draft.text("text")),
+                shot = picture?.let { Shot(old.machines.firstOrNull { it.id == home }, it) }?.takeIf { home.isEmpty() || it.machine != null },
+            )
+        }
+        data.optJSONObject("chat")?.let { chat -> api.vault.machine(chat.text("pc"))?.let { openChat(it, chat.text("id")) } }
+        data.text("card").takeIf { it.isNotEmpty() }?.let(::openCard)
     }
 
     fun openChat(machine: Machine, id: String) {
@@ -195,7 +250,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
     }
 
     private fun page(machine: Machine, id: String, before: Long?): Chat {
-        val data = Trim.detail(api.get(machine, "/v1/sessions/$id?full=1" + if (before == null) "" else "&before=$before"))
+        val data = Trim.detail(api.get(machine, "/v1/sessions/$id?full=1" + if (before == null) "" else "&before=$before"), older = before != null)
         val session = data.optJSONObject("session")?.let(Session::of)
         return Chat(
             machine, id, session?.title ?: "Conversa", session,
@@ -263,17 +318,21 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     fun openCard(id: String) {
         val card = state.value.cards.firstOrNull { it.id == id }
-        if (state.value.card?.card?.id != id) state.update { old -> old.copy(card = card?.let(::CardPage)) }
+        state.update { old -> old.copy(cardId = id, cardError = null, card = old.card?.takeIf { it.card.id == id } ?: card?.let(::CardPage)) }
         scope.launch { loadCard(id) }
     }
 
     private fun loadCard(id: String) {
         val result = runCatching { Trim.card(api.kanban("/cards/$id")) }
         state.update { old ->
-            if (old.card != null && old.card.card.id != id) return@update old
-            val data = result.getOrNull() ?: return@update old.copy(card = old.card?.copy(error = result.exceptionOrNull()?.message))
-            val card = data.optJSONObject("card")?.let(Card::of) ?: return@update old
-            old.copy(card = CardPage(card, data.optJSONArray("events").objects().map(CardEvent::of).filter { it.text.isNotBlank() }.reversed(), data.optJSONArray("evidence").objects().mapNotNull(Picture::of)))
+            if (old.cardId != id) return@update old
+            val data = result.getOrNull()
+            val card = data?.optJSONObject("card")?.let(Card::of)
+            if (data == null || card == null) {
+                val error = result.exceptionOrNull()?.message ?: "Não foi possível abrir o card."
+                return@update old.copy(card = old.card?.copy(error = error), cardError = error)
+            }
+            old.copy(cardError = null, card = CardPage(card, data.optJSONArray("events").objects().map(CardEvent::of).filter { it.text.isNotBlank() }.reversed(), data.optJSONArray("evidence").objects().mapNotNull(Picture::of)))
         }
     }
 
@@ -310,16 +369,21 @@ class WearModel(private val context: Context, private val api: Api, private val 
     fun login(address: String, password: String) = act("Pronto") {
         val result = Enrollment(api, Peer.deviceName).login(address, password, false)
         if (result.waiting.isNotEmpty()) say("Desligado agora: " + result.waiting.joinToString())
+        entered()
+    }
+
+    private suspend fun entered() {
         AlertCenter.configure(context, enabled = true, live = AlertCenter.live(context))
+        permit(false)
         refresh()
+        entered.emit(Unit)
     }
 
     fun pair(server: String, pc: String, code: String) = act("Pareado") {
         val link = android.net.Uri.Builder().scheme("otg").authority("pair").appendQueryParameter("remote", server).appendQueryParameter("id", pc)
             .appendQueryParameter("code", code).build()
         api.pair(link, Peer.deviceName)
-        AlertCenter.configure(context, enabled = true, live = AlertCenter.live(context))
-        refresh()
+        entered()
     }
 
     /** Usa os PCs do telefone pareado. Um PC com credencial própria do relógio continua direto. */
@@ -343,6 +407,15 @@ class WearModel(private val context: Context, private val api: Api, private val 
     fun immediate(on: Boolean) {
         Peer.setImmediate(context, on)
         state.update { it.copy(immediate = on) }
+        if (on) permit(false)
+    }
+
+    /** A permissão de notificar pode ter mudado. */
+    fun permitted() {
+        val blocked = AlertCenter.blocked(context)
+        // O que já espera resposta foi mostrado para ninguém: agora aparece.
+        if (!blocked) scope.launch { AlertCenter.restore(context) }
+        state.update { it.copy(blocked = blocked) }
     }
 
     fun seen() = state.update { it.copy(notice = null) }

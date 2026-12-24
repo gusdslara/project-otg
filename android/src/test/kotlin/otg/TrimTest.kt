@@ -30,6 +30,18 @@ class TrimTest {
     }
 
     @Test
+    fun `as mais antigas vêm em blocos maiores, que cabem na ponte e não deixam buraco`() {
+        val short = Trim.detail(json("messages" to JSONArray((1..40).map { said(it) }), "before" to null), older = true)
+        assertEquals((21L..40L).toList(), short.getJSONArray("messages").objects().map { it.getLong("sequence") })
+        assertEquals(21L, short.getLong("before"))
+        val long = Trim.detail(json("messages" to JSONArray((1..40).map { said(it, text = "é".repeat(3000)) }), "before" to null), older = true)
+        val kept = long.getJSONArray("messages").objects().map { it.getLong("sequence") }
+        assertTrue(kept.toString(), kept.size in 6..12 && kept.last() == 40L)
+        assertEquals("a próxima leitura continua daí", kept.first(), long.getLong("before"))
+        assertTrue(long.toString().toByteArray().size < 60_000)
+    }
+
+    @Test
     fun `ferramentas viram um resumo e as imagens delas não se perdem`() {
         val rows = list(said(1, "user"), tool(2, "ls"), tool(3, "bun test", "error", image("i1")), said(4), tool(5, "captura", "running", image("i2")))
         val result = Trim.detail(json("messages" to rows, "before" to null))

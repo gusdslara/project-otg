@@ -2,6 +2,7 @@ package otg
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -353,6 +354,8 @@ class OtgActivity : ComponentActivity() {
         changed(message)
         if (machines.isEmpty()) {
             android.webkit.WebStorage.getInstance().deleteAllData()
+            getSharedPreferences(Console.DRAFTS, MODE_PRIVATE).edit { clear() }
+            theme("system")
             console?.view?.clearCache(true)
             console?.destroy()
             console = null
@@ -371,6 +374,14 @@ class OtgActivity : ComponentActivity() {
     }
 
     fun openNotices() = system(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+
+    /** Mostrar ou esconder o conteúdo com o aparelho bloqueado é uma escolha do Android, igual para todos os apps. */
+    fun openLockScreen() {
+        runCatching { startActivity(Intent("android.settings.NOTIFICATION_SETTINGS")) }.onFailure { system(Settings.ACTION_SETTINGS) }
+    }
+
+    /** O Android está mostrando o conteúdo dos avisos com o aparelho bloqueado. Nulo quando ele não conta. */
+    fun showsLocked(): Boolean? = runCatching { Settings.Secure.getInt(contentResolver, "lock_screen_allow_private_notifications") != 0 }.getOrNull()
 
     private fun system(page: String) {
         val intent = Intent(page).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -491,6 +502,18 @@ class OtgActivity : ComponentActivity() {
     }
 
     // ---------- Chamadas do console ----------
+
+    /** Claro, escuro ou o do sistema: o que o dono escolheu no console vale para o app inteiro. Antes do Android 12 o app só segue o sistema. */
+    fun theme(name: String) {
+        if (Build.VERSION.SDK_INT < 31) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (name) {
+                "dark" -> UiModeManager.MODE_NIGHT_YES
+                "light" -> UiModeManager.MODE_NIGHT_NO
+                else -> UiModeManager.MODE_NIGHT_AUTO
+            },
+        )
+    }
 
     fun route(hash: String) {
         route = hash

@@ -50,7 +50,8 @@ class BridgeServer(private val api: Api) {
         if (bytes.size > ROOM) throw Failure(413, "Grande demais para enviar pelo relógio. Fale por menos tempo ou use o celular.")
         PhoneBridgeService.pack(200, handle(JSONObject(String(bytes))))
     } catch (error: Failure) {
-        PhoneBridgeService.pack(if (error.status == 0) 503 else error.status, json("error" to error.message))
+        // 504 diz ao relógio que o pedido pode ter chegado: ele confere antes de afirmar que não foi enviado.
+        PhoneBridgeService.pack(if (error.unsure) 504 else if (error.status == 0) 503 else error.status, json("error" to error.message))
     } catch (_: Exception) {
         PhoneBridgeService.pack(503, json("error" to "O celular não conseguiu alcançar o PC."))
     }
@@ -79,11 +80,12 @@ class BridgeServer(private val api: Api) {
         val machine = api.vault.machine(payload.getString("machine"))?.takeIf { !it.viaPhone } ?: throw Failure(404, "PC indisponível no celular.")
         val path = payload.getString("path")
         if (!(if (body == null) READ else WRITE).matches(path)) throw Failure(404, "Operação indisponível no relógio.")
+        if (path.endsWith("?size=full")) return Pictures.shrink(Pictures.original(api, machine, path.split("/")[3]), SCREEN, PICTURE)
         val result = api.request(machine, path, body, if (body == null) null else key)
         return when {
             path == "/v1/inventory" -> Trim.inventory(result)
             path.endsWith("?size=thumb") -> picture(result)
-            body == null -> Trim.detail(result)
+            body == null -> Trim.detail(result, older = "before" in path)
             else -> result
         }
     }
@@ -109,7 +111,7 @@ class BridgeServer(private val api: Api) {
         /** Maior lado da imagem que o relógio amplia. */
         const val SCREEN = 640
         const val NAME = "[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}"
-        val READ = Regex("/v1/(inventory|sessions/$NAME(/before/[0-9]{1,10}|\\?full=1(&before=[0-9]{1,15})?)?|uploads/$NAME/content\\?size=thumb)")
+        val READ = Regex("/v1/(inventory|sessions/$NAME(/before/[0-9]{1,10}|\\?full=1(&before=[0-9]{1,15})?)?|uploads/$NAME/content\\?size=(thumb|full))")
         val WRITE = Regex("/v1/(start|resume|message|queue|decision|interrupt|command|transcribe|uploads(/$NAME/(part|complete|cancel))?)")
         val READ_BOARD = Regex("/(board|projects|cards/$NAME|evidence/$NAME\\?size=(thumb|full))")
         val WRITE_BOARD = Regex("/(controls|cards|cards/$NAME/(action|comment|move))")

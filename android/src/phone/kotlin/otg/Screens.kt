@@ -275,7 +275,7 @@ private fun AlertsScreen(app: OtgActivity) {
     var watch by rememberSaveable { mutableStateOf(true) }
     Page("Avisos") {
         Text(
-            "Saiba quando um agente precisa de você e responda direto da notificação. Na tela de bloqueio aparece só que há algo à espera.",
+            "Saiba quando um agente precisa de você e responda direto da notificação. Com o celular bloqueado, mostrar ou esconder o conteúdo segue a escolha do Android; em Ajustes você confere.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AlertChoice(mode) { mode = it }
