@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -49,15 +49,16 @@ test('aviso chega cifrado só ao navegador inscrito, assinado, e some se resolvi
     const again = createPush(file, request, 40)
     const online = createRelay({ casa: digest('k') }, undefined, undefined, undefined, undefined, { push: again })
     const events = (items: Data[]) => online({ method: 'POST', path: '/host/casa/events', token: 'k', body: { epoch: 'e', items } })
+    const line = (id: string, situation: string, more: Data = {}) => ({ id, situation, situationAt: Date.now(), situationText: 'rm -rf segredo', title: 'texto da conversa', titleBy: 'auto', ...more })
     await events([
-      { seq: 1, type: 'pending', pending: { id: 'p1', session: 's1', kind: 'permission', detail: 'rm -rf segredo' } },
-      { seq: 2, type: 'pending', pending: { id: 'p2', session: 's1', kind: 'question' } },
-      { seq: 3, type: 'pending.done', id: 'p2' },
+      { seq: 1, type: 'session', session: line('s1', 'permission') },
+      { seq: 2, type: 'session', session: line('s2', 'question') },
+      { seq: 3, type: 'session', session: line('s2', 'working') },
     ])
     await wait(120)
     assert.equal(sent.length, 1)
     const notice = phone.read(Buffer.from(sent[0].init.body))
-    assert.deepEqual(notice, { title: 'Precisa de você', body: 'Pedido de permissão em casa', tag: 'pending:p1', hash: '#/s/s1?pc=casa' })
+    assert.deepEqual(notice, { title: 'Pede permissão', body: 'em casa', tag: 'session:casa:s1', hash: '#/s/s1?pc=casa' })
     const [, token, key] = /^vapid t=([^,]+), k=(.+)$/.exec(sent[0].init.headers.Authorization)!
     const point = Buffer.from(key, 'base64url')
     const publicKey = createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url') } })
@@ -66,8 +67,103 @@ test('aviso chega cifrado só ao navegador inscrito, assinado, e some se resolvi
     assert.equal(JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).aud, 'https://fcm.googleapis.com')
 
     status = 410
-    await events([{ seq: 4, type: 'pending', pending: { id: 'p3', session: 's1', kind: 'question' } }])
+    await events([{ seq: 4, type: 'session', session: line('s3', 'question') }])
     await wait(120)
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).items.length, 0)
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+/** A relay with one PC and one browser, and the notices as the browser reads them. */
+function station(file: string, options: Data = {}, timing = { poll: 40, job: 400, online: 60, grace: 20, away: 120 }) {
+  const phone = browser(), sent: Data[] = []
+  const request = (async (_url: string, init: Data) => { sent.push(phone.read(Buffer.from(init.body))); return new Response(null, { status: 201 }) }) as unknown as typeof fetch
+  const open = (more: Data = {}) => {
+    const push = createPush(file, request, 15)
+    push.handle({ method: 'POST', path: '/v1/push', token: '', body: { action: 'subscribe', subscription: phone.subscription } })
+    const relay = createRelay({ casa: digest('k') }, timing, undefined, undefined, undefined, { push, ...options, ...more })
+    const post = (action: string, body: Data) => relay({ method: 'POST', path: '/host/casa/' + action, token: 'k', body })
+    return { relay, poll: (body: Data = {}) => post('poll', { devices: [digest('celular')], instance: 'a', received: [], ...body }),
+      say: (epoch: string, seq: number, ...sessions: Data[]) => post('events', { epoch, items: sessions.map((session, index) => ({ seq: seq + index, type: 'session', session })) }) }
+  }
+  return { sent, open }
+}
+const settled = () => wait(70)
+
+test('avisa uma vez por estado, mesmo com lote reenviado, PC reiniciado ou intermediador reiniciado', async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
+  try {
+    const s = station(join(path, 'push.json')), now = Date.now()
+    const line = (situation: string, at = now, more: Data = {}) => ({ id: 's1', situation, situationAt: at, title: 'Corrige o login', titleBy: 'ai', ...more })
+    let r = s.open()
+    await r.say('a', 1, line('working'), line('question', now + 1))
+    await r.say('a', 1, line('working'), line('question', now + 1))
+    await settled()
+    assert.deepEqual(s.sent, [{ title: 'Tem pergunta', body: 'Corrige o login em casa', tag: 'session:casa:s1', hash: '#/s/s1?pc=casa' }])
+    await r.say('b', 1, line('question', now + 1))
+    r = s.open()
+    await r.say('b', 1, line('question', now + 1))
+    await settled()
+    assert.equal(s.sent.length, 1, 'nem reenvio nem reinício toca de novo')
+    await r.say('b', 2, line('working', now + 2), line('done', now + 3))
+    await r.say('b', 4, line('working', now + 4), line('interrupted', now + 5, { stoppedBy: 'user' }), line('interrupted', now + 6, { stoppedBy: 'restart' }))
+    await settled()
+    assert.deepEqual(s.sent.slice(1).map(item => item.title).length, 1, 'o que mudou antes de tocar conta só o último')
+    await r.say('b', 7, line('done', now - 3 * 3_600_000, { id: 'velha' }))
+    await settled()
+    assert.equal(s.sent.length, 2, 'conclusão antiga não é novidade')
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+test('conversa de card toca só pelo pedido; o resto quem conta é o card', async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
+  try {
+    const now = Date.now(), card = { id: 'c', number: 3, title: 'Tela de login' }
+    const s = station(join(path, 'push.json'), { kanban: {} }), r = s.open()
+    await r.say('a', 1, { id: 'x', situation: 'done', situationAt: now, cardRef: card })
+    await r.say('a', 2, { id: 'y', situation: 'permission', situationAt: now, cardRef: card })
+    await settled()
+    assert.deepEqual(s.sent.map(item => [item.title, item.body]), [['Pede permissão', 'Tela de login em casa']])
+    const without = s.open({ kanban: () => { throw new Error('banco fora') } })
+    await without.say('b', 1, { id: 'z', situation: 'done', situationAt: now, cardRef: card })
+    await settled()
+    assert.equal(s.sent.length, 2, 'sem o quadro, a conversa avisa por ele')
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+test('PC fora do ar responde na hora com desde quando, avisa uma vez e retira o aviso na volta', async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
+  try {
+    const s = station(join(path, 'push.json'))
+    let records: Data = {}
+    let r = s.open({ onRecords: (value: Data) => { records = value } })
+    const read = () => r.relay({ method: 'GET', path: '/pc/casa/v1/inventory', token: 'celular' })
+    await r.poll({ name: 'PC de Casa' })
+    const since = Date.now()
+    await wait(100)
+    const started = Date.now(), answer = await Promise.resolve(read()).catch(error => ({ status: error.status, body: error.data }))
+    assert.ok(Date.now() - started < 60, 'sem esperar o prazo do pedido')
+    assert.equal(answer.status, 503)
+    assert.deepEqual([answer.body.offline, Math.abs(answer.body.since - since) < 80], [true, true])
+    await wait(400)
+    assert.deepEqual(s.sent.map(item => item.title), ['PC de Casa saiu do ar'])
+    // A restart of the relay while the PC is still off.
+    r = s.open({ records, onRecords: (value: Data) => { records = value } })
+    await wait(300)
+    assert.equal(s.sent.length, 1, 'o reinício não repete')
+    await r.poll({ name: 'PC de Casa' })
+    await settled()
+    assert.deepEqual([s.sent.length, s.sent[1].tag, s.sent[1].clear, s.sent[1].silent], [2, 'host:casa', true, true])
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+test('arquivo de avisos estragado é guardado de lado e o serviço segue', () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
+  try {
+    const file = join(path, 'push.json')
+    writeFileSync(file, '{quebrado')
+    assert.ok(createPush(file).handle({ method: 'GET', path: '/v1/push', token: '' }).body.publicKey)
+    assert.equal(readFileSync(file + '.ruim', 'utf8'), '{quebrado')
+    const relay = createRelay({ casa: digest('k'), 'nome ruim': digest('x'), trabalho: 'não é hash' })
+    assert.ok(relay)
   } finally { rmSync(path, { recursive: true, force: true }) }
 })

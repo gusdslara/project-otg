@@ -2,14 +2,18 @@
 Description=Project OTG relay
 After=network-online.target
 Wants=network-online.target
+# Never give up on starting; the wait between tries grows instead (systemd 254 or newer).
+StartLimitIntervalSec=0
 
 [Service]
 User=otg
 Group=otg
 WorkingDirectory=/opt/project-otg
 ExecStart=/usr/bin/env node src/main.ts relay /etc/project-otg/relay.json
-Restart=on-failure
+Restart=always
 RestartSec=3
+RestartSteps=6
+RestartMaxDelaySec=300
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

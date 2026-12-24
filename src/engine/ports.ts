@@ -1,15 +1,24 @@
 import type { Data, Reply } from '../common.ts'
+import type { Todo } from '../messages.ts'
 
 /** Relay operations of a PC. Throws only when the relay could not be reached. */
 export type Api = {
-  call: (action: 'register' | 'claim' | 'lease' | 'commands' | 'report', body: Data, key?: string, signal?: AbortSignal) => Promise<Reply>
+  call: (action: 'register' | 'claim' | 'lease' | 'commands' | 'report' | 'resume' | 'evidence' | 'image' | 'session' | 'messages', body: Data, key?: string, signal?: AbortSignal) => Promise<Reply>
 }
 
 export type Turn = {
   /** "idle" means the last message was fully answered, with nothing left in the queue. */
-  state: 'running' | 'waiting' | 'idle' | 'interrupted' | 'error' | 'missing'
+  state: 'running' | 'waiting' | 'idle' | 'interrupted' | 'blocked' | 'error' | 'missing'
+  /** Who cut the turn, when state is "interrupted". Only "user" stops the card. */
+  stoppedBy?: 'user' | 'restart' | 'agent'
+  /** Why the turn ended badly, in one sentence. */
+  reason?: string
   /** What the agent is waiting for, when state is "waiting". */
   pending?: string
+  pendingKind?: 'question' | 'permission'
+  /** Task list of the agent and what it is doing now. */
+  todos?: Todo[]
+  now?: string
   /** Total cost of the session so far, when the agent reports it. */
   costUsd?: number
   /** Last complete assistant message. */
@@ -66,5 +75,8 @@ export type Deployer = {
 }
 
 export type Clock = { now: () => number; sleep: (ms: number, signal?: AbortSignal) => Promise<void> }
+
+/** What each agent can do in cards on this PC. */
+export type AgentAbility = { coder: boolean; reviewer: boolean; reason: string | null }
 
 export type LocalProject = { path: string; name: string; repo?: string | null }

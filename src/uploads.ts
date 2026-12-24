@@ -181,6 +181,11 @@ export async function claudeContent(text: string, items: LocalAttachment[], tran
   return [...blocks, { type: 'text', text: withPaths(text, items, notes.join('\n\n')) }]
 }
 
+/** Codex opens images by path; the other files are only named, for it to read with its own tools. */
+export function codexContent(text: string, items: LocalAttachment[]): Data[] {
+  return [...items.filter(item => item.kind === 'image').map(item => ({ type: 'localImage', path: item.path })), { type: 'text', text: withPaths(text, items), text_elements: [] }]
+}
+
 /** ACP blocks, limited to what the agent announced in `promptCapabilities`. */
 export function acpContent(text: string, items: LocalAttachment[], capabilities: Data = {}): Data[] {
   const blocks: Data[] = []

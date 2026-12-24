@@ -25,6 +25,7 @@ curl -fsSL https://projetos.gustavolara.pro/install.sh | bash -s -- \
   O instalador detecta o Termux, instala `git` e `nodejs` se faltarem, pula o SDK opcional do Claude, cria `~/.config/project-otg/host.json` (`chmod 600`) e registra o comando `otg-host` (`start | stop | restart | status | logs`), além de integrar com `termux-services` (`sv`) ou `~/.termux/boot` quando presentes.
 - **Linux (systemd)** — cria e ativa `~/.config/systemd/user/otg-host.service` automaticamente com o `PATH` real das CLIs encontradas.
 - Para escolher pastas específicas, passe `--dir ~/caminho/do/projeto` (pode repetir). Se omitir `--token`, o assistente gera um novo e imprime o hash para colar em `hosts` no `relay.json`.
+- **Rodar de novo é seguro**: o token e os projetos já configurados são mantidos, `--dir` só soma pastas e a versão anterior fica em `host.json.bak`. Se o `host.json` estiver ilegível, o assistente usa essa cópia ou para sem alterar nada. `--prune` tira da lista os projetos cuja pasta não existe mais.
 
 ### Forma manual
 
@@ -46,6 +47,16 @@ A sessão abre como um chat: mensagens com horário, texto do agente chegando ao
 | Antigravity | A opção do próprio agente; se ele não oferecer, o host lembra a aprovação para a mesma ação. | A opção `allow_always` do agente. |
 
 Uma conversa do Claude Code **aberta no terminal do PC** não é retomada em paralelo: enviar dali cria uma **cópia** (fork) da conversa, que segue pelo OTG sem disputar o processo original. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
+
+### Como saber o que está acontecendo
+
+Toda conversa, no OTG ou aberta no terminal do PC, traz uma situação só: trabalhando, pergunta, permissão, impedida (limite de uso, login vencido ou recusa), interrompida (com quem parou), erro, concluída ou parada. Rótulo, cor e ícone vêm de [`shared/situations.json`](shared/situations.json), lido pelo servidor, pelo web e pelos apps. **Concluída** só aparece quando a IA respondeu até o fim e não há mais nada na fila. A linha também mostra o progresso da lista de tarefas da IA, o último resultado de testes visto na conversa e o card ligado.
+
+Uma conversa que começa a trabalhar sem card ganha um sozinha, com nome dado pela IA, e o card acompanha a conversa: pedidos, plano, testes, imagens e progresso. O ajuste `autoCards` de cada PC define quais: `all` (padrão, inclui as abertas no terminal), `otg` ou `off`.
+
+O PC confere os terminais a cada 12 segundos, mesmo sem nenhuma tela aberta. O Claude Code informa trabalho, espera e fim; com `claudeHooks` ligado, o próprio Claude conta cada mudança na hora. Do Antigravity e do Codex abertos no terminal o OTG lê o que cada um grava no PC: o Antigravity não diz se a espera é pergunta ou permissão, e o Codex não registra a espera.
+
+Os avisos no navegador tocam quando a situação muda para algo que precisa de você, para concluída ou para interrompida por outro motivo que não você. Um lote reenviado ou um reinício não toca de novo. Um PC fora do ar por mais de cinco minutos gera um único aviso.
 
 ### GitHub
 
@@ -170,11 +181,26 @@ O repositório contém o host, o intermediador, scripts de implantação e dois 
 
 Para acesso direto na LAN, configure `bind`, `localUrl`, `tls.key` e `tls.cert` no JSON do PC. Use um certificado próprio e persistente. O app confirma sua impressão digital a partir do link de pareamento. Com Avahi instalado, `advertiseLan: true` ajuda a redescobrir o PC quando o IP local muda. O cadastro manual com somente a URL da VPS não inclui o endereço LAN nem a impressão digital. Para usar a LAN, pareie pelo link completo.
 
-Para habilitar respostas para um **Claude Code aberto no terminal**, adicione `"claudeHooks": true` ao JSON do PC e reinicie o host. Gere o arquivo de hook com `node src/main.ts hook-settings /caminho/host.json > /caminho/otg-claude-hook.json`. Inicie uma sessão no terminal com `claude --settings /caminho/otg-claude-hook.json`. Quando o Claude emitir um `PermissionRequest` nessa sessão, o hook publica a pendência localmente e espera a decisão por até 85 segundos. O teste automatizado valida a troca entre o processo do hook e o OTG. A compatibilidade com cada tipo de pergunta em uma execução real do Claude ainda precisa de validação. O hook não altera configurações existentes sozinho.
+Para habilitar respostas para um **Claude Code aberto no terminal**, adicione `"claudeHooks": true` ao JSON do PC e reinicie o host. Gere o arquivo de hook com `node src/main.ts hook-settings /caminho/host.json > /caminho/otg-claude-hook.json`. Inicie uma sessão no terminal com `claude --settings /caminho/otg-claude-hook.json`. Quando o Claude emitir um `PermissionRequest` nessa sessão, o hook publica a pendência localmente e espera a decisão pelo prazo de `pendingHours` (12 horas por padrão); a primeira resposta vale, no terminal ou no OTG. Os outros eventos do hook só anotam o que mudou. Se você já usava o hook, gere o arquivo de novo para receber esses eventos. O teste automatizado valida a troca entre o processo do hook e o OTG. A compatibilidade com cada tipo de pergunta em uma execução real do Claude ainda precisa de validação. O hook não altera configurações existentes sozinho.
 
 ### Provedor de voz
 
-Defina `voice.kind` como `gemini` ou `openai` e `voice.model` como o nome de um modelo com suporte a saída estruturada. Configure `OTG_GEMINI_API_KEY` ou `OTG_OPENAI_API_KEY` no ambiente do processo OTG. O serviço de usuário pode ler `~/.config/project-otg/voice.env` com modo `600`. Mensagens redigidas ou ditadas no campo **Mensagem** seguem para o agente selecionado. Só **Comando de voz** passa pelo interpretador. O interpretador propõe uma operação e o usuário confirma no app.
+Defina `voice.kind` como `gemini` ou `openai` e `voice.model` como o nome de um modelo com suporte a saída estruturada. Configure `OTG_GEMINI_API_KEY` ou `OTG_OPENAI_API_KEY` no ambiente do processo OTG. O serviço de usuário pode ler `~/.config/project-otg/voice.env` com modo `600`. Mensagens redigidas ou ditadas no campo **Mensagem** seguem para o agente selecionado. Só **Comando de voz** passa pelo interpretador. O interpretador propõe uma operação e o usuário confirma no app. Sem chave do Gemini nem da OpenAI, o comando é interpretado pelo Claude Code do próprio PC. Transcrever áudio gravado no app exige uma dessas chaves e o `ffmpeg`; sem elas, o inventário informa o motivo.
+
+### Quando algo falha
+
+Uma parte com defeito não derruba o resto:
+
+| O que falhou | O que acontece |
+| --- | --- |
+| Pasta de um projeto sumiu, ou a entrada no `host.json` é inválida | O projeto aparece fora de uso com o motivo e volta sozinho quando a pasta volta. |
+| Conversa com dados ilegíveis no banco local | A linha aparece com o aviso; as outras continuam. |
+| O serviço reiniciou no meio de um turno | A conversa continua sozinha, com novas tentativas. Se não der, ela mostra por que parou. |
+| Hash inválido em `hosts` no `relay.json` | Só aquele PC fica de fora, com registro no log. |
+| Postgres do Kanban fora do ar | O intermediador sobe, as conversas funcionam e a conexão é tentada de novo. Uma migration que falha, essa sim, impede o início. |
+| Arquivos de estado do intermediador estragados | São ignorados ou recriados, com registro no log. |
+
+Os serviços do systemd usam `RestartSteps` e `RestartMaxDelaySec` (systemd 254 ou mais novo): a espera entre tentativas cresce de 3 segundos a 5 minutos, sem desistir.
 
 ### Compilar e verificar
 

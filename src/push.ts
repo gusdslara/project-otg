@@ -2,12 +2,16 @@ import { createCipheriv, createECDH, createPrivateKey, hkdfSync, randomBytes, si
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { digest, HttpError, object, reply, type Data, type Reply, type Request } from './common.ts'
 
-export type Notice = { title: string; body: string; tag: string; hash: string }
+/** With "clear" the browser takes the notice of this tag away; one that does not know the field shows the text instead. */
+export type Notice = { title: string; body: string; tag: string; hash: string; clear?: boolean; silent?: boolean }
+/** What already rang for a tag, or is about to. Kept on disk, so a restart neither repeats nor loses a notice. */
+type Ring = { key: string; at: number; due?: number; notice?: Notice }
 type Subscription = { endpoint: string; p256dh: string; auth: string }
 
 // The relay only ever calls the delivery services of the browsers.
 const SERVICES = /^(?:fcm\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)*push\.apple\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)$/
 const MAX = 50
+const MAX_RINGS = 1000
 const derive = (salt: Buffer, key: Buffer, info: Buffer | string, size: number) => Buffer.from(hkdfSync('sha256', key, salt, info, size))
 
 /** RFC 8291: only the browser that subscribed can read the notice. */
@@ -25,18 +29,25 @@ export function encrypt(target: Subscription, text: string): Buffer {
 }
 
 export function createPush(file: string, request: typeof fetch = fetch, delay = 3000) {
-  let state: { key: string; items: Subscription[] }
+  let state: { key: string; items: Subscription[]; rings: Record<string, Ring> }
+  const pair = createECDH('prime256v1')
   try {
-    state = JSON.parse(readFileSync(file, 'utf8'))
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    if (Buffer.from(String(saved?.key), 'base64url').length !== 32) throw new Error('Chave ausente.')
+    pair.setPrivateKey(saved.key, 'base64url')
+    const items = (Array.isArray(saved.items) ? saved.items : []).filter((item: Data) => ['endpoint', 'p256dh', 'auth'].every(name => typeof item?.[name] === 'string'))
+    const rings = Object.entries<Ring>(saved.rings ?? {}).filter(([, ring]) => typeof ring?.key === 'string')
+    state = { key: saved.key, items, rings: Object.fromEntries(rings) }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    const pair = createECDH('prime256v1')
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      // Notices are secondary: a damaged file must not keep every PC out of reach. The browsers subscribe again when opened.
+      console.error('Avisos: o arquivo estava ilegível e foi recriado; o antigo ficou com o final .ruim.')
+      renameSync(file, file + '.ruim')
+    }
     pair.generateKeys()
-    state = { key: pair.getPrivateKey('base64url'), items: [] }
+    state = { key: pair.getPrivateKey('base64url'), items: [], rings: {} }
     save()
   }
-  const pair = createECDH('prime256v1')
-  pair.setPrivateKey(state.key, 'base64url')
   const point = pair.getPublicKey()
   const publicKey = point.toString('base64url')
   const signer = createPrivateKey({ format: 'jwk', key: {
@@ -44,11 +55,36 @@ export function createPush(file: string, request: typeof fetch = fetch, delay = 
     x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url'),
   } })
   const waiting = new Map<string, NodeJS.Timeout>()
+  for (const [tag, ring] of Object.entries(state.rings)) if (ring.notice) wait(tag, ring)
 
   function save() {
     const temporary = file + '.tmp.' + process.pid
     writeFileSync(temporary, JSON.stringify(state), { mode: 0o600 })
     renameSync(temporary, file)
+  }
+
+  function remember(tag: string, ring: Ring) {
+    delete state.rings[tag]
+    state.rings[tag] = ring
+    const tags = Object.keys(state.rings)
+    for (const old of tags.slice(0, Math.max(0, tags.length - MAX_RINGS))) if (!waiting.has(old)) delete state.rings[old]
+    keep()
+  }
+
+  // Losing this record costs at most one repeated notice, so a full disk is only reported.
+  function keep() {
+    try { save() } catch (error) { console.error('Avisos: não foi possível guardar o registro:', (error as Data).code ?? 'erro desconhecido') }
+  }
+
+  function wait(tag: string, ring: Ring) {
+    const timer = setTimeout(() => {
+      waiting.delete(tag)
+      const { notice } = ring
+      remember(tag, { key: ring.key, at: ring.at })
+      if (notice) void deliver(notice)
+    }, Math.max(0, (ring.due ?? 0) - Date.now()))
+    timer.unref()
+    waiting.set(tag, timer)
   }
 
   function authorization(endpoint: string) {
@@ -76,14 +112,28 @@ export function createPush(file: string, request: typeof fetch = fetch, delay = 
   }
 
   return {
-    /** Waits a moment, so something answered right away on the PC does not ring. */
-    notify(notice: Notice) {
-      if (!state.items.length || waiting.has(notice.tag)) return
-      const timer = setTimeout(() => { waiting.delete(notice.tag); void deliver(notice) }, delay)
-      timer.unref()
-      waiting.set(notice.tag, timer)
+    /**
+     * Waits a moment, so something answered right away on the PC does not ring. The same key never rings twice for a tag,
+     * even after a restart; without a key the notice only replaces one that is still waiting.
+     */
+    notify(notice: Notice, key = '') {
+      const { tag } = notice
+      if (key ? state.rings[tag]?.key === key : waiting.has(tag)) return
+      clearTimeout(waiting.get(tag))
+      const ring: Ring = { key, at: Date.now(), ...(state.items.length ? { due: Date.now() + delay, notice } : {}) }
+      if (ring.notice) wait(tag, ring)
+      remember(tag, ring)
     },
-    cancel(tag: string) { clearTimeout(waiting.get(tag)); waiting.delete(tag) },
+    /** Marks a state as already told, without ringing. */
+    seen(tag: string, key: string) { if (state.rings[tag]?.key !== key) { this.cancel(tag); remember(tag, { key, at: Date.now() }) } },
+    /** Key of the last notice of a tag. */
+    last: (tag: string): string | undefined => state.rings[tag]?.key,
+    cancel(tag: string) {
+      clearTimeout(waiting.get(tag))
+      if (!waiting.delete(tag)) return
+      const ring = state.rings[tag]
+      if (ring) remember(tag, { key: ring.key, at: ring.at })
+    },
     handle(call: Request): Reply {
       if (call.method === 'GET') return reply({ publicKey })
       const data = object(call.body)

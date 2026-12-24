@@ -1,6 +1,7 @@
 import { resolve, sep } from 'node:path'
 import type { Data } from './common.ts'
 import { parseCommand } from './kanban/command.ts'
+import { plainCommand } from './messages.ts'
 
 /** What an agent working on a card may do without asking: "build" for the one who programs, "review" for the one who reviews. */
 export type Policy = 'build' | 'review'
@@ -46,8 +47,13 @@ export function decide(policy: Policy, data: Data, mcp?: string, cwd = '/'): Dat
   if (mcp && tool.startsWith('mcp__' + mcp + '__')) return pick('once')
   let input: Data = {}
   try { input = JSON.parse(data.detail) } catch { /* Shortened text. */ }
-  const command = input.command ?? input.rawInput?.command
-  if (command !== undefined && (tool === 'Bash' || tool === 'execute') && commandAllowed(policy, command, cwd)) return pick('once')
+  // Claude and Codex send the command itself; Antigravity puts it in "rawInput", under a name of its own.
+  const command = input.command ?? input.rawInput?.command ?? input.rawInput?.CommandLine
+  if (command !== undefined && ['Bash', 'execute', 'Comando'].includes(tool) && [input.cwd, input.rawInput?.Cwd].every(folder => folder == null || inside(cwd, String(folder)))
+    && commandAllowed(policy, typeof command === 'string' ? plainCommand(command) : command, cwd)) return pick('once')
+  // Codex asks before writing when its isolation did not allow it; inside the folder of the card that is the job.
+  const changes = tool === 'Editar arquivos' && Array.isArray(input.changes) ? input.changes as Data[] : []
+  if (policy === 'build' && changes.length && !input.grantRoot && changes.every(change => inside(cwd, String(change?.path ?? '~')) && (!change.kind?.move_path || inside(cwd, String(change.kind.move_path))))) return pick('once')
   const paths = [...Object.values(input.rawInput ?? {}), ...(input.locations ?? []).map((item: Data) => item?.path)].filter(value => typeof value === 'string')
   if (['read', 'search'].includes(tool) && paths.length && paths.every(path => inside(cwd, path))) return pick('once')
   // The reviewer never waits for a person: what it may not do is simply refused.

@@ -2,6 +2,13 @@ import { chmodSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { digest, HttpError, secret, type Data, type Reply } from './common.ts'
+import { needsYou, type CardRef, type Outcome, type Situation } from './contract.ts'
+
+/** One unreadable value must not hide everything around it. */
+function parsed<T>(value: unknown, fallback: T): T {
+  if (typeof value !== 'string') return fallback
+  try { return JSON.parse(value) ?? fallback } catch { return fallback }
+}
 
 // Applied in order at startup and recorded in PRAGMA user_version. Never edit an applied step; add a new one.
 const migrations: ((db: DatabaseSync) => void)[] = [
@@ -62,6 +69,20 @@ const migrations: ((db: DatabaseSync) => void)[] = [
     );
     ALTER TABLE devices ADD COLUMN terminal INTEGER NOT NULL DEFAULT 0;
   `),
+  db => db.exec(`
+    ALTER TABLE sessions ADD COLUMN situation TEXT;
+    ALTER TABLE sessions ADD COLUMN situationText TEXT;
+    ALTER TABLE sessions ADD COLUMN situationAt INTEGER;
+    ALTER TABLE sessions ADD COLUMN stoppedBy TEXT;
+    ALTER TABLE sessions ADD COLUMN reason TEXT;
+    ALTER TABLE sessions ADD COLUMN tests TEXT;
+    ALTER TABLE sessions ADD COLUMN titleBy TEXT NOT NULL DEFAULT 'auto';
+    CREATE TABLE card_refs (session TEXT PRIMARY KEY, card TEXT NOT NULL);
+    UPDATE sessions SET situationAt = COALESCE(finished, updated), titleBy = CASE WHEN card IS NULL THEN 'auto' ELSE 'user' END,
+      situation = CASE status WHEN 'erro' THEN 'error' WHEN 'interrompida' THEN 'interrupted'
+        WHEN 'pronta' THEN CASE WHEN EXISTS (SELECT 1 FROM messages WHERE session = sessions.id) THEN 'done' ELSE 'idle' END
+        ELSE 'working' END;
+  `),
 ]
 
 function migrate(db: DatabaseSync) {
@@ -116,13 +137,58 @@ export class Store {
     else this.db.prepare('DELETE FROM settings WHERE name = ?').run(name)
   }
 
-  /** Marks turns cut by a restart and returns their sessions. */
+  /** Marks turns cut by a restart and returns their sessions; "asked" is the request that was open and is lost now. */
   recover(): Data[] {
-    return this.db.prepare("UPDATE sessions SET status = 'interrompida' WHERE status IN ('em execução', 'aguardando') RETURNING *").all()
+    const cut = this.db.prepare("SELECT id, status, situationText FROM sessions WHERE status IN ('em execução', 'aguardando')").all()
+    return cut.map(({ id, status, situationText }) => {
+      this.closeTools(String(id), 'interrupted')
+      this.settle(String(id), 'interrompida', { situation: 'interrupted', by: 'restart', reason: 'O serviço do OTG reiniciou no meio do trabalho.' }, null)
+      return { ...this.get(String(id)), asked: status === 'aguardando' ? situationText ?? 'pedido da IA' : null }
+    })
+  }
+
+  /** The state shown to the owner. Its time only moves when the state itself changes; another question is another state. */
+  situate(id: string, situation: Situation, text: string | null) {
+    this.db.prepare(`UPDATE sessions SET situationAt = CASE WHEN situation IS ? AND (? OR situationText IS ?) THEN COALESCE(situationAt, ?) ELSE ? END,
+      situation = ?, situationText = ?, stoppedBy = NULL, reason = NULL WHERE id = ?`).run(situation, needsYou(situation) ? 0 : 1, text, Date.now(), Date.now(), situation, text, id)
+    this.onSession(id)
+  }
+
+  /** The end of a turn, in one write. */
+  settle(id: string, status: string, outcome: Outcome, text: string | null) {
+    const now = Date.now()
+    this.db.prepare(`UPDATE sessions SET status = ?, updated = ?, finished = ?, situation = ?, situationText = ?, situationAt = ?, stoppedBy = ?, reason = ?
+      WHERE id = ?`).run(status, now, now, outcome.situation, text ?? outcome.reason ?? null, now, outcome.situation === 'interrupted' ? outcome.by ?? 'agent' : null, outcome.reason ?? null, id)
+    this.onSession(id)
+  }
+
+  /** The turn is over, so nothing in it is still running. */
+  closeTools(session: string, situation: Outcome['situation']) {
+    if (parsed<Data>(this.get(session).tests, {}).state === 'running') this.patch(session, { tests: null })
+    const rows = this.db.prepare(`SELECT sequence, data FROM messages WHERE session = ? AND role = 'tool' AND data LIKE '%"state":"running"%'`).all(session)
+    for (const row of rows) {
+      const data = parsed<Data>(row.data, {})
+      if (data.tool?.state !== 'running') continue
+      const cut = situation === 'interrupted' ? 'Interrompida antes de terminar.' : situation === 'done' ? undefined : 'A IA parou antes do resultado.'
+      this.updateMessage(session, Number(row.sequence), { tool: { ...data.tool, state: cut ? 'error' : 'done', endedAt: Date.now(),
+        ...(cut ? { output: [data.tool.output, cut].filter(Boolean).join('\n') } : {}) } })
+    }
+  }
+
+  cardRefs(): Map<string, CardRef> {
+    return new Map(this.db.prepare('SELECT session, card FROM card_refs').all().flatMap(row => {
+      const card = parsed<CardRef | null>(row.card, null)
+      return card ? [[String(row.session), card] as const] : []
+    }))
+  }
+
+  setCardRef(session: string, card: CardRef | null) {
+    if (card) this.db.prepare('INSERT OR REPLACE INTO card_refs VALUES (?, ?)').run(session, JSON.stringify(card))
+    else this.db.prepare('DELETE FROM card_refs WHERE session = ?').run(session)
   }
 
   /** Changes descriptive fields without moving the session in the list. */
-  patch(id: string, fields: Partial<Record<'title' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'card' | 'cwd', string | number | null>>) {
+  patch(id: string, fields: Partial<Record<'title' | 'titleBy' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'tests' | 'card' | 'cwd', string | number | null>>) {
     const names = Object.keys(fields) as (keyof typeof fields)[]
     if (!names.length) return
     this.db.prepare(`UPDATE sessions SET ${names.map(name => name + ' = ?').join(', ')} WHERE id = ?`).run(...names.map(name => fields[name] ?? null), id)
@@ -131,7 +197,7 @@ export class Store {
 
   queue(session: string): Data[] {
     return this.db.prepare('SELECT id, text, attachments, created, position FROM queue WHERE session = ? ORDER BY position').all(session)
-      .map(row => ({ ...row, attachments: JSON.parse(String(row.attachments)) }))
+      .map(row => ({ ...row, attachments: parsed<Data[]>(row.attachments, []) }))
   }
 
   enqueue(session: string, text: string, attachments: unknown[], first = false): string {
@@ -187,8 +253,8 @@ export class Store {
 
   create(project: string, agent: string, title: string, providerId: string | null = null, cwd: string | null = null) {
     const session = { id: randomUUID(), project, agent, title, providerId, cwd, status: 'pronta', updated: Date.now() }
-    this.db.prepare('INSERT INTO sessions(id,project,agent,title,providerId,status,updated,cwd) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-      session.id, project, agent, title, providerId, session.status, session.updated, cwd,
+    this.db.prepare("INSERT INTO sessions(id,project,agent,title,providerId,status,updated,cwd,situation,situationAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?)").run(
+      session.id, project, agent, title, providerId, session.status, session.updated, cwd, session.updated,
     )
     return session
   }
@@ -197,6 +263,16 @@ export class Store {
     return this.db.prepare(`SELECT sessions.*,
       (SELECT MAX(at) FROM messages WHERE session = sessions.id AND role = 'assistant') AS answered
       FROM sessions ORDER BY updated DESC`).all()
+  }
+
+  /** Conversations of the OTG that exist in an agent, for matching with what runs on the PC. */
+  owned(): Data[] {
+    return this.db.prepare('SELECT id, agent, providerId, finished FROM sessions WHERE providerId IS NOT NULL').all()
+  }
+
+  byProvider(agent: string, providerId: string): Data | undefined {
+    const row = this.db.prepare('SELECT id FROM sessions WHERE agent = ? AND providerId = ? ORDER BY updated DESC LIMIT 1').get(agent, providerId)
+    return row && this.get(String(row.id))
   }
 
   get(id: string): Data {
@@ -213,11 +289,6 @@ export class Store {
     this.onSession(id)
   }
 
-  finish(id: string, status: string) {
-    this.db.prepare('UPDATE sessions SET status = ?, updated = ?, finished = ? WHERE id = ?').run(status, Date.now(), Date.now(), id)
-    this.onSession(id)
-  }
-
   append(session: string, role: string, text: string, at: number | null = Date.now(), data?: Data): number | undefined {
     if (!text.trim()) return undefined
     const info = this.db.prepare('INSERT INTO messages (session, role, text, at, data) VALUES (?, ?, ?, ?, ?)').run(session, role, text, at, data ? JSON.stringify(data) : null)
@@ -226,9 +297,13 @@ export class Store {
     return sequence
   }
 
-  updateMessage(session: string, sequence: number, data: Data) {
-    const row = this.db.prepare('UPDATE messages SET data = ? WHERE sequence = ? AND session = ? RETURNING role, text, at').get(JSON.stringify(data), sequence, session)
-    if (row) this.onMessage(session, { sequence, ...row, ...data }, true)
+  /** Replaces only the given parts: the tool and its images arrive at different moments. */
+  updateMessage(session: string, sequence: number, change: Data) {
+    const row = this.db.prepare('SELECT role, text, at, data FROM messages WHERE sequence = ? AND session = ?').get(sequence, session)
+    if (!row) return
+    const { data: saved, ...message } = row, data = { ...parsed<Data>(saved, {}), ...change }
+    this.db.prepare('UPDATE messages SET data = ? WHERE sequence = ?').run(JSON.stringify(data), sequence)
+    this.onMessage(session, { sequence, ...message, ...data }, true)
   }
 
   hasMessages(session: string): boolean {
@@ -236,8 +311,12 @@ export class Store {
   }
 
   usageOf(session: string): Data {
-    const value = this.db.prepare('SELECT usage FROM sessions WHERE id = ?').get(session)?.usage
-    return typeof value === 'string' ? JSON.parse(value) : {}
+    return parsed<Data>(this.db.prepare('SELECT usage FROM sessions WHERE id = ?').get(session)?.usage, {})
+  }
+
+  /** Last thing the agent said in this conversation. */
+  lastText(session: string): string {
+    return String(this.db.prepare("SELECT text FROM messages WHERE session = ? AND role = 'assistant' ORDER BY sequence DESC LIMIT 1").get(session)?.text ?? '')
   }
 
   revokeHash(hash: string) { return this.db.prepare('DELETE FROM devices WHERE hash = ?').run(hash).changes > 0 }
@@ -247,7 +326,7 @@ export class Store {
   page(session: string, before?: number, limit = 60): Data[] {
     return this.db.prepare('SELECT sequence, role, text, at, data FROM messages WHERE session = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?')
       .all(session, before ?? Number.MAX_SAFE_INTEGER, limit).reverse()
-      .map(({ data, ...row }) => ({ ...row, ...(typeof data === 'string' ? JSON.parse(data) : {}) }))
+      .map(({ data, ...row }) => ({ ...row, ...parsed<Data>(data, {}) }))
   }
 
   hasToolMessages(session: string): boolean {
@@ -321,7 +400,8 @@ export class Store {
     const rows = this.db.prepare('SELECT * FROM hook_requests WHERE expiry > ? AND result IS NULL').all(Date.now())
     return rows.flatMap(row => {
       try { process.kill(Number(row.pid), 0) } catch { return [] }
-      return [{ ...row, data: JSON.parse(String(row.data)) }]
+      const data = parsed<Data | null>(row.data, null)
+      return data ? [{ ...row, data }] : []
     })
   }
 

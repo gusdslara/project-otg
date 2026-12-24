@@ -1,4 +1,5 @@
 import table from '../shared/situations.json' with { type: 'json' }
+import type { Data } from './common.ts'
 
 /** The one vocabulary for "what is going on", shared by sessions and cards in every screen. See docs/contrato-v2.md. */
 export type Situation = keyof typeof table.situations
@@ -20,6 +21,13 @@ export type TestReport = {
 }
 
 export type CardRef = { id: string; number: number; title: string }
+
+/** What the host tells after each change of a session (automation.onSession). "extern" is a session opened on the PC itself. */
+export type SessionChange = {
+  session: Data; todos: { text: string; state: 'pending' | 'in_progress' | 'completed' }[]; usage: Data
+  /** Last thing the agent said; empty when unknown. */
+  lastText: string; tests: TestReport | null; extern: boolean
+}
 
 /** An image produced by a tool, before it is stored as an attachment. */
 export type ToolImage = { mime: string; data: Buffer; name?: string }

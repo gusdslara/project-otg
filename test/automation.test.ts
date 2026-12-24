@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { createSessions } from '../src/automation.ts'
+import { createSessions, startAutomation } from '../src/automation.ts'
 import { digest, serve, type Data } from '../src/common.ts'
+import { localApi } from '../src/engine/api.ts'
 import { agentEnv } from '../src/engine/guard.ts'
 import { createHost } from '../src/host.ts'
 import { createKanban } from '../src/kanban/index.ts'
@@ -17,6 +18,7 @@ import { commandAllowed, decide } from '../src/policy.ts'
 import { createRelay } from '../src/relay.ts'
 import { findRepositories } from '../src/repos.ts'
 import { Store } from '../src/store.ts'
+import { hostApp } from './host-app.ts'
 import { database, skip, startPostgres, stopCluster } from './kanban/support.ts'
 
 await startPostgres()
@@ -110,6 +112,32 @@ require('node:readline').createInterface({input: process.stdin}).on('line', line
     assert.equal(store.get(id).card, 'c1')
     assert.equal((await sessions.status('nao-existe')).state, 'missing')
   } finally { host.close(); store.close(); process.env.PATH = previous; delete process.env.SEGREDO_TOKEN; rmSync(path, { recursive: true, force: true }) }
+})
+
+test('o serviço conta o que cada IA pode fazer, cria o card da conversa e retoma o card quando o dono escreve nela', { skip }, async () => {
+  const kanban = await createKanban({ databaseUrl: await database() })
+  const app = hostApp(), calls: { action: string; body: Data }[] = []
+  const local = localApi('casa', kanban.handleHost)
+  let automation: Awaited<ReturnType<typeof startAutomation>> = undefined
+  try {
+    automation = await startAutomation(app.host, app.store, { id: 'casa', database: join(app.path, 'db.sqlite'), projects: [{ id: 'otg', name: 'OTG', cwd: app.project }], kanban: { worktrees: join(app.path, 'cards'), tickMs: 20 } },
+      { call(action, body, ...rest) { calls.push({ action, body }); return action === 'resume' ? Promise.resolve({ status: 200, body: { resumed: true } }) : local.call(action, body, ...rest) } })
+    const { body } = await until(() => calls.find(item => item.action === 'register'))
+    assert.deepEqual(Object.keys(body.agents).sort(), ['antigravity', 'claude', 'codex'])
+    assert.equal(typeof body.agents.codex.coder, 'boolean')
+    const { id } = await app.start('uma conversa')
+    const card = await until(async () => (await kanban.handleClient({ method: 'GET', path: '/v1/kanban/board', token: '' })).body.cards.find((item: Data) => item.situation === 'done'))
+    assert.deepEqual([card.origin, card.session.id], ['session', id])
+    // The diary as an interruption by the owner leaves it.
+    const stopped = app.store.create('otg', 'antigravity', 'Card 9')
+    app.store.patch(stopped.id, { card: 'c9' })
+    const { Diary } = await import('../src/engine/diary.ts')
+    const diary = new Diary(join(app.path, 'db.sqlite.kanban'))
+    diary.saveRun('c9', { turn: { session: stopped.id, stopped: true } })
+    diary.close()
+    await app.call('POST', 'message', { session: stopped.id, text: 'espera, siga assim' })
+    assert.deepEqual((await until(() => calls.find(item => item.action === 'resume'))).body, { card: 'c9', session: stopped.id })
+  } finally { await automation?.stop(); app.close(); await kanban.close() }
 })
 
 test('Kanban pelo intermediador: acesso, eventos retomados do banco e avisos', { skip }, async () => {

@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { HttpError, object, string, type Data } from '../common.ts'
+import { SITUATIONS, type Progress, type Situation, type TestReport } from '../contract.ts'
 import { parseCommand } from './command.ts'
 import { clip, mask } from './text.ts'
 
@@ -9,11 +10,11 @@ export const COLUMNS = ['ideas', 'todo', 'coding', 'ready', 'review', 'delivered
 export const STAGES = ['idle', 'queued', 'preparing', 'coding', 'testing', 'opening_pr', 'waiting_review', 'reviewing', 'merging',
   'waiting_publish', 'publishing', 'checking', 'done'] as const
 export const PRIORITIES = ['low', 'normal', 'high'] as const
-export const ACTIONS = ['start', 'pause', 'resume', 'take_over', 'retry', 'cancel', 'publish', 'archive'] as const
-export const EVENT_KINDS = ['comment', 'plan', 'decision', 'blocker', 'state', 'pr', 'tests', 'review', 'merge', 'publish'] as const
+export const ACTIONS = ['start', 'pause', 'resume', 'take_over', 'retry', 'cancel', 'publish', 'archive', 'conclude', 'reopen'] as const
+export const EVENT_KINDS = ['comment', 'plan', 'decision', 'blocker', 'state', 'pr', 'tests', 'review', 'merge', 'publish', 'evidence'] as const
 export const AUTHORS = ['user', 'coder', 'reviewer', 'system'] as const
-// Codex stays out until its adapter can run with a clean environment and a read-only reviewer.
-const AGENTS = ['claude', 'antigravity'] as const
+/** Codex depends on a sandbox of the PC, so it is only accepted where the PC said it works. */
+const AGENTS = ['claude', 'antigravity', 'codex'] as const
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
 export type Column = typeof COLUMNS[number]
@@ -23,18 +24,22 @@ export type Action = typeof ACTIONS[number]
 export type Agent = { agent: string; model: string | null; effort: string | null }
 export type Criterion = { text: string; done: boolean }
 /** Why a card is waiting. It decides what "resume" means. */
-export type Hold = null | 'paused' | 'taken_over' | 'question' | 'pending' | 'limit' | 'sensitive' | 'secret' | 'spec_changed'
+export type Hold = null | 'paused' | 'taken_over' | 'interrupted' | 'question' | 'pending' | 'limit' | 'quota' | 'sensitive' | 'secret' | 'spec_changed'
   | 'publish_uncertain' | 'unhealthy' | 'deploy' | 'other'
 
 export type Pr = { number: number; url: string; state: 'open' | 'merged' | 'closed' }
 export type Evidence = { state: string; summary: string; sha: string; [key: string]: any }
+export type Tests = Partial<TestReport> & Pick<TestReport, 'state' | 'summary'> & { sha?: string }
+/** What a session told last. In a card of the board it only says which kind of answer the session waits for. */
+export type Signal = { situation: Situation; text: string; extern?: boolean; stoppedBy?: 'user' | 'other' }
+export type Image = { id: string; width: number; height: number; caption: string; mime: string }
 
 export type Card = {
   id: string; number: number; version: number; title: string; spec: string; acceptance: Criterion[]
   priority: typeof PRIORITIES[number]; column: Column; stage: Stage; flag: Flag; flagReason: string | null; position: number
   projectId: string; coder: Agent | null; reviewer: Agent | null; autoReview: boolean | null; autoPublish: boolean | null
   attempt: number; sessionHost: string | null; sessionId: string | null; reviewSession: string | null
-  branch: string | null; worktree: string | null; pr: Pr | null; tests: Evidence | null; review: Evidence | null; deployment: Data | null
+  branch: string | null; worktree: string | null; pr: Pr | null; tests: Tests | null; review: Evidence | null; deployment: Data | null
   url: string | null; costUsd: number; createdAt: number; updatedAt: number; archivedAt: number | null
   /** Text the agents are working from; editing the card does not touch it. */
   snapshot: Data | null; contentVersion: number; runVersion: number
@@ -42,6 +47,13 @@ export type Card = {
   /** Grows on every new start or retry, so comments and limits of a new round are not confused with the old ones. */
   round: number; cycle: number; released: boolean; publishRequested: boolean
   fence: number; leaseUntil: number | null
+  /** "session" cards follow a conversation the owner started; the engine never touches them. */
+  origin: 'board' | 'session'; titleBy: 'auto' | 'ai' | 'user'; environment: 'main' | 'dev'
+  /** Task list of the agent, highest percentage of this round and what the agent is doing. */
+  tasks: Progress | null; percent: number | null; doing: string | null
+  signal: Signal | null; retryAt: number | null; archivedBy: 'user' | 'auto' | null
+  /** As last published; "situationOf" is the truth. */
+  situation: Situation | null; situationText: string | null; situationAt: number | null
 }
 
 export type Project = {
@@ -50,10 +62,12 @@ export type Project = {
   detectedUrl: string | null; detectedTest: string | null
   autoStart: boolean; autoReview: boolean; autoPublish: boolean; coder: Agent; reviewer: Agent
   maxAttempts: number; maxMinutes: number; budgetUsd: number | null; failedCards: string[]
+  devEnabled: boolean; devBranch: string; devDeployCommand: string | null; devUrl: string | null
+  agents: Record<string, { coder: boolean; reviewer: boolean; reason: string | null }>
 }
 
 export type Entry = {
-  key?: string; author: typeof AUTHORS[number]; kind: typeof EVENT_KINDS[number]; text: string; url?: string | null; important?: boolean
+  key?: string; author: typeof AUTHORS[number]; kind: typeof EVENT_KINDS[number]; text: string; url?: string | null; important?: boolean; images?: Image[]
 }
 export type Change = { card: Card; events: Entry[]; command?: 'pause' | 'cancel' | 'take_over' }
 
@@ -82,6 +96,12 @@ export function agentOf(value: unknown, label: string): Agent {
     agent: one(data.agent, AGENTS, label), model,
     effort: data.effort === undefined || data.effort === null ? null : one(data.effort, EFFORTS, label + ': esforço'),
   }
+}
+
+/** Refuses an agent that this PC cannot run in that role, with the reason the PC gave. */
+export function ensureAgent(project: Project, agent: Agent | null | undefined, role: 'coder' | 'reviewer') {
+  if (agent?.agent !== 'codex' || project.agents.codex?.[role]) return
+  throw new Conflict('O Codex não pode ' + (role === 'coder' ? 'programar' : 'revisar') + ' cards neste PC: ' + (project.agents.codex?.reason || 'o PC ainda não confirmou que ele funciona.'))
 }
 
 /** Conservative subset of git check-ref-format; a leading dash would be read as an option. */
@@ -167,8 +187,32 @@ export function projectInput(data: Data): Partial<Project> {
     if (typeof value !== 'number' || !(value > 0 && value <= 10_000)) throw new HttpError(400, 'Limite de custo inválido.')
     return value
   })
+  if (data.dev !== undefined) {
+    const dev = object(data.dev)
+    const empty = (value: unknown) => value === null || value === ''
+    if (dev.enabled !== undefined) out.devEnabled = bool(dev.enabled, 'Ambiente de dev')
+    if (dev.branch !== undefined) out.devBranch = branchName(dev.branch, 'Branch de dev')
+    if (dev.deployCommand !== undefined) out.devDeployCommand = empty(dev.deployCommand) ? null : command('Comando de publicação em dev')(dev.deployCommand)
+    if (dev.url !== undefined) out.devUrl = empty(dev.url) ? null : webUrl(dev.url, 'Endereço de dev')
+  }
   if (out.enabled) { out.pausedReason = null; out.failedCards = [] }
   return out
+}
+
+/** A half-filled dev environment could publish unfinished work over production, so it is all or nothing. */
+export function checkDev(project: Project) {
+  if (!project.devEnabled) return
+  if (!project.devDeployCommand || !project.devUrl) throw new HttpError(400, 'Para ligar o ambiente de dev, informe branch, comando de publicação e endereço.')
+  if (project.devBranch === project.targetBranch) throw new HttpError(400, 'A branch de dev precisa ser diferente da branch de produção.')
+  const address = (value: string | null) => { try { return value && new URL(value).host } catch { return null } }
+  if ([project.url, project.detectedUrl].some(url => url && address(url) === address(project.devUrl))) throw new HttpError(400, 'O endereço de dev precisa ser diferente do de produção.')
+  if (project.devDeployCommand === project.deployCommand) throw new HttpError(400, 'O comando de publicação em dev precisa ser diferente do de produção.')
+}
+
+/** The project as this card sees it: branch, publishing and address of the environment where the card was born. */
+export function inEnvironment(card: Card, project: Project): Project {
+  if (card.environment !== 'dev') return project
+  return { ...project, targetBranch: project.devBranch, deployCommand: project.devDeployCommand, url: project.devUrl, detectedUrl: null }
 }
 
 const copy = (card: Card): Card => ({ ...card, approvals: [...card.approvals] })
@@ -187,22 +231,126 @@ function unflag(card: Card) {
   card.flagReason = null
   card.hold = null
   card.holdKey = null
+  card.retryAt = null
+  if (card.origin === 'board') card.signal = null
 }
 function clearWork(card: Card) {
   card.tests = null
   card.review = null
   card.attempt = 0
   card.publishRequested = false
+  restart(card)
+}
+/** The work starts over: this is the only way the progress goes back. */
+function restart(card: Card) {
+  card.percent = null
+  card.tasks = null
+  card.doing = null
+  card.acceptance = card.acceptance.map(item => ({ ...item, done: false }))
+}
+
+// ---- Progress
+
+const STAGE_PERCENT: Partial<Record<Stage, number>> = {
+  preparing: 3, coding: 5, testing: 60, opening_pr: 70, waiting_review: 73, reviewing: 80, merging: 88, waiting_publish: 94, publishing: 96, checking: 98,
+}
+
+/** Share of the coding that is done, from 0 to 1: the agent's own tasks weigh 0.7 and the acceptance criteria 0.3. */
+function share(card: Card): number {
+  const tasks = card.tasks?.total ? (card.tasks.percent ?? 0) / 100 : null
+  const criteria = card.acceptance.length ? card.acceptance.filter(item => item.done).length / card.acceptance.length : null
+  if (tasks === null) return criteria ?? 0
+  return criteria === null ? tasks : tasks * 0.7 + criteria * 0.3
+}
+
+/** Where the facts put the card now. "settle" keeps the highest value of the round. */
+function measured(card: Card): number | null {
+  if (card.column === 'delivered') return 100
+  if (card.origin === 'session') return card.column === 'ready' ? 95 : card.tasks?.total ? Math.min(95, card.tasks.percent ?? 0) : null
+  if (card.column === 'ideas' || card.column === 'todo') return 0
+  if (card.stage === 'coding') return 5 + Math.round(50 * share(card))
+  if (card.stage === 'reviewing' && card.review?.state === 'approved' && card.review.sha === card.tests?.sha) return 88
+  return STAGE_PERCENT[card.stage] ?? 0
+}
+
+/** Last touch of every change: the progress never goes back in a round, and nothing keeps "running" without somebody running it. */
+export function settle(card: Card): Card {
+  const next = { ...card }
+  if (next.origin === 'board' && next.leaseUntil === null) {
+    next.doing = null
+    if (next.tests?.state === 'running') next.tests = null
+  }
+  const now = measured(next)
+  if (now !== null) next.percent = Math.max(next.percent ?? 0, now)
+  return next
+}
+
+// ---- What is going on, in the vocabulary of shared/situations.json
+
+/** Facts that are not in the card: the clock, the general stop and whether the PC still calls. */
+export type Context = { now: number; paused: boolean; reason: string | null; seen: (host: string) => boolean }
+
+const DOING: Partial<Record<Stage, string>> = {
+  preparing: 'Preparando a pasta', coding: 'Programando', testing: 'Rodando os testes', opening_pr: 'Abrindo o PR', reviewing: 'Revisando a mudança', merging: 'Fazendo o merge',
+  publishing: 'Publicando', checking: 'Conferindo o endereço',
+}
+const line = (value: string) => clip(value.replace(/\s+/g, ' ').trim(), 140)
+
+/** Short text of the work in progress, or null when nothing is running. */
+function doing(card: Card): string | null {
+  return ['coding', 'reviewing'].includes(card.stage) && card.doing ? card.doing : DOING[card.stage] ?? null
+}
+
+export function situationOf(card: Card, project: Project, context: Context): { situation: Situation; text: string } {
+  const is = (situation: Situation, text?: string | null) => ({ situation, text: line(text || SITUATIONS[situation].label) })
+  const away = 'O PC ' + (card.sessionHost ?? project.host) + ' está desligado.'
+  if (card.column === 'delivered') return is('delivered', card.deployment?.healthy ? 'No ar e respondendo.' : null)
+  if (card.origin === 'session') {
+    if (card.column === 'ready') return is('done', card.signal?.text)
+    if (!context.seen(card.sessionHost!) && ['working', 'question', 'permission'].includes(card.signal?.situation ?? 'working')) return is('offline', away)
+    return is(card.signal?.situation ?? 'working', card.signal?.text)
+  }
+  if (card.flag === 'failed') return is('error', card.flagReason)
+  if (card.flag === 'paused') return is(card.hold === 'interrupted' ? 'interrupted' : 'paused', card.flagReason)
+  const lost = card.leaseUntil !== null && card.leaseUntil <= context.now
+  if (card.flag && lost) return is('offline', away)
+  if (card.flag) {
+    if (card.hold === 'question') return is('question', card.flagReason)
+    return is(card.hold === 'pending' ? card.signal?.situation ?? 'permission' : 'blocked', card.flagReason)
+  }
+  if (card.column === 'ideas') return is('idle', 'Ainda é uma ideia.')
+  const stopped = context.paused ? 'Parada geral' + (context.reason ? ': ' + context.reason : '.') : !project.enabled ? project.pausedReason ?? 'O projeto está desativado.' : null
+  const queued = (text: string) => stopped ? is('paused', stopped) : is('queued', context.seen(project.host) ? text : 'Na fila. ' + away)
+  if (card.column === 'todo') return card.released || (project.autoStart && project.enabled) ? queued('Na fila para programar.') : is('idle', 'Espera você liberar.')
+  if (card.stage === 'waiting_review') return autoReview(card, project) || card.column === 'review' ? queued('Na fila para a review.') : is('review', 'Pronto para sua review.')
+  if (card.stage === 'waiting_publish') return card.publishRequested || autoPublish(card, project) ? queued('Na fila para publicar.') : is('publish', 'Mesclado. Falta publicar.')
+  if (live(card, context.now)) return is('working', doing(card))
+  if (lost || (!stopped && !context.seen(project.host))) return is('offline', away)
+  return queued('Esperando vaga para continuar.')
+}
+
+const LABEL: Partial<Record<Stage, string>> = { ...DOING, waiting_review: 'Esperando review', waiting_publish: 'Esperando publicação', done: 'Entregue' }
+
+function progressView(card: Card, project: Project): Progress {
+  const criteria = { done: card.acceptance.filter(item => item.done).length, total: card.acceptance.length }
+  const { done, total } = card.tasks?.total ? card.tasks : criteria
+  const correcting = card.origin === 'board' && card.attempt > 1 && ['coding', 'testing'].includes(card.stage)
+  const label = card.column === 'delivered' ? 'Entregue' : correcting ? 'Corrigindo, tentativa ' + card.attempt + ' de ' + project.maxAttempts
+    : card.column === 'ready' && card.origin === 'session' ? 'Falta você concluir' : (card.stage === 'coding' && card.tasks?.label) || LABEL[card.stage] || ''
+  return { percent: card.percent, done, total, label }
 }
 
 export function edit(before: Card, input: CardInput): Change {
   const card = copy(before)
+  if (before.origin === 'session' && (['coder', 'reviewer', 'autoReview', 'autoPublish', 'projectId'] as const).some(key => input[key] !== undefined)) throw new Conflict(FOLLOWS)
   const changed = (['title', 'spec'] as const).some(key => input[key] !== undefined && input[key] !== before[key])
     || (input.acceptance !== undefined && JSON.stringify(input.acceptance.map(item => item.text)) !== JSON.stringify(before.acceptance.map(item => item.text)))
   if (input.projectId && input.projectId !== before.projectId && (!['ideas', 'todo'].includes(before.column) || before.branch)) {
     throw new Conflict('O projeto só pode mudar antes de a IA começar o card.')
   }
   Object.assign(card, input)
+  // A title written by a person is never replaced by the one the agent suggests.
+  if (input.title !== undefined && input.title !== before.title) card.titleBy = 'user'
   card.version++
   if (changed) card.contentVersion++
   const running = changed && ['coding', 'ready', 'review'].includes(card.column) && !merged(card)
@@ -213,8 +361,11 @@ export function edit(before: Card, input: CardInput): Change {
   }
 }
 
+const FOLLOWS = 'Este card acompanha uma conversa. Use Concluir, Reabrir ou Arquivar, ou escreva para a conversa.'
+
 export function move(before: Card, column: unknown, now: number): Change {
   const to = one(column, COLUMNS, 'Coluna')
+  if (before.origin === 'session' && to !== before.column) throw new Conflict(FOLLOWS)
   const from = before.column
   const card = copy(before)
   if (from === to) return { card, events: [] }
@@ -277,10 +428,28 @@ export function act(before: Card, value: unknown, project: Project, now: number)
   const working = ['coding', 'ready', 'review'].includes(card.column)
   if (action === 'archive') {
     if (live(card, now)) throw new Conflict('Pause ou cancele o card antes de arquivar.')
-    halt(card)
+    if (card.origin === 'board') halt(card)
     card.archivedAt = now
+    card.archivedBy = 'user'
     return done('Card arquivado.')
   }
+  if (action === 'conclude' || action === 'reopen') {
+    if (card.origin !== 'session') throw new Conflict('Só cards de conversa são concluídos ou reabertos à mão.')
+    if (action === 'conclude') {
+      if (card.column === 'delivered') return same
+      if (card.column === 'coding' && card.signal?.situation === 'working') throw new Conflict('A IA ainda está trabalhando. Espere terminar ou interrompa a conversa.')
+      unflag(card)
+      card.column = 'delivered'
+      card.stage = 'done'
+      return done('Concluído por você.')
+    }
+    if (card.column !== 'delivered') return same
+    card.column = 'ready'
+    card.stage = 'waiting_review'
+    card.percent = null
+    return done('Card reaberto.')
+  }
+  if (card.origin === 'session') throw new Conflict(FOLLOWS)
   if (card.column === 'todo' && ['start', 'resume', 'retry'].includes(action)) {
     if (!project.enabled) throw new Conflict('Ative o projeto antes de liberar o card.')
     if (card.released && !card.flag) return same
@@ -338,22 +507,63 @@ export function act(before: Card, value: unknown, project: Project, now: number)
   unflag(card)
   card.round++
   card.attempt = 0
+  card.percent = null
   if (!merged(card)) {
     snapshot(card, project)
     card.review = null
-    if (card.column === 'coding' || changed || before.flag === 'failed') {
-      card.column = 'coding'
-      card.stage = 'preparing'
-      card.tests = null
-    } else card.stage = 'waiting_review'
+    if (card.column === 'coding' || changed || before.flag === 'failed') rework(card)
+    else card.stage = 'waiting_review'
   } else if (card.stage === 'checking') card.stage = 'publishing'
   return done('Nova tentativa pedida.')
 }
 
+/** Back to the coder, in the same branch and folder. */
+function rework(card: Card) {
+  card.column = 'coding'
+  card.stage = 'preparing'
+  card.tests = null
+  card.review = null
+  restart(card)
+}
+
+export type Delivered = 'now' | 'next_round' | 'reopened'
+
+/** Where a message to the agent goes. It is either delivered or refused with the reason; never accepted and lost. */
+export function message(before: Card, project: Project, context: Context): { card: Card; delivered: Delivered } {
+  const card = copy(before)
+  const keep = (delivered: Delivered) => ({ card, delivered })
+  if (card.origin === 'session') {
+    if (card.signal?.extern) throw new Conflict('Esta conversa está aberta no terminal do PC. Responda por lá ou continue em cópia pelo OTG.')
+    return keep(!context.seen(card.sessionHost!) ? 'next_round' : card.column === 'delivered' ? 'reopened' : 'now')
+  }
+  if (card.column === 'delivered' || merged(card)) throw new Conflict('O PR deste card já foi mesclado. Crie outro card com o pedido.')
+  if (['ideas', 'todo'].includes(card.column)) return keep('next_round')
+  // Pausing and spending more are decisions of their own: a message does not take them.
+  if (card.flag === 'paused' && card.hold !== 'interrupted') return keep('next_round')
+  if (card.hold === 'limit' || card.hold === 'quota') return keep('next_round')
+  const running = live(card, context.now)
+  if (card.flag !== 'failed' && ['preparing', 'coding'].includes(card.stage)) {
+    // Answering is what the session was waiting for. An open request is answered in the session itself.
+    if (card.flag && !(card.hold === 'pending' && running)) { unflag(card); card.version++ }
+    return keep(!context.paused && project.enabled && context.seen(project.host) ? 'now' : 'next_round')
+  }
+  if (card.stage === 'merging' && running) throw new Conflict('O merge está em andamento. Pause o card antes.')
+  halt(card)
+  unflag(card)
+  card.version++
+  card.round++
+  card.attempt = 0
+  card.publishRequested = false
+  snapshot(card, project)
+  rework(card)
+  return keep('reopened')
+}
+
 /** What a PC may reserve now. The SQL that lists candidates mirrors this rule, and each one is checked again here. */
 export function claimable(card: Card, project: Project, now: number, held = false): boolean {
-  if (card.archivedAt || !project.enabled || !project.available || (live(card, now) && !held)) return false
-  if (card.flag) return held && card.hold === 'pending'
+  if (card.origin !== 'board' || card.archivedAt || !project.enabled || !project.available || (live(card, now) && !held)) return false
+  // A request dies with the run that made it, and a usage limit ends by itself; everything else waits for a person.
+  if (card.flag) return card.hold === 'pending' || (card.hold === 'quota' && card.retryAt !== null && card.retryAt <= now)
   if (card.column === 'todo') return card.released || project.autoStart
   if (card.column === 'coding') return true
   if (card.column === 'ready') return autoReview(card, project)
@@ -362,6 +572,7 @@ export function claimable(card: Card, project: Project, now: number, held = fals
 }
 
 export function claim(before: Card, project: Project, leaseUntil: number): Change {
+  if (before.origin !== 'board') throw new Conflict(FOLLOWS)
   const card = copy(before)
   const events: Entry[] = []
   card.fence++
@@ -374,6 +585,10 @@ export function claim(before: Card, project: Project, leaseUntil: number): Chang
     card.released = false
     card.round++
     clearWork(card)
+    // Marks made by the owner before the first start are kept.
+    if (card.round === 1) card.acceptance = before.acceptance
+    // Work that already has a branch stays in the environment where it was born.
+    if (!card.branch) card.environment = project.devEnabled ? 'dev' : 'main'
     snapshot(card, project)
     events.push({ key: 'r' + card.round + ':start', author: 'system', kind: 'state', text: 'Programação iniciada em ' + project.host + '.' })
   } else if (card.column === 'ready' || (card.column === 'review' && card.stage === 'waiting_review')) {
@@ -406,7 +621,10 @@ const AFTER_MERGE: Stage[] = ['waiting_publish', 'publishing', 'checking', 'done
 
 export type Report = {
   stage?: Stage; attempt?: number; release?: boolean
-  flag?: 'needs_you' | 'failed' | null; flagReason?: string; hold?: Hold; holdKey?: string | null
+  flag?: 'needs_you' | 'failed' | 'paused' | null; flagReason?: string; hold?: Hold; holdKey?: string | null
+  /** With hold "pending", what the session waits for; with "quota", when the limit ends. */
+  waiting?: 'question' | 'permission'; retryAt?: number | null
+  tasks?: Progress; doing?: string | null
   /** Commit the engine is about to merge and, if it touches protected files, the digest of that part of the diff. */
   sha?: string; sensitiveKey?: string | null; sensitive?: string[]
   patch?: Partial<Pick<Card, 'sessionId' | 'reviewSession' | 'branch' | 'worktree' | 'pr' | 'tests' | 'review' | 'deployment' | 'url' | 'costUsd'>>
@@ -415,7 +633,8 @@ export type Report = {
 }
 
 /** Applies what the engine did. The relay repeats the merge rules here so that a faulty engine cannot skip them. */
-export function advance(before: Card, report: Report, project: Project, ctx: { leaseUntil: number; stopped: boolean }): Change & { stopped: boolean } {
+export function advance(before: Card, report: Report, project: Project, ctx: { leaseUntil: number; stopped: boolean; unread?: boolean }): Change & { stopped: boolean } {
+  if (before.origin !== 'board') throw new Conflict(FOLLOWS)
   const card = copy(before)
   const events = [...report.events ?? []]
   card.leaseUntil = ctx.leaseUntil
@@ -423,16 +642,24 @@ export function advance(before: Card, report: Report, project: Project, ctx: { l
   if (report.patch?.sessionId) card.sessionHost = project.host
   if (merged(before) && !merged(card)) card.pr = before.pr
   if (report.attempt !== undefined) card.attempt = report.attempt
+  observe(card, report)
   for (const item of report.criteria ?? []) {
     card.acceptance = card.acceptance.map(current => current.text === item.text ? { ...current, done: item.done } : current)
   }
   const wait = (flag: Flag, hold: Hold, reason: string, holdKey: string | null = null) => {
-    Object.assign(card, { flag, flagReason: clip(reason, 1000), hold, holdKey })
+    Object.assign(card, { flag, flagReason: clip(reason, 1000), hold, holdKey, retryAt: hold === 'quota' ? report.retryAt ?? null : null })
+    if (hold === 'pending') card.signal = { situation: report.waiting ?? 'permission', text: '' }
     card.version++
     // A permission request keeps the session alive; everything else gives the slot back.
     if (hold !== 'pending') card.leaseUntil = null
   }
-  const next = report.stage
+  let next = report.stage
+  // A message that arrived while the engine moved on is read before anything is sent, reviewed or merged.
+  const back = ctx.unread && !merged(card) && next !== undefined && next !== card.stage && ['opening_pr', 'reviewing', 'merging'].includes(next)
+  if (back) {
+    next = 'coding'
+    events.push({ author: 'system', kind: 'state', text: 'Mensagem sua chegou. A IA vai ler antes de seguir.' })
+  }
   if (next && next !== card.stage) {
     if (!NEXT[card.stage].includes(next)) throw new Conflict('Etapa fora de ordem: ' + card.stage + ' → ' + next + '.')
     if (AFTER_MERGE.includes(next) !== merged(card)) throw new Conflict(merged(card) ? 'O PR deste card já foi mesclado.' : 'O PR ainda não foi mesclado.')
@@ -462,9 +689,70 @@ export function advance(before: Card, report: Report, project: Project, ctx: { l
   }
   if (report.flag) wait(report.flag, report.hold ?? 'other', report.flagReason || 'A IA precisa de você.', report.holdKey ?? null)
   else if (report.flag === null && card.flag === 'needs_you' && card.hold === 'pending') { unflag(card); card.version++ }
-  if (card.flag && card.flag !== before.flag) events.push({ author: 'system', kind: 'blocker', text: card.flagReason!, important: true })
-  if (report.release) card.leaseUntil = null
+  if (card.flag && card.flag !== before.flag) events.push({ author: 'system', kind: card.flag === 'paused' ? 'state' : 'blocker', text: card.flagReason!, important: true })
+  if (report.release) {
+    card.leaseUntil = null
+    // The session was interrupted with the run, so there is no request left to answer.
+    if (card.hold === 'pending') { unflag(card); card.version++ }
+  }
   return { card, events, stopped: ctx.stopped }
+}
+
+/** Facts about the work in progress, which change often and are not worth an event of the card. */
+export function observe(card: Card, seen: Pick<Report, 'tasks' | 'doing'>) {
+  if (seen.tasks) card.tasks = seen.tasks.total ? seen.tasks : null
+  if (seen.doing !== undefined) card.doing = seen.doing
+}
+
+// ---- Cards of conversations
+
+export type SessionReport = {
+  session: string; title: string; titleBy: 'auto' | 'ai'; spec: string; agent: Agent; extern: boolean; situation: Situation; situationText: string
+  progress: Progress | null; tests: Tests | null; now: string | null; costUsd: number | null; events: Entry[]
+  /** Who cut an interrupted conversation. */
+  stoppedBy?: 'user' | 'other'
+}
+
+/** Shows in the card what happened in the conversation. The conversation leads; the card never starts or stops anything. */
+export function follow(before: Card, report: SessionReport): Change {
+  if (before.origin !== 'session') throw new Conflict('Este card é do quadro, não de uma conversa.')
+  const card = copy(before)
+  const events: Entry[] = []
+  const signal: Signal = { situation: report.situation, text: report.situationText, extern: report.extern, ...(report.stoppedBy ? { stoppedBy: report.stoppedBy } : {}) }
+  const rested = card.column !== 'coding'
+  // The same state told again, for example after the PC restarts, is not new work.
+  const repeated = report.situation !== 'working' && card.signal?.situation === signal.situation && card.signal.text === signal.text
+  if (report.titleBy === 'ai' ? card.titleBy !== 'user' : card.titleBy === 'auto') Object.assign(card, { title: report.title, titleBy: report.titleBy })
+  if (report.situation === 'idle' || (repeated && card.column === 'delivered')) return { card, events }
+  if (report.situation === 'done') {
+    if (card.column !== 'ready') events.push({ author: 'system', kind: 'state', text: 'A IA terminou. Falta você concluir.' })
+    if (card.column === 'delivered') { card.round++; card.percent = null }
+    card.column = 'ready'
+    card.stage = 'waiting_review'
+  } else if (rested && !repeated) {
+    card.column = 'coding'
+    card.stage = 'coding'
+    card.round++
+    card.percent = null
+    events.push({ author: 'system', kind: 'state', text: 'A conversa continuou.' })
+  }
+  // The list left from the previous round is already complete and says nothing about the new one.
+  const old = card.percent === null && card.round > 1 && report.progress?.percent === 100
+  card.tasks = report.progress?.total && !old ? report.progress : null
+  if (!rested || !repeated) {
+    const kind = report.situation
+    Object.assign(card, kind === 'question' || kind === 'permission' || kind === 'blocked'
+      ? { flag: 'needs_you', flagReason: signal.text, hold: kind === 'question' ? 'question' : kind === 'permission' ? 'pending' : 'other' }
+      : kind === 'error' ? { flag: 'failed', flagReason: signal.text, hold: 'other' }
+        : kind === 'interrupted' ? { flag: 'paused', flagReason: signal.text, hold: 'interrupted' } : { flag: null, flagReason: null, hold: null })
+  }
+  card.signal = signal
+  card.doing = report.situation === 'working' ? report.now : null
+  if (report.tests) card.tests = report.tests
+  if (card.tests?.state === 'running' && report.situation !== 'working') card.tests = null
+  if (report.costUsd !== null) card.costUsd = report.costUsd
+  if (card.column !== before.column || card.flag !== before.flag) card.version++
+  return { card, events }
 }
 
 /** Three different cards failing in a row stop the project until somebody looks at it. */
@@ -484,6 +772,61 @@ export function sha(value: unknown): string {
   return value
 }
 
+const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : null
+const time = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0 && (value as number) < 8e15 ? value as number : null
+
+export function testsInput(value: unknown, source: TestReport['source']): Tests {
+  const raw = object(value)
+  return {
+    state: one(raw.state, ['running', 'passed', 'failed'] as const, 'Testes'), total: count(raw.total), passed: count(raw.passed), failed: count(raw.failed), skipped: count(raw.skipped),
+    failures: (Array.isArray(raw.failures) ? raw.failures : []).slice(0, 5).map((item: unknown) => text(item, 200)).filter(Boolean),
+    summary: text(raw.summary, 4000), command: text(raw.command, 2000), startedAt: time(raw.startedAt), at: time(raw.at) ?? 0, durationMs: count(raw.durationMs), source,
+  }
+}
+
+export function progressInput(value: unknown): Progress | null {
+  if (value === null || value === undefined) return null
+  const raw = object(value)
+  const total = count(raw.total) ?? 0, done = Math.min(total, count(raw.done) ?? 0)
+  const percent = typeof raw.percent === 'number' && raw.percent >= 0 && raw.percent <= 100 ? Math.round(raw.percent) : null
+  return { percent: total ? percent ?? Math.round(done / total * 100) : null, done, total, label: text(raw.label, 140) }
+}
+
+function entriesInput(value: unknown, authors: readonly Entry['author'][]): Entry[] {
+  if (!Array.isArray(value) || value.length > 50) throw new HttpError(400, 'Eventos inválidos.')
+  return value.map(raw => {
+    const item = object(raw)
+    return { key: string(item.key, 'Chave do evento', 200), author: one(item.author, authors, 'Autor'),
+      kind: one(item.kind, EVENT_KINDS, 'Tipo'), text: text(item.text, 16_000), url: item.url ? webUrl(item.url) : null, important: item.important === true }
+  })
+}
+
+const cost = (value: unknown) => {
+  if (typeof value !== 'number' || !(value >= 0 && value < 1e6)) throw new HttpError(400, 'Custo inválido.')
+  return value
+}
+
+export function sessionInput(data: Data): SessionReport & { path: string; startedAt: number | null; card: string | null } {
+  const path = string(data.path, 'Pasta', 4096)
+  if (!path.startsWith('/')) throw new HttpError(400, 'Pasta inválida.')
+  return {
+    session: string(data.session, 'Sessão', 128), card: data.card ? uuid(data.card, 'Card') : null, path,
+    title: line(mask(string(data.title, 'Título', 2000))).slice(0, 60).trim() || 'Conversa', titleBy: data.titleBy === 'ai' ? 'ai' : 'auto', spec: text(data.spec, 16_000),
+    agent: agentOf({ agent: data.agent, model: data.model, effort: data.effort }, 'Agente'), extern: data.extern === true,
+    situation: one(data.situation, ['working', 'question', 'permission', 'blocked', 'interrupted', 'error', 'done', 'idle'] as const, 'Estado'), situationText: line(text(data.situationText, 400)),
+    ...(data.situation === 'interrupted' ? { stoppedBy: data.stoppedBy === 'user' ? 'user' as const : 'other' as const } : {}),
+    progress: progressInput(data.progress), tests: data.tests ? testsInput(data.tests, 'agent') : null, now: data.now ? line(text(data.now, 400)) : null,
+    costUsd: data.costUsd === undefined || data.costUsd === null ? null : cost(data.costUsd), startedAt: time(data.startedAt),
+    events: data.events === undefined ? [] : entriesInput(data.events, ['user', 'coder', 'system']),
+  }
+}
+
+/** What the engine saw since the last call, without an event of the card. */
+export function observedInput(data: Data): Pick<Report, 'tasks' | 'doing'> {
+  return { ...(data.progress === undefined ? {} : { tasks: progressInput(data.progress) ?? { percent: null, done: 0, total: 0, label: '' } }),
+    ...(data.now === undefined ? {} : { doing: data.now === null ? null : line(text(data.now, 400)) }) }
+}
+
 /** Validates what came from the PC: the credential proves which machine it is, not that its content is well formed. */
 export function reportInput(data: Data): Report {
   const out: Report = {}
@@ -494,10 +837,13 @@ export function reportInput(data: Data): Report {
   }
   out.release = data.release === true
   if (data.flag === null) out.flag = null
-  else if (data.flag !== undefined) out.flag = one(data.flag, ['needs_you', 'failed'] as const, 'Selo')
+  else if (data.flag !== undefined) out.flag = one(data.flag, data.hold === 'interrupted' ? ['paused'] as const : ['needs_you', 'failed'] as const, 'Selo')
   if (data.flagReason !== undefined) out.flagReason = text(data.flagReason, 1000)
-  if (data.hold) out.hold = one(data.hold, ['question', 'pending', 'limit', 'secret', 'publish_uncertain', 'unhealthy', 'deploy', 'other'] as const, 'Motivo')
+  if (data.hold) out.hold = one(data.hold, ['interrupted', 'question', 'pending', 'limit', 'quota', 'secret', 'publish_uncertain', 'unhealthy', 'deploy', 'other'] as const, 'Motivo')
   if (data.holdKey) out.holdKey = string(data.holdKey, 'Chave', 128)
+  if (data.waiting) out.waiting = one(data.waiting, ['question', 'permission'] as const, 'Pendência')
+  if (data.retryAt) out.retryAt = time(data.retryAt)
+  Object.assign(out, observedInput(data))
   if (data.sha !== undefined) out.sha = sha(data.sha)
   if (data.sensitiveKey) out.sensitiveKey = string(data.sensitiveKey, 'Chave', 128)
   if (Array.isArray(data.sensitive)) out.sensitive = data.sensitive.slice(0, 50).map(item => text(item, 300))
@@ -512,8 +858,7 @@ export function reportInput(data: Data): Report {
       patch.pr = { number: raw.pr.number, url: webUrl(raw.pr.url), state: one(raw.pr.state, ['open', 'merged', 'closed'] as const, 'Estado do PR') }
     }
     if (raw.tests) {
-      patch.tests = { state: one(raw.tests.state, ['passed', 'failed'] as const, 'Testes'), summary: text(raw.tests.summary, 4000), sha: sha(raw.tests.sha),
-        command: text(raw.tests.command, 2000), at: Number(raw.tests.at) || 0, durationMs: Number(raw.tests.durationMs) || 0 }
+      patch.tests = { ...testsInput(raw.tests, 'engine'), sha: sha(raw.tests.sha) }
     }
     if (raw.review) {
       patch.review = { state: one(raw.review.state, ['approved', 'rejected'] as const, 'Review'), summary: text(raw.review.summary, 4000), sha: sha(raw.review.sha), at: Number(raw.review.at) || 0 }
@@ -524,25 +869,18 @@ export function reportInput(data: Data): Report {
         healthy: typeof raw.deployment.healthy === 'boolean' ? raw.deployment.healthy : null, checkedAt: Number(raw.deployment.checkedAt) || null }
     }
     if (raw.url) patch.url = webUrl(raw.url)
-    if (raw.costUsd !== undefined) {
-      if (typeof raw.costUsd !== 'number' || !(raw.costUsd >= 0 && raw.costUsd < 1e6)) throw new HttpError(400, 'Custo inválido.')
-      patch.costUsd = raw.costUsd
-    }
+    if (raw.costUsd !== undefined) patch.costUsd = cost(raw.costUsd)
     out.patch = patch
   }
   if (data.criteria !== undefined) out.criteria = criteria(data.criteria)
-  if (data.events !== undefined) {
-    if (!Array.isArray(data.events) || data.events.length > 50) throw new HttpError(400, 'Eventos inválidos.')
-    out.events = data.events.map(raw => {
-      const item = object(raw)
-      return { key: string(item.key, 'Chave do evento', 200), author: one(item.author, ['coder', 'reviewer', 'system'] as const, 'Autor'),
-        kind: one(item.kind, EVENT_KINDS, 'Tipo'), text: text(item.text, 16_000), url: item.url ? webUrl(item.url) : null, important: item.important === true }
-    })
-  }
+  if (data.events !== undefined) out.events = entriesInput(data.events, ['coder', 'reviewer', 'system'])
   return out
 }
 
-export function cardView(card: Card, project: Project, full: boolean): Data {
+export function cardView(card: Card, base: Project, full: boolean, context: Context): Data {
+  const project = inEnvironment(card, base)
+  const state = situationOf(card, base, context)
+  const running = card.origin === 'session' ? state.situation === 'working' : live(card, context.now)
   const queued = card.column === 'todo' && !card.flag && project.enabled && (card.released || project.autoStart)
   return {
     id: card.id, number: card.number, version: card.version, title: card.title,
@@ -557,13 +895,17 @@ export function cardView(card: Card, project: Project, full: boolean): Data {
     attempt: card.attempt, maxAttempts: project.maxAttempts,
     session: card.sessionId ? { host: card.sessionHost, id: card.sessionId } : null,
     reviewSession: card.reviewSession ? { host: project.host, id: card.reviewSession } : null,
-    branch: card.branch, worktree: card.worktree, pr: card.pr, tests: card.tests, review: card.review, deployment: card.deployment,
-    edited: ['coding', 'ready', 'review'].includes(card.column) && card.contentVersion !== card.runVersion,
+    origin: card.origin, titleBy: card.titleBy, environment: card.branch || !['ideas', 'todo'].includes(card.column) ? card.environment : base.devEnabled ? 'dev' : 'main',
+    situation: state.situation, situationText: state.text, situationAt: card.situation === state.situation ? card.situationAt : context.now,
+    stoppedBy: state.situation !== 'interrupted' ? null : card.origin === 'session' ? card.signal?.stoppedBy ?? 'other' : 'user',
+    progress: progressView(card, project), now: running ? line(state.text) : null, retryAt: card.retryAt,
+    branch: card.branch, worktree: card.worktree, pr: card.pr, tests: card.tests?.state === 'running' && !running ? null : card.tests, review: card.review, deployment: card.deployment,
+    edited: card.origin === 'board' && ['coding', 'ready', 'review'].includes(card.column) && card.contentVersion !== card.runVersion,
     url: card.deployment?.url ?? card.url ?? project.url ?? project.detectedUrl, costUsd: card.costUsd, createdAt: card.createdAt, updatedAt: card.updatedAt,
   }
 }
 
 export function projectView(project: Project): Data {
-  const { detectedUrl, detectedTest, failedCards, ...rest } = project
-  return { ...rest, url: project.url ?? detectedUrl, urlDetected: !project.url && Boolean(detectedUrl), detectedTestCommand: detectedTest, failures: failedCards.length }
+  const { detectedUrl, detectedTest, failedCards, devEnabled, devBranch, devDeployCommand, devUrl, ...rest } = project
+  return { ...rest, dev: { enabled: devEnabled, branch: devBranch, deployCommand: devDeployCommand, url: devUrl }, url: project.url ?? detectedUrl, urlDetected: !project.url && Boolean(detectedUrl), detectedTestCommand: detectedTest, failures: failedCards.length }
 }

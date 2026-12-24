@@ -1,0 +1,279 @@
+import { generateTitle, usableTitle } from './agents.ts'
+import { digest, HttpError, type Data, type Reply } from './common.ts'
+import type { CardRef, SessionChange } from './contract.ts'
+import { pack } from './engine/prints.ts'
+import type { Api } from './engine/ports.ts'
+import type { createHost } from './host.ts'
+import { clip, mask } from './kanban/text.ts'
+import type { Store } from './store.ts'
+
+type Host = Pick<ReturnType<typeof createHost>, 'automation' | 'handle' | 'projects'>
+type Options = {
+  host: Host; store: Store; api: Api
+  /** Writes a title from the first request; null when it cannot. */
+  title?: (request: string, options: { hint?: string; apiKey?: string }) => Promise<string | null>
+  delayMs?: number; pollMs?: number; retryMs?: number
+  onError?: (error: unknown) => void
+}
+/** What this PC remembers about the card of a conversation. */
+type Memory = {
+  /** Last message already told. */
+  sequence: number
+  /** Messages that came from the card, so they are not told back to it. */
+  mine: string[]
+  /** Name written for a conversation of the terminal, which has nowhere else to keep it. */
+  title?: string
+  named?: boolean
+}
+
+const ACTIVE = ['working', 'question', 'permission']
+const TITLE = 60
+const MAX_TEXT = 4000
+const MAX_PICTURES = 12
+/** Below this it is an icon of the project, not a screen worth showing. */
+const MIN_PICTURE = 4096
+const SMALL_IMAGE = /^image\/(png|jpeg|webp|gif)$/
+const WAITING = 'sessionCards:waiting'
+
+/** First words of the request, until the real title arrives. */
+export function provisionalTitle(request: string): string {
+  const line = mask(request).split('\n').map(item => item.replace(/^[\s#>*-]+/, '').replace(/\s+/g, ' ').trim()).find(Boolean) ?? ''
+  if (line.length <= TITLE) return line || 'Conversa'
+  const cut = line.slice(0, TITLE - 1)
+  return (cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut) + '…'
+}
+
+const files = (rows: Data[]) => [...new Set(rows.flatMap(row => (row.tool?.diff ?? []).map((item: Data) => String(item.path).split('/').at(-1))))].filter(Boolean) as string[]
+const plural = (count: number, one: string, many: string) => count + ' ' + (count === 1 ? one : many)
+
+/** What happened in the messages, in the words of the board: requests, plans, what was touched and the final answer. */
+export function activities(rows: Data[], change: SessionChange, mine: string[] = []): Data[] {
+  const { session } = change
+  const events: Data[] = []
+  const at = rows.findLastIndex(row => row.role === 'user')
+  const ended = !ACTIVE.includes(session.situation)
+  for (const row of rows) {
+    if (row.role === 'user' && !mine.includes(digest(String(row.text)))) events.push({ key: 'm' + row.sequence, author: 'user', kind: 'comment', text: clip(row.text, MAX_TEXT) })
+    if (row.tool?.name === 'ExitPlanMode' && row.tool.input) {
+      let plan = String(row.tool.input)
+      try { plan = String(JSON.parse(plan).plan ?? plan) } catch { /* Shortened text. */ }
+      events.push({ key: 'm' + row.sequence, author: 'coder', kind: 'plan', text: clip(plan, MAX_TEXT) })
+    }
+  }
+  if (ended) {
+    const turn = rows.slice(at + 1)
+    const touched = files(turn), commands = turn.filter(row => row.tool?.kind === 'command').length
+    const work = [touched.length ? 'Mudou ' + plural(touched.length, 'arquivo', 'arquivos') + ': ' + touched.slice(0, 8).join(', ') + (touched.length > 8 ? '…' : '') : '',
+      commands ? 'rodou ' + plural(commands, 'comando', 'comandos') : ''].filter(Boolean).join('; ')
+    if (work) events.push({ key: 'w' + turn.at(-1)!.sequence, author: 'coder', kind: 'state', text: work[0].toUpperCase() + work.slice(1) + '.' })
+    const answer = turn.findLast(row => row.role === 'assistant')
+    if (answer) events.push({ key: 'm' + answer.sequence, author: 'coder', kind: 'comment', text: clip(answer.text, MAX_TEXT) })
+    else if (change.extern && change.lastText) events.push({ key: 'x' + digest(change.lastText).slice(0, 16), author: 'coder', kind: 'comment', text: clip(change.lastText, MAX_TEXT) })
+  }
+  const { tests } = change
+  if (tests && tests.state !== 'running') events.push({ key: 't' + tests.at, author: 'system', kind: 'tests', text: [tests.summary, ...tests.failures.map(name => '- ' + name), 'Comando: ' + tests.command].join('\n') })
+  if (['question', 'permission', 'blocked', 'error', 'interrupted'].includes(session.situation)) {
+    events.push({ key: 's' + session.situation + session.situationAt, author: 'system', kind: session.situation === 'interrupted' ? 'state' : 'blocker', important: true, text: session.situationText })
+  }
+  return events.slice(-40).map(event => ({ ...event, text: mask(String(event.text)) }))
+}
+
+/**
+ * Every conversation that works gets a card, and the card follows it. The conversation always leads: nothing here starts, stops
+ * or changes the work, and what the owner writes in the card goes to the conversation as an ordinary message.
+ */
+export function startSessionCards(options: Options) {
+  const { host, store, api } = options
+  const delayMs = options.delayMs ?? 1500
+  const retryMs = options.retryMs ?? 5000
+  const report = (error: unknown) => options.onError?.(error)
+  const latest = new Map<string, SessionChange>()
+  const timers = new Map<string, NodeJS.Timeout>()
+  const working = new Map<string, Promise<void>>()
+  const sent = new Map<string, string>()
+  const failures = new Map<string, number>()
+  const naming = new Set<string>()
+  let closed = false
+
+  const mode = () => store.setting('autoCards') || 'all'
+  const list = (name: string): string[] => { try { return JSON.parse(store.setting(name) ?? '[]') } catch { return [] } }
+  const waiting = new Set(list(WAITING))
+  function wait(session: string, value: boolean) {
+    if (waiting.has(session) === value) return
+    if (value) waiting.add(session)
+    else waiting.delete(session)
+    store.configure(WAITING, waiting.size ? JSON.stringify([...waiting].slice(-200)) : '')
+  }
+  const nameOf = (session: string) => 'sessionCard:' + session
+  function memory(session: string): Memory | undefined { try { return JSON.parse(store.setting(nameOf(session)) ?? 'null') ?? undefined } catch { return undefined } }
+  const remember = (session: string, value: Memory) => store.configure(nameOf(session), JSON.stringify({ ...value, mine: value.mine.slice(-20) }))
+
+  function heard(change: SessionChange) {
+    const { session } = change
+    // The cards of the engine tell their own story.
+    if (closed || session.card || mode() === 'off' || (change.extern && mode() === 'otg')) return
+    // Only what works from now on becomes a card; the history of the PC stays where it is.
+    if (!session.cardRef && !waiting.has(session.id) && !ACTIVE.includes(session.situation)) return
+    if (!session.cardRef) wait(session.id, true)
+    const news = latest.get(session.id)?.session.situation !== session.situation
+    latest.set(session.id, change)
+    schedule(session.id, news ? Math.min(200, delayMs) : delayMs, news)
+  }
+
+  function schedule(session: string, ms: number, sooner = false) {
+    if (closed || (timers.has(session) && !sooner)) return
+    clearTimeout(timers.get(session))
+    timers.set(session, setTimeout(() => {
+      timers.delete(session)
+      const next = (working.get(session) ?? Promise.resolve()).then(() => tell(session)).catch(error => {
+        report(error)
+        // The relay may be away for hours. The conversation keeps everything, so the last state is enough to catch up.
+        const count = (failures.get(session) ?? 0) + 1
+        failures.set(session, count)
+        schedule(session, Math.min(300_000, retryMs * 2 ** Math.min(count, 6)))
+      })
+      working.set(session, next)
+      void next.finally(() => { if (working.get(session) === next) working.delete(session) })
+    }, ms).unref())
+  }
+
+  async function tell(id: string) {
+    const change = latest.get(id)
+    if (closed || !change) return
+    const { session, usage, tests } = change
+    // Rows are read again here, so nothing said while the relay was away is lost.
+    const all = change.extern ? [] : store.page(id, undefined, 400)
+    const known = memory(id)
+    const first = known?.sequence ?? Math.max(0, Number(all.findLast(row => row.role === 'user')?.sequence ?? 1) - 1)
+    const rows = all.filter(row => row.sequence > first)
+    const request = String(all.find(row => row.role === 'user')?.text ?? session.title ?? '')
+    const own = change.extern ? known?.title ?? usableTitle(session.title) : session.titleBy === 'auto' ? undefined : session.title
+    const events = activities(rows, change, known?.mine)
+    const body = {
+      session: id, card: session.cardRef?.id, path: session.cwd ?? host.projects.get(session.project)?.cwd, extern: change.extern,
+      title: own ? clip(mask(String(own)), TITLE) : provisionalTitle(request), titleBy: own ? 'ai' : 'auto', spec: session.cardRef ? '' : clip(mask(request), MAX_TEXT),
+      agent: session.agent, model: session.model ?? null, effort: session.effort ?? null,
+      situation: session.situation, situationText: mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
+      progress: session.progress, tests, now: session.situation === 'working' ? mask(String(session.situationText ?? '')) : null,
+      costUsd: typeof usage.costUsd === 'number' ? usage.costUsd : null, startedAt: session.situationAt ?? null, events,
+    }
+    const signature = digest(JSON.stringify(body))
+    if (sent.get(id) === signature) return
+    const answer = await api.call('session', body)
+    if (answer.status >= 500 || answer.status === 429 || answer.status === 404) throw new Error('O Kanban não respondeu sobre a conversa.')
+    failures.delete(id)
+    sent.set(id, signature)
+    if (answer.status >= 300) { wait(id, false); return report(new Error('O Kanban recusou o card da conversa: ' + answer.body.error)) }
+    const card = answer.body.card as CardRef
+    host.automation.setCardRef(id, card)
+    wait(id, false)
+    // The request itself stays inside the window until its answer is told, so "what was touched" covers the whole turn.
+    const ended = !ACTIVE.includes(session.situation)
+    remember(id, { mine: [], ...known, sequence: ended ? Number(rows.at(-1)?.sequence ?? first) : first })
+    if (ended && !answer.body.archived) await pictures(card.id, rows).catch(report)
+    if (!own && !answer.body.archived) name(id, request, change.extern ? change.lastText : undefined)
+  }
+
+  /** Screens the agent opened or produced in this turn. */
+  async function pictures(card: string, rows: Data[]) {
+    const found = rows.filter(row => row.role === 'tool').flatMap(row => (row.attachments ?? []).filter((item: Data) => SMALL_IMAGE.test(item.mime) && item.size >= MIN_PICTURE)
+      .map((item: Data) => ({ ...item, caption: String(row.tool?.title ?? item.name) })))
+    for (const item of found.slice(-MAX_PICTURES)) {
+      try {
+        const answer = await api.call('evidence', { card, author: 'coder', caption: mask(item.caption).slice(0, 300), ...await pack(await attachment(item.id)) })
+        // The board says when a card already has too many; the rest of them would get the same answer.
+        if (answer.status === 409) return
+      } catch (error) { report(error) }
+    }
+  }
+
+  const ask = (method: string, path: string, body?: Data, query?: Record<string, string>, requestId?: string): Promise<Reply> => host.handle({ method, path, token: '', body, query, requestId }, true)
+
+  async function attachment(id: string): Promise<Buffer> {
+    const parts: Buffer[] = []
+    for (let part = 0, total = 1; part < total; part++) {
+      const { status, body } = await ask('GET', '/v1/uploads/' + id + '/content', undefined, { part: String(part) })
+      if (status >= 300) throw new HttpError(status, String(body.error))
+      total = Number(body.parts)
+      parts.push(Buffer.from(String(body.data), 'base64'))
+    }
+    return Buffer.concat(parts)
+  }
+
+  /** Asks once for a title that says what is being done. If nobody can write it, the first words stay and the next turn tries again. */
+  function name(id: string, request: string, hint?: string) {
+    if (naming.has(id) || memory(id)?.named || !request.trim()) return
+    naming.add(id)
+    void (options.title ?? generateTitle)(mask(request), { hint: hint && mask(hint), apiKey: store.setting('claudeKey') }).then(title => {
+      const known = memory(id), change = latest.get(id)
+      if (closed || !title || !known || !change) return
+      remember(id, { ...known, named: true, ...(change.extern ? { title } : {}) })
+      if (change.extern) schedule(id, 0)
+      else host.automation.setTitle(id, title)
+    }).catch(report).finally(() => naming.delete(id))
+  }
+
+  /** What the owner wrote in the cards goes to the conversations as ordinary messages. The key makes a repetition harmless. */
+  let done: string[] = [], failed: Data[] = []
+  async function deliver() {
+    if (closed || (!store.cardRefs().size && !done.length && !failed.length)) return
+    const told = { done, failed }
+    const answer = await api.call('messages', told)
+    if (answer.status >= 300) throw new Error('O Kanban não entregou as mensagens dos cards.')
+    done = done.slice(told.done.length)
+    failed = failed.slice(told.failed.length)
+    for (const message of answer.body.messages as Data[]) {
+      try {
+        const attachments = []
+        for (const image of message.images ?? []) attachments.push(await download(String(image)))
+        // Written before it is sent, so the conversation never tells it back to the card.
+        const known = memory(message.session)
+        if (known) remember(message.session, { ...known, mine: [...known.mine, digest(message.text)] })
+        const result = await ask('POST', '/v1/message', { session: message.session, text: message.text, ...(attachments.length ? { attachments } : {}) }, undefined, message.id)
+        // The answer of an operation is kept by the host, so asking again would only repeat it.
+        if (result.status < 300) done.push(message.id)
+        else failed.push({ id: message.id, reason: String(result.body.error ?? 'a conversa recusou a mensagem.') })
+      } catch (error) {
+        // What cannot work is told to the owner; the rest is tried again in the next round.
+        if (error instanceof HttpError && error.status < 500 && error.status !== 429) failed.push({ id: message.id, reason: error.message })
+        else report(error)
+      }
+    }
+    if (done.length || failed.length) await deliver()
+  }
+
+  async function download(id: string): Promise<string> {
+    const answer = await api.call('image', { id })
+    if (answer.status >= 300) throw new HttpError(answer.status, 'A imagem do card não pôde ser baixada.')
+    const { data, mime } = answer.body, bytes = Buffer.from(String(data), 'base64')
+    const opened = await ask('POST', '/v1/uploads', { name: 'imagem.' + String(mime).split('/')[1], mime, size: bytes.length })
+    if (opened.status >= 300) throw new HttpError(opened.status, String(opened.body.error))
+    const { id: upload, chunkSize, parts } = opened.body
+    for (let index = 0; index < parts; index++) await ask('POST', '/v1/uploads/' + upload + '/part', { index, data: bytes.subarray(index * chunkSize, (index + 1) * chunkSize).toString('base64') })
+    const ready = await ask('POST', '/v1/uploads/' + upload + '/complete', {})
+    if (ready.status >= 300) throw new HttpError(ready.status, String(ready.body.error))
+    return upload
+  }
+
+  const stop = host.automation.onSession(heard)
+  // Conversations that were still waiting for the relay when the service stopped.
+  for (const session of waiting) store.onSession(session)
+  let round: Promise<void> = Promise.resolve()
+  let busy = false
+  const poll = setInterval(() => {
+    if (busy) return
+    busy = true
+    round = deliver().catch(report).finally(() => { busy = false })
+  }, options.pollMs ?? 5000).unref()
+
+  return {
+    deliver,
+    async stop() {
+      closed = true
+      stop()
+      clearInterval(poll)
+      for (const timer of timers.values()) clearTimeout(timer)
+      await Promise.all([round, ...working.values()])
+    },
+  }
+}

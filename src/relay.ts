@@ -4,13 +4,21 @@ const deriveKey = promisify(scrypt)
 import { EventHub, eventStream, type Item } from './events.ts'
 import type { Kanban } from './kanban/index.ts'
 import { kanbanRequest } from './kanban-routes.ts'
+import { SITUATIONS, type Situation } from './contract.ts'
 import type { Push } from './push.ts'
-import { digest, HttpError, id, object, reply, secret, tokenMatches, type Data, type Reply, type Request } from './common.ts'
+import { brief } from './situation.ts'
+import { digest, errorReply, HttpError, id, object, reply, secret, tokenMatches, type Data, type Reply, type Request } from './common.ts'
 
 type Job = { id: string; request: Request; delivered?: boolean; finish: (result: Reply) => void }
+/** What the relay keeps about a PC between runs, to say since when it is away and to ring only once about it. */
+export type MachineRecord = { name: string; seen: number; away: boolean }
 type Machine = {
   hash: string
+  name: string
   seen: number
+  /** The connection of the PC closed at this time and none took its place yet. */
+  lost?: number
+  away: boolean
   jobs: Map<string, Job>
   waiting?: (job?: Job) => void
   waitingInstance?: string
@@ -30,16 +38,19 @@ type Machine = {
 
 export function createRelay(
   credentials: Record<string, string>,
-  timing = { poll: 12_000, job: 22_000, online: 28_000 },
+  timing: { poll: number; job: number; online: number; grace?: number; away?: number } = { poll: 12_000, job: 22_000, online: 28_000 },
   webPassword?: { salt: string; hash: string },
   github?: (data: Data) => Promise<Data>,
   onHostHashUpdated?: (hostId: string, hash: string) => boolean | Promise<boolean>,
-  { push, kanban, devices, onDevices }: {
+  { push, kanban, devices, onDevices, records, onRecords }: {
     push?: Push
-    kanban?: Kanban
+    /** As a function when the database may come later; it throws while the board is out. */
+    kanban?: Kanban | (() => Kanban | undefined)
     /** Paired devices of each PC as of the last run, so they are recognized while that PC is off. */
     devices?: Record<string, string[]>
     onDevices?: (devices: Record<string, string[]>) => void
+    records?: Record<string, MachineRecord>
+    onRecords?: (records: Record<string, MachineRecord>) => void
   } = {},
 ) {
   const sessions = new Map<string, number>()
@@ -50,15 +61,26 @@ export function createRelay(
   let attempts = new Map<string, number>()
   let totalAttempts = 0
   const machines = new Map<string, Machine>()
+  const grace = timing.grace ?? 3000
+  const awayAfter = timing.away ?? 300_000
+  const board = () => typeof kanban === 'function' ? kanban() : kanban
+  const hasBoard = () => { try { return Boolean(board()) } catch { return false } }
+  const booted = Date.now()
   for (const [key, hash] of Object.entries(credentials)) {
-    id(key, 'Máquina')
-    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Credencial de máquina inválida.')
+    // One bad entry leaves only that PC out.
+    if (!/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(key) || !/^[a-f0-9]{64}$/.test(hash)) {
+      console.error(`PC “${key.slice(0, 60)}” ignorado: o nome ou o hash em "hosts" é inválido.`)
+      continue
+    }
+    const record = records?.[key]
     machines.set(key, {
       hash,
-      seen: 0,
+      name: typeof record?.name === 'string' && record.name ? record.name : key,
+      seen: Number(record?.seen) || 0,
+      away: record?.away === true,
       jobs: new Map(),
       queued: [],
-      devices: new Set(devices?.[key]),
+      devices: new Set((Array.isArray(devices?.[key]) ? devices[key] : []).filter(hash => /^[a-f0-9]{64}$/.test(String(hash)))),
       terminals: new Set(),
       hub: new EventHub(''),
       watchers: 0,
@@ -76,8 +98,71 @@ export function createRelay(
     return reply({ job: { id: job.id, request: job.request } })
   }
 
+  const isOnline = (machine: Machine, now = Date.now()) => now - machine.seen <= timing.online && !(machine.lost && now - machine.lost > grace)
+  const offline = (machine: Machine) => new HttpError(503, 'PC offline.', { offline: true, since: machine.seen || null })
+
+  function saveRecords() {
+    onRecords?.(Object.fromEntries([...machines].map(([key, { name, seen, away }]) => [key, { name, seen, away }])))
+  }
+
+  /** The PC dropped its connection. If it does not come back soon, nobody keeps waiting for it. */
+  function lose(machine: Machine) {
+    const at = Date.now()
+    machine.lost = at
+    setTimeout(() => {
+      if (machine.lost !== at) return
+      const error = errorReply(offline(machine))
+      for (const job of [...machine.jobs.values()]) if (!job.delivered) job.finish(error)
+    }, grace + 1).unref()
+  }
+
+  const called = (name: string) => /^pc\b/i.test(name) ? name : 'PC ' + name
+
+  // Rings once when a PC stays away, and takes the notice back when it returns.
+  function watchMachines() {
+    const now = Date.now()
+    for (const [key, machine] of machines) {
+      // After a restart of the relay every PC gets the full time to come back.
+      if (!machine.seen || machine.away || isOnline(machine, now) || now - Math.max(machine.seen, booted) < awayAfter) continue
+      machine.away = true
+      push?.notify({ title: called(machine.name) + ' saiu do ar', body: 'Sem contato há mais de ' + Math.max(1, Math.round(awayAfter / 60_000)) + ' minutos.', tag: 'host:' + key, hash: '#/' }, 'away:' + machine.seen)
+      saveRecords()
+    }
+  }
+  setInterval(watchMachines, Math.min(30_000, awayAfter)).unref()
+  // So "since" survives a restart of the relay; a minute of precision is enough.
+  setInterval(() => { if ([...machines.values()].some(machine => isOnline(machine))) saveRecords() }, 60_000).unref()
+
+  function arrived(key: string, machine: Machine, name: unknown) {
+    const next = typeof name === 'string' && name.trim() ? brief(name, 60) : machine.name
+    const changed = !machine.seen || machine.away || next !== machine.name
+    if (machine.away) push?.notify({ title: called(next) + ' voltou', body: 'O PC está conectado de novo.', tag: 'host:' + key, hash: '#/', clear: true, silent: true }, 'back:' + Date.now())
+    Object.assign(machine, { name: next, seen: Date.now(), lost: undefined, away: false })
+    if (changed) saveRecords()
+  }
+
+  /**
+   * Rings when a session enters a state the owner should know about. One tag per session. A session that belongs to a card
+   * rings here only while it has an open request; everything else about it is told by the card.
+   */
+  function sessionNotice(hostId: string, machine: Machine, session: Data) {
+    const situation = SITUATIONS[session.situation as Situation]
+    if (!push || !situation || typeof session.id !== 'string') return
+    const tag = `session:${hostId}:${session.id}`, key = session.situation + ':' + (session.situationAt ?? 0)
+    if (push.last(tag) === key) return
+    const asks = ['question', 'permission'].includes(session.situation)
+    const carded = Boolean(session.card || session.cardRef) && hasBoard()
+    const worth = (situation.needsYou || session.situation === 'done' || (session.situation === 'interrupted' && session.stoppedBy !== 'user')) && (asks || !carded)
+    // Old states come back when a list is refreshed or a PC reconnects; they are not news.
+    const old = Date.now() - Number(session.situationAt ?? 0) > (situation.needsYou ? 12 : 1) * 3_600_000
+    if (!worth || old) return push.seen(tag, key)
+    // The first words of a conversation are its content, so only a real title goes in the notice.
+    const title = session.cardRef?.title || (session.titleBy && session.titleBy !== 'auto' ? session.title : '')
+    push.notify({ title: situation.label, body: [title && brief(title, 80), 'em ' + machine.name].filter(Boolean).join(' '),
+      tag, hash: `#/s/${encodeURIComponent(session.id)}?pc=${encodeURIComponent(hostId)}` }, key)
+  }
+
   async function poll(machine: Machine, body: Data, signal?: AbortSignal): Promise<Reply> {
-    machine.seen = Date.now()
     const instance = typeof body.instance === 'string' ? body.instance.slice(0, 64) : undefined
     // The host confirms what arrived. Anything handed to a connection that died in between is delivered again.
     if (Array.isArray(body.received)) {
@@ -98,7 +183,7 @@ export function createRelay(
     }
     const next = await new Promise<Job | undefined>(resolve => {
       const timer = setTimeout(() => finish(), timing.poll)
-      const gone = () => finish()
+      const gone = () => { if (machine.waiting === finish) lose(machine); finish() }
       function finish(job?: Job) {
         clearTimeout(timer)
         signal?.removeEventListener('abort', gone)
@@ -107,13 +192,14 @@ export function createRelay(
       }
       machine.waiting = finish
       machine.waitingInstance = instance
-      if (signal?.aborted) finish()
+      if (signal?.aborted) gone()
       else signal?.addEventListener('abort', gone, { once: true })
     })
     return next ? deliver(next) : reply({ live: machine.watchers > 0 })
   }
 
   const isSignedIn = (token: string) => Boolean(token && (sessions.get(digest(token)) || 0) > Date.now())
+  const hasAccess = (token: string) => isSignedIn(token) || [...machines.values()].some(item => item.devices.has(digest(token)))
 
   async function checkPassword(password: unknown, ip: string | undefined, now: number) {
     if (now - windowStart >= 60000) { attempts = new Map(); totalAttempts = 0; windowStart = now }
@@ -129,11 +215,13 @@ export function createRelay(
 
   // Only an authenticated PC may send large bodies (inventories and transcripts).
   const bodyLimit = (method: string, path: string, token: string) => {
-    const machine = method === 'POST' ? machines.get(/^\/host\/([a-z0-9._-]+)\/(?:result|events)$/i.exec(path)?.[1] ?? '') : undefined
+    const machine = method === 'POST' ? machines.get(/^\/host\/([a-z0-9._-]+)\/(?:result|events|kanban\/[a-z-]+)$/i.exec(path)?.[1] ?? '') : undefined
     if (machine && tokenMatches(token, machine.hash)) return 8 * 1024 * 1024
     const upload = /^\/pc\/([a-z0-9._-]+)\/v1\/uploads\/[a-f0-9-]{36}\/part$/i.exec(path)
     const target = upload && machines.get(upload[1])
-    return target && (isSignedIn(token) || target.devices.has(digest(token))) ? 2 * 1024 * 1024 : undefined
+    if (target && (isSignedIn(token) || target.devices.has(digest(token)))) return 2 * 1024 * 1024
+    // An image of up to 1.5 MB as base64, sent by the owner to a card.
+    return method === 'POST' && /^\/v1\/kanban\/cards\/[a-f0-9-]{36}\/evidence$/i.test(path) && hasAccess(token) ? 2.5 * 1024 * 1024 : undefined
   }
 
   const handler = async (request: Request): Promise<Reply> => {
@@ -147,7 +235,7 @@ export function createRelay(
       for (const [key,expiry] of sessions) if (expiry <= now) sessions.delete(key)
       const credential = randomBytes(32).toString('base64url')
       sessions.set(digest(credential),now+8*3600000)
-      return reply({token:credential,machines:[...machines].map(([id,m])=>({id,online:now-m.seen<=timing.online}))})
+      return reply({token:credential,machines:[...machines].map(([id,m])=>({id,online:isOnline(m,now),...(m.name!==id?{name:m.name}:{}),...(m.seen&&!isOnline(m,now)?{since:m.seen}:{})}))})
     }
     if (method === 'POST' && path === '/v1/logout') {
       sessions.delete(digest(token))
@@ -166,7 +254,8 @@ export function createRelay(
       return push.handle(request)
     }
     if (path.startsWith('/v1/kanban/')) {
-      return kanbanRequest(kanban, request, () => isSignedIn(token) || [...machines.values()].some(item => item.devices.has(digest(token))))
+      if (!hasAccess(token)) throw new HttpError(401, 'Entre com a senha do console.')
+      return kanbanRequest(board(), request, () => hasAccess(token))
     }
     const enrollAdmin = /^\/v1\/hosts\/([a-z0-9._-]+)\/enrollment$/i.exec(path)
     if (enrollAdmin) {
@@ -238,8 +327,9 @@ export function createRelay(
       }
       if (method !== 'POST' || !tokenMatches(token, machine.hash)) throw new HttpError(401, 'Credencial de máquina inválida.')
       if (action.startsWith('kanban/')) {
-        if (!kanban) throw new HttpError(503, 'O Kanban ainda não foi configurado no intermediador.')
-        return kanban.handleHost(hostId, request)
+        const cards = board()
+        if (!cards) throw new HttpError(503, 'O Kanban ainda não foi configurado no intermediador.')
+        return cards.handleHost(hostId, request)
       }
       if (action === 'poll') {
         const devices = body?.devices
@@ -250,6 +340,7 @@ export function createRelay(
         machine.devices = new Set(devices)
         if (changed) onDevices?.(Object.fromEntries([...machines].map(([key, item]) => [key, [...item.devices]])))
         machine.terminals = new Set((Array.isArray(body?.terminals) ? body.terminals : []).filter((hash: unknown) => typeof hash === 'string' && machine.devices.has(hash)))
+        arrived(hostId, machine, body?.name)
         return poll(machine, object(body), request.signal)
       }
       if (action === 'events') {
@@ -261,11 +352,10 @@ export function createRelay(
         // A gap or a new process means clients must read the state again.
         if (hub.epoch !== epoch || (items.length && items[0].seq > hub.seq + 1)) hub.restart(epoch, items.length ? items[0].seq - 1 : Number(data.seq) || 0)
         for (const item of items) {
-          hub.accept(item)
-          if (item.type === 'pending' && item.pending) {
-            push?.notify({ title: 'Precisa de você', body: (item.pending.kind === 'permission' ? 'Pedido de permissão' : 'Pergunta') + ' em ' + hostId,
-              tag: 'pending:' + item.pending.id, hash: `#/s/${encodeURIComponent(item.pending.session)}?pc=${encodeURIComponent(hostId)}` })
-          } else if (item.type === 'pending.done') push?.cancel('pending:' + item.id)
+          // A batch sent again rings nothing: only new items count.
+          if (!hub.accept(item)) continue
+          if (item.type === 'session' && item.session) sessionNotice(hostId, machine, item.session)
+          else if (item.type === 'session.removed') push?.cancel(`session:${hostId}:${item.id}`)
         }
         return reply({ seq: hub.seq, live: machine.watchers > 0 })
       }
@@ -287,13 +377,13 @@ export function createRelay(
       throw new HttpError(404, 'Operação desconhecida.')
     }
     const allowed = (method === 'GET' && /^v1\/(inventory|runtime|dns|search|devices|events|uploads\/[a-f0-9-]{36}(?:\/content)?|sessions\/[a-z0-9._-]+(?:\/before\/\d{1,10})?)$/i.test(action))
-      || (method === 'POST' && /^v1\/(pair|start|resume|message|decision|interrupt|settings|github|command|revoke|runtime|dns|queue|session|git|files|terminal|devices|uploads(?:\/[a-f0-9-]{36}\/(?:part|complete|cancel))?)$/.test(action))
+      || (method === 'POST' && /^v1\/(pair|start|resume|message|decision|interrupt|settings|github|command|transcribe|revoke|runtime|dns|queue|session|git|files|terminal|devices|uploads(?:\/[a-f0-9-]{36}\/(?:part|complete|cancel))?)$/.test(action))
     if (!allowed) throw new HttpError(404, 'Operação desconhecida.')
     const authorized = signedIn || Boolean(token && machine.devices.has(digest(token)))
     // Boards belong to the GitHub account, so the relay answers them itself, whichever PC is selected and even when it is offline.
     // Issues carry a project and still go to the PC that owns the repository folders.
     if (github && authorized && action === 'v1/github' && body?.project === undefined) return reply(await github(object(body)))
-    if (Date.now() - machine.seen > timing.online) throw new HttpError(503, 'PC offline.')
+    if (!isOnline(machine)) throw offline(machine)
     if (!authorized && action !== 'v1/pair') throw new HttpError(401, 'Dispositivo não pareado.')
     const elevatedUntil = signedIn ? elevated.get(digest(token)) ?? 0 : 0
     const isElevated = () => signedIn && (elevated.get(digest(token)) ?? 0) > Date.now()
@@ -345,7 +435,7 @@ export async function connectRelay(
   handler: (request: Request) => Promise<Reply>,
   deviceHashes: () => string[],
   signal: AbortSignal,
-  live?: { hub: EventHub; watch: (value: boolean) => void; terminals: () => string[] },
+  live?: { hub: EventHub; watch: (value: boolean) => void; terminals: () => string[]; name?: string; resync?: () => void },
 ) {
   async function post(action: string, data: object): Promise<Data> {
     const response = await fetch(`${base}/host/${hostId}/${action}`, {
@@ -359,7 +449,8 @@ export async function connectRelay(
   }
 
   // Events go up in small batches. The relay answers with the last number it has, so a lost batch is sent again.
-  let confirmed = live?.hub.seq ?? 0
+  // What happened before the first connection, such as a turn cut by a restart, goes up too.
+  let confirmed = 0
   let sending = false
   let failures = 0
   async function pushEvents() {
@@ -367,8 +458,14 @@ export async function connectRelay(
     sending = true
     try {
       while (!signal.aborted && confirmed < live.hub.seq) {
-        const items = live.hub.since(confirmed, 300) ?? []
-        if (!items.length) { confirmed = live.hub.seq; break }
+        const items = live.hub.since(confirmed, 300)
+        if (!items?.length) {
+          // The history no longer reaches the last confirmed event: skip it and tell the current state again.
+          confirmed = live.hub.seq
+          await post('events', { epoch: live.hub.epoch, seq: confirmed, items: [] })
+          live.resync?.()
+          continue
+        }
         const answer = await post('events', { epoch: live.hub.epoch, items })
         confirmed = items.at(-1)!.seq
         failures = 0
@@ -411,12 +508,13 @@ export async function connectRelay(
 
   while (!signal.aborted) {
     try {
-      const polled = await post('poll', { devices: deviceHashes(), instance, received, terminals: live?.terminals() ?? [] })
+      const polled = await post('poll', { name: live?.name, devices: deviceHashes(), instance, received, terminals: live?.terminals() ?? [] })
       const { job } = polled
       if (typeof polled.live === 'boolean') live?.watch(polled.live)
       if (!connected) {
         console.log('PC conectado ao intermediador.')
-        if (live) await post('events', { epoch: live.hub.epoch, seq: live.hub.seq, items: [] }).catch(() => {})
+        if (live && confirmed < live.hub.seq) schedule()
+        else if (live) await post('events', { epoch: live.hub.epoch, seq: live.hub.seq, items: [] }).catch(() => {})
       }
       connected = true
       delay = 500
@@ -435,6 +533,7 @@ export async function connectRelay(
       await wait(delay + Math.random() * delay / 2, undefined, { signal }).catch(() => {})
       delay = Math.min(12_000, delay * 2)
     }
-  }  unsubscribe?.()
+  }
+  unsubscribe?.()
   clearTimeout(timer)
 }

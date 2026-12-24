@@ -13,6 +13,8 @@ const schema = (properties: Data, required = Object.keys(properties)) => ({ type
 
 const common: Tool[] = [
   { name: 'card_get', description: 'Lê o card desta execução: título, descrição e critérios de aceite.', inputSchema: schema({}) },
+  { name: 'card_add_evidence', description: 'Anexa ao card uma imagem desta pasta, como o print de uma tela alterada. O dono a vê no celular e no relógio.',
+    inputSchema: schema({ path: text('Caminho da imagem (PNG, JPEG, WebP ou GIF) dentro da pasta do card.', 1000), caption: text('O que a imagem mostra, em português, sem segredos.', 300) }) },
   { name: 'card_comment', description: 'Registra no card algo importante para o dono: plano, decisão, bloqueio ou comentário curto.',
     inputSchema: schema({ kind: { type: 'string', enum: ['comment', 'plan', 'decision', 'blocker'] }, text: text('Texto em português, sem segredos.') }) },
 ]

@@ -22,15 +22,16 @@ export class EventHub {
     return item
   }
 
-  /** Keeps the number given by the source; repeated items are ignored. */
-  accept(item: Item) {
-    if (item.seq <= this.seq) return
+  /** Keeps the number given by the source; repeated items are ignored. Says whether the item is new. */
+  accept(item: Item): boolean {
+    if (item.seq <= this.seq) return false
     this.seq = item.seq
     const size = JSON.stringify(item).length
     this.items.push({ item, size })
     this.bytes += size
     while (this.items.length > MAX_ITEMS || (this.bytes > MAX_BYTES && this.items.length > 1)) this.bytes -= this.items.shift()!.size
     for (const listener of [...this.listeners]) listener(item)
+    return true
   }
 
   /** The source restarted: older numbers mean nothing now. */

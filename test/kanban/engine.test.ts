@@ -362,15 +362,11 @@ test('publicação interrompida no meio não é repetida sem uma pessoa decidir'
 })
 
 test('nunca apaga pasta com trabalho não enviado', { skip }, async () => {
-  const s = await scene(async message => {
-    if (message.role === 'reviewer') {
-      const [card] = (await s.client('GET', '/board')).body.cards
-      writeFileSync(join(card.worktree, 'anotacao.txt'), 'do usuário')
-      return verdict(message.text)
-    }
-    writeFileSync(join(message.cwd, 'a.txt'), 'a')
-  })
+  const s = await scene()
   const { id } = await s.create(s.project.id)
+  // Before the merge a change goes along with the card; at the very moment of the merge it can only be kept.
+  let folder = ''
+  s.hub.state.beforeMerge = () => { folder = s.diary.run(id)!.worktree; writeFileSync(join(folder, 'anotacao.txt'), 'do usuário') }
   const engine = s.start()
   const card = await s.drive(engine, id, s.settled)
   await until(() => !engine.running().length)

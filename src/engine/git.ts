@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process'
-import { realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { digest } from '../common.ts'
 import { mask } from '../kanban/text.ts'
 import { agentEnv, type Changed } from './guard.ts'
+import { PRINTS } from './prints.ts'
 
 const exec = promisify(execFile)
 export type Git = ReturnType<typeof createGit>
@@ -12,6 +14,9 @@ export type Git = ReturnType<typeof createGit>
 // The repository configuration is writable by the agent, so nothing it could plant there may run with the engine's credentials.
 const SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false', '-c', 'protocol.ext.allow=never', '-c', 'gc.auto=0']
 const RISKY = '^(core\\.(hookspath|fsmonitor|sshcommand|gitproxy|askpass|editor|pager|worktree|attributesfile)|filter\\.|diff\\.|merge\\..*\\.driver|credential\\.|url\\.|remote\\.|include\\.|includeif\\.|gpg\\.|protocol\\.|http\\.|extensions\\.)'
+
+// The pictures of the card are not part of the work: never committed, and never a reason to keep a folder.
+const WORK = ['--', ':(top)', ':(top,exclude)' + PRINTS]
 
 export class GitError extends Error {
   output: string
@@ -26,9 +31,9 @@ export function createGit(options: { env?: NodeJS.ProcessEnv; localEnv?: Record<
   const remoteEnv = { ...(options.env ?? process.env), GIT_TERMINAL_PROMPT: '0' }
   const localEnv = options.localEnv ?? agentEnv()
 
-  async function run(cwd: string, args: string[], network = false): Promise<string> {
+  async function run(cwd: string, args: string[], network = false, extra: Record<string, string> = {}): Promise<string> {
     try {
-      return (await exec('git', [...SAFE, ...args], { cwd, env: network ? remoteEnv : localEnv, timeout: options.timeoutMs ?? 180_000, maxBuffer: 64 * 1024 * 1024 })).stdout
+      return (await exec('git', [...SAFE, ...args], { cwd, env: { ...(network ? remoteEnv : localEnv), ...extra }, timeout: options.timeoutMs ?? 180_000, maxBuffer: 64 * 1024 * 1024 })).stdout
     } catch (error) {
       const failed = error as { stderr?: string; stdout?: string; message: string }
       throw new GitError(args[0], [failed.stderr, failed.stdout].filter(Boolean).join('\n') || failed.message)
@@ -42,6 +47,7 @@ export function createGit(options: { env?: NodeJS.ProcessEnv; localEnv?: Record<
     if (!/already registered/.test(error.output)) throw error
     return run(dir, ['worktree', 'add', '-f', ...args])
   })
+  const clean = async (dir: string) => !(await run(dir, ['status', '--porcelain', '-z', ...WORK])).length
   const remoteRef = (branch: string) => 'refs/remotes/origin/' + branch
 
   return {
@@ -49,7 +55,18 @@ export function createGit(options: { env?: NodeJS.ProcessEnv; localEnv?: Record<
     resolve: (dir: string, ref: string) => line(dir, ['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']),
     tree: (dir: string, ref: string) => line(dir, ['rev-parse', '--verify', '--end-of-options', ref + '^{tree}']),
     branch: (dir: string) => line(dir, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => null),
-    clean: async (dir: string) => !(await run(dir, ['status', '--porcelain', '-z'])).length,
+    clean,
+    /** Tree with everything in the folder, committed or not, without touching the index of the agent. */
+    async snapshot(dir: string): Promise<string> {
+      const folder = mkdtempSync(join(tmpdir(), 'otg-index-'))
+      try {
+        const index = resolve(dir, await line(dir, ['rev-parse', '--git-path', 'index'])), env = { GIT_INDEX_FILE: join(folder, 'index') }
+        // The copy keeps what git already knows about unchanged files, so large folders are not read again.
+        if (existsSync(index)) copyFileSync(index, env.GIT_INDEX_FILE)
+        await run(dir, ['add', '-A', ...WORK], false, env)
+        return (await run(dir, ['write-tree'], false, env)).trim()
+      } finally { rmSync(folder, { recursive: true, force: true }) }
+    },
     commonDir: async (dir: string) => realpathSync(resolve(dir, await line(dir, ['rev-parse', '--git-common-dir']))),
     isAncestor: (dir: string, older: string, newer: string) => test(dir, ['merge-base', '--is-ancestor', older, newer]),
     hasBranch: (dir: string, branch: string) => test(dir, ['show-ref', '--verify', '--quiet', 'refs/heads/' + branch]),
@@ -73,11 +90,16 @@ export function createGit(options: { env?: NodeJS.ProcessEnv; localEnv?: Record<
       add(dir, from ? ['--no-track', '-b', branch, path, from] : [path, branch]),
     addDetached: (dir: string, path: string, sha: string) => add(dir, ['--detach', path, sha]),
     /** Without --force: git itself refuses when there is something not committed. */
-    removeWorktree: (dir: string, path: string) => test(dir, ['worktree', 'remove', path]),
+    async removeWorktree(dir: string, path: string) {
+      if (await clean(path).catch(() => false)) rmSync(join(path, PRINTS), { recursive: true, force: true })
+      return test(dir, ['worktree', 'remove', path])
+    },
 
     /** Everything the agent left, including the end of a merge. Returns the resulting commit. */
     async commitAll(dir: string, message: string): Promise<string> {
-      await run(dir, ['add', '-A'])
+      await run(dir, ['add', '-A', ...WORK])
+      // The agent may have added its pictures by itself.
+      await run(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ':(top)' + PRINTS])
       const merging = await test(dir, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'])
       const changed = !await test(dir, ['diff', '--cached', '--quiet', '--no-ext-diff'])
       if (merging || changed) await run(dir, ['commit', '--no-verify', '-m', message])

@@ -18,9 +18,12 @@ export type Reply = {
 
 export class HttpError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Facts the screen can use besides the text, such as {offline: true}. */
+  data: Data
+  constructor(status: number, message: string, data: Data = {}) {
     super(message)
     this.status = status
+    this.data = data
   }
 }
 
@@ -52,8 +55,8 @@ export function id(value: unknown, label = 'ID'): string {
 }
 
 export function errorReply(error: unknown): Reply {
-  if (error instanceof HttpError) return reply({ error: error.message }, error.status)
-  console.error('Falha interna:', error instanceof Error ? error.name : 'erro desconhecido')
+  if (error instanceof HttpError) return reply({ ...error.data, error: error.message }, error.status)
+  console.error('Falha interna:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido')
   return reply({ error: 'Falha interna.' }, 500)
 }
 

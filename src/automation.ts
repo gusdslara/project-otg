@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { agentEnv as toolEnv } from './agents.ts'
+import { agentEnv as toolEnv, detectAgents } from './agents.ts'
 import { id, string, type Data } from './common.ts'
 import { relayApi } from './engine/api.ts'
 import { Diary } from './engine/diary.ts'
@@ -15,6 +15,8 @@ import { commandDeployer } from './engine/process.ts'
 import { parseCommand } from './kanban/command.ts'
 import type { createHost, TurnExtras } from './host.ts'
 import { findRepositories, isFolder } from './repos.ts'
+import { startSessionCards } from './session-cards.ts'
+import { workingText } from './situation.ts'
 import type { Store } from './store.ts'
 
 type Host = ReturnType<typeof createHost>
@@ -58,11 +60,14 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
       const row = find(session)
       if (!row) return { state: 'missing' }
       const costUsd = typeof row.usage.costUsd === 'number' ? row.usage.costUsd : undefined
-      if (row.waiting) return { state: 'waiting', pending: automation.pendingTitle(session), costUsd }
-      if (row.running || (row.status === 'pronta' && automation.queued(session))) return { state: 'running', costUsd }
-      if (row.status === 'erro') return { state: 'error', costUsd }
-      if (row.status !== 'pronta') return { state: 'interrupted', costUsd }
-      return { state: 'idle', costUsd, text: automation.lastAnswer(session) }
+      const seen = { costUsd, todos: row.todos }
+      if (row.waiting) return { ...seen, state: 'waiting', pending: automation.pendingTitle(session), pendingKind: row.situation === 'question' ? 'question' : 'permission' }
+      if (row.running || (row.status === 'pronta' && automation.queued(session))) return { ...seen, state: 'running', now: workingText(row.activity) }
+      const reason = row.reason ?? undefined
+      if (row.situation === 'blocked') return { ...seen, state: 'blocked', reason }
+      if (row.status === 'erro') return { ...seen, state: 'error', reason }
+      if (row.status !== 'pronta') return { ...seen, state: 'interrupted', stoppedBy: row.stoppedBy ?? undefined, reason }
+      return { ...seen, state: 'idle', text: automation.lastAnswer(session) }
     },
   }
 }
@@ -110,8 +115,10 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
   const roots = (config.projects as Data[]).map(project => String(project.cwd))
   let engine: ReturnType<typeof createEngine>
   const mcp = await serveCardMcp({ handle: request => engine.mcp.handle(request) })
+  const api = connection ?? relayApi(config.relay.url, id(config.id), config.relay.token)
   engine = createEngine({
-    api: connection ?? relayApi(config.relay.url, id(config.id), config.relay.token),
+    api,
+    agents: async () => Object.fromEntries((await detectAgents()).map(agent => [agent.id, agent.capabilities.cards])),
     sessions: createSessions(host, store, async cwd => join(await git.commonDir(cwd), '..')),
     git, github: createGithubCli({ env: toolEnv(), token }), diary, worktrees, env, onError,
     deployer: commandDeployer({ parse: parseCommand, env: remote, secrets: secretValues(env) }),
@@ -121,5 +128,7 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
     mcpUrl: mcp.url,
   })
   engine.start()
-  return { engine, async stop() { await engine.stop(); await mcp.close(); diary.close() } }
+  const sessionCards = startSessionCards({ host, store, api, onError })
+  const unwatch = host.automation.onSession(({ session }) => { if (session.card && session.situation === 'working') void engine.woke(session.card, session.id) })
+  return { engine, async stop() { unwatch(); await sessionCards.stop(); await engine.stop(); await mcp.close(); diary.close() } }
 }

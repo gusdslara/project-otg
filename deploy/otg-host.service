@@ -1,13 +1,17 @@
 [Unit]
 Description=Project OTG host
 After=network-online.target
+# Never give up on starting; the wait between tries grows instead (systemd 254 or newer).
+StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=%h/project-otg
 EnvironmentFile=-%h/.config/project-otg/voice.env
 ExecStart=/usr/bin/env node src/main.ts host %h/.config/project-otg/host.json
-Restart=on-failure
+Restart=always
 RestartSec=3
+RestartSteps=6
+RestartMaxDelaySec=300
 NoNewPrivileges=yes
 UMask=0077
 

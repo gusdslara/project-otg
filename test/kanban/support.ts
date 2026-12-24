@@ -6,9 +6,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Data, Reply, Request } from '../../src/common.ts'
+import type { Card, Project } from '../../src/kanban/domain.ts'
 import { createKanban, type KanbanOptions } from '../../src/kanban/index.ts'
 import { agentEnv } from '../../src/engine/guard.ts'
 import type { GitHub, PullRequest, SessionInput, Sessions, Turn } from '../../src/engine/ports.ts'
+
+const agent = { agent: 'claude', model: null, effort: null }
+export const projectOf = (patch: Partial<Project> = {}): Project => ({
+  id: 'p', host: 'casa', path: '/app', name: 'app', repo: 'dono/app', available: true, enabled: true, pausedReason: null, targetBranch: 'main', testCommand: 'true', deployCommand: null,
+  url: null, detectedUrl: null, detectedTest: null, autoStart: false, autoReview: false, autoPublish: false, coder: agent, reviewer: agent, maxAttempts: 3, maxMinutes: 60, budgetUsd: null, failedCards: [],
+  devEnabled: false, devBranch: 'dev', devDeployCommand: null, devUrl: null, agents: {}, ...patch,
+})
+export const cardOf = (patch: Partial<Card> = {}): Card => ({
+  id: 'c', number: 1, version: 1, title: 't', spec: 's', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, position: 1, projectId: 'p',
+  coder: null, reviewer: null, autoReview: null, autoPublish: null, attempt: 0, sessionHost: null, sessionId: null, reviewSession: null, branch: null, worktree: null, pr: null, tests: null,
+  review: null, deployment: null, url: null, costUsd: 0, createdAt: 0, updatedAt: 0, archivedAt: null, snapshot: null, contentVersion: 1, runVersion: 1, hold: null, holdKey: null, approvals: [],
+  round: 1, cycle: 1, released: false, publishRequested: false, fence: 5, leaseUntil: null, origin: 'board', titleBy: 'user', environment: 'main', tasks: null, percent: null, doing: null, signal: null,
+  retryAt: null, archivedBy: null, situation: null, situationText: null, situationAt: null, ...patch,
+})
 
 export const temporary = (name: string) => mkdtempSync(join(tmpdir(), 'otg-kanban-' + name + '-'))
 
@@ -94,7 +109,12 @@ export async function kanban(options: Partial<KanbanOptions> = {}) {
     (await client('POST', '/cards', { title: 'Somar números', spec: 'Crie a soma.', acceptance: ['soma funciona'], project: projectId, column: 'todo', ...body })).body.card
   const act = (id: string, action: string) => client('POST', '/cards/' + id + '/action', { action })
   const move = async (id: string, column: string, body: Data = {}) => client('POST', '/cards/' + id + '/move', { column, version: (await card(id)).version, ...body })
-  return { service, client, host, card, events, project, create, act, move }
+  /** Straight to the database, as its owner. */
+  const query = async (sql: string, values: unknown[] = []) => {
+    const db = await connect(databaseUrl)
+    try { return await db.query(sql, values) } finally { await db.end() }
+  }
+  return { service, client, host, card, events, project, create, act, move, query }
 }
 export type World = Awaited<ReturnType<typeof kanban>>
 
@@ -200,7 +220,7 @@ export function fakeSessions(behave: (message: Message) => Partial<Turn> | void 
       keys.set(input.key, id)
       await deliver(id, input.text, input.mcp)
     },
-    async interrupt(id) { interrupted.push(id); const session = list.get(id); if (session?.turn.state === 'running') session.turn = { state: 'interrupted' } },
+    async interrupt(id) { interrupted.push(id); const session = list.get(id); if (session && ['running', 'waiting'].includes(session.turn.state)) session.turn = { state: 'interrupted' } },
     release(id) { released.push(id) },
     async status(id) { return list.get(id)?.turn ?? { state: 'missing' } },
   }

@@ -5,15 +5,22 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { digest, type Data, type Reply } from '../common.ts'
 import { parseCommand } from '../kanban/command.ts'
 import { branchName, publicWebUrl } from '../kanban/domain.ts'
+import type { Progress } from '../contract.ts'
+import type { Todo } from '../messages.ts'
+import { progressOf } from '../situation.ts'
+import { countJUnit, countTests, parseTests } from '../tests-report.ts'
 import { clip, hasCredential, mask, slug, untrusted } from '../kanban/text.ts'
 import type { Diary } from './diary.ts'
 import { describe, detectTest } from './discover.ts'
+import { halted, outgrown } from './ends.ts'
 import type { Git } from './git.ts'
 import { agentEnv, inside, protectedFiles, scriptsChanged, secretFile, secretValues } from './guard.ts'
 import { coderTools, createCardMcp, reviewerTools } from './mcp.ts'
-import type { Api, Clock, Deployer, GitHub, LocalProject, PullRequest, Sessions } from './ports.ts'
+import type { AgentAbility, Api, Clock, Deployer, GitHub, LocalProject, PullRequest, Sessions } from './ports.ts'
+import { keepPrint, MAX_PRINTS, printFrom, sharePrints } from './prints.ts'
 import { runSteps, type Runner } from './process.ts'
-import { checksFailed, coderPrompt, conflictPrompt, keepGoing, nothingChanged, readVerdict, reviewerPrompt, reviewRejected, testsFailed, type Verdict } from './prompts.ts'
+import { junitFiles } from './reports.ts'
+import { checksFailed, coderPrompt, conflictPrompt, keepGoing, nothingChanged, readVerdict, reviewerPrompt, reviewRejected, sameCode, testsFailed, type Verdict } from './prompts.ts'
 
 export type EngineOptions = {
   api: Api
@@ -26,6 +33,8 @@ export type EngineOptions = {
   projects: () => LocalProject[] | Promise<LocalProject[]>
   /** Where the worktrees of the cards live; must be outside every project. */
   worktrees: string
+  /** What each agent can do in cards here. An agent that is not listed works as always. */
+  agents?: () => Promise<Record<string, AgentAbility>>
   /** Address where the engine's mcp.handle is served, reachable by the agents. */
   mcpUrl?: string
   capacity?: number
@@ -52,20 +61,24 @@ class Stop extends Error {
 class Wait extends Error {
   hold: string
   key: string | null
-  flag: 'needs_you' | 'failed'
+  flag: 'needs_you' | 'failed' | 'paused'
   patch: Data
-  constructor(hold: string, reason: string, key: string | null = null, extra: { flag?: 'failed'; patch?: Data } = {}) {
+  retryAt?: number
+  constructor(hold: string, reason: string, key: string | null = null, extra: { flag?: 'failed' | 'paused'; patch?: Data; retryAt?: number } = {}) {
     super(reason)
     this.hold = hold
     this.key = key
     this.flag = extra.flag ?? 'needs_you'
     this.patch = extra.patch ?? {}
+    this.retryAt = extra.retryAt
   }
 }
 
 type Run = {
   id: string; card: Data; project: Data; fence: number; diary: Data; cancel: AbortController
   comments: Data[]; leased: boolean; done: Promise<void>; tokens: string[]
+  /** What the screens show while the agent works; goes with each renewal of the reservation. */
+  live: { progress?: Progress; now?: string | null }
 }
 
 const systemClock: Clock = {
@@ -87,6 +100,8 @@ export function createEngine(options: EngineOptions) {
   const active = new Map<string, Run>()
   const mcp = createCardMcp(diary.secret())
   let known = new Map<string, LocalProject>()
+  let abilities: Record<string, AgentAbility> = {}
+  const waking = new Set<string>()
   let registered = 0
   let ready = false
   // After a restart, the fences in the diary prove these reservations were ours, so there is no need to wait for them to expire.
@@ -105,7 +120,9 @@ export function createEngine(options: EngineOptions) {
   async function tell(run: Run, body: Data, final = false): Promise<Data> {
     const key = randomUUID()
     const costUsd = Object.values<number>(run.diary.costs).reduce((sum, value) => sum + value, 0)
-    const payload = { ...body, card: run.id, fence: run.fence, patch: { ...body.patch, costUsd } }
+    // Messages already given to the agent are confirmed in the same step, so the relay knows if there is another one to read.
+    const done = run.comments.filter(item => run.diary.read.includes(item.id)).map(item => item.id)
+    const payload = { ...run.live, ...body, card: run.id, fence: run.fence, done, patch: { ...body.patch, costUsd } }
     for (let attempt = 0; ; attempt++) {
       if (!final || run.cancel.signal.reason?.reason === 'shutdown') run.cancel.signal.throwIfAborted()
       let answer: Reply | undefined
@@ -116,6 +133,8 @@ export function createEngine(options: EngineOptions) {
       if (answer && answer.status < 300) {
         run.card = answer.body.card
         run.leased = answer.body.leaseUntil !== null
+        run.comments = run.comments.filter(item => !done.includes(item.id))
+        hear(run, answer.body.comments ?? [])
         save(run)
         return answer.body
       }
@@ -124,6 +143,7 @@ export function createEngine(options: EngineOptions) {
       await clock.sleep(Math.min(30_000, retryMs * 2 ** attempt), final ? undefined : run.cancel.signal)
     }
   }
+  const hear = (run: Run, comments: Data[]) => { for (const item of comments) if (!run.comments.some(known => known.id === item.id)) run.comments.push(item) }
   const note = (run: Run, key: string, author: string, kind: string, text: string, extra: Data = {}) =>
     ({ key: 'r' + run.card.round + ':' + key, author, kind, text: clean(text), ...extra })
   /** Asks the relay, immediately before an effect that cannot be undone, whether the card is still ours and nothing is paused. */
@@ -153,7 +173,8 @@ export function createEngine(options: EngineOptions) {
     known = new Map(found.map(project => [project.path, project]))
     const projects: Data[] = []
     for (let i = 0; i < found.length; i += 6) projects.push(...await Promise.all(found.slice(i, i + 6).map(project => describe(project, git, cached))))
-    const answer = await api.call('register', { projects })
+    abilities = await options.agents?.() ?? {}
+    const answer = await api.call('register', { projects, ...(options.agents ? { agents: abilities } : {}) })
     if (answer.status >= 300) throw new Error('Registro de projetos recusado: ' + answer.body.error)
     ready = true
   }
@@ -216,7 +237,7 @@ export function createEngine(options: EngineOptions) {
 
   // ---- Conversations with the agents
 
-  function access(run: Run, role: Role): { name: string; url: string; token: string } | undefined {
+  function access(run: Run, role: Role, cwd: string): { name: string; url: string; token: string } | undefined {
     if (!options.mcpUrl) return
     const d = run.diary
     const add = async (kind: string, text: string, extra: Data = {}, body: Data = {}) => {
@@ -242,6 +263,14 @@ export function createEngine(options: EngineOptions) {
           if (!['comment', 'plan', 'decision', 'blocker'].includes(input.kind)) throw new Error('Tipo inválido.')
           await add(input.kind, words(input.text, 4000), { important: ['decision', 'blocker'].includes(input.kind) })
           return 'Registrado.'
+        }
+        if (name === 'card_add_evidence') {
+          if (d.prints >= MAX_PRINTS) throw new Error('Limite de ' + MAX_PRINTS + ' imagens por rodada atingido.')
+          const answer = await api.call('evidence', { ...await printFrom(cwd, input.path), caption: clean(words(input.caption, 300)), author: role, card: run.id, fence: run.fence }, undefined, run.cancel.signal)
+          if (answer.status >= 300) throw new Error(String(answer.body.error ?? 'O Kanban recusou a imagem.'))
+          if (answer.body.fresh) d.prints = (d.prints ?? 0) + 1
+          save(run)
+          return answer.body.fresh ? 'Imagem anexada ao card.' : 'Esta imagem já estava no card.'
         }
         if (name === 'card_request_input') {
           d.question = words(input.question, 1000)
@@ -285,18 +314,51 @@ export function createEngine(options: EngineOptions) {
     }
   }
 
-  /** Sends one message and waits for its end. The slot in the diary tells, after a crash, how far this got. */
-  async function converse(run: Run, slot: 'turn' | 'reviewTurn', input: { role: Role; cwd: string; text: string; sessionKey: string; known?: string }): Promise<string> {
+  /** Task list and activity of the session, as the screens show them. */
+  function watch(run: Run, role: Role, todos: Todo[] | undefined, now: string | undefined) {
+    const d = run.diary
+    if (now !== undefined) run.live.now = clean(now)
+    if (role !== 'coder' || !todos?.length) return
+    const list = digest(JSON.stringify(todos))
+    // The list left by the previous round says nothing about this one until the agent touches it.
+    if (list === d.oldTasks) return
+    d.oldTasks = null
+    d.lastTasks = list
+    const progress = progressOf(todos)
+    run.live.progress = { ...progress, label: clean(progress.label) }
+  }
+
+  /** What the owner wrote, with the pictures saved where the agent can open them. */
+  async function words(cwd: string, comments: Data[]): Promise<string[]> {
+    return Promise.all(comments.map(async item => {
+      const paths = await Promise.all((item.images ?? []).map(async (id: string) => {
+        try {
+          const answer = await api.call('image', { id })
+          if (answer.status >= 300) throw new Error(String(answer.body.error))
+          return keepPrint(cwd, answer.body.data)
+        } catch (error) { report(error); return 'uma imagem não pôde ser baixada' }
+      }))
+      return item.text + (paths.length ? '\n\nImagens anexadas pelo dono: ' + paths.join(', ') : '')
+    }))
+  }
+
+  /**
+   * Sends one message and waits for its end. The slot in the diary tells, after a crash, how far this got. "whole" explains the
+   * job from the beginning, for when the conversation that knew it no longer exists.
+   */
+  async function converse(run: Run, slot: 'turn' | 'reviewTurn', input: { role: Role; cwd: string; text: string; whole: () => string; sessionKey: string; known?: string }): Promise<string> {
     const d = run.diary
     const signal = run.cancel.signal
     const agent = run.card.snapshot[input.role]
-    const common = { mode: input.role === 'coder' ? 'auto' as const : 'plan' as const, env, mcp: access(run, input.role) }
+    const ability = abilities[agent.agent]
+    if (ability && !ability[input.role]) throw new Wait('other', 'O agente escolhido não pode ' + (input.role === 'coder' ? 'programar' : 'revisar') + ' cards neste PC. ' + (ability.reason ?? '') + ' Troque o agente no card e tente de novo.')
+    const common = { mode: input.role === 'coder' ? 'auto' as const : 'plan' as const, env, mcp: access(run, input.role, input.cwd) }
     const turn = d[slot] ??= { key: input.sessionKey + ':' + d.turns++, text: input.text, session: null, resumes: 0 }
     save(run)
     limits(run)
     if (!turn.session) {
       let session = input.known
-      if (session && (await sessions.status(session)).state === 'missing') session = undefined
+      if (session && (await sessions.status(session)).state === 'missing') { session = undefined; turn.text = input.whole() }
       if (session) await sessions.send(session, { ...common, key: turn.key, text: turn.text })
       else {
         session = (await sessions.start({ ...common, key: turn.key, card: run.id, role: input.role, cwd: input.cwd, text: turn.text,
@@ -308,7 +370,7 @@ export function createEngine(options: EngineOptions) {
       if (input.role === 'coder') d.session = session
       await tell(run, { patch: input.role === 'coder' ? { sessionId: session } : { reviewSession: session } })
     }
-    let waiting = false
+    let asked = ''
     let seen = clock.now()
     for (;;) {
       signal.throwIfAborted()
@@ -317,39 +379,54 @@ export function createEngine(options: EngineOptions) {
       if (status.state !== 'waiting') d.activeMs += at - seen
       seen = at
       if (status.costUsd !== undefined) d.costs[turn.session] = Math.max(d.costs[turn.session] ?? 0, status.costUsd)
+      watch(run, input.role, status.todos, status.now)
       save(run)
-      if (status.state === 'waiting' && !waiting) {
-        waiting = true
-        await tell(run, { flag: 'needs_you', hold: 'pending', flagReason: clean('A sessão espera sua resposta: ' + (status.pending ?? 'permissão')) })
-      } else if (status.state !== 'waiting' && waiting) {
-        waiting = false
-        await tell(run, { flag: null })
+      const pending = status.state === 'waiting' ? status.pending ?? 'permissão' : ''
+      if (pending !== asked) {
+        asked = pending
+        await tell(run, pending ? { flag: 'needs_you', hold: 'pending', waiting: status.pendingKind ?? 'permission', flagReason: clean('A sessão espera sua resposta: ' + pending) } : { flag: null })
       }
       if (status.state === 'idle') {
         d[slot] = null
+        run.live.now = null
         save(run)
         if (common.mcp) mcp.close(common.mcp.token)
         return status.text ?? ''
       }
-      if (['interrupted', 'error', 'missing'].includes(status.state)) {
-        if (++turn.resumes > 3) {
+      if (['interrupted', 'blocked', 'error', 'missing'].includes(status.state)) {
+        run.live.now = null
+        // The card stops once for each end; coming back here means that the owner, or the clock, let it go on.
+        const freed = turn.stopped
+        turn.stopped = false
+        const halt = freed ? null : halted(status, clock.now())
+        if (halt) {
+          turn.stopped = true
+          save(run)
+          throw new Wait(halt.hold, halt.reason, null, { flag: halt.flag === 'paused' ? 'paused' : undefined, retryAt: halt.retryAt })
+        }
+        if (freed) turn.resumes = 0
+        else if (++turn.resumes > 3) {
           d[slot] = null
           save(run)
-          throw new Wait('other', 'A sessão da IA parou várias vezes sem terminar. Veja a conversa e retome.')
-        }
-        await clock.sleep(retryMs * turn.resumes, signal)
+          throw new Wait('other', 'A sessão da IA parou várias vezes sem terminar.' + (status.reason ? ' Último motivo: ' + status.reason : '') + ' Veja a conversa e retome.')
+        // A provider that is failing needs more time than a conversation that was only cut.
+        } else await clock.sleep(status.state === 'error' ? retryMs * 5 ** turn.resumes : retryMs * turn.resumes, signal)
         // The folder keeps what was done; only the conversation has to go on.
         turn.key = input.sessionKey + ':' + d.turns++
-        if (status.state === 'missing') { turn.session = null; save(run); return converse(run, slot, { ...input, known: undefined }) }
-        save(run)
-        await sessions.send(turn.session, { ...common, key: turn.key, text: input.role === 'coder' ? keepGoing([]) : 'A execução foi interrompida. Continue a review do commit ' + d.reviewing + ' e entregue o veredito.' })
+        if (outgrown(status)) { Object.assign(turn, { session: null, text: input.whole() }); save(run); return converse(run, slot, { ...input, known: undefined }) }
+        const comments = input.role === 'coder' ? fresh(run) : []
+        const text = input.role === 'coder' ? keepGoing(await words(input.cwd, comments)) : 'A execução foi interrompida. Continue a review do commit ' + d.reviewing + ' e entregue o veredito.'
+        acknowledge(run, comments)
+        await sessions.send(turn.session, { ...common, key: turn.key, text })
       } else {
         if (status.state === 'running') {
+          turn.stopped = false
           try { limits(run) } catch (error) { await interrupt(run); d[slot] = null; save(run); throw error }
           if (input.role === 'coder') {
             for (const comment of fresh(run)) {
+              const [text] = await words(input.cwd, [comment])
               acknowledge(run, [comment])
-              await sessions.send(turn.session, { ...common, key: comment.id, text: 'Mensagem do dono:\n\n' + comment.text })
+              await sessions.send(turn.session, { ...common, key: comment.id, text: 'Mensagem do dono:\n\n' + text })
             }
           }
         }
@@ -358,13 +435,12 @@ export function createEngine(options: EngineOptions) {
     }
   }
 
-  // A comment is marked before it is sent: after a crash it may be missing, but it is never repeated.
+  // A comment is marked before it is sent: after a crash it may be missing, but it is never repeated. The next report confirms it.
   const fresh = (run: Run) => run.comments.filter(item => !run.diary.read.includes(item.id))
   function acknowledge(run: Run, comments: Data[]) {
     if (!comments.length) return
     run.diary.read = [...run.diary.read, ...comments.map(item => item.id)].slice(-200)
     save(run)
-    void api.call('commands', { done: comments.map(item => item.id) }).catch(report)
   }
 
   // ---- Steps
@@ -378,32 +454,36 @@ export function createEngine(options: EngineOptions) {
     const d = run.diary
     const dir = await workspace(run)
     if (!run.card.attempt) await tell(run, { attempt: 1, patch: { branch: d.branch, worktree: dir } })
+    const whole = (extra: string) => coderPrompt(run.card.number, run.card.snapshot, d.branch, run.project.testCommand ?? detectTest(dir),
+      [d.session ? 'Esta pasta já tem trabalho anterior deste card. Confira antes de mudar.' : '', extra].filter(Boolean).join('\n\n'))
     if (!d.turn && !d.question) {
       const comments = fresh(run)
-      const words = comments.map(item => item.text)
-      const first = !d.briefed
-      const text = first
-        ? coderPrompt(run.card.number, run.card.snapshot, d.branch, run.project.testCommand ?? detectTest(dir),
-          [d.next ?? '', d.session ? 'Esta é uma nova rodada do card: a pasta já tem trabalho anterior. Confira antes de mudar.' : '', words.length ? keepGoing(words) : ''].filter(Boolean).join('\n\n'))
-        : [d.next, !d.next || words.length ? keepGoing(words) : ''].filter(Boolean).join('\n\n')
-      d.turn = { key: ['c', run.id, run.card.round, d.turns++].join(':'), text, session: null, resumes: 0 }
+      const said = await words(dir, comments)
+      const message = [d.next ?? '', said.length || (d.briefed && !d.next) ? keepGoing(said) : ''].filter(Boolean).join('\n\n')
+      d.turn = { key: ['c', run.id, run.card.round, d.turns++].join(':'), message, text: d.briefed ? message : whole(message), session: null, resumes: 0 }
       d.briefed = true
       d.next = null
       acknowledge(run, comments)
       save(run)
     }
-    if (d.turn) await converse(run, 'turn', { role: 'coder', cwd: dir, text: d.turn.text, sessionKey: ['c', run.id, run.card.round].join(':'), known: d.session })
+    if (d.turn) {
+      const answer = await converse(run, 'turn', { role: 'coder', cwd: dir, text: d.turn.text, whole: () => whole(d.turn.message), sessionKey: ['c', run.id, run.card.round].join(':'), known: d.session })
+      d.answer = answer.trim().slice(-600)
+      save(run)
+    }
     if (d.question) {
       const question = d.question
       d.question = null
       throw new Wait('question', question)
     }
+    // A message that arrived at the last moment is read before the tests.
+    if (fresh(run).length) return
     await tell(run, { stage: 'testing' })
   }
 
   /** Sends the card back to the coder, or stops it when the attempts are over. */
   async function rework(run: Run, reason: string, instructions: string, patch: Data = {}, events: Data[] = []) {
-    run.diary.next = instructions
+    Object.assign(run.diary, { next: instructions, rejected: await git.head(run.diary.worktree) })
     save(run)
     if (run.card.attempt >= run.project.maxAttempts) {
       await tell(run, { patch, events, flag: 'failed', flagReason: reason + ' Limite de ' + run.project.maxAttempts + ' tentativas atingido.' })
@@ -441,30 +521,57 @@ export function createEngine(options: EngineOptions) {
     }
   }
 
+  /** Something in the folder that was not there when the tests ended, for example what the owner asked for in the conversation. */
+  async function strayed(run: Run, dir: string): Promise<boolean> {
+    const now = await git.snapshot(dir)
+    return now !== run.diary.leftover && now !== await git.tree(dir, 'HEAD')
+  }
+
   async function testing(run: Run) {
     const d = run.diary
     const dir = await workspace(run)
     const head = await commit(run, dir)
     const target = git.target(run.project.targetBranch)
-    if (!(await git.changes(dir, target, head)).length) return rework(run, 'A IA terminou sem mudar nada.', nothingChanged)
+    const changed = (await git.changes(dir, target, head)).length > 0
+    if (!changed || d.rejected === head) {
+      const said = d.answer ? '\n\nA IA disse: “' + d.answer + '”' : ''
+      const reason = changed ? 'A IA não mudou nada depois da reprovação.' : 'A IA terminou sem mudar nada.'
+      // It may have asked something in plain text, so the owner reads the answer before this counts as a failure.
+      if (d.asked !== head) {
+        await tell(run, { stage: 'coding', flag: 'needs_you', hold: 'question', flagReason: clean(reason + said) })
+        if (run.card.flag) { Object.assign(d, { asked: head, next: changed ? sameCode : nothingChanged }); save(run) }
+        return
+      }
+      if (!changed) return rework(run, clean(reason + said + '\n\n'), nothingChanged)
+      // The owner has answered and the code stays: this same commit is judged once more.
+      Object.assign(d, { rejected: null, tests: null, verdict: null })
+      save(run)
+    }
     await leaks(run, dir, head)
     const command = run.project.testCommand ?? detectTest(dir)
     if (!command) throw new Wait('other', 'O projeto não tem comando de testes. Configure um no projeto e retome.')
-    if (d.tests?.sha !== head || d.tests.command !== command || d.tests.round !== run.card.round) {
-      const started = clock.now()
+    if (d.tests?.sha !== head || d.tests.command !== command || d.tests.round !== run.card.round || !d.tests.report) {
+      const startedAt = clock.now()
+      await tell(run, { patch: { tests: { ...parseTests(command, '', null, { source: 'engine', startedAt, at: startedAt }), sha: head } } })
       const outcome = await runner(parseCommand(command, 'Comando de teste'), { cwd: dir, env, timeoutMs: Math.max(60_000, run.project.maxMinutes * 60_000 - d.activeMs), signal: run.cancel.signal })
-      d.activeMs += clock.now() - started
-      d.tests = { sha: head, command, round: run.card.round, state: outcome.code === 0 ? 'passed' : 'failed', timedOut: outcome.timedOut, code: outcome.code,
-        output: clean(outcome.output).slice(-12_000), at: clock.now(), durationMs: clock.now() - started }
+      const at = clock.now()
+      d.activeMs += at - startedAt
+      const output = clean(outcome.output)
+      const counts = countTests(output).total === null ? countJUnit(junitFiles(dir, startedAt)) : undefined
+      // The exit code is the only verdict; the counts only explain it.
+      const result = parseTests(command, output, outcome.code ?? 1, { source: 'engine', startedAt, at, counts })!
+      const summary = outcome.timedOut ? 'Os testes passaram do tempo.' : result.state === 'failed' ? result.summary.replace(/\.$/, '') + ' (código ' + (outcome.code ?? 'desconhecido') + ').' : result.summary
+      d.tests = { round: run.card.round, timedOut: outcome.timedOut, output: output.slice(-12_000), command, sha: head, report: { ...result, command, summary } }
       // Whatever moved the commit during the run makes the result worthless.
       if (await git.head(dir) !== head) { d.tests = null; save(run); throw new Wait('other', 'O commit mudou enquanto os testes rodavam. Retome para testar de novo.') }
+      d.leftover = await git.snapshot(dir)
       save(run)
     }
-    const { state, output, timedOut, code, at, durationMs } = d.tests
-    const summary = state === 'passed' ? 'Testes aprovados em ' + Math.round(durationMs / 1000) + ' s.' : timedOut ? 'Os testes passaram do tempo.' : 'Os testes falharam (código ' + code + ').'
-    const tests = { state, sha: head, command, at, durationMs, summary: summary + '\n' + output.slice(-3000) }
-    const events = [note(run, 'tests:' + run.card.attempt + ':' + head, 'system', 'tests', summary + '\nComando: ' + command + '\nCommit: ' + head + (state === 'failed' ? '\n\n' + output.slice(-6000) : ''))]
-    if (state === 'failed') return rework(run, summary, testsFailed(command, output, timedOut), { tests }, events)
+    const { report: result, output, timedOut } = d.tests
+    const tests = { ...result, sha: head }
+    const failed = result.state === 'failed'
+    const events = [note(run, 'tests:' + run.card.attempt + ':' + head, 'system', 'tests', result.summary + '\nComando: ' + command + '\nCommit: ' + head + '\n\n' + output.slice(failed ? -6000 : -1500))]
+    if (failed) return rework(run, result.summary, testsFailed(command, output, timedOut), { tests }, events)
     await tell(run, { stage: run.card.column === 'review' ? 'reviewing' : 'opening_pr', patch: { tests }, events })
   }
 
@@ -509,6 +616,9 @@ export function createEngine(options: EngineOptions) {
     if (pr.state === 'closed') throw new Wait('other', 'O PR foi fechado no GitHub. Reabra o PR e retome.')
     const dir = await workspace(run)
     await verify(run, dir)
+    if (await strayed(run, dir)) {
+      return void await tell(run, { stage: 'testing', events: [note(run, 'strayed:' + await git.snapshot(dir), 'system', 'state', 'Mudanças feitas na pasta depois dos testes entraram no card. Elas passam por testes e review.', { important: true })] })
+    }
     await git.fetch(dir, targetBranch)
     let head = await git.head(dir)
     const remote = await git.remoteHead(dir, d.branch)
@@ -561,11 +671,13 @@ export function createEngine(options: EngineOptions) {
       mkdirSync(join(root, run.project.id), { recursive: true, mode: 0o700 })
       await git.addDetached(base, dir, head)
     }
+    sharePrints(d.worktree, dir)
     if (d.reviewing !== head) Object.assign(d, { reviewing: head, submitted: null, reviewTurn: null })
     let verdict: Verdict | null = d.submitted
+    const prompt = reviewerPrompt(run.card.number, run.card.snapshot, run.project.targetBranch, head, run.card.tests.summary.split('\n')[0])
     for (let attempt = 0; attempt < 2 && !verdict; attempt++) {
       const answer = await converse(run, 'reviewTurn', { role: 'reviewer', cwd: dir, sessionKey: ['r', run.id, run.card.round, head].join(':'),
-        text: reviewerPrompt(run.card.number, run.card.snapshot, run.project.targetBranch, head, run.card.tests.summary.split('\n')[0]) })
+        text: prompt, whole: () => prompt })
       verdict = d.submitted ?? readVerdict(answer, head)
     }
     if (!verdict) throw new Wait('other', 'O revisor não entregou um veredito válido para o commit ' + head.slice(0, 12) + '. Veja a sessão de review e retome.')
@@ -597,6 +709,8 @@ export function createEngine(options: EngineOptions) {
         await clock.sleep(Math.max(pollMs, Math.min(15_000, pollMs * 5)), run.cancel.signal)
         continue
       }
+      // The last look at the folder: whatever the owner changed while this waited goes along, tested and reviewed.
+      if (await git.head(dir) !== sha || await strayed(run, dir)) return void await tell(run, { stage: 'reviewing' })
       await checkpoint(run)
       await github.merge(repo, pr.number, sha)
       const after = await github.get(repo, pr.number)
@@ -631,7 +745,7 @@ export function createEngine(options: EngineOptions) {
     await git.fetch(base, project.targetBranch)
     // Always the tip: publishing this card's own commit could undo a card that was merged and published after it.
     const sha = await git.resolve(base, git.target(project.targetBranch))
-    const name = 'published:' + project.id
+    const name = 'published:' + project.id + (card.environment === 'dev' ? ':dev' : '')
     const last = diary.note(name)
     const ours = last?.card === run.id && last.round === card.round
     const deployment = (state: string, commit: string) => ({ state, sha: commit, url: address(run), healthy: null, checkedAt: null })
@@ -708,11 +822,12 @@ export function createEngine(options: EngineOptions) {
 
   function diaryFor(card: Data): Data {
     const saved = diary.run(card.id)
-    const empty = { turn: null, reviewTurn: null, session: null, costs: {}, costBase: 0, activeMs: 0, syncs: 0, turns: 0, notes: 0, read: [], next: null, briefed: false }
+    const empty = { turn: null, reviewTurn: null, session: null, costs: {}, costBase: 0, activeMs: 0, syncs: 0, turns: 0, notes: 0, prints: 0, read: [], next: null, briefed: false }
     if (!saved || saved.cycle !== card.cycle) return { ...empty, round: card.round, cycle: card.cycle }
     if (saved.round === card.round) return saved
     // A new round starts its limits again and explains the card again, but keeps folder, branch and conversation.
-    return { ...saved, round: card.round, turn: null, reviewTurn: null, submitted: null, question: null, activeMs: 0, syncs: 0, notes: 0, errors: 0, briefed: false,
+    return { ...saved, round: card.round, turn: null, reviewTurn: null, submitted: null, question: null, activeMs: 0, syncs: 0, notes: 0, prints: 0, errors: 0, briefed: false,
+      asked: null, rejected: null, answer: null, oldTasks: saved.lastTasks ?? null,
       costBase: Object.values<number>(saved.costs).reduce((sum, value) => sum + value, 0) }
   }
 
@@ -729,7 +844,7 @@ export function createEngine(options: EngineOptions) {
           run.cancel.signal.throwIfAborted()
           if (error instanceof Wait) {
             save(run)
-            await tell(run, { flag: error.flag, hold: error.hold, holdKey: error.key, flagReason: clean(error.message), patch: error.patch })
+            await tell(run, { flag: error.flag, hold: error.hold, holdKey: error.key, flagReason: clean(error.message), patch: error.patch, retryAt: error.retryAt })
             return
           }
           report(error)
@@ -753,7 +868,7 @@ export function createEngine(options: EngineOptions) {
   function begin(job: Data) {
     const { card, project, fence, comments } = job
     const previous = active.get(card.id)
-    const run: Run = { id: card.id, card, project, fence, diary: {}, cancel: new AbortController(), comments, leased: true, done: Promise.resolve(), tokens: [] }
+    const run: Run = { id: card.id, card, project, fence, diary: {}, cancel: new AbortController(), comments, leased: true, done: Promise.resolve(), tokens: [], live: {} }
     active.set(card.id, run)
     run.done = (async () => {
       // The same card may come back while its last run is still putting things away.
@@ -770,7 +885,7 @@ export function createEngine(options: EngineOptions) {
     // Only the first registration holds the loop: a slow GitHub must not let the reservations expire.
     if (!ready) await register()
     else if (clock.now() - registered > 10 * 60_000) void register().catch(report)
-    const lease = await api.call('lease', { cards: [...active.values()].map(run => ({ card: run.id, fence: run.fence })) })
+    const lease = await api.call('lease', { cards: [...active.values()].map(run => ({ ...run.live, card: run.id, fence: run.fence })) })
     if (lease.status >= 300) throw new Error('Renovação recusada: ' + lease.body.error)
     for (const state of lease.body.cards) {
       const run = active.get(state.card)
@@ -789,7 +904,7 @@ export function createEngine(options: EngineOptions) {
           if (session) await sessions.release?.(session)
         }
       }
-      else if (run && !run.comments.some(item => item.id === command.id)) run.comments.push(command)
+      else if (run) hear(run, [command])
     }
     if (orders.length) await api.call('commands', { done: orders })
     const free = capacity - active.size
@@ -809,6 +924,13 @@ export function createEngine(options: EngineOptions) {
   return {
     tick,
     mcp,
+    /** The owner wrote in a conversation they had interrupted, so its card goes on. */
+    async woke(card: string, session: string) {
+      const d = diary.run(card)
+      if (closed || active.has(card) || waking.has(card) || ![d?.turn, d?.reviewTurn].some(turn => turn?.stopped && turn.session === session)) return
+      waking.add(card)
+      try { await api.call('resume', { card, session }) } catch (error) { report(error) } finally { waking.delete(card) }
+    },
     running: () => [...active.values()].map(run => ({ card: run.id, number: run.card.number as number, stage: run.card.stage as string })),
     start() {
       loop ??= (async () => {

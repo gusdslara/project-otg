@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { HttpError, type Data } from '../common.ts'
-import { cardView, projectView, type Card, type Entry, type Project } from './domain.ts'
+import { cardView, projectView, settle, situationOf, type Card, type Context, type Entry, type Image, type Project } from './domain.ts'
+import type { Picture } from './evidence.ts'
 import type { Queryable } from './migrate.ts'
 
 type Kind = 'plain' | 'json' | 'date' | 'number'
@@ -10,14 +11,14 @@ const fields = (kinds: Record<Kind, string>, renamed: Record<string, string> = {
   Object.entries(kinds).flatMap(([kind, names]) => names.split(' ').filter(Boolean).map((name): Field => [name, renamed[name] ?? snake(name), kind as Kind]))
 
 const CARD = fields({
-  plain: 'id version title spec priority column stage flag flagReason hold holdKey projectId autoReview autoPublish attempt sessionHost sessionId reviewSession branch worktree url contentVersion runVersion round cycle released publishRequested position',
-  json: 'acceptance approvals coder reviewer pr tests review deployment snapshot',
-  date: 'createdAt updatedAt archivedAt leaseUntil',
+  plain: 'id version title spec priority column stage flag flagReason hold holdKey projectId autoReview autoPublish attempt sessionHost sessionId reviewSession branch worktree url contentVersion runVersion round cycle released publishRequested position origin titleBy environment percent doing archivedBy situation situationText',
+  json: 'acceptance approvals coder reviewer pr tests review deployment snapshot tasks signal',
+  date: 'createdAt updatedAt archivedAt leaseUntil retryAt situationAt',
   number: 'number costUsd fence',
 }, { column: 'board_column' })
 const PROJECT = fields({
-  plain: 'id host path name repo available enabled pausedReason targetBranch testCommand deployCommand url detectedUrl detectedTest autoStart autoReview autoPublish maxAttempts maxMinutes',
-  json: 'coder reviewer failedCards',
+  plain: 'id host path name repo available enabled pausedReason targetBranch testCommand deployCommand url detectedUrl detectedTest autoStart autoReview autoPublish maxAttempts maxMinutes devEnabled devBranch devDeployCommand devUrl',
+  json: 'coder reviewer failedCards agents',
   date: '',
   number: 'budgetUsd',
 })
@@ -45,12 +46,22 @@ export class Repository {
   readonly now: number
   private events: { card: string; entry: Entry }[] = []
   private cards = new Set<string>()
+  /** Cards whose state may have changed without news of their own: only what really changed is told. */
+  private checks = new Set<string>()
+  private quiet = new Set<string>()
+  private seen: Context['seen']
   private others: Data[] = []
 
-  constructor(db: Queryable, tenant: string, now: number) {
+  constructor(db: Queryable, tenant: string, now: number, seen: Context['seen'] = () => true) {
     this.db = db
     this.tenant = tenant
     this.now = now
+    this.seen = seen
+  }
+
+  async context(): Promise<Context> {
+    const { paused, reason } = await this.controls()
+    return { now: this.now, paused, reason, seen: this.seen }
   }
 
   async query(text: string, values: unknown[] = []): Promise<Data[]> {
@@ -87,18 +98,39 @@ export class Repository {
     if (!entries.length) return
     await this.query('update kanban.projects set ' + entries.map(([, column], i) => column + ' = $' + (i + 3)).join(', ') + ' where tenant_id = $1 and id = $2',
       [id, ...entries.map(([property, , kind]) => write(kind, input[property as keyof Project]))])
-    this.others.push({ type: 'project', project: projectView(await this.project(id)) })
+    await this.announce(id)
   }
 
-  async discover(host: string, found: Data[], defaults: Pick<Project, 'coder' | 'reviewer'>) {
+  private async announce(id: string) { this.others.push({ type: 'project', project: projectView(await this.project(id)) }) }
+
+  /** The project of a folder: the deepest one that contains it, or a new one that only groups the cards of its conversations. */
+  async projectOf(host: string, path: string, defaults: Pick<Project, 'coder' | 'reviewer'>): Promise<Project> {
+    const inside = (await this.projects(host)).filter(project => project.path === path || path.startsWith(project.path.replace(/\/$/, '') + '/'))
+    const found = inside.sort((a, b) => b.path.length - a.path.length)[0]
+    if (found) return found
+    const id = randomUUID()
+    const [row] = await this.query(`insert into kanban.projects (tenant_id, id, host, path, name, available, coder, reviewer) values ($1, $2, $3, $4, $5, false, $6, $7)
+      on conflict (tenant_id, host, path) do update set name = excluded.name returning id`,
+    [id, host, path, path.split('/').filter(Boolean).at(-1) ?? path, JSON.stringify(defaults.coder), JSON.stringify(defaults.reviewer)])
+    await this.announce(row.id)
+    return this.project(row.id)
+  }
+
+  async discover(host: string, found: Data[], defaults: Pick<Project, 'coder' | 'reviewer'>, agents?: Project['agents']) {
+    const changed: Data[] = []
     for (const item of found) {
-      await this.query(`insert into kanban.projects (tenant_id, id, host, path, name, repo, detected_url, detected_test, target_branch, coder, reviewer)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      changed.push(...await this.query(`insert into kanban.projects as p (tenant_id, id, host, path, name, repo, detected_url, detected_test, target_branch, coder, reviewer, agents)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, coalesce($12::jsonb, '{}'))
         on conflict (tenant_id, host, path) do update set name = excluded.name, repo = excluded.repo, detected_url = excluded.detected_url,
-          detected_test = excluded.detected_test, available = true`,
-      [randomUUID(), host, item.path, item.name, item.repo, item.url, item.testCommand, item.targetBranch ?? 'main', JSON.stringify(defaults.coder), JSON.stringify(defaults.reviewer)])
+          detected_test = excluded.detected_test, available = true, agents = coalesce($12::jsonb, p.agents)
+        where (p.name, p.repo, p.detected_url, p.detected_test, p.available, p.agents)
+          is distinct from (excluded.name, excluded.repo, excluded.detected_url, excluded.detected_test, true, coalesce($12::jsonb, p.agents))
+        returning id`,
+      [randomUUID(), host, item.path, item.name, item.repo, item.url, item.testCommand, item.targetBranch ?? 'main', JSON.stringify(defaults.coder), JSON.stringify(defaults.reviewer),
+        agents ? JSON.stringify(agents) : null]))
     }
-    await this.query('update kanban.projects set available = false where tenant_id = $1 and host = $2 and available and path <> all($3::text[])', [host, found.map(item => item.path)])
+    changed.push(...await this.query('update kanban.projects set available = false where tenant_id = $1 and host = $2 and available and path <> all($3::text[]) returning id', [host, found.map(item => item.path)]))
+    for (const { id } of changed) await this.announce(id)
   }
 
   private rows(rows: Data[]): Row[] {
@@ -121,12 +153,23 @@ export class Repository {
     return { card, project: await this.project(card.projectId) }
   }
 
+  /** Two calls about the same new conversation create one card. */
+  async lockSession(host: string, session: string) {
+    await this.query("select pg_advisory_xact_lock(hashtextextended('kanban-session:' || $1::text || $2 || ':' || $3, 0))", [host, session])
+  }
+
+  /** Card that follows a conversation, archived or not. */
+  async bySession(host: string, session: string): Promise<Row | undefined> {
+    const [row] = await this.query("select id from kanban.cards where tenant_id = $1 and origin = 'session' and session_host = $2 and session_id = $3", [host, session])
+    return row && this.card(row.id, true)
+  }
+
   async create(input: Partial<Card>): Promise<Card> {
     const id = randomUUID()
     const [{ number }] = await this.query('update kanban.tenants set card_number = card_number + 1 where id = $1 returning card_number as number')
-    await this.query(`insert into kanban.cards (tenant_id, id, number, title, board_column, stage, position, project_id, created_at, updated_at)
-      values ($1, $2, $3, $4, $5, 'idle', $6, $7, $8, $8)`,
-    [id, number, input.title, input.column, await this.last(input.column!), input.projectId, new Date(this.now)])
+    await this.query(`insert into kanban.cards (tenant_id, id, number, title, board_column, stage, position, project_id, created_at, updated_at, origin, session_host, session_id)
+      values ($1, $2, $3, $4, $5, 'idle', $6, $7, $8, $8, $9, $10, $11)`,
+    [id, number, input.title, input.column, await this.last(input.column!), input.projectId, new Date(this.now), input.origin ?? 'board', input.sessionHost ?? null, input.sessionId ?? null])
     const { card } = await this.card(id)
     return this.save(card, { ...card, ...input })
   }
@@ -151,17 +194,38 @@ export class Repository {
     return index + 1
   }
 
-  async save(before: Card, after: Card, placed = false): Promise<Card> {
+  /** With "quiet", the change goes only to who is watching now: it is not worth an event of the card. */
+  async save(before: Card, after: Card, placed = false, quiet = false): Promise<Card> {
+    after = settle(after)
     if (after.column !== before.column && !placed) after = { ...after, position: await this.last(after.column) }
     const entries = CARD.filter(([property]) => !['id', 'number', 'createdAt', 'updatedAt'].includes(property)
       && JSON.stringify(before[property as keyof Card]) !== JSON.stringify(after[property as keyof Card]))
     if (!entries.length) return after
-    after = { ...after, updatedAt: this.now }
+    if (!quiet) after = { ...after, updatedAt: this.now }
     await this.query('update kanban.cards set updated_at = $3, ' + entries.map(([, column], i) => column + ' = $' + (i + 4)).join(', ') + ' where tenant_id = $1 and id = $2',
-      [after.id, new Date(this.now), ...entries.map(([property, , kind]) => write(kind, after[property as keyof Card]))])
+      [after.id, new Date(after.updatedAt), ...entries.map(([property, , kind]) => write(kind, after[property as keyof Card]))])
     // Renewing a lease is not news for the board.
-    if (entries.some(([property]) => !['leaseUntil', 'fence'].includes(property))) this.cards.add(after.id)
+    if (entries.every(([property]) => ['leaseUntil', 'fence'].includes(property))) this.checks.add(after.id)
+    else (quiet ? this.quiet : this.cards).add(after.id)
     return after
+  }
+
+  /** Cards whose state changed by itself: the PC went away, a slot opened, the general stop was turned on. */
+  async review() {
+    const context = await this.context()
+    const projects = new Map((await this.projects()).map(project => [project.id, project]))
+    const rows = await this.query('select ' + list(CARD, 'c') + " from kanban.cards c where c.tenant_id = $1 and c.archived_at is null and c.board_column <> 'delivered' order by c.id")
+    for (const row of rows) {
+      const card = read<Card>(CARD, row)
+      const { situation, text } = situationOf(card, projects.get(card.projectId)!, context)
+      if (situation !== card.situation || text !== card.situationText) this.checks.add(card.id)
+    }
+  }
+
+  /** Conversations that ended and nobody touched since then. */
+  async forgotten(before: number): Promise<Card[]> {
+    return (await this.query('select ' + list(CARD, 'c') + ` from kanban.cards c where c.tenant_id = $1 and c.origin = 'session' and c.board_column = 'ready'
+      and c.archived_at is null and c.updated_at < $2 order by c.id limit 200 for update of c skip locked`, [new Date(before)])).map(row => read<Card>(CARD, row))
   }
 
   record(card: string, entries: Entry[]) {
@@ -178,7 +242,8 @@ export class Repository {
       cross join lateral (select exists (select 1 from unnest($3::uuid[], $4::bigint[]) h(card, fence) where h.card = c.id and h.fence = c.fence) as held) h
       where c.tenant_id = $1 and p.host = $2 and p.enabled and p.available and c.archived_at is null
         and (c.lease_until is null or c.lease_until <= $5 or h.held)
-        and ((h.held and c.hold = 'pending') or (c.flag is null and (
+        and c.origin = 'board'
+        and (c.hold = 'pending' or (c.hold = 'quota' and c.retry_at <= $5) or (c.flag is null and (
           (c.board_column = 'todo' and (c.released or p.auto_start))
           or c.board_column = 'coding'
           or (c.board_column = 'ready' and coalesce(c.auto_review, p.auto_review))
@@ -202,14 +267,74 @@ export class Repository {
     await this.query("select pg_advisory_xact_lock(hashtextextended('kanban-claim:' || $1::text, 0))")
   }
 
-  async command(host: string, card: string, kind: string, text: string | null = null) {
-    await this.query('insert into kanban.commands (tenant_id, id, host, card_id, kind, text, created_at) values ($1, $2, $3, $4, $5, $6, $7)',
-      [randomUUID(), host, card, kind, text, new Date(this.now)])
+  async command(host: string, card: string, kind: string, text: string | null = null, images: string[] = []) {
+    await this.query('insert into kanban.commands (tenant_id, id, host, card_id, kind, text, created_at, images) values ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [randomUUID(), host, card, kind, text, new Date(this.now), images.length ? JSON.stringify(images) : null])
   }
 
+  /** Orders come before messages, so a pile of comments never delays "pause" or "take over". */
   async commands(host: string): Promise<Data[]> {
-    return (await this.query('select id, card_id as card, kind, text, created_at from kanban.commands where tenant_id = $1 and host = $2 and done_at is null order by seq limit 200', [host]))
-      .map(row => ({ ...row, created_at: undefined, at: row.created_at.getTime() }))
+    return (await this.query(`select id, card_id as card, kind, text, images, created_at from kanban.commands
+      where tenant_id = $1 and host = $2 and done_at is null and kind <> 'message' order by kind = 'comment', seq limit 200`, [host]))
+      .map(row => ({ ...row, images: row.images ?? undefined, created_at: undefined, at: row.created_at.getTime() }))
+  }
+
+  /** What the owner wrote in the cards of conversations, for the PC to put in them. */
+  async messages(host: string): Promise<Data[]> {
+    return (await this.query(`select m.id, m.card_id as card, c.session_id as session, m.text, m.images from kanban.commands m
+      join kanban.cards c on c.tenant_id = m.tenant_id and c.id = m.card_id
+      where m.tenant_id = $1 and m.host = $2 and m.done_at is null and m.kind = 'message' order by m.seq limit 50`, [host]))
+      .map(row => ({ ...row, images: row.images ?? undefined }))
+  }
+
+  async messageCard(host: string, id: string): Promise<string | undefined> {
+    return (await this.query("select card_id as card from kanban.commands where tenant_id = $1 and host = $2 and id = $3 and kind = 'message' and done_at is null", [host, id]))[0]?.card
+  }
+
+  async unread(card: string): Promise<Data[]> {
+    return (await this.query(`select id, card_id as card, kind, text, images, created_at from kanban.commands
+      where tenant_id = $1 and card_id = $2 and done_at is null and kind = 'comment' order by seq limit 200`, [card]))
+      .map(row => ({ ...row, images: row.images ?? undefined, created_at: undefined, at: row.created_at.getTime() }))
+  }
+
+  /** The work these messages were about is over. */
+  async dropMessages(card: string) {
+    await this.query("update kanban.commands set done_at = $3 where tenant_id = $1 and card_id = $2 and done_at is null and kind in ('comment', 'message')", [card, new Date(this.now)])
+  }
+
+  // ---- Evidence
+
+  async addEvidence(card: Card, picture: Picture, thumb: Picture | null, sha256: string): Promise<{ id: string; fresh: boolean }> {
+    const id = randomUUID()
+    const [saved] = await this.query(`insert into kanban.evidence (tenant_id, id, card_id, sha256, mime, width, height, bytes, thumb, thumb_width, thumb_height, round, created_at)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (tenant_id, card_id, round, sha256) do nothing returning id`,
+    [id, card.id, sha256, picture.mime, picture.width, picture.height, picture.data, thumb?.data ?? null, thumb?.width ?? null, thumb?.height ?? null, card.round, new Date(this.now)])
+    if (saved) return { id, fresh: true }
+    const [known] = await this.query('select id from kanban.evidence where tenant_id = $1 and card_id = $2 and round = $3 and sha256 = $4', [card.id, card.round, sha256])
+    return { id: known.id, fresh: false }
+  }
+
+  async countEvidence(card: Card): Promise<{ round: number; total: number }> {
+    const [row] = await this.query('select count(*) as total, count(*) filter (where round = $3) as round from kanban.evidence where tenant_id = $1 and card_id = $2', [card.id, card.round])
+    return { round: Number(row.round), total: Number(row.total) }
+  }
+
+  async evidence(id: string, thumb: boolean): Promise<Data> {
+    const [row] = await this.query('select e.card_id as card, e.mime, e.width, e.height, e.thumb_width, e.thumb_height, ' + (thumb ? 'coalesce(e.thumb, e.bytes)' : 'e.bytes') +
+      ' as bytes, e.thumb is not null as small, p.host from kanban.evidence e join kanban.cards c on c.tenant_id = e.tenant_id and c.id = e.card_id join kanban.projects p on p.tenant_id = c.tenant_id and p.id = c.project_id where e.tenant_id = $1 and e.id = $2', [id])
+    if (!row) throw new HttpError(404, 'Imagem não encontrada.')
+    const small = thumb && row.small
+    return { card: row.card, host: row.host, data: row.bytes.toString('base64'), mime: small ? 'image/jpeg' : row.mime, width: small ? row.thumb_width : row.width, height: small ? row.thumb_height : row.height }
+  }
+
+  /** Images of this card, as they go in an event. Anything else is refused, never dropped in silence. */
+  async images(card: string, ids: string[]): Promise<Image[]> {
+    const rows = await this.query('select id, width, height, mime from kanban.evidence where tenant_id = $1 and card_id = $2 and id = any($3::uuid[])', [card, ids])
+    return ids.map(id => {
+      const row = rows.find(item => item.id === id)
+      if (!row) throw new HttpError(400, 'Anexo desconhecido neste card. Envie a imagem por /evidence antes.')
+      return { id, width: row.width, height: row.height, caption: '', mime: row.mime }
+    })
   }
 
   async finishCommands(host: string, ids: string[]) {
@@ -235,7 +360,7 @@ export class Repository {
   async rollback() {
     await this.db.query('rollback to savepoint operation')
     this.events = []
-    this.cards.clear()
+    for (const set of [this.cards, this.checks, this.quiet]) set.clear()
     this.others = []
   }
 
@@ -243,28 +368,40 @@ export class Repository {
    * Last step of the transaction. The tenant row stays locked until the commit, so sequence order is commit order and a
    * reader that saw number N never misses a smaller one.
    */
-  async flush(): Promise<boolean> {
+  async flush(): Promise<{ news: boolean; quiet: string[] }> {
+    const context = this.cards.size || this.checks.size || this.quiet.size ? await this.context() : undefined
+    for (const id of new Set([...this.cards, ...this.checks, ...this.quiet])) {
+      const { card, project } = await this.card(id)
+      const { situation, text } = situationOf(card, project, context!)
+      if (situation === card.situation && text === card.situationText) continue
+      await this.query('update kanban.cards set situation = $3, situation_text = $4, situation_at = $5 where tenant_id = $1 and id = $2',
+        [id, situation, text, new Date(situation === card.situation ? card.situationAt! : this.now)])
+      if (situation === card.situation) this.quiet.add(id)
+      else this.cards.add(id)
+    }
+    const quiet = [...this.quiet].filter(id => !this.cards.has(id))
     const total = this.events.length + this.cards.size + this.others.length
-    if (!total) return false
+    if (!total) return { news: false, quiet }
     const [row] = await this.query('update kanban.tenants set seq = seq + $2 where id = $1 returning seq', [total])
     let seq = Number(row.seq) - total
     const feed: Data[] = []
     for (const { card, entry } of this.events) {
-      const [saved] = await this.query(`insert into kanban.events (tenant_id, card_id, seq, key, author, kind, text, url, important, at)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (tenant_id, card_id, key) do nothing returning *`,
-      [card, ++seq, entry.key ?? null, entry.author, entry.kind, entry.text, entry.url ?? null, entry.important === true, new Date(this.now)])
+      const [saved] = await this.query(`insert into kanban.events (tenant_id, card_id, seq, key, author, kind, text, url, important, at, images)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (tenant_id, card_id, key) do nothing returning *`,
+      [card, ++seq, entry.key ?? null, entry.author, entry.kind, entry.text, entry.url ?? null, entry.important === true, new Date(this.now),
+        entry.images?.length ? JSON.stringify(entry.images) : null])
       if (saved) feed.push({ seq, type: 'card.event', card, event: event(saved) })
     }
     for (const id of this.cards) {
       const { card, project } = await this.card(id)
-      feed.push({ seq: ++seq, type: 'card', card: { ...cardView(card, project, false), ...(card.archivedAt ? { archivedAt: card.archivedAt } : {}) } })
+      feed.push({ seq: ++seq, type: 'card', card: { ...cardView(card, project, false, context!), ...(card.archivedAt ? { archivedAt: card.archivedAt } : {}) } })
     }
     for (const other of this.others) feed.push({ seq: ++seq, ...other })
     for (const { seq: number, ...payload } of feed) {
       await this.query('insert into kanban.feed (tenant_id, seq, payload) values ($1, $2, $3)', [number, JSON.stringify({ ...payload, at: this.now })])
     }
     await this.query('delete from kanban.feed where tenant_id = $1 and seq <= $2', [seq - FEED_KEEP])
-    return feed.length > 0
+    return { news: feed.length > 0, quiet }
   }
 
   async feed(after: number, limit = 500): Promise<Data[]> {
@@ -280,5 +417,5 @@ export class Repository {
 
 const event = (row: Data) => ({
   seq: Number(row.seq), card: row.card_id, author: row.author, kind: row.kind, text: row.text, ...(row.url ? { url: row.url } : {}),
-  at: row.at.getTime(), important: row.important,
+  ...(row.images ? { images: row.images } : {}), at: row.at.getTime(), important: row.important,
 })

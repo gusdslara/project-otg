@@ -1,10 +1,14 @@
-import { DatabaseSync } from 'node:sqlite'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { agentEnv, toolSummary, type Activity, type Ask, type Draft, type Event, type Grants } from './agents.ts'
+import { agentEnv, conclude, formQuestions, limitText, toolSummary, usableTitle, type AgentModelOption, type Ask, type Draft, type Event, type Extra } from './agents.ts'
 import type { Data } from './common.ts'
+import type { Outcome } from './contract.ts'
+import { CODEX_TOOLS, closeTool, codexImages, codexTool, plainCommand, todosFrom, type Tool } from './messages.ts'
+import { brief } from './situation.ts'
 
 export function codexHistory(cwd: string): Data[] {
   // The local index belongs to Codex. Open it read-only and scope every query to this project.
@@ -15,104 +19,321 @@ export function codexHistory(cwd: string): Data[] {
   } finally { db.close() }
 }
 
+/** One `codex app-server` process: JSON-RPC over stdio, in both directions. */
+class AppServer {
+  private child
+  private calls = new Map<number, ReturnType<typeof Promise.withResolvers<Data>>>()
+  private next = 0
+  private stopped = Promise.withResolvers<never>()
+  onNotice: (method: string, params: Data) => void = () => {}
+  /** Undefined means that the OTG does not know the request. */
+  onRequest: (method: string, params: Data) => Promise<Data | undefined> = async () => undefined
+
+  constructor(cwd: string, env: NodeJS.ProcessEnv) {
+    this.stopped.promise.catch(() => {})
+    this.child = spawn('codex', ['app-server', '--listen', 'stdio://'], { cwd, env, stdio: 'pipe' })
+    this.child.stderr.resume()
+    this.child.once('error', () => this.fail('Não foi possível abrir o Codex.'))
+    this.child.once('exit', () => this.fail('O Codex parou antes de terminar.'))
+    this.child.stdin.on('error', () => this.fail('O Codex parou antes de terminar.'))
+    createInterface({ input: this.child.stdout }).on('line', line => {
+      let message: Data
+      // A stray log line is not a protocol failure.
+      try { message = JSON.parse(line) } catch { return }
+      void this.receive(message).catch(error => this.fail(error instanceof Error ? error.message : 'Falha ao ler a resposta do Codex.'))
+    })
+  }
+
+  private send(message: Data) { this.child.stdin.write(JSON.stringify(message) + '\n') }
+
+  private async receive({ id, method, params = {}, result, error }: Data) {
+    if (method && id != null) {
+      const answer = await this.onRequest(method, params)
+      this.send(answer ? { id, result: answer } : { id, error: { code: -32601, message: 'Solicitação não suportada' } })
+    } else if (method) this.onNotice(method, params)
+    else {
+      const call = this.calls.get(id)
+      this.calls.delete(id)
+      if (error) call?.reject(new Error('O Codex recusou a operação: ' + brief(error.message, 300)))
+      else call?.resolve(result ?? {})
+    }
+  }
+
+  async open() {
+    await this.call('initialize', { clientInfo: { name: 'project_otg', version: '0.1.0' }, capabilities: { experimentalApi: true } })
+    this.send({ method: 'initialized' })
+  }
+
+  call(method: string, params: Data): Promise<Data> {
+    const id = ++this.next, waiting = Promise.withResolvers<Data>()
+    this.calls.set(id, waiting)
+    this.send({ id, method, params })
+    return this.until(waiting.promise)
+  }
+
+  /** The promise, unless the process ends first. */
+  until<T>(work: Promise<T>): Promise<T> { return Promise.race([work, this.stopped.promise]) }
+  fail(reason: string) { this.stopped.reject(new Error(reason)) }
+  close() { this.child.kill() }
+}
+
+export type CodexProbe = { signedIn: boolean; reason: string | null; sandbox: boolean; models: AgentModelOption[]; efforts: string[] }
+
+const LOGIN = 'Login vencido ou ausente no Codex. Entre com codex login no PC.'
+const SIGN_IN = 'Entre no Codex neste PC com codex login.'
+const PROBE_TTL = 600_000
+let probed: { at: number; key: string; value: CodexProbe } | undefined
+
+/** Asks the installed Codex who is signed in, which models it has and whether its isolation really works on this PC. */
+export async function probeCodex(env: NodeJS.ProcessEnv, force = false): Promise<CodexProbe> {
+  const key = env.PATH + '\n' + (env.CODEX_HOME ?? env.HOME)
+  if (!force && probed?.key === key && probed.value.signedIn && Date.now() - probed.at < PROBE_TTL) return probed.value
+  const folder = mkdtempSync(join(tmpdir(), 'otg-codex-'))
+  const server = new AppServer(folder, env)
+  const timer = setTimeout(() => server.fail('O Codex demorou demais para responder.'), 8000)
+  let value: CodexProbe
+  try {
+    await server.open()
+    const [account, list] = await Promise.all([server.call('account/read', { refreshToken: false }), server.call('model/list', { includeHidden: false })])
+    const signedIn = Boolean(account.account) || account.requiresOpenaiAuth === false
+    const models: Data[] = Array.isArray(list.data) ? list.data : []
+    value = {
+      signedIn, reason: signedIn ? null : SIGN_IN, sandbox: await isolated(server, folder),
+      models: models.filter(item => !item.hidden).map(item => ({ id: String(item.model ?? item.id), label: String(item.displayName ?? item.id).slice(0, 80) })),
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'].filter(effort => models.some(item => item.supportedReasoningEfforts?.some((option: Data) => option.reasoningEffort === effort))),
+    }
+  } catch (error) {
+    value = { signedIn: false, reason: error instanceof Error ? error.message : 'O Codex não respondeu.', sandbox: false, models: [], efforts: [] }
+  } finally {
+    clearTimeout(timer)
+    server.close()
+    rmSync(folder, { recursive: true, force: true })
+  }
+  probed = { at: Date.now(), key, value }
+  return value
+}
+
+/** The proof: a command that runs, writes where it may, and is stopped where it may not. */
+async function isolated(server: AppServer, folder: string): Promise<boolean> {
+  const inside = join(folder, 'dentro'), outside = join(folder, 'fora')
+  mkdirSync(inside)
+  const attempt = async (policy: Data) => {
+    const result = await server.call('command/exec', { command: ['/bin/sh', '-c', 'touch prova; touch ../fora; echo ok'], cwd: inside, sandboxPolicy: { networkAccess: false, ...policy }, timeoutMs: 4000 })
+    return String(result.stdout).trim() === 'ok' && !existsSync(outside)
+  }
+  try {
+    if (!await attempt({ type: 'readOnly' }) || existsSync(join(inside, 'prova'))) return false
+    return await attempt({ type: 'workspaceWrite', writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true }) && existsSync(join(inside, 'prova'))
+  } catch { return false }
+}
+
+/** How a turn of Codex ended, from its own error names. */
+export function codexOutcome(turn: Data, limits: Data = {}): Outcome {
+  if (turn.status === 'completed') return { situation: 'done' }
+  if (turn.status === 'interrupted') return { situation: 'interrupted', reason: 'O turno foi interrompido antes do fim.', by: 'agent' }
+  const blocked = (reason: string): Outcome => ({ situation: 'blocked', reason })
+  const info = turn.error?.codexErrorInfo, name = typeof info === 'string' ? info : Object.keys(info ?? {})[0] ?? ''
+  const status = typeof info === 'object' ? info?.[name]?.httpStatusCode : undefined
+  if (name === 'unauthorized' || status === 401) return blocked(LOGIN)
+  if (/^(usageLimitExceeded|rateLimitExceeded|sessionBudgetExceeded|\w*SpendLimitExceeded)$/.test(name) || status === 429) {
+    const full = [limits.primary, limits.secondary].filter(window => window?.usedPercent >= 100).map(window => Number(window.resetsAt))
+    return blocked(limitText(full.length ? Math.max(...full) : undefined))
+  }
+  if (name === 'contextWindowExceeded') return blocked('A conversa passou do limite de tokens. Comece outra.')
+  if (/Policy/.test(name)) return blocked('A IA recusou o pedido.')
+  if (name === 'tooManyDenials') return blocked('O Codex parou porque muitos pedidos dele foram negados.')
+  if (name === 'modelNotFound') return { situation: 'error', reason: 'O modelo escolhido não está disponível nesta conta.' }
+  if (name === 'serverOverloaded') return { situation: 'error', reason: 'O Codex está sobrecarregado. Tente de novo em instantes.' }
+  if (name === 'sandboxError') return { situation: 'error', reason: 'O isolamento do Codex falhou neste PC.' }
+  return { situation: 'error', reason: brief(turn.error?.message || 'O Codex parou com um erro.') }
+}
+
+const label = (item: Data) => item.type === 'commandExecution' ? toolSummary('Comando', { command: plainCommand(item.command) })
+  : item.type === 'fileChange' ? toolSummary('Editar', { path: (item.changes ?? []).map((change: Data) => change.path).join(', ') })
+  : item.type === 'webSearch' ? toolSummary('Busca na web', { query: item.query })
+  : item.type === 'imageView' ? toolSummary('Ver imagem', { path: item.path })
+  : item.type === 'imageGeneration' ? 'Criar imagem' : toolSummary(String(item.tool ?? 'Ferramenta'))
+
+const inputOf = (text: string): Data[] => [{ type: 'text', text, text_elements: [] }]
+
+/** Servers of the OTG in the form Codex expects. In a card, the personal ones of the owner stay out. */
+async function mcpConfig(server: AppServer, cwd: string, extra: Extra): Promise<Data> {
+  const own = Object.fromEntries(Object.entries(extra.mcpServers ?? {}).map(([name, item]) => [name, { url: item.url, http_headers: item.headers ?? {}, default_tools_approval_mode: 'approve' }]))
+  if (!extra.policy) return own
+  const { config } = await server.call('config/read', { cwd, excludeOrigins: true })
+  // Codex merges tables, so a server is only left out when it is turned off by name.
+  return { ...Object.fromEntries(Object.keys(config?.mcp_servers ?? {}).map(name => [name, { enabled: false }])), ...own }
+}
+
 export async function codexTurn(cwd: string, text: string, thread: string | null, signal: AbortSignal,
-  ask: Ask, event: Event, provider: (id: string) => void, policy: string, draft?: Draft, extra: { activity?: Activity; grants?: Grants; model?: string; effort?: string } = {}) {
-  const args: string[] = []
-  if (extra.model) args.push('-m', extra.model)
-  if (extra.effort) args.push('-c', `model_reasoning_effort=${extra.effort}`)
-  args.push('app-server', '--listen', 'stdio://')
-  const child = spawn('codex', args, { cwd, env: agentEnv(), stdio: 'pipe' })
-  child.stderr.resume()
-  const calls = new Map<number, ReturnType<typeof Promise.withResolvers<Data>>>()
-  const completed = Promise.withResolvers<void>()
-  const stopped = Promise.withResolvers<never>()
-  stopped.promise.catch(() => {})
-  completed.promise.catch(() => {})
-  let next = 0
-  let drafting = ''
-  const send = (msg: Data) => child.stdin.write(JSON.stringify(msg) + '\n')
-  function call(method: string, params: Data) {
-    const id = ++next
-    const wait = Promise.withResolvers<Data>()
-    calls.set(id, wait)
-    send({ id, method, params })
-    return Promise.race([wait.promise, stopped.promise])
+  ask: Ask, event: Event, provider: (id: string) => void, policy: string, draft?: Draft, extra: Extra = {}) {
+  const server = new AppServer(cwd, extra.env ?? agentEnv())
+  const { grants } = extra
+  const tools = new Map<string, { sequence: number | undefined; tool: Tool }>()
+  const changes = new Map<string, Data[]>()
+  /** Questions that do not hold the turn: the agent goes on and receives the answer as a new message. */
+  const questions = new Set<Promise<void>>()
+  const answers: string[] = []
+  let turn = Promise.withResolvers<Data>()
+  let threadId = '', turnId = '', writing = '', limits: Data = {}
+
+  async function answerLater(list: Data[]) {
+    const asked = list.map(item => ({ question: String(item.title), header: '', options: (item.options ?? []).map((option: string) => ({ label: option, description: '' })) }))
+    const result = await ask({ kind: 'question', title: 'Pergunta do Codex', questions: asked })
+    if (result.cancelled) return
+    const reply = asked.map(({ question }) => question + '\n' + [result.answers?.[question] ?? []].flat().join(', ')).join('\n\n')
+    // Without a turn to receive it, the answer opens the next one.
+    if (!turnId || !await server.call('turn/steer', { threadId, expectedTurnId: turnId, input: inputOf(reply) }).then(() => true, () => false)) answers.push(reply)
   }
-  async function receive(msg: Data) {
-    if (!msg.method) {
-      const wait = calls.get(msg.id)
-      calls.delete(msg.id)
-      if (msg.error) wait?.reject(new Error('Codex recusou a operação: ' + String(msg.error.message).slice(0,300)))
-      else wait?.resolve(msg.result)
-      return
+
+  server.onRequest = async (method, p) => {
+    if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
+      const command = method === 'item/commandExecution/requestApproval', line = plainCommand(p.command)
+      const files = (changes.get(p.itemId) ?? []).map(change => String(change.path))
+      const signature = command ? 'codex:cmd:' + line : 'codex:file:' + [p.grantRoot, ...files].filter(Boolean).sort().join('\n')
+      // An edit whose files are unknown is asked every time.
+      const lasting = command ? Boolean(line) : signature !== 'codex:file:'
+      if (lasting && grants?.has(signature)) return { decision: 'accept' }
+      const amendment = command && Array.isArray(p.proposedExecpolicyAmendment) && p.proposedExecpolicyAmendment.length
+        && p.proposedExecpolicyAmendment.every((part: unknown) => typeof part === 'string') ? p.proposedExecpolicyAmendment as string[] : null
+      const answer = await ask({ kind: 'permission', tool: command ? 'Comando' : 'Editar arquivos',
+        title: command ? 'Codex quer executar um comando' : 'Codex quer alterar arquivos',
+        summary: (command ? line : files.join(', ') || String(p.grantRoot ?? p.reason ?? '')).slice(0, 400),
+        detail: JSON.stringify({ ...p, ...(command ? { command: line } : { changes: changes.get(p.itemId) }) }, null, 2),
+        options: [{ id: 'accept', kind: 'once', label: 'Permitir desta vez' }, ...(lasting ? [{ id: 'acceptForSession', kind: 'session', label: 'Permitir nesta conversa' }] : []),
+          ...(amendment ? [{ id: 'always', kind: 'always', label: ('Permitir sempre ' + amendment.join(' ')).slice(0, 80) }] : []),
+          { id: 'decline', kind: 'deny', label: 'Negar' }] })
+      if (answer.option === 'acceptForSession') grants?.add(signature)
+      return { decision: answer.option === 'always' && amendment ? { acceptWithExecpolicyAmendment: { execpolicy_amendment: amendment } }
+        : answer.option === 'accept' || answer.option === 'acceptForSession' ? 'accept' : 'decline' }
     }
-    const p = msg.params ?? {}
-    if (msg.id != null) {
-      if (['item/commandExecution/requestApproval','item/fileChange/requestApproval'].includes(msg.method)) {
-        const command = msg.method === 'item/commandExecution/requestApproval'
-        const signature = command ? 'codex:cmd:' + String(p.command ?? '') : 'codex:file:' + String(p.grantRoot ?? '')
-        if (extra.grants?.has(signature)) { send({id:msg.id,result:{decision:'acceptForSession'}}); return }
-        const amendment = command && Array.isArray(p.proposedExecpolicyAmendment) && p.proposedExecpolicyAmendment.length
-          && p.proposedExecpolicyAmendment.every((part: unknown) => typeof part === 'string') ? p.proposedExecpolicyAmendment as string[] : null
-        const answer = await ask({ kind:'permission', tool: command ? 'Comando' : 'Editar arquivos',
-          title: command ? 'Codex quer executar um comando' : 'Codex quer alterar arquivos',
-          summary: String(command ? p.command ?? '' : p.reason ?? p.grantRoot ?? '').slice(0,220), detail:JSON.stringify(p,null,2),
-          options:[{id:'accept',kind:'once',label:'Permitir desta vez'},{id:'acceptForSession',kind:'session',label:'Permitir nesta conversa'},
-            ...(amendment ? [{id:'always',kind:'always',label:('Permitir sempre ' + amendment.join(' ')).slice(0,80)}] : []),
-            {id:'decline',kind:'deny',label:'Negar'}] })
-        if (answer.option === 'acceptForSession') extra.grants?.add(signature)
-        send({id:msg.id,result:{decision: answer.option === 'always' && amendment ? {acceptWithExecpolicyAmendment:{execpolicy_amendment:amendment}}
-          : ['accept','acceptForSession'].includes(answer.option) ? answer.option : 'decline'}})
-      } else if (msg.method === 'item/tool/requestUserInput') {
-        const answer = await ask({kind:'question', title:'Pergunta do Codex', questions:p.questions.map((q: Data) => ({...q,options:q.options ?? []}))})
-        const answers = Object.fromEntries(p.questions.map((q: Data) => [q.id,{answers:answer.answers?.[q.question] ? [answer.answers[q.question]].flat() : []}]))
-        send({id:msg.id,result:{answers}})
-      } else send({id:msg.id,error:{code:-32601,message:'Solicitação não suportada'}})
-    } else if (msg.method === 'item/agentMessage/delta' && typeof p.delta === 'string') {
-      if (!drafting) extra.activity?.('writing')
-      drafting += p.delta
-      draft?.(drafting)
-    } else if (msg.method === 'turn/started' || (msg.method === 'item/started' && p.item?.type === 'reasoning')) extra.activity?.('thinking')
-    else if (msg.method === 'item/started' && ['commandExecution','fileChange','mcpToolCall','webSearch'].includes(p.item?.type)) {
-      const item = p.item
-      const summary = item.type === 'commandExecution' ? toolSummary('Comando',{command:item.command})
-        : item.type === 'fileChange' ? toolSummary('Editar',{path:(item.changes ?? []).map((c: Data) => c.path).join(', ')})
-        : item.type === 'webSearch' ? toolSummary('Busca na web',{query:item.query}) : toolSummary(String(item.tool ?? 'Ferramenta'))
-      event('tool',summary)
-      extra.activity?.('tool',summary)
+    if (method === 'item/permissions/requestApproval') {
+      const answer = await ask({ kind: 'permission', tool: 'Acesso', title: 'Codex pede mais acesso', summary: String(p.reason ?? '').slice(0, 400), detail: JSON.stringify(p.permissions, null, 2),
+        options: [{ id: 'turn', kind: 'once', label: 'Permitir neste turno' }, { id: 'decline', kind: 'deny', label: 'Negar' }] })
+      const { network, fileSystem } = answer.option === 'turn' ? p.permissions ?? {} : {}
+      return { permissions: { ...(network ? { network } : {}), ...(fileSystem ? { fileSystem } : {}) }, scope: 'turn' }
     }
-    else if (msg.method === 'item/completed' && ['commandExecution','fileChange','mcpToolCall','webSearch'].includes(p.item?.type)) extra.activity?.('thinking')
-    else if (msg.method === 'item/completed' && p.item?.type === 'agentMessage') {
-      drafting = ''
+    if (method === 'item/tool/requestUserInput') {
+      const answer = await ask({ kind: 'question', title: 'Pergunta do Codex', questions: p.questions.map((item: Data) => ({ ...item, options: item.options ?? [] })) })
+      return { answers: Object.fromEntries(p.questions.map((item: Data) => [item.id, { answers: [answer.answers?.[item.question] ?? []].flat() }])) }
+    }
+    if (method === 'mcpServer/elicitation/request') {
+      const refused = { action: 'cancel', content: null, _meta: null }
+      if (p._meta?.codex_approval_kind === 'mcp_tool_call') {
+        const answer = await ask({ kind: 'permission', tool: 'mcp__' + p.serverName, title: 'Codex quer usar ' + p.serverName, summary: brief(p.message, 400), detail: JSON.stringify(p._meta, null, 2),
+          options: [{ id: 'accept', kind: 'once', label: 'Permitir desta vez' }, { id: 'decline', kind: 'deny', label: 'Negar' }] })
+        return answer.option === 'accept' ? { action: 'accept', content: {}, _meta: null } : { ...refused, action: 'decline' }
+      }
+      const form = p.requestedSchema ? formQuestions(p.requestedSchema) : undefined
+      if (!form) return refused
+      const answer = await ask({ kind: 'question', title: brief(p.message || 'Pergunta do Codex'), questions: form.questions })
+      return answer.cancelled ? refused : { action: 'accept', content: form.content(answer.answers ?? {}), _meta: null }
+    }
+    return undefined
+  }
+
+  server.onNotice = (method, p) => {
+    // A helper of the agent has its own thread; its steps are not part of this conversation.
+    if (p.threadId && threadId && p.threadId !== threadId) return
+    const item: Data = p.item ?? {}
+    if (method === 'item/agentMessage/delta' && typeof p.delta === 'string') {
+      if (!writing) extra.activity?.('writing')
+      writing += p.delta
+      draft?.(writing)
+    } else if (method === 'turn/started') { turnId = String(p.turn?.id ?? ''); extra.activity?.('thinking') }
+    else if (method === 'turn/plan/updated') { const todos = todosFrom(p.plan); if (todos) extra.todos?.(todos) }
+    else if (method === 'thread/name/updated') { const title = usableTitle(p.threadName, text); if (title) extra.onTitle?.(title) }
+    else if (method === 'thread/tokenUsage/updated') {
+      const { total, last, modelContextWindow } = p.tokenUsage ?? {}
+      extra.usage?.({ ...(last ? { contextTokens: last.totalTokens } : {}), ...(modelContextWindow ? { contextWindow: modelContextWindow } : {}),
+        ...(total ? { inputTokens: total.inputTokens, outputTokens: total.outputTokens } : {}) })
+    } else if (method === 'account/rateLimits/updated') limits = { ...limits, ...Object.fromEntries(Object.entries(p.rateLimits ?? {}).filter(([, value]) => value != null)) }
+    else if (method === 'item/started' && item.type === 'reasoning') extra.activity?.('thinking')
+    else if (method === 'item/started' && CODEX_TOOLS.includes(item.type)) {
+      const title = label(item)
+      if (item.type === 'fileChange') changes.set(item.id, item.changes ?? [])
+      openTool(item, title, false)
+      extra.activity?.('tool', title)
+    } else if (method === 'item/completed' && CODEX_TOOLS.includes(item.type)) {
+      const open = tools.get(item.id)
+      if (!open) openTool(item, label(item), true)
+      else if (open.sequence !== undefined) extra.onToolUpdate?.(open.sequence, codexTool(item, open.tool.title, true, open.tool))
+      tools.delete(item.id)
+      changes.delete(item.id)
+      const images = codexImages(item)
+      if (images.length) extra.onImages?.(item.id, images)
+      extra.onToolDone?.(item.id)
+      extra.activity?.('thinking')
+    } else if (method === 'item/completed' && (item.type === 'agentMessage' || item.type === 'plan')) {
+      writing = ''
       draft?.(null)
-      event('assistant',p.item.text)
-    }
-    else if (msg.method === 'turn/completed') {
-      if (p.turn.status === 'completed') completed.resolve()
-      else completed.reject(new Error(p.turn.error?.message || 'Turno do Codex interrompido.'))
-    }
+      event('assistant', item.text ?? '')
+      if (item.delivery === 'async' && item.questions?.length) {
+        const question: Promise<void> = answerLater(item.questions).finally(() => questions.delete(question))
+        questions.add(question)
+      }
+    } else if (method === 'turn/completed') { turnId = ''; turn.resolve(p.turn) }
   }
-  const stop = () => stopped.reject(new Error('Codex desconectado ou interrompido.'))
-  child.once('error', stop)
-  child.once('exit', stop)
-  child.stdin.on('error', stop)
-  signal.addEventListener('abort',stop,{once:true})
-  createInterface({input:child.stdout}).on('line', line => {
-    try { void receive(JSON.parse(line)).catch(stop) } catch { stop() }
-  })
+
+  function openTool(item: Data, title: string, ended: boolean) {
+    const tool = codexTool(item, title, ended), sequence = event('tool', title, { tool })
+    const known = typeof sequence === 'number' ? sequence : undefined
+    if (!ended) tools.set(item.id, { sequence: known, tool })
+    extra.onToolUse?.(item.id, known)
+  }
+
+  // Codex records the interruption when it is told about it; a process that does not answer is ended anyway.
+  const stop = () => {
+    if (threadId && turnId) void server.call('turn/interrupt', { threadId, turnId }).catch(() => {})
+    setTimeout(() => server.fail('O turno foi interrompido.'), threadId && turnId ? 2000 : 0).unref()
+  }
+  if (signal.aborted) stop()
+  else signal.addEventListener('abort', stop, { once: true })
   extra.activity?.('starting')
   try {
-    await call('initialize',{clientInfo:{name:'project_otg',version:'0.1.0'},capabilities:{experimentalApi:true}})
-    send({method:'initialized'})
-    const options = {cwd,approvalPolicy:policy === 'review' ? 'untrusted' : 'on-request',sandbox:'workspace-write'}
-    const result = thread ? await call('thread/resume',{...options,threadId:thread}) : await call('thread/start',options)
-    provider(result.thread.id)
-    await call('turn/start',{threadId:result.thread.id,input:[{type:'text',text,text_elements:[]}]})
-    await Promise.race([completed.promise, stopped.promise])
+    await server.open()
+    // Without a login Codex would spend a long time trying; this answer comes first.
+    void server.call('account/read', { refreshToken: false }).then(({ account, requiresOpenaiAuth }) => {
+      if (!account && requiresOpenaiAuth) turn.resolve({ status: 'failed', error: { codexErrorInfo: 'unauthorized' } })
+    }).catch(() => {})
+    const servers = await mcpConfig(server, cwd, extra)
+    const options = {
+      cwd, ...(extra.model ? { model: extra.model } : {}),
+      // In a card the policy of the card answers each request.
+      approvalPolicy: extra.policy ? 'on-request' : extra.mode === 'auto' ? 'never' : policy === 'review' ? 'untrusted' : 'on-request',
+      sandbox: extra.policy === 'review' ? 'read-only' : 'workspace-write',
+      config: { ...(extra.effort ? { model_reasoning_effort: extra.effort } : {}), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) },
+    }
+    const opened = thread ? await server.call('thread/resume', { ...options, threadId: thread }) : await server.call('thread/start', options)
+    threadId = String(opened.thread.id)
+    provider(threadId)
+    const model = extra.model ?? opened.model, effort = extra.effort ?? opened.reasoningEffort ?? null
+    const settings = {
+      ...(extra.model ? { model } : {}), ...(extra.effort ? { effort } : {}),
+      // Said on every turn, because the thread keeps the mode of the previous one.
+      ...(model ? { collaborationMode: { mode: extra.mode === 'plan' ? 'plan' : 'default', settings: { model, reasoning_effort: effort, developer_instructions: null } } } : {}),
+    }
+    let input = Array.isArray(extra.content) ? extra.content : inputOf(text)
+    for (;;) {
+      const begun = server.call('turn/start', { threadId, input, ...settings })
+      const ended = await server.until(Promise.race([turn.promise, begun.then(() => turn.promise)]))
+      // While it waits for the owner the turn is over for Codex, but not for the conversation.
+      if (ended.status === 'completed') await server.until(Promise.all(questions))
+      if (ended.status !== 'completed' || !answers.length || signal.aborted) {
+        conclude(extra, signal.aborted ? { situation: 'interrupted', reason: 'O turno foi interrompido.' } : codexOutcome(ended, limits))
+        return
+      }
+      input = inputOf(answers.splice(0).join('\n\n'))
+      turn = Promise.withResolvers<Data>()
+    }
+  } catch (error) {
+    conclude(extra, signal.aborted ? { situation: 'interrupted', reason: 'O turno foi interrompido.' }
+      : { situation: 'error', reason: error instanceof Error ? error.message : 'O Codex parou com um erro.' })
   } finally {
     draft?.(null)
-    signal.removeEventListener('abort',stop)
-    child.kill()
+    for (const { sequence, tool } of tools.values()) if (sequence !== undefined) extra.onToolUpdate?.(sequence, closeTool(tool))
+    signal.removeEventListener('abort', stop)
+    server.close()
   }
 }
 

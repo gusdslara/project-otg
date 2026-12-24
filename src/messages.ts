@@ -1,4 +1,7 @@
+import { readFileSync, statSync } from 'node:fs'
+import { basename } from 'node:path'
 import type { Data } from './common.ts'
+import type { ToolImage } from './contract.ts'
 
 export type ToolKind = 'read' | 'edit' | 'command' | 'search' | 'web' | 'agent' | 'plan' | 'other'
 export type FileDiff = { path: string; added: number; removed: number; patch: string }
@@ -19,7 +22,7 @@ export function clip(text: string, max = MAX_TEXT): { text: string; truncated: b
 }
 
 export function toolKind(name: string): ToolKind {
-  if (/^(todowrite|taskcreate|taskupdate|exitplanmode|plan)$/i.test(name)) return 'plan'
+  if (/^(todowrite|task(create|update|list|get)|exitplanmode|plan|update_steps)$/i.test(name)) return 'plan'
   if (/^(agent|task|subagent|invoke_subagent)$/i.test(name)) return 'agent'
   if (/^(edit|multiedit|write|notebookedit|delete|move)$/i.test(name)) return 'edit'
   if (/^(bash|bashoutput|killshell|execute|shell)$/i.test(name)) return 'command'
@@ -66,12 +69,14 @@ function hunks(path: string, patch: Data[]): FileDiff {
   return { path, added: count('+'), removed: count('-'), patch: clip(lines.join('\n'), MAX_PATCH).text }
 }
 
-const todoState = (value: unknown): Todo['state'] => value === 'completed' ? 'completed' : value === 'in_progress' ? 'in_progress' : 'pending'
+const todoState = (value: unknown): Todo['state'] => value === 'completed' || value === 'done' ? 'completed'
+  : value === 'in_progress' || value === 'inProgress' ? 'in_progress' : 'pending'
 
+/** Each agent names the fields its own way: `content` and `subject` in Claude and ACP, `title` in Antigravity, `step` in Codex. */
 export function todosFrom(list: unknown): Todo[] | undefined {
   if (!Array.isArray(list)) return undefined
   return list.slice(0, 100).map(item => ({
-    text: String(item?.content ?? item?.subject ?? item?.text ?? '').slice(0, 400), state: todoState(item?.status ?? item?.state),
+    text: String(item?.content ?? item?.subject ?? item?.title ?? item?.step ?? item?.text ?? '').slice(0, 400), state: todoState(item?.status ?? item?.state),
   })).filter(item => item.text)
 }
 
@@ -101,6 +106,30 @@ export function resultText(content: unknown): string {
   return content.map(item => item?.type === 'text' ? String(item.text) : item?.type === 'image' ? '[imagem]' : '').filter(Boolean).join('\n')
 }
 
+const MAX_IMAGE = 10 * 1024 * 1024
+
+/** Pictures inside a tool result, in the shape of Claude (`source`) or of ACP and MCP (`data` and `mimeType`). */
+export function resultImages(content: unknown): ToolImage[] {
+  if (!Array.isArray(content)) return []
+  return content.flatMap(item => {
+    const mime = String(item?.source?.media_type ?? item?.mimeType ?? ''), encoded = item?.source?.data ?? item?.data
+    if (item?.type !== 'image' || !/^image\/(png|jpeg|gif|webp)$/.test(mime) || typeof encoded !== 'string' || encoded.length > MAX_IMAGE * 4 / 3) return []
+    const data = Buffer.from(encoded, 'base64')
+    return data.length ? [{ mime, data }] : []
+  }).slice(0, 8)
+}
+
+/** The picture an agent opened by path, when its protocol only tells the name of the file. */
+export function imageFile(path: string): ToolImage | undefined {
+  const type = /\.(png|jpe?g|gif|webp)$/i.exec(path)?.[1].toLowerCase()
+  if (!type) return undefined
+  try {
+    const info = statSync(path)
+    if (!info.isFile() || !info.size || info.size > MAX_IMAGE) return undefined
+    return { mime: 'image/' + (type === 'jpg' ? 'jpeg' : type), data: readFileSync(path), name: basename(path) }
+  } catch { return undefined }
+}
+
 /** Completes a tool with its result. `detail` is the structured result Claude Code sends beside the text. */
 export function finishTool(tool: Tool, block: Data, detail?: unknown): Tool {
   const output = clip(resultText(block.content))
@@ -115,39 +144,144 @@ export function finishTool(tool: Tool, block: Data, detail?: unknown): Tool {
 
 const acpKinds: Record<string, ToolKind> = { read: 'read', edit: 'edit', delete: 'edit', move: 'edit', search: 'search', execute: 'command', fetch: 'web', think: 'other' }
 
+/** Tools of Antigravity whose own title is only "Run <name>". */
+const acpTitles: Record<string, string> = { update_steps: 'Atualizou a lista de tarefas', ask_question: 'Fez uma pergunta' }
+
 /** Builds or updates a tool from an ACP `tool_call` or `tool_call_update`; missing fields keep their previous value. */
 export function acpTool(update: Data, previous?: Tool): Tool {
   const raw = update.rawInput
-  const input = raw === undefined || raw === null ? undefined : clip(typeof raw.command === 'string' ? raw.command : JSON.stringify(raw, null, 2))
+  const command = raw?.command ?? raw?.CommandLine
+  const input = raw === undefined || raw === null ? undefined : clip(typeof command === 'string' ? command : JSON.stringify(raw, null, 2))
   const blocks: Data[] = Array.isArray(update.content) ? update.content : []
   const text = blocks.filter(item => item?.type === 'content').map(item => resultText([item.content])).filter(Boolean).join('\n')
   const output = text ? clip(text) : typeof update.rawOutput === 'string' ? clip(update.rawOutput) : undefined
   const diff = blocks.filter(item => item?.type === 'diff')
     .map(item => unifiedDiff(String(item.path ?? ''), String(item.oldText ?? ''), String(item.newText ?? ''))).filter(item => item !== undefined)
   const state = update.status === 'failed' ? 'error' : update.status === 'completed' ? 'done' : previous?.state ?? 'running'
-  const name = String(update.title ?? previous?.name ?? update.kind ?? 'Ferramenta').slice(0, 220)
+  const name = String(update.name ?? previous?.name ?? update.title ?? update.kind ?? 'Ferramenta').slice(0, 220)
+  const title = acpTitles[name] ?? String(update.title ?? previous?.title ?? name).slice(0, 220)
+  const todos = name === 'update_steps' ? todosFrom(raw?.steps) : undefined
   return {
     ...(previous ?? { id: String(update.toolCallId ?? ''), startedAt: Date.now() }),
-    name, title: name, kind: acpKinds[String(update.kind)] ?? previous?.kind ?? 'other', state,
+    name, title, kind: name === 'update_steps' ? 'plan' : acpKinds[String(update.kind)] ?? previous?.kind ?? 'other', state,
+    ...(todos ? { todos } : {}),
     ...(input ? { input: input.text } : {}), ...(output ? { output: output.text } : {}),
     ...(input?.truncated || output?.truncated ? { truncated: true } : {}),
     ...(diff.length ? { diff } : {}), ...(state !== 'running' ? { endedAt: previous?.endedAt ?? Date.now() } : {}),
   } as Tool
 }
 
-/** Follows the agent's task list, whichever tool it uses to keep it. */
+/** Pictures of an ACP tool: the ones it returned, or the file it opened. */
+export function acpImages(update: Data, tool: Tool): ToolImage[] {
+  const blocks: Data[] = Array.isArray(update.content) ? update.content : []
+  const images = resultImages(blocks.filter(item => item?.type === 'content').map(item => item.content))
+  if (images.length || tool.state !== 'done' || tool.kind !== 'read') return images
+  return (Array.isArray(update.locations) ? update.locations as Data[] : []).slice(0, 8).flatMap(item => imageFile(String(item?.path ?? '')) ?? [])
+}
+
+/** The command the agent wrote, without the shell that Codex puts around it. */
+export function plainCommand(command: unknown): string {
+  const text = String(command ?? ''), inner = /^(?:\/usr)?(?:\/bin\/)?(?:ba|z|da)?sh -l?c (?:'((?:[^']|'\\''|'"'"')*)'|"((?:[^"\\]|\\.)*)"|([^\s'"]+))$/s.exec(text)
+  if (!inner) return text
+  return inner[1]?.replace(/'\\''|'"'"'/g, "'") ?? inner[2]?.replace(/\\(["\\$`])/g, '$1') ?? inner[3]!
+}
+
+function codexDiff(change: Data): FileDiff | undefined {
+  const path = String(change.path ?? ''), text = String(change.diff ?? '').replace(/\n$/, '')
+  // A new or removed file comes whole; only a change comes as a patch.
+  if (change.kind?.type === 'add') return unifiedDiff(path, '', text)
+  if (change.kind?.type === 'delete') return unifiedDiff(path, text, '')
+  const lines = text.replace(/^(?:(?:---|\+\+\+) .*\n)+/, '').split('\n'), count = (sign: string) => lines.filter(line => line[0] === sign).length
+  return text ? { path, added: count('+'), removed: count('-'), patch: clip(lines.join('\n'), MAX_PATCH).text } : undefined
+}
+
+/** Kinds of Codex items shown as tools. */
+export const CODEX_TOOLS = ['commandExecution', 'fileChange', 'mcpToolCall', 'webSearch', 'imageView', 'imageGeneration']
+
+/** Builds a tool from a Codex item; the same item comes again, complete, when it ends. */
+export function codexTool(item: Data, title: string, ended: boolean, previous?: Tool): Tool {
+  const [name, kind, input, output]: [string, ToolKind, string, string] = item.type === 'commandExecution' ? ['Comando', 'command', plainCommand(item.command), String(item.aggregatedOutput ?? '')]
+    : item.type === 'fileChange' ? ['Editar', 'edit', (item.changes ?? []).map((change: Data) => change.path).join('\n'), '']
+    : item.type === 'webSearch' ? ['Busca na web', 'web', String(item.query ?? ''), '']
+    : item.type === 'mcpToolCall' ? [`mcp__${item.server}__${item.tool}`, 'other', JSON.stringify(item.arguments ?? {}, null, 2), item.error?.message ?? resultText(item.result?.content)]
+    : [item.type === 'imageView' ? 'Ver imagem' : 'Criar imagem', 'read', String(item.path ?? item.revisedPrompt ?? ''), '']
+  const shown = clip(input), told = clip(output), diff = item.type === 'fileChange' ? (item.changes ?? []).map(codexDiff).filter(Boolean) as FileDiff[] : []
+  const state = !ended ? 'running' : ['failed', 'declined'].includes(item.status) || item.error || item.exitCode ? 'error' : 'done'
+  return {
+    id: String(item.id ?? ''), name, kind, title, input: shown.text, state, startedAt: previous?.startedAt ?? Date.now(),
+    ...(told.text ? { output: told.text } : item.status === 'declined' ? { output: 'Recusado.' } : {}), ...(shown.truncated || told.truncated ? { truncated: true } : {}),
+    ...(diff.length ? { diff } : {}), ...(state !== 'running' ? { endedAt: Date.now() } : {}),
+  }
+}
+
+/** Pictures of a finished Codex item. */
+export function codexImages(item: Data): ToolImage[] {
+  if (item.type === 'mcpToolCall') return resultImages(item.result?.content)
+  const file = item.type === 'imageView' ? item.path : item.type === 'imageGeneration' ? item.savedPath : undefined
+  return typeof file === 'string' ? [imageFile(file) ?? []].flat() : []
+}
+
+/** What the reader sees when the turn ends with a tool still open: it must not look as if it kept running. */
+export function closeTool(tool: Tool): Tool {
+  return { ...tool, state: 'error', output: tool.output || 'Interrompida antes de terminar.', endedAt: Date.now() }
+}
+
+export const isTaskTool = (name: string) => /^Task(Create|Update|List|Get)$/.test(name)
+
+/**
+ * Follows the task list of Claude Code. Its tasks keep their numbers between turns, so a turn that continues a conversation
+ * starts from `replay` of what was already said; the number of a new task is only known when the result arrives.
+ */
 export class TodoTracker {
   private tasks = new Map<string, Todo>()
 
-  use(name: string, input: Data = {}): Todo[] | undefined {
+  list(): Todo[] { return [...this.tasks.values()] }
+
+  use(name: string, input: Data = {}, toolUseId?: string): Todo[] | undefined {
     if (name === 'TodoWrite') return todosFrom(input.todos)
-    if (name === 'TaskCreate' && input.subject) this.tasks.set(String(this.tasks.size + 1), { text: String(input.subject).slice(0, 400), state: 'pending' })
+    if (name === 'TaskCreate' && input.subject) this.tasks.set(toolUseId ?? String(this.tasks.size + 1), { text: String(input.subject).slice(0, 400), state: 'pending' })
     else if (name === 'TaskUpdate') {
       const key = String(input.taskId ?? ''), task = this.tasks.get(key)
       if (!task) return undefined
       if (input.status === 'deleted') this.tasks.delete(key)
       else this.tasks.set(key, { text: input.subject ? String(input.subject).slice(0, 400) : task.text, state: input.status ? todoState(input.status) : task.state })
     } else return undefined
-    return [...this.tasks.values()]
+    return this.list()
   }
+
+  /** `detail` is the structured result that Claude Code sends beside the text. Returns the list only when it changed. */
+  result(toolUseId: string, name: string, detail: unknown, failed = false): Todo[] | undefined {
+    const data = detail && typeof detail === 'object' ? detail as Data : {}
+    if (name === 'TaskCreate' && this.tasks.has(toolUseId)) {
+      if (!failed && data.task?.id === undefined) return undefined
+      // Rebuilt to keep the order in which the tasks were created.
+      this.tasks = new Map([...this.tasks].flatMap(([key, task]): [string, Todo][] => key !== toolUseId ? [[key, task]] : failed ? [] : [[String(data.task.id), task]]))
+    } else if (name === 'TaskList' && !failed && Array.isArray(data.tasks)) {
+      this.tasks = new Map(data.tasks.slice(0, 100).map((task: Data): [string, Todo] => [String(task.id), { text: String(task.subject ?? '').slice(0, 400), state: todoState(task.status) }]))
+    } else return undefined
+    return this.list()
+  }
+
+  /** Reads the task tools of a saved conversation. A list that was finished stays behind, as in Claude Code itself. */
+  replay(rows: Data[]) {
+    const names = new Map<string, string>()
+    for (const row of rows) for (const block of Array.isArray(row.message?.content) ? row.message.content : []) {
+      if (row.type === 'assistant' && block?.type === 'tool_use' && isTaskTool(block.name)) {
+        names.set(String(block.id), block.name)
+        if (block.name === 'TaskCreate' && this.done()) this.tasks.clear()
+        this.use(block.name, block.input, String(block.id))
+      } else if (block?.type === 'tool_result' && names.has(String(block.tool_use_id))) {
+        this.result(String(block.tool_use_id), names.get(String(block.tool_use_id))!, row.tool_use_result ?? resultDetail(block), Boolean(block.is_error))
+      }
+    }
+    if (this.done()) this.tasks.clear()
+  }
+
+  private done() { return this.tasks.size > 0 && this.list().every(task => task.state === 'completed') }
+}
+
+/** Saved conversations may keep only the sentence: "Task #3 created successfully: Somar". */
+function resultDetail(block: Data): Data {
+  const id = /^Task #(\w+) created/.exec(resultText(block.content))?.[1]
+  return id ? { task: { id } } : {}
 }

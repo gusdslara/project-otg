@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { createSessions } from '../../src/automation.ts'
+import type { Data } from '../../src/common.ts'
+import { localApi } from '../../src/engine/api.ts'
+import type { Api } from '../../src/engine/ports.ts'
+import { activities, provisionalTitle, startSessionCards } from '../../src/session-cards.ts'
+import { hostApp } from '../host-app.ts'
+import { errors, kanban, skip, startPostgres, stopCluster, until } from './support.ts'
+
+await startPostgres()
+after(async () => { await stopCluster(); assert.deepEqual(errors, []) })
+
+/** A real host with a pretend agent, a real board and the bridge between them. */
+async function bridge(title: Parameters<typeof startSessionCards>[0]['title'] = async () => null) {
+  const w = await kanban()
+  const app = hostApp({ config: { claudeHooks: undefined } })
+  const problems: string[] = []
+  const line = { up: true }
+  const local = localApi('casa', w.service.handleHost)
+  const api: Api = { async call(...input) { if (!line.up) throw new Error('sem rede'); return local.call(...input) } }
+  const begin = () => startSessionCards({ host: app.host, store: app.store, api, title, delayMs: 10, pollMs: 20, retryMs: 5, onError: error => { problems.push(String(error)) } })
+  let cards = begin()
+  const board = async (): Promise<Data[]> => (await w.client('GET', '/board')).body.cards
+  const found = (check: (card: Data) => unknown): Promise<Data> => until(async () => (await board()).find(check), 'card: ' + problems.slice(-3).join(' | '))
+  const allow = () => writeFileSync(join(app.path, 'pode'), '')
+  const hold = () => rmSync(join(app.path, 'pode'), { force: true })
+  return { ...w, app, line, problems, board, found, allow, hold,
+    comment: (id: string, text: string, extra: Data = {}) => w.client('POST', '/cards/' + id + '/comment', { text, toSession: true, ...extra }),
+    async restart() { await cards.stop(); app.restart(); cards = begin() },
+    async close() { await cards.stop(); app.close(); await w.service.close() } }
+}
+
+test('conversa iniciada sem falar de card ganha um, com nome da IA, atividades, testes e conclusão', { skip }, async () => {
+  const asked: string[] = []
+  const s = await bridge(async request => { asked.push(request); return 'Cria tela de vendas' })
+  try {
+    const session = await s.app.start('etapas testes espera crie a tela de vendas com a senha=supersecreta123')
+    const working = await s.found(card => card.situation === 'working')
+    assert.deepEqual([working.origin, working.column, working.session], ['session', 'coding', { host: 'casa', id: session.id }])
+    const named = await s.found(card => card.title === 'Cria tela de vendas' && card.progress.total)
+    assert.deepEqual([named.progress.done, named.progress.total, named.progress.label], [1, 4, 'Escrever a tela'])
+    assert.equal((await s.app.line(session.id)).title, 'Cria tela de vendas')
+    s.allow()
+    const done = await s.found(card => card.situation === 'done')
+    assert.deepEqual([done.column, done.tests.state, done.tests.passed, done.id, done.edited], ['ready', 'passed', 12, working.id, false])
+    const events = await until(async () => { const list = await s.events(done.id); return list.some(item => item.author === 'coder' && /Feito/.test(item.text)) && list })
+    assert.ok(events.some(item => item.author === 'user' && /crie a tela de vendas/.test(item.text)))
+    assert.ok(events.some(item => item.kind === 'tests'))
+    assert.ok(!JSON.stringify([events, done, asked]).includes('supersecreta123'))
+    await wait(120)
+    const again = await s.events(done.id)
+    assert.equal(again.length, new Set(again.map(item => item.kind + item.author + item.text)).size, 'nada repetido')
+    assert.deepEqual([(await s.board()).length, asked.length], [1, 1])
+    assert.equal((await s.app.line(session.id)).cardRef.id, done.id)
+    assert.equal((await s.act(done.id, 'conclude')).status, 200)
+    assert.equal((await s.card(done.id)).column, 'delivered')
+  } finally { await s.close() }
+})
+
+test('comentário no card chega à conversa uma vez só, e a resposta volta para o card', { skip }, async () => {
+  const s = await bridge()
+  try {
+    await s.app.start('comece')
+    const card = await s.found(item => item.situation === 'done')
+    const sent = await s.comment(card.id, 'Agora mude a cor')
+    assert.deepEqual([sent.status, sent.body.delivered], [201, 'now'])
+    await until(async () => (await s.events(card.id)).some(item => item.author === 'coder' && item.text === 'Feito: Agora mude a cor'))
+    await wait(150)
+    assert.equal(s.app.prompts().filter(text => text === 'Agora mude a cor').length, 1)
+    assert.equal((await s.events(card.id)).filter(item => item.author === 'user' && item.text === 'Agora mude a cor').length, 1, 'o comentário não volta como outra mensagem')
+    assert.equal((await s.host('messages')).body.messages.length, 0)
+    await s.act(card.id, 'conclude')
+    assert.equal((await s.comment(card.id, 'Mais um ajuste')).body.delivered, 'reopened')
+    const reopened = await s.found(item => item.round > 1 || (item.column === 'ready' && item.id === card.id))
+    assert.equal(reopened.id, card.id)
+    // A conversation that no longer exists says so in the card.
+    await s.query('update kanban.cards set session_id = $2 where id = $1', [card.id, randomUUID()])
+    await s.comment(card.id, 'ninguém ouve')
+    await until(async () => (await s.events(card.id)).some(item => /não chegou à conversa/.test(item.text)))
+    assert.equal((await s.host('messages')).body.messages.length, 0)
+  } finally { await s.close() }
+})
+
+test('interrupção, pergunta e título do dono aparecem no card', { skip }, async () => {
+  const s = await bridge(async () => 'Nome da IA para isso')
+  try {
+    const session = await s.app.start('espera um pouco')
+    const card = await s.found(item => item.title === 'Nome da IA para isso')
+    await s.client('PATCH', '/cards/' + card.id, { version: card.version, title: 'Nome do dono' })
+    await s.app.call('POST', 'interrupt', { session: session.id })
+    const cut = await s.found(item => item.situation === 'interrupted')
+    assert.deepEqual([cut.id, cut.title, cut.stoppedBy, cut.column], [card.id, 'Nome do dono', 'user', 'coding'])
+    await s.app.call('POST', 'message', { session: session.id, text: 'peça permissão' })
+    assert.equal((await s.found(item => item.situation === 'permission')).title, 'Nome do dono')
+    const pending = (await s.app.call('GET', 'inventory')).body.pending[0]
+    await s.app.call('POST', 'decision', { pending: pending.id, option: 'allow_once' })
+    assert.equal((await s.found(item => item.situation === 'done')).id, card.id)
+  } finally { await s.close() }
+})
+
+test('sem rede nada se perde: o card nasce quando ela volta, mesmo depois de reiniciar', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.line.up = false
+    const session = await s.app.start('trabalho sem rede')
+    await s.app.line(session.id, 'done')
+    await until(() => s.problems.length)
+    await s.restart()
+    s.line.up = true
+    const card = await s.found(item => item.situation === 'done')
+    assert.equal(card.session.id, session.id)
+    assert.ok((await s.events(card.id)).some(item => item.text === 'Feito: trabalho sem rede'))
+    // A service that stops in the middle finds the same card again.
+    await s.restart()
+    await s.app.call('POST', 'message', { session: session.id, text: 'segunda parte' })
+    await until(async () => (await s.events(card.id)).some(item => item.text === 'Feito: segunda parte'))
+    assert.equal((await s.board()).length, 1)
+  } finally { await s.close() }
+})
+
+test('conversa dos cards do motor, conversa parada e opção desligada não criam card', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.app.store.configure('autoCards', 'off')
+    const session = await s.app.start('sem card')
+    await s.app.line(session.id, 'done')
+    s.app.store.configure('autoCards', '')
+    const engine = s.app.store.create('otg', 'antigravity', 'Card 1')
+    s.app.store.patch(engine.id, { card: randomUUID() })
+    await s.app.call('POST', 'message', { session: engine.id, text: 'do motor' })
+    await s.app.line(engine.id, 'done')
+    s.app.store.create('otg', 'antigravity', 'parada')
+    await wait(150)
+    assert.deepEqual([(await s.board()).length, s.problems], [0, []])
+    await s.app.call('POST', 'message', { session: session.id, text: 'agora com card' })
+    await s.found(item => item.session.id === session.id)
+  } finally { await s.close() }
+})
+
+test('imagem que a IA produziu vira evidência; imagem do dono no card vira anexo da conversa', { skip }, async () => {
+  const s = await bridge()
+  try {
+    // Noise does not compress, so this is a picture big enough to be a screen.
+    const { execFileSync } = await import('node:child_process')
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=200x120,geq=random(1)*255:128:128', '-frames:v', '1', join(s.app.path, 'tela.png')])
+    const session = await s.app.start('mostre a imagem')
+    const card = await s.found(item => item.situation === 'done')
+    const shown = await until(async () => (await s.events(card.id)).find(item => item.kind === 'evidence'))
+    assert.deepEqual([shown.author, shown.images[0].width, shown.images[0].height], ['coder', 200, 120])
+    const data = readFileSync(join(s.app.path, 'tela.png')).toString('base64')
+    const { image } = (await s.client('POST', '/cards/' + card.id + '/evidence', { name: 'a.png', data })).body
+    await s.comment(card.id, 'igual a esta', { images: [image.id] })
+    const message = await until(() => s.app.store.page(session.id).find(row => row.role === 'user' && row.text.startsWith('igual a esta')))
+    assert.deepEqual([message.attachments.length, message.attachments[0].mime], [1, 'image/png'])
+  } finally { await s.close() }
+})
+
+test('conversa do terminal: acompanha, ganha nome e recusa mensagem com o motivo', { skip }, async () => {
+  const s = await bridge(async () => 'Arruma o relatório')
+  try {
+    const id = randomUUID()
+    const row = { pid: process.pid, sessionId: id, cwd: s.app.project, kind: 'interactive', status: 'busy', name: 'fix report', startedAt: Date.now(), updatedAt: Date.now() }
+    s.app.claude([row])
+    await s.app.call('GET', 'inventory')
+    const card = await s.found(item => item.origin === 'session')
+    assert.equal(card.situation, 'working')
+    await s.found(item => item.title === 'Arruma o relatório')
+    const refused = await s.comment(card.id, 'oi')
+    assert.equal(refused.status, 409)
+    assert.match(refused.body.error, /terminal do PC/)
+  } finally { await s.close() }
+})
+
+test('título provisório e atividades saem do que aconteceu', () => {
+  assert.equal(provisionalTitle('# Corrija o login\ne o resto'), 'Corrija o login')
+  assert.ok(provisionalTitle('palavra '.repeat(30)).length <= 60)
+  assert.equal(provisionalTitle(''), 'Conversa')
+  const change = (situation: string) => ({ session: { situation, situationText: 'Qual cor?', situationAt: 9 }, todos: [], usage: {}, lastText: '', tests: null, extern: false }) as any
+  const rows = [{ sequence: 1, role: 'user', text: 'faça' }, { sequence: 2, role: 'tool', text: '', tool: { name: 'Edit', kind: 'edit', diff: [{ path: '/a/b.ts' }] } },
+    { sequence: 3, role: 'tool', text: '', tool: { name: 'ExitPlanMode', kind: 'plan', input: '{"plan":"1. fazer"}' } }, { sequence: 4, role: 'assistant', text: 'pronto' }]
+  assert.deepEqual(activities(rows, change('done')).map(item => [item.key, item.kind, item.text]), [['m1', 'comment', 'faça'], ['m3', 'plan', '1. fazer'], ['w4', 'state', 'Mudou 1 arquivo: b.ts.'], ['m4', 'comment', 'pronto']])
+  assert.deepEqual(activities(rows, change('working')).map(item => item.key), ['m1', 'm3'])
+  assert.equal(activities(rows, change('question')).at(-1)!.text, 'Qual cor?')
+})
+
+test('o motor enxerga por que a conversa parou, quem parou e a lista de tarefas', async () => {
+  const app = hostApp()
+  try {
+    const sessions = createSessions(app.host, app.store, async () => app.project)
+    const { id } = await app.start('etapas espera')
+    const running = await until(async () => { const turn = await sessions.status(id); return turn.todos?.length ? turn : null })
+    assert.equal(running.state, 'running')
+    assert.ok(running.now)
+    await app.call('POST', 'interrupt', { session: id })
+    const cut = await until(async () => { const turn = await sessions.status(id); return turn.state !== 'running' && turn })
+    assert.deepEqual([cut.state, cut.stoppedBy], ['interrupted', 'user'])
+    await app.call('POST', 'message', { session: id, text: 'peça permissão' })
+    const asking = await until(async () => { const turn = await sessions.status(id); return turn.state === 'waiting' && turn })
+    assert.deepEqual([asking.pendingKind, asking.pending], ['permission', 'Publicar o site'])
+    const [pending] = (await app.call('GET', 'inventory')).body.pending
+    await app.call('POST', 'decision', { pending: pending.id, option: 'allow_once' })
+    await until(async () => (await sessions.status(id)).state === 'idle')
+    await app.call('POST', 'message', { session: id, text: 'quebra' })
+    const broken = await until(async () => { const turn = await sessions.status(id); return turn.state !== 'running' && turn })
+    assert.equal(broken.state, 'error')
+    assert.ok(broken.reason)
+  } finally { app.close() }
+})

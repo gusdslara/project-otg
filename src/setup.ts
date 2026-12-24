@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -22,6 +22,7 @@ export type SetupOptions = {
   databasePath?: string
   noService?: boolean
   rotateToken?: boolean
+  prune?: boolean
   help?: boolean
 }
 
@@ -113,6 +114,18 @@ export function discoverProjects(explicitDirs: string[], home = homedir()): Proj
   return result
 }
 
+/** Conversations are saved with the ID of their project, so the ones already configured never change. */
+export function addProjects(existing: ProjectEntry[], found: ProjectEntry[]): ProjectEntry[] {
+  const result = [...existing]
+  for (const project of found) {
+    if (result.some(item => item?.cwd === project.cwd)) continue
+    let name = project.id
+    for (let n = 2; result.some(item => item?.id === name); n++) name = project.id + '-' + n
+    result.push({ ...project, id: name })
+  }
+  return result
+}
+
 export function parseSetupArgs(argv: string[]): SetupOptions {
   const options: SetupOptions = { dirs: [] }
   for (let i = 0; i < argv.length; i++) {
@@ -132,6 +145,7 @@ export function parseSetupArgs(argv: string[]): SetupOptions {
     else if (arg === '--dir' || arg === '--project') options.dirs.push(next())
     else if (arg === '--config') options.configPath = next()
     else if (arg === '--database') options.databasePath = next()
+    else if (arg === '--prune') options.prune = true
     else if (arg === '--no-service') options.noService = true
     else if (arg === '--rotate-token') options.rotateToken = true
     else throw new Error(`Opção desconhecida: ${arg}`)
@@ -183,6 +197,8 @@ export function renderSystemdUnit(params: {
     '[Unit]',
     `Description=Project OTG Host (${params.hostId})`,
     'After=network-online.target',
+    // Never give up on starting; the wait between tries grows instead.
+    'StartLimitIntervalSec=0',
     '',
     '[Service]',
     'Type=simple',
@@ -191,6 +207,8 @@ export function renderSystemdUnit(params: {
     `ExecStart=${params.nodeBin} ${join(params.repoDir, 'src', 'main.ts')} host ${params.configPath}`,
     'Restart=always',
     'RestartSec=3',
+    'RestartSteps=6',
+    'RestartMaxDelaySec=300',
     '',
     '[Install]',
     'WantedBy=default.target',
@@ -293,6 +311,32 @@ exec "${params.nodeBin}" "${join(params.repoDir, 'src', 'main.ts')}" host "${par
 `
 }
 
+const readConfig = (path: string): Data | undefined => {
+  try { const value = JSON.parse(readFileSync(path, 'utf8')); return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined } catch { return undefined }
+}
+
+/**
+ * The configuration already on this PC. A damaged file is never taken as "no configuration": the token of the machine and the
+ * list of projects are in it, so the last good copy is used or the setup stops.
+ */
+export function savedConfig(path: string): { data?: Data; from?: string } {
+  if (!existsSync(path)) return {}
+  const current = readConfig(path)
+  if (current) return { data: current }
+  const backup = readConfig(path + '.bak')
+  if (backup) return { data: backup, from: path + '.bak' }
+  throw new Error(`O arquivo ${path} existe, mas não pôde ser lido. Nada foi alterado. Corrija o JSON ou mova o arquivo para outro lugar e rode o setup de novo.`)
+}
+
+/** Keeps the previous version beside it and never leaves a half-written file. */
+export function saveConfig(path: string, config: Data) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  if (readConfig(path)) { copyFileSync(path, path + '.bak'); chmodSync(path + '.bak', 0o600) }
+  writeFileSync(path + '.tmp', JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
+  chmodSync(path + '.tmp', 0o600)
+  renameSync(path + '.tmp', path)
+}
+
 function buildEffectivePath(nodeBin: string): string {
   const base = agentEnv().PATH ?? ''
   const parts = base.split(delimiter).filter(Boolean)
@@ -383,10 +427,11 @@ Opções:
   --relay <url>      URL HTTPS do relay (padrão: https://projetos.gustavolara.pro)
   --enroll <código>  Código temporário de uso único gerado no console web (ou env OTG_ENROLL_CODE)
   --token <token>    Token da máquina cadastrado no relay (ou env OTG_HOST_TOKEN; se omitido, gera um novo)
-  --dir <pasta>      Pasta de projeto para expor (pode repetir várias vezes)
+  --dir <pasta>      Pasta de projeto para expor (pode repetir; soma às que já estão configuradas)
   --port <porta>     Porta local loopback (padrão: 8788)
   --config <caminho> Caminho do host.json (padrão: ~/.config/project-otg/host.json)
   --database <arq>   Caminho do banco SQLite
+  --prune            Tira da lista os projetos cuja pasta não existe mais (sem isso, eles são mantidos)
   --rotate-token     Gera um novo token mesmo se já existir configuração
   --no-service       Apenas grava o host.json sem instalar/iniciar o serviço`)
 }
@@ -436,14 +481,7 @@ export async function runSetup(argv: string[]) {
   const repoDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   const configPath = resolve(options.configPath ?? join(home, '.config', 'project-otg', 'host.json'))
 
-  let existing: Data | undefined
-  if (existsSync(configPath)) {
-    try {
-      existing = JSON.parse(readFileSync(configPath, 'utf8')) as Data
-    } catch {
-      existing = undefined
-    }
-  }
+  const { data: existing, from: restored } = savedConfig(configPath)
 
   const defaultId = envKind === 'termux' ? 'termux' : slugifyId(hostname(), 'host')
   const hostId = id(options.id ?? (typeof existing?.id === 'string' ? existing.id : defaultId), 'Máquina')
@@ -476,10 +514,11 @@ export async function runSetup(argv: string[]) {
   const availableAgents = agents.filter(a => a.available)
 
   let projects: ProjectEntry[]
-  if (options.dirs.length > 0) {
+  if (Array.isArray(existing?.projects) && existing.projects.length > 0) {
+    const kept = existing.projects.filter((project: Data) => !options.prune || isDir(String(project?.cwd ?? '')))
+    projects = addProjects(kept, options.dirs.length ? discoverProjects(options.dirs, home) : [])
+  } else if (options.dirs.length > 0) {
     projects = discoverProjects(options.dirs, home)
-  } else if (Array.isArray(existing?.projects) && existing.projects.length > 0) {
-    projects = existing.projects
   } else {
     projects = discoverProjects([], home)
   }
@@ -496,10 +535,8 @@ export async function runSetup(argv: string[]) {
     existing,
   })
 
-  mkdirSync(dirname(configPath), { recursive: true, mode: 0o700 })
   mkdirSync(dirname(databasePath), { recursive: true, mode: 0o700 })
-  writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
-  chmodSync(configPath, 0o600)
+  saveConfig(configPath, config)
 
   console.log('')
   console.log(`Project OTG configurado (${envKind})`)
@@ -508,6 +545,12 @@ export async function runSetup(argv: string[]) {
   console.log(`  Config:   ${configPath} (chmod 600)`)
   console.log(`  Banco:    ${databasePath}`)
   console.log(`  Projetos: ${projects.map(p => `${p.name} (${p.cwd})`).join(', ')}`)
+  if (restored) console.log(`  Aviso: o host.json estava ilegível; a configuração veio de ${restored}.`)
+  const missing = projects.filter(project => !isDir(String(project?.cwd ?? '')))
+  if (missing.length) {
+    console.log(`  Aviso: pasta não encontrada: ${missing.map(project => `${project?.name} (${project?.cwd})`).join(', ')}`)
+    console.log('         O projeto fica fora de uso até a pasta voltar. Para tirar da lista, rode o setup com --prune.')
+  }
   console.log('  Agentes:')
   for (const agent of agents) {
     const status = agent.available ? `disponível${agent.version ? ` (${agent.version})` : ''}` : 'não instalado'

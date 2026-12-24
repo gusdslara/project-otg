@@ -58,7 +58,7 @@ test('detectAgents detecta CLIs no PATH e ~/.local/bin, respeita cache de 60s e 
 
   const claudeMock = join(binDir, 'claude')
   writeFileSync(claudeMock, `#!/bin/sh
-echo "1" >> "${countFile}"
+[ "$1" = "--version" ] && echo "1" >> "${countFile}"
 echo "2.1.999 (Claude Code)"
 `, { mode: 0o755 })
 
@@ -161,12 +161,12 @@ test('GET /v1/inventory inclui agents e POST /v1/start valida model e effort', a
   }
 })
 
-test('codexTurn recebe -m e -c model_reasoning_effort e preserva opções em POST /v1/message', async () => {
+test('codexTurn envia modelo e esforço ao app-server e preserva opções em POST /v1/message', async () => {
   const app = workspace()
   const prevPath = process.env.PATH
   const binDir = join(app.dir, 'bin')
   mkdirSync(binDir, { recursive: true })
-  const argsLog = join(app.dir, 'codex-args.json')
+  const callsLog = join(app.dir, 'codex-calls.json')
 
   try {
     const mockCodex = join(binDir, 'codex')
@@ -181,7 +181,6 @@ exec "${process.execPath}" "${join(app.dir, 'codex-mock.cjs')}" "$@"
     writeFileSync(join(app.dir, 'codex-mock.cjs'), `
 const fs = require('node:fs');
 const readline = require('node:readline');
-fs.appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)) + '\\n');
 const send = msg => console.log(JSON.stringify(msg));
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line);
@@ -189,6 +188,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (m.method === 'thread/start') send({ id: m.id, result: { thread: { id: 'thr-1' } } });
   if (m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: m.params.threadId } } });
   if (m.method === 'turn/start') {
+    fs.appendFileSync(${JSON.stringify(callsLog)}, JSON.stringify([process.argv.slice(2), m.params.model, m.params.effort]) + '\\n');
     send({ id: m.id, result: {} });
     send({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'Feito com sucesso.' } } });
     send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
@@ -219,10 +219,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     assert.equal(msg2.body.session.effort, 'medium')
     await until(() => app.store.get(sessionId).status === 'pronta' ? true : undefined)
 
-    const calls = readFileSync(argsLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-    assert.deepEqual(calls[0], ['-m', 'gpt-5.4', '-c', 'model_reasoning_effort=high', 'app-server', '--listen', 'stdio://'])
-    assert.deepEqual(calls[1], ['-m', 'gpt-5.4', '-c', 'model_reasoning_effort=high', 'app-server', '--listen', 'stdio://'])
-    assert.deepEqual(calls[2], ['-m', 'o3', '-c', 'model_reasoning_effort=medium', 'app-server', '--listen', 'stdio://'])
+    // The app-server ignores -m and -c, so the choice goes in the request of each turn.
+    const args = ['app-server', '--listen', 'stdio://']
+    const calls = readFileSync(callsLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.deepEqual(calls, [[args, 'gpt-5.4', 'high'], [args, 'gpt-5.4', 'high'], [args, 'o3', 'medium']])
   } finally {
     process.env.PATH = prevPath
     app.close()

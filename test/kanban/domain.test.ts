@@ -3,25 +3,16 @@ import { test } from 'node:test'
 import { parseCommand } from '../../src/kanban/command.ts'
 import { act, advance, branchName, claim, claimable, COLUMNS, edit, move, projectAfter, projectInput, publicWebUrl, type Card, type Project } from '../../src/kanban/domain.ts'
 import { namesFromDns, provision } from '../../src/kanban/names.ts'
+import { cardOf as card, projectOf } from './support.ts'
 import { mask, untrusted } from '../../src/kanban/text.ts'
 import { HttpError, type Data } from '../../src/common.ts'
 
 const sha = 'a'.repeat(40)
-const agent = { agent: 'claude', model: null, effort: null }
-const project: Project = {
-  id: 'p', host: 'casa', path: '/app', name: 'app', repo: 'dono/app', available: true, enabled: true, pausedReason: null, targetBranch: 'main', testCommand: 'true', deployCommand: null,
-  url: null, detectedUrl: null, detectedTest: null, autoStart: false, autoReview: false, autoPublish: false, coder: agent, reviewer: agent, maxAttempts: 3, maxMinutes: 60, budgetUsd: null, failedCards: [],
-}
-const card = (patch: Partial<Card> = {}): Card => ({
-  id: 'c', number: 1, version: 1, title: 't', spec: 's', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, position: 1, projectId: 'p',
-  coder: null, reviewer: null, autoReview: null, autoPublish: null, attempt: 0, sessionHost: null, sessionId: null, reviewSession: null, branch: null, worktree: null, pr: null, tests: null,
-  review: null, deployment: null, url: null, costUsd: 0, createdAt: 0, updatedAt: 0, archivedAt: null, snapshot: null, contentVersion: 1, runVersion: 1, hold: null, holdKey: null, approvals: [],
-  round: 1, cycle: 1, released: false, publishRequested: false, fence: 5, leaseUntil: null, ...patch,
-})
+const project = projectOf()
 const context = { leaseUntil: 100, stopped: false }
 const conflict = (work: () => unknown) => assert.throws(work, (error: unknown) => error instanceof HttpError && error.status === 409)
 const open = { number: 1, url: 'https://github.com/dono/app/pull/1', state: 'open' as const }
-const approved = { pr: open, tests: { state: 'passed', summary: '', sha }, review: { state: 'approved', summary: '', sha }, column: 'review' as const, stage: 'reviewing' as const, leaseUntil: 50 }
+const approved = { pr: open, tests: { state: 'passed' as const, summary: '', sha }, review: { state: 'approved', summary: '', sha }, column: 'review' as const, stage: 'reviewing' as const, leaseUntil: 50 }
 
 test('pessoas só fazem os movimentos do contrato', () => {
   const allowed = new Set(['ideas>todo', 'todo>ideas', 'ready>review', 'ready>todo', 'review>todo', 'ready>ideas', 'review>ideas', 'delivered>ideas'])

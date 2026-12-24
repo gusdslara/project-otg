@@ -9,6 +9,8 @@ Um card bem escrito vira branch, código, testes, PR, review, merge e publicaç�
 |---|---|---|
 | `src/kanban/` | relay | Quadro em Postgres, regras, reservas e eventos. `domain.ts` é puro; `repository.ts` é o único com SQL. |
 | `src/engine/` | PC | Executa os cards. `ports.ts` define o que ele usa: relay, sessões, GitHub, publicação e relógio. |
+| `src/session-cards.ts` | PC | Mantém o card de cada conversa iniciada sem card e leva os comentários dele para a conversa. |
+| `src/tests-report.ts` | PC | Lê a saída dos testes: contagem e nomes das falhas. |
 
 O relay decide **o que pode** acontecer; o PC faz. As regras de merge são conferidas nos dois lados: um motor com defeito não
 consegue marcar merge ou entrega sem testes e review do mesmo commit.
@@ -26,18 +28,59 @@ consegue marcar merge ou entrega sem testes e review do mesmo commit.
 6. **Publicação.** Com `deployCommand`: automática (`autoPublish`) ou pelo botão. Publica a ponta da branch de destino, para nunca desfazer um card
    publicado depois. O endereço só é dado como saudável depois de responder por HTTP. Sem comando, o card vai direto para Entregue.
 
+### Estado e progresso
+
+- Todo card tem um estado só (`situation`): trabalhando, na fila, pergunta, permissão, impedido, interrompido, erro, pausado, terminou ou entregue. A lista
+  e os nomes estão em `src/contract.ts`; a conta, em `situationOf`.
+- O progresso vai de 0 a 100 e nunca diminui na mesma rodada. A lista de tarefas da IA preenche de 5 a 60; daí em diante contam testes, PR, review, merge
+  e publicação. Só Entregue vale 100. Uma rodada nova (comentário depois de Pronto, por exemplo) recomeça a conta.
+- O que muda a cada segundo (atividade e tarefas) vai com a renovação da reserva, como evento `card.live`, sem entrar no histórico.
+- `tests` mostra quando estão rodando, a contagem e até cinco nomes de falhas. Quem decide é o código de saída; a contagem só explica. No Gradle ela vem
+  dos arquivos JUnit daquela execução.
+
+### Falar com a IA pelo card
+
+- Um comentário para a IA chega na hora se ela trabalha, e responde a uma pergunta. Em Pronto ou Review, devolve o card para Programando.
+- Interromper a IA na conversa para o card. Ele continua ao retomar, ao comentar ou ao escrever na própria conversa. Um corte por reinício continua sozinho.
+- Se a IA termina sem mudar nada, a resposta dela vira pergunta ao dono antes de contar como falha.
+- Mudanças feitas na pasta depois dos testes entram no card e passam por testes e review de novo; o merge nunca as deixa para trás.
+
+### Imagens
+
+- A IA salva prints em `.otg-prints/`, fora do commit, e anexa com `card_add_evidence`: até 12 por rodada. O revisor recebe os mesmos arquivos. O dono anexa
+  pela tela e pode mandar imagens em um comentário; elas chegam à pasta da IA.
+- O relay guarda até 200 imagens por card, com uma miniatura para o relógio quando o `ffmpeg` existe.
+- **Texto é mascarado; imagem não.** Um print com senha ou dado de cliente aparece como está.
+
 ### Quando o card para
 
 - `needs_you`: pergunta da IA, permissão, limite de tempo ou custo, arquivo protegido, possível credencial, card editado, projeto sem testes,
   conflito com commits de fora, publicação incerta ou endereço fora do ar. **Retomar** aprova apenas o que o motivo descreve: se o conteúdo
   mudar, pergunta de novo.
 - `failed`: tentativas esgotadas ou publicação com erro. **Tentar de novo** zera as tentativas e aplica o texto atual do card.
-- `paused`: pausado ou assumido. Assumir interrompe a IA e mantém sessão, branch e pasta.
+- Limite de uso da IA: o card espera a hora informada (ou meia hora) e tenta de novo sozinho. Login vencido chama o dono.
+- `paused`: pausado, assumido ou interrompido na conversa. Assumir interrompe a IA e mantém sessão, branch e pasta.
 - Três cards diferentes com falha em sequência desativam o projeto (`enabled: false`, com `pausedReason`).
 
 Editar um card em execução não muda o que está sendo feito: as IAs usam a cópia tirada no início. O merge espera a decisão do dono.
 
-### Arquivos protegidos
+## Conversas sem card
+
+Uma conversa que começa a trabalhar sem card ganha um (`origin: 'session'`). O motor nunca pega esse card: quem conduz é a conversa.
+
+- O nome começa com o pedido e depois é trocado pelo que a IA escreve. O nome dado pelo dono fica.
+- O card registra pedidos, plano, resumo do que foi mexido, resposta final, testes, imagens, perguntas e interrupções.
+- Quando a IA termina, o card vai para Pronto e espera a ação `conclude`. Se a conversa continua, o mesmo card volta. Depois de 7 dias parado é arquivado, e
+  volta se a conversa continuar; se foi o dono quem arquivou, não volta.
+- Comentário no card vira mensagem na conversa, uma vez só. Conversa aberta no terminal do PC não recebe: responda lá ou continue pelo OTG.
+- A opção `autoCards` aceita `all`, `otg` (sem os terminais do PC) ou `off`. Sem rede, o card é criado quando ela volta.
+
+## Ambiente de dev
+
+Vem desligado, e desligado nada muda. Ligado no projeto (`dev.enabled`), os cards novos saem da branch de dev, são mesclados nela e publicados com o comando e
+o endereço de dev. O card guarda o ambiente em que nasceu. Não há promoção automática de dev para a branch principal.
+
+## Arquivos protegidos
 
 Pedem aprovação mesmo no automático: `.github/` e outras pastas de CI, hooks, `.claude/` e instruções de agentes, arquivos de publicação, `.env*`,
 migrations que já existem e scripts de teste ou de instalação do `package.json`. A lista está em `src/engine/guard.ts`.
@@ -80,8 +123,9 @@ repositórios do próprio dono.
 - O worktree não tem arquivos ignorados pelo git (`node_modules`, `.env`). Inclua a instalação no comando: `bun install && bun run test`.
 - Como hooks não rodam, repositórios com Git LFS não têm os objetos enviados pelo motor.
 - Depois da entrega a pasta do card é removida se estiver limpa; a branch fica. A conversa continua legível, mas sem pasta para continuar.
-- Programador e revisor podem ser Claude Code ou Antigravity. O Codex fica fora até o adaptador dele rodar com ambiente limpo e revisor sem escrita.
-- O custo depende de o agente informar. Sem isso, só valem os limites de tempo e de tentativas.
+- Programador e revisor podem ser Claude Code, Antigravity ou Codex. O Codex só é aceito quando o isolamento dele funciona no PC; sem isso o quadro recusa e diz
+  o motivo.
+- O custo depende de o agente informar. O Codex não informa em dólares, então com ele só valem os limites de tempo e de tentativas.
 
 ## Configuração
 

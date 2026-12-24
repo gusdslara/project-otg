@@ -1,11 +1,12 @@
 import { HttpError, type Data, type Reply, type Request } from './common.ts'
+import { SITUATIONS, type Situation } from './contract.ts'
 import type { Kanban, KanbanEvent } from './kanban/index.ts'
 import type { Push } from './push.ts'
 
 const frame = (data: Data, seq?: number) => (seq === undefined ? '' : 'id: ' + seq + '\n') + 'data: ' + JSON.stringify(data) + '\n\n'
 
 /** The board's own event stream: saved in the database, so it resumes even after the relay restarts. */
-export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe'>, query: Record<string, string> = {}, allowed: () => boolean): Reply {
+export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe' | 'live'>, query: Record<string, string> = {}, allowed: () => boolean): Reply {
   return {
     status: 200, body: {},
     stream: async (write, signal) => {
@@ -13,7 +14,10 @@ export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe'>, query
       let ready = false, sent = 0
       let finish = () => {}
       const ended = new Promise<void>(resolve => { finish = resolve })
+      // Live values are not saved: they go without a number and the cursor of the reader stays where it was.
+      const passing = ({ seq: _, ...item }: KanbanEvent) => { if (!write(frame(item))) finish() }
       const send = (item: KanbanEvent) => {
+        if (item.type === 'card.live') return passing(item)
         if (item.seq <= sent) return
         sent = item.seq
         if (!write(frame(item, item.seq))) finish()
@@ -38,6 +42,7 @@ export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe'>, query
         }
         ready = true
         for (const item of late) send(item)
+        for (const item of await kanban.live()) passing(item)
         await ended
       } finally {
         clearInterval(ping)
@@ -48,20 +53,40 @@ export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe'>, query
   }
 }
 
-/** Rings when a card starts to need somebody, fails or is delivered; never twice for the same state. */
+/**
+ * Rings when a card enters a state the owner should know about; never twice for the same state. An open request is told by the
+ * session that made it, and so is everything a conversation asks before it ends.
+ */
 export async function kanbanNotices(kanban: Pick<Kanban, 'subscribe' | 'handleClient'>, push: Push) {
-  const state = (card: Data) => card.column === 'delivered' ? 'delivered' : ['needs_you', 'failed'].includes(card.flag) ? String(card.flag) : ''
+  const state = (card: Data): string => {
+    const situation = card.situation as Situation
+    const worth = SITUATIONS[situation]?.needsYou || situation === 'done' || situation === 'delivered' || (situation === 'interrupted' && card.stoppedBy !== 'user')
+    if (!worth || situation === 'permission' || (situation === 'question' && (card.origin === 'session' || card.hold === 'pending'))) return ''
+    // Concluding a conversation is a click of the owner, not news.
+    return situation === 'delivered' && card.origin === 'session' ? '' : situation + ':' + (card.situationAt ?? 0)
+  }
   const known = new Map<string, string>()
+  const projects = new Map<string, string>()
   const { body } = await kanban.handleClient({ method: 'GET', path: '/v1/kanban/board', token: '' })
   for (const card of body.cards ?? []) known.set(card.id, state(card))
+  for (const project of body.projects ?? []) projects.set(project.id, project.pausedReason ?? '')
   return kanban.subscribe(item => {
+    if (item.type === 'project') {
+      const { id, name, pausedReason } = item.project
+      if ((projects.get(id) ?? '') === (pausedReason ?? '')) return
+      projects.set(id, pausedReason ?? '')
+      const tag = 'project:' + id
+      push.cancel(tag)
+      if (pausedReason) push.notify({ title: 'Projeto pausado', body: (name + ': ' + pausedReason).slice(0, 200), tag, hash: '#/kanban' }, String(item.at))
+      return
+    }
     if (item.type !== 'card') return
     const { card } = item, now = state(card)
     if (now === (known.get(card.id) ?? '')) return
     known.set(card.id, now)
     const tag = 'card:' + card.id
     push.cancel(tag)
-    if (now) push.notify({ title: now === 'delivered' ? 'Entregue' : now === 'failed' ? 'Card falhou' : 'Precisa de você', body: `#${card.number} ${card.title}`.slice(0, 200), tag, hash: '#/kanban/' + card.id })
+    if (now) push.notify({ title: SITUATIONS[card.situation as Situation].label, body: `#${card.number} ${card.title}`.slice(0, 200), tag, hash: '#/kanban/' + card.id }, now)
   })
 }
 
