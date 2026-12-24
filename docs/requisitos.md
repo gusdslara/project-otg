@@ -20,6 +20,10 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R12 (W A R) Aviso quando a IA conclui, pergunta, fica impedida, é interrompida ou falha, abrindo direto no lugar certo. Sem aviso repetido.
 - [ ] R13 (R) Bloco e complicação do relógio com o que precisa de você e o que está andando.
 
+- [ ] R14 (S W A R) Capacidades: cada opção aparece ligada ou desligada com o motivo (agente sem login, sem voz, sem sandbox).
+- [ ] R15 (S W A) Aviso quando um PC fica fora do ar por mais de 5 minutos, uma vez, e some na volta.
+- [ ] R16 (W A R) Progresso e testes também na conversa e na lista de sessões, não só no card.
+
 ## Kanban e orquestrador
 - [ ] R20 (W A R) Quadro com todos os repositórios: ver, criar, editar, mover, priorizar. No relógio: ver, criar por voz, mover, comentar e agir.
 - [ ] R21 (S) A IA pega o card, programa, testa, abre PR, revisa, faz merge na main e publica.
@@ -39,4 +43,5 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R41 (W) Responsivo de 360 a 1920 px, claro e escuro, teclado, contraste AA, alvos de 44 px.
 - [ ] R42 (A) App com console completo, notificações com ação, compartilhar para uma conversa, voz e botão voltar.
 - [ ] R43 (R) Legível em tela redonda pequena (192 dp) e grande, com fonte aumentada, coroa e gesto de voltar.
+- [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
 - [ ] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.

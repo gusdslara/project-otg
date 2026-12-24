@@ -110,3 +110,79 @@ Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e m
 - `version` só muda com edição, coluna, selo ou ação do dono.
 - Agentes aceitos em cards: `claude` e `antigravity`. Sem banco configurado, tudo responde 503.
 - Configurações novas do PC em `/v1/settings`: `transcription` (`off|gemini|openai`) e `autoResume` (`on|off`). O modo `auto` não existe no Antigravity.
+
+# Contrato v2.1 (24/12/2026)
+
+Vale por cima do texto acima. Os campos antigos (`status`, `state`, `live`) continuam iguais para os apps já instalados;
+**telas novas leem só `situation`**.
+
+## Estado único
+`shared/situations.json` é a única fonte de rótulo, tom, cor, ícone Lucide, ordem de urgência (`rank`), se precisa do dono (`needsYou`) e se o aviso
+toca (`sound`). Servidor (`src/contract.ts`), web e Android leem esse arquivo; nenhum texto ou cor de estado é repetido no código.
+Um teste em cada plataforma confere que todo valor tem ícone. Cor nunca é o único sinal.
+
+Toda linha de sessão (inventário, evento `session`, detalhe) traz:
+- `situation`: `working | question | permission | blocked | interrupted | error | done | idle`
+- `situationText`: frase curta em português ("Pergunta: qual banco usar?", "Limite de uso até 14:30", "Executando bun test"), mascarada, até 140 caracteres
+- `situationAt`: quando entrou nesse estado
+- `progress`: `{percent, done, total, label}`. Vem da lista de tarefas da IA; `percent` é null sem lista. `label` é a tarefa atual
+- `tests`: último resultado visto na conversa (`TestReport`, `source: agent`) ou null
+- `cardRef`: `{id, number, title}` do card ligado, do motor ou automático, ou null
+
+Regras: pergunta e permissão vêm do pedido aberto; recusa, limite de uso ou de tokens e login vencido são `blocked` com motivo; fim sem resultado ou
+processo morto é `error`; interrupção é `interrupted`; conversa sem turno é `idle`. Entre dois itens da fila continua `working`.
+Sessões do terminal seguem o mesmo vocabulário, com verificação própria do PC a cada 10 a 15 s, sem depender de tela aberta.
+
+## Avisos
+Quem avisa: o relay no navegador e o app Android no aparelho, sempre na **mudança** para um estado com `needsYou`, `interrupted` (só se não foi o dono),
+`done` ou `delivered`. Etiqueta por sessão ou card. Sessão ligada a card avisa uma vez só: pelo pedido da sessão enquanto ele existir, senão pelo card.
+Lote reenviado ou reinício não toca de novo. PC fora do ar por mais de 5 minutos gera um aviso único ("PC Casa saiu do ar"), que some na volta.
+
+## Capacidades
+Cada item de `inventory.agents` ganha `capabilities`: `{ready, reason, modes: [], attachments: [], questions, plan, cards: {coder, reviewer, reason}}`.
+O inventário ganha `capabilities`: `{command, transcription, terminal, images}`, cada um `{ready, reason}`. As telas mostram desabilitado com o motivo.
+`inventory.projects[]` ganha `available` e `reason`: uma pasta ruim nunca derruba o host.
+
+## Imagens
+- Imagens que a IA abre ou produz em ferramentas viram `attachments` da mensagem da ferramenta.
+- `GET /v1/uploads/:id/content?size=thumb` devolve `{data, mime, width, height}` com até 320 px e 60 KB. Sem `size`, como antes.
+- Card: evento `kind: 'evidence'` com `images: [{id, width, height, caption, mime}]`. `GET /v1/kanban/evidence/:id?size=thumb|full` → `{data, mime, width, height}`.
+- `POST /v1/kanban/cards/:id/evidence {name, mime, data, caption?}` (até 1,5 MB): print enviado pelo dono. Funciona com o PC desligado.
+- Anexo desconhecido em comentário é recusado com 400, nunca descartado calado.
+
+## Card
+Campos novos em todo card: `situation`, `situationText`, `situationAt` (mesma tabela), `progress`, `now` (o que a IA faz agora, curto), `origin`,
+`tests` como `TestReport` ou null, `environment: 'main' | 'dev'`.
+- `progress.percent` é calculado no relay a partir de fatos e **nunca diminui na mesma rodada**: preparando 3; programando 5 + 50 × f; testando 60; testes
+  aprovados 70; PR 73; em review 80; aprovada 88; mesclado 94; publicando 96; conferindo 98; Entregue 100. f junta tarefas da IA (peso 0,7) e critérios
+  (peso 0,3); com um só, ele vale tudo. Zera apenas ao refazer, tentar de novo ou começar de novo.
+- Evento `card.live {card, percent, now, situation, situationText, tests}` chega sem `id:`, não move o cursor e não fica gravado. O `GET /board` já traz o valor atual.
+- Motivos de `situation`: `offline` quando a reserva venceu porque o PC sumiu; `queued` quando espera vaga; `review` e `publish` quando esperam o dono.
+- Comentário para a IA responde `delivered: 'now' | 'next_round' | 'reopened'`, ou 409 com o motivo. Nunca é aceito para se perder.
+
+### Card automático de sessão (`origin: 'session'`)
+Sessão sem card vira card na hora, com título provisório e depois com o título feito por IA. O motor **nunca** assume esses cards.
+- PC → relay: `POST /host/:pc/kanban/session {session, path, title, titleBy: 'auto'|'ai', agent, situation, situationText, progress, tests, now, costUsd, startedAt,
+  events: [{key, author, kind, text, important, images?}]}` → `{card: CardRef, archived}`. Repetível: a chave é a sessão.
+- Colunas: trabalhando, pergunta, permissão, impedida, falha → `coding`; terminou → `ready` com `situation: done`; `delivered` só com a ação `conclude`. Nova mensagem na
+  conversa volta para `coding`. Progresso até 95 enquanto não for concluído.
+- Ações aceitas: `conclude`, `reopen`, `archive`. As outras respondem 409. Comentário vira mensagem para a sessão. Editar título ou descrição é do dono e vale para sempre.
+- Título: `summary` do Claude, título do agy, nome do Codex; sem isso, uma chamada curta e barata; sempre em português, até 60 caracteres, dizendo o que está sendo feito.
+- Ajuste por PC em `/v1/settings`: `autoCards: all | otg | off` (padrão `all`: também as abertas no terminal, só as que trabalharem depois da ativação).
+- Parado em `ready` por 7 dias: arquiva sozinho, com registro.
+
+### Ambiente de dev (desligado por padrão)
+`project.dev`: `{enabled: false, branch: 'dev', deployCommand, url}`. Só liga com os três preenchidos, branch e endereço diferentes dos de produção. Ligado, o card nasce da
+branch de dev, faz merge nela e publica com o comando de dev; levar para a main é passo separado, ainda não automático. Desligado, tudo segue na main.
+
+### Codex em cards
+Aceito em `coder` e `reviewer` quando `capabilities.cards` do PC permitir. Ambiente limpo, revisor em `read-only`, MCP do card. O sandbox é provado antes; se falhar, a tela explica.
+
+## Voz
+- `POST /v1/transcribe {upload}` → `{text}`; sem provedor, 503 com `setup: true`.
+- `POST /v1/command {text}` sem Gemini nem OpenAI usa o Claude Haiku do próprio PC. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
+- Ponte Android: `OtgNative.dictate(id)` e `OtgNative.stopDictation(id)`; o app chama `window.otgDictation({id, state: 'listening'|'partial'|'final'|'error', text})`.
+- `window.otgShare(files, text)`: o console pergunta o destino (conversa atual, recente, card ou nova).
+
+## Interrupção
+`POST /v1/interrupt` em sessão de card para o motor: o card fica `interrupted` com "Você interrompeu a IA" e só volta com `resume` ou mensagem do dono.

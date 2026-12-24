@@ -1,0 +1,179 @@
+{
+  "$comment": "Tabela unica de estados. Servidor, web, Android e relogio leem este arquivo. icon e o nome do icone Lucide.",
+  "tones": {
+    "busy": {
+      "dark": "#7CC4FF",
+      "light": "#1F5FBF"
+    },
+    "warn": {
+      "dark": "#F7BC50",
+      "light": "#915200"
+    },
+    "blocked": {
+      "dark": "#FF9A5C",
+      "light": "#A83F00"
+    },
+    "danger": {
+      "dark": "#FF7E76",
+      "light": "#B71824"
+    },
+    "ready": {
+      "dark": "#C4A7FF",
+      "light": "#6B3FC4"
+    },
+    "ok": {
+      "dark": "#7FD88F",
+      "light": "#1E7A34"
+    },
+    "muted": {
+      "dark": "#97A9A6",
+      "light": "#4E5E5F"
+    }
+  },
+  "situations": {
+    "permission": {
+      "label": "Pede permissão",
+      "short": "Permissão",
+      "tone": "warn",
+      "icon": "shield-alert",
+      "needsYou": true,
+      "rank": 0,
+      "sound": true
+    },
+    "question": {
+      "label": "Tem pergunta",
+      "short": "Pergunta",
+      "tone": "warn",
+      "icon": "message-circle-question-mark",
+      "needsYou": true,
+      "rank": 1,
+      "sound": true
+    },
+    "blocked": {
+      "label": "Impedida",
+      "short": "Impedida",
+      "tone": "blocked",
+      "icon": "octagon-alert",
+      "needsYou": true,
+      "rank": 2,
+      "sound": true
+    },
+    "error": {
+      "label": "Falhou",
+      "short": "Falhou",
+      "tone": "danger",
+      "icon": "circle-x",
+      "needsYou": true,
+      "rank": 3,
+      "sound": true
+    },
+    "publish": {
+      "label": "Pronta para publicar",
+      "short": "Publicar",
+      "tone": "ready",
+      "icon": "rocket",
+      "needsYou": true,
+      "rank": 4,
+      "sound": true
+    },
+    "review": {
+      "label": "Pronta para review",
+      "short": "Revisar",
+      "tone": "ready",
+      "icon": "git-pull-request-arrow",
+      "needsYou": true,
+      "rank": 5,
+      "sound": true
+    },
+    "interrupted": {
+      "label": "Interrompida",
+      "short": "Interrompida",
+      "tone": "muted",
+      "icon": "circle-stop",
+      "needsYou": false,
+      "rank": 6,
+      "sound": true
+    },
+    "offline": {
+      "label": "PC desligado",
+      "short": "PC desligado",
+      "tone": "muted",
+      "icon": "unplug",
+      "needsYou": false,
+      "rank": 7,
+      "sound": false
+    },
+    "working": {
+      "label": "Trabalhando",
+      "short": "Trabalhando",
+      "tone": "busy",
+      "icon": "loader-circle",
+      "needsYou": false,
+      "rank": 8,
+      "sound": false,
+      "spin": true
+    },
+    "queued": {
+      "label": "Na fila",
+      "short": "Na fila",
+      "tone": "muted",
+      "icon": "clock",
+      "needsYou": false,
+      "rank": 9,
+      "sound": false
+    },
+    "paused": {
+      "label": "Pausada",
+      "short": "Pausada",
+      "tone": "muted",
+      "icon": "circle-pause",
+      "needsYou": false,
+      "rank": 10,
+      "sound": false
+    },
+    "done": {
+      "label": "Concluída",
+      "short": "Concluída",
+      "tone": "ok",
+      "icon": "circle-check",
+      "needsYou": false,
+      "rank": 11,
+      "sound": true
+    },
+    "delivered": {
+      "label": "Entregue",
+      "short": "Entregue",
+      "tone": "ok",
+      "icon": "package-check",
+      "needsYou": false,
+      "rank": 12,
+      "sound": true
+    },
+    "idle": {
+      "label": "Parada",
+      "short": "Parada",
+      "tone": "muted",
+      "icon": "circle-dashed",
+      "needsYou": false,
+      "rank": 13,
+      "sound": false
+    }
+  },
+  "tests": {
+    "running": {
+      "label": "Testes rodando",
+      "tone": "busy",
+      "icon": "loader-circle"
+    },
+    "passed": {
+      "label": "Testes passaram",
+      "tone": "ok",
+      "icon": "circle-check"
+    },
+    "failed": {
+      "label": "Testes falharam",
+      "tone": "danger",
+      "icon": "circle-x"
+    }
+  }
+}
