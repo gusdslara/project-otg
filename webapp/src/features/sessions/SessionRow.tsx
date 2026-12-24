@@ -10,12 +10,12 @@ import { Menu, MenuItem } from '@/components/ui/menu'
 import { liveFor } from '@/features/auth/access'
 import { chatPath } from '@/features/shell/nav'
 import { agentFullNames, agentNames } from '@/lib/agents'
-import { percentOf } from '@/lib/situations'
 import type { Pending } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useProjectName, type Row } from '@/live/hooks'
 import { besidePath } from './panes'
 import { sessionAction } from './actions'
+import { progressSaid, useSessionProgress } from './progress'
 import { sessionView, stamp } from './view'
 
 const agentTone: Record<string, string> = { claude: 'text-[light-dark(oklch(0.5_0.12_45),oklch(0.8_0.1_50))]', codex: 'text-busy', antigravity: 'text-accent' }
@@ -25,6 +25,7 @@ export const AgentMark = ({ agent }: { agent: string }) => (
 
 /**
  * Uma conversa em qualquer lista: ícone e nome do estado, o que a IA faz ou por que parou, progresso, testes e card.
+ * O percentual é o do card do motor quando a conversa tem um; sem ele, o das tarefas (ver progress.ts).
  * asked são os pedidos abertos dela; offline, quando o PC está desligado.
  */
 export const SessionRow = memo(function SessionRow({ row, asked, offline, compact, showPc }: { row: Row; asked?: Pick<Pending, 'kind'>[]; offline?: boolean; compact?: boolean; showPc?: boolean }) {
@@ -34,11 +35,12 @@ export const SessionRow = memo(function SessionRow({ row, asked, offline, compac
   const location = useLocation()
   const beside = besidePath(location, row.pc, row.id)
   const working = view.situation === 'working'
-  const percent = percentOf(row.progress)
+  const shown = useSessionProgress(row.pc, row)
+  const { percent } = shown
   const facts = compact
     ? [view.info.label, working && percent !== null ? percent + '%' : '']
     : [view.info.label, view.text, row.cardRef ? '#' + row.cardRef.number : '', projectName(row.project), showPc ? row.pcName : '']
-  const extra = !compact && ((working && row.progress) || row.tests)
+  const extra = !compact && ((working && shown.progress) || row.tests)
   return (
     <div data-situation={view.situation} className="group relative flex items-center rounded-lg transition-colors hover:bg-surface-2 has-[[aria-current=page]]:bg-surface-2">
       <NavLink to={chatPath(row.pc, row.id)} className={cn('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5', !compact && 'min-h-14 gap-3 sm:px-3')}>
@@ -55,7 +57,11 @@ export const SessionRow = memo(function SessionRow({ row, asked, offline, compac
           </span>
           {extra ? (
             <span className="mt-1 flex min-w-0 items-center gap-2">
-              {working && row.progress ? <><ProgressBar bare progress={row.progress} label={'Progresso de ' + row.title} tone={view.info.tone} className="max-w-40" />{percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}</> : null}
+              {working && shown.progress ? <>
+                <ProgressBar bare progress={shown.progress} text={progressSaid(shown)} label={'Progresso de ' + row.title} tone={view.info.tone} className="max-w-40" />
+                {percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}
+                {shown.tasks ? <span className="min-w-0 truncate text-xs text-muted">{shown.tasks}</span> : null}
+              </> : null}
               <TestsChip tests={row.tests} />
             </span>
           ) : null}

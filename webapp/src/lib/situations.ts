@@ -66,11 +66,13 @@ export function percentOf(progress: Progress | null | undefined): number | null 
   const value = progress?.percent
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : null
 }
-/** "45%", com "3 de 7" quando há lista de tarefas; sem percentual, só a contagem ou nada. */
-export function progressText(progress: Progress | null | undefined): string {
-  const percent = percentOf(progress)
-  const count = progress && progress.total > 0 ? progress.done + ' de ' + progress.total : ''
-  return [percent === null ? '' : percent + '%', count].filter(Boolean).join(' · ')
+/**
+ * A lista de tarefas da IA em palavras: "1 de 3 tarefas"; com doing, "1 de 3 tarefas, 1 em andamento". Vazio sem lista.
+ * Vai ao lado do percentual, nunca no lugar da conta dele: o percentual de um card também conta etapa, testes e review.
+ */
+export function tasksText(progress: Pick<Progress, 'done' | 'total'> | null | undefined, doing = 0): string {
+  if (!progress || progress.total <= 0) return ''
+  return progress.done + ' de ' + plural(progress.total, 'tarefa', 'tarefas') + (doing > 0 ? ', ' + doing + ' em andamento' : '')
 }
 
 export const isTestReport = (tests: Card['tests']): tests is TestReport => Boolean(tests) && Array.isArray((tests as TestReport).failures)

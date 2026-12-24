@@ -224,3 +224,35 @@ test('#/nova, o atalho "Nova conversa" do app, abre o diálogo de nova sessão s
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { name: 'Entrada' })).toBeVisible()
 })
+
+test('túnel: sem campo de destino; em PC sem destino no host.json a instrução do PC fica à vista', async ({ page }) => {
+  await login(page, '#/servidores')
+  await expect(page.getByLabel('Porta local')).toBeVisible()
+  await expect(page.getByLabel('Destino SSH')).toHaveCount(0)
+  await mock(page, 'runtime', { change: { tunnelConfigured: false } })
+  const told = 'Este PC não tem destino de túnel. Defina "tunnel.target" no host.json e reinicie o serviço.'
+  // A tela consulta o PC de tempos em tempos: o aviso aparece sozinho, antes de qualquer clique.
+  await expect(page.getByRole('status').filter({ hasText: told })).toBeVisible({ timeout: 12_000 })
+  await page.getByLabel('Porta local').fill('5173')
+  await page.getByRole('button', { name: 'Abrir túnel' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: told })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Testar URL' })).toHaveCount(0)
+  const sent = (await mock(page, 'log')).items!.filter(item => item.body.action === 'tunnel-open').map(item => item.body)
+  expect(sent).toEqual([{ action: 'tunnel-open', mode: 'ssh', localPort: 5173 }])
+})
+
+test('aparelhos: a tela diz o que um aparelho pareado alcança', async ({ page }) => {
+  await login(page, '#/ajustes')
+  await expect(page.getByText('Um aparelho pareado tem acesso total aos projetos deste PC. Para ver o quadro de todos os PCs, o aparelho entra com a senha do site.')).toBeVisible()
+})
+
+test('ajustes de voz usam o que o PC diz que vale e deixam escolher o Claude deste PC', async ({ page }) => {
+  await login(page, '#/ajustes')
+  const command = page.getByLabel(/^IA do comando rápido/)
+  await expect(command).toHaveValue('gemini')
+  await command.selectOption('claude')
+  await expect(page.getByRole('status').filter({ hasText: 'Salvo no PC.' })).toBeVisible()
+  await expect(command).toHaveValue('claude')
+  await expect(page.getByText('Quem interpreta os comandos agora é o Claude deste PC.')).toBeVisible()
+  expect((await mock(page, 'log')).items!.filter(item => item.path.endsWith('/settings')).map(item => item.body)).toEqual([{ key: 'voiceKind', value: 'claude' }])
+})

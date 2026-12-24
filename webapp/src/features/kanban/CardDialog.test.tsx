@@ -33,6 +33,28 @@ it('card de conversa com pergunta da IA em aberto: Concluir perde o destaque e p
   expect(request).not.toHaveBeenCalled()
   await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })).getByRole('button', { name: 'Concluir' }))
+  // Confirmado aqui, vai com force: sem ele o servidor responderia 409 e a pergunta apareceria duas vezes.
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude', force: true }, {})
+})
+it('o servidor recusa concluir por um pedido que a tela não via (409 com force): a recusa vira a pergunta, e confirmar envia force', async () => {
+  const { request, actions } = open(talk({ situation: 'done' }))
+  const refusal = 'A conversa ainda espera a resposta de uma pergunta. Responda antes, ou confirme para concluir mesmo assim.'
+  request.mockRejectedValueOnce(new api.ApiError(refusal, 409, { error: refusal, force: true }))
+  await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
+  const confirm = await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })
+  expect(confirm).toHaveTextContent(refusal)
+  expect(request).toHaveBeenCalledTimes(1)
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Concluir' }))
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenLastCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude', force: true }, {})
+})
+it('recusado pelo servidor e cancelado pelo dono: nada mais é enviado', async () => {
+  const { request, actions } = open(talk({ situation: 'done' }))
+  request.mockRejectedValueOnce(new api.ApiError('A conversa ainda espera uma permissão. Responda antes, ou confirme para concluir mesmo assim.', 409, { force: true }))
+  await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
+  await userEvent.click(within(await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })).getByRole('button', { name: 'Cancelar' }))
+  expect(request).toHaveBeenCalledTimes(1)
   expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude' }, {})
 })
 it('sem pedido em aberto, Concluir é a ação em destaque e conclui direto', async () => {

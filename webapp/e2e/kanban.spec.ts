@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, login, mock, test } from './helpers'
+import { expect, login, mock, PASSWORD, test } from './helpers'
 
 const uid = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -484,6 +484,9 @@ test('ajustes do projeto: o ambiente de dev vem desligado, explicado, e só liga
   await toggle.click()
   await expect(dev).toContainText('Ligado: os cards novos nascem da branch de dev')
   await dialog.getByRole('button', { name: 'Salvar configuração' }).click()
+  // O comando de publicação em dev roda no PC: gravá-lo pede a senha do site.
+  await page.getByRole('dialog', { name: 'Confirme a sua senha' }).getByLabel('Senha do site').fill(PASSWORD)
+  await page.getByRole('dialog', { name: 'Confirme a sua senha' }).getByRole('button', { name: 'Confirmar', exact: true }).click()
   await expect(page.getByText('Configuração salva.').first()).toBeVisible()
   const body = (await mock(page, 'log')).items!.find(i => i.method === 'PATCH' && i.path.endsWith('/kanban/projects/' + uid(901)))!.body
   expect(body).toMatchObject({ targetBranch: 'main', dev: { enabled: true, branch: 'dev', deployCommand: 'deployer up --env dev', url: 'https://dev.otg.exemplo.com.br/' } })
@@ -568,4 +571,96 @@ test('com as seis colunas lado a lado, todo card mostra o estado e o resultado d
     expect(cut, 'cortado em ' + width + ' px').toEqual([])
     expect(await tiles.count()).toBeGreaterThan(10)
   }
+})
+
+test('ajustes do projeto: mudar o comando de testes pede a senha do site e salva; sem mexer nos comandos salva direto', async ({ page }) => {
+  await login(page, '#/kanban')
+  const open = async () => { await page.getByRole('button', { name: 'Ajustes do projeto' }).click(); return page.getByRole('dialog', { name: 'Ajustes do projeto' }) }
+  const dialog = await open()
+  await dialog.getByLabel('Comando de testes').fill('bun test --bail')
+  await dialog.getByRole('button', { name: 'Salvar configuração' }).click()
+  const ask = page.getByRole('dialog', { name: 'Confirme a sua senha' })
+  await expect(ask).toContainText('Os comandos de teste e de publicação rodam no PC, como o terminal.')
+  await ask.getByLabel('Senha do site').fill(PASSWORD)
+  await ask.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  await expect(page.getByText('Configuração salva.')).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  const saves = async () => (await mock(page, 'log')).items!.filter(item => item.method === 'PATCH' && item.path.includes('/kanban/projects/'))
+  // A primeira tentativa foi recusada (403 com elevate); a segunda, depois da senha, gravou.
+  expect((await saves()).map(item => item.body.testCommand)).toEqual(['bun test --bail', 'bun test --bail'])
+  // Gravou no servidor: a tela reaberta lê o projeto de novo.
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+  const again = await open()
+  await expect(again.getByLabel('Comando de testes')).toHaveValue('bun test --bail')
+  // Cancelar a senha não grava nada e a tela diz por quê.
+  await mock(page, 'elevation')
+  await again.getByLabel('Comando de publicação').fill('deployer up')
+  await again.getByRole('button', { name: 'Salvar configuração' }).click()
+  await page.getByRole('dialog', { name: 'Confirme a sua senha' }).getByRole('button', { name: 'Cancelar' }).click()
+  await expect(again.getByRole('alert')).toContainText('Sem a senha não dá para continuar.')
+  expect((await saves()).at(-1)!.body.deployCommand).toBe('deployer up')
+  await again.getByRole('button', { name: 'Fechar' }).click()
+  await expect((await open()).getByLabel('Comando de publicação')).toHaveValue('')
+})
+
+test('concluir card de conversa com pedido aberto: confirmado na tela vai com force; recusa 409 do servidor vira a mesma pergunta', async ({ page }) => {
+  await login(page, '#/kanban/' + uid(18))
+  const dialog = page.getByRole('dialog', { name: /Escolher o formato dos relatórios/ })
+  await dialog.getByRole('group', { name: 'Ações do card' }).getByRole('button', { name: 'Concluir' }).click()
+  await page.getByRole('dialog', { name: 'Concluir mesmo assim?' }).getByRole('button', { name: 'Concluir' }).click()
+  await expect(page.getByText('Card concluído.')).toBeVisible()
+  const actions = async () => (await mock(page, 'log')).items!.filter(item => item.path.endsWith('/action')).map(item => item.body)
+  expect(await actions()).toEqual([{ action: 'conclude', force: true }])
+  // O card #10 parece pronto na tela, mas a conversa dele acabou de abrir uma pergunta: o servidor recusa e explica.
+  await page.goto('/#/kanban/' + uid(10))
+  const ready = page.getByRole('dialog', { name: /Tema escuro nos gráficos/ })
+  await expect(ready.getByRole('group', { name: 'Ações do card' }).getByRole('button', { name: 'Concluir' })).toBeVisible()
+  let refused = false
+  await page.route('**/v1/kanban/cards/*/action', async (route, request) => {
+    if (refused || request.postDataJSON().force) return route.fallback()
+    refused = true
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'A conversa ainda espera a resposta de uma pergunta. Responda antes, ou confirme para concluir mesmo assim.', force: true }) })
+  })
+  await ready.getByRole('group', { name: 'Ações do card' }).getByRole('button', { name: 'Concluir' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Concluir mesmo assim?' })
+  await expect(confirm).toContainText('A conversa ainda espera a resposta de uma pergunta.')
+  await confirm.getByRole('button', { name: 'Concluir' }).click()
+  await expect(ready.getByRole('group', { name: 'Ações do card' }).getByRole('button', { name: 'Reabrir' })).toBeVisible()
+  expect((await actions()).at(-1)).toEqual({ action: 'conclude', force: true })
+})
+
+test('testes que ficaram da tentativa anterior aparecem como tal no quadro e no card; custo não informado nunca vira zero', async ({ page, isMobile }) => {
+  await login(page, '#/kanban')
+  const coding = await column(page, 'Programando', isMobile)
+  const tile = coding.getByRole('article', { name: /Migrar o cadastro de lojas/ })
+  await expect(tile.locator('[data-tests][data-previous]')).toContainText('2 falharam')
+  await expect(tile.locator('[data-tests]')).toHaveAttribute('data-tone', 'muted')
+  await expect(tile).toContainText('da tentativa anterior')
+  await tile.getByRole('button', { name: /Migrar o cadastro de lojas/ }).first().click()
+  const summary = page.getByRole('dialog').getByRole('region', { name: 'Resumo' })
+  await expect(summary).toContainText('2 de 96 falharam')
+  await expect(summary).toContainText('Da tentativa anterior')
+  await expect(summary.locator('[data-tests]')).toHaveAttribute('data-tone', 'muted')
+  await expect(summary).toContainText('Corrigindo os testes, tentativa 2 de 3')
+  await expect(summary).toContainText('US$ 1,10')
+  // O Antigravity não informa custo: o card diz isso, e não US$ 0,00.
+  await page.goto('/#/kanban/' + uid(16))
+  const agy = page.getByRole('dialog').getByRole('region', { name: 'Resumo' })
+  await expect(agy).toContainText('Não informado')
+  await expect(agy).not.toContainText('US$')
+})
+
+test('no celular o parecer da review usa a largura toda e os números da Entrada ficam numa linha', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'só na tela estreita')
+  await login(page, '#/kanban/' + uid(7))
+  await mock(page, 'card', { number: 7, change: { review: { state: 'approved', summary: 'A função está certa e cada caso tem o seu teste.' } } })
+  const summary = page.getByRole('dialog').getByRole('region', { name: 'Resumo' })
+  const words = summary.getByText('A função está certa', { exact: false })
+  await expect(words).toBeVisible()
+  const width = (box: { width: number } | null) => box!.width
+  expect(width(await summary.locator('dl > div').filter({ hasText: 'Review' }).boundingBox())).toBeGreaterThan(width(await summary.boundingBox()) * 0.8)
+  await page.goto('/#/')
+  const count = page.getByRole('navigation', { name: 'Resumo' }).getByRole('button', { name: /^Terminou hoje/ }).locator('span').first()
+  await count.evaluate(node => { node.textContent = '128' })
+  expect((await count.boundingBox())!.height).toBeLessThan(30)
 })

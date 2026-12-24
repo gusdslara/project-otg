@@ -130,6 +130,8 @@ describe('falar com a IA', () => {
     expect(deliveryText({ delivered: 'next_round' }, card())).toMatch(/quando voltar a trabalhar/)
     expect(deliveryText({ delivered: 'reopened' }, card())).toMatch(/voltou para a IA/)
     expect(deliveryText({ delivered: 'next_round' }, card({ origin: 'session' }))).toMatch(/quando o PC voltar/)
+    // Com um pedido aberto o PC está ligado: quem segura a mensagem é o pedido, não o PC.
+    expect(deliveryText({ delivered: 'next_round' }, card({ origin: 'session', situation: 'question' }))).toBe('Guardado na fila da conversa. A IA lê depois que você responder o pedido dela.')
     expect(deliveryText({}, card())).toMatch(/não foi avisada/)
   })
   it('card mesclado não recebe mensagem para a IA; card de conversa entregue recebe', () => {

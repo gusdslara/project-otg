@@ -13,6 +13,7 @@ import { liveFor } from '@/features/auth/access'
 import { PendingCard } from '@/features/inbox/PendingCard'
 import { useBoard } from '@/features/kanban/api'
 import { interrupt, sessionAction } from '@/features/sessions/actions'
+import { progressSaid, sessionCard, sessionProgress, type ShownProgress } from '@/features/sessions/progress'
 import { sessionView, stamp, type SessionView } from '@/features/sessions/view'
 import { attempt, copy, confirmDialog } from '@/features/shell/feedback'
 import { goBack } from '@/features/shell/nav'
@@ -101,8 +102,10 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
   const offline = status.error === 'PC offline' || status.link === 'offline'
   const view = sessionView(shown, { pending: data.pending, offline, activity: data.activity })
   const board = useBoard().data
-  const cardId = shown.cardRef?.id ?? data.card ?? shown.card
-  const onBoard = cardId ? board?.cards.find(item => item.id === cardId) : undefined
+  const linked = { ...shown, card: data.card ?? shown.card }
+  const onBoard = sessionCard(board?.cards, pc, linked)
+  const cardId = shown.cardRef?.id ?? onBoard?.id ?? linked.card
+  const progress = sessionProgress(linked, onBoard, Boolean(board))
   const card: CardRef | undefined = shown.cardRef ?? (onBoard && { id: onBoard.id, number: onBoard.number, title: onBoard.title })
   // Com o PC desligado nada do que depende dele é oferecido: o botão não teria efeito.
   const canStop = data.running && mode === 'message' && !offline
@@ -176,7 +179,7 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
         </Menu>
         {several ? <IconButton icon={X} label="Fechar conversa" onClick={onClose} /> : null}
       </header>
-      <Progress view={view} session={shown} card={card} />
+      <Progress view={view} session={shown} card={card} shown={progress} />
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <Feed pc={pc} id={id} device={device} data={data} view={view} optimistic={shownOptimistic} skew={skew} stopReason={stopReason} />
@@ -204,14 +207,17 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
   )
 }
 
-/** Logo abaixo do título, em qualquer largura: quanto falta e em que tarefa a IA está, como foram os testes e o card da conversa. */
-function Progress({ view, session, card }: { view: SessionView; session: Session; card?: CardRef }) {
+/**
+ * Logo abaixo do título, em qualquer largura: quanto falta e em que tarefa a IA está, como foram os testes e o card da conversa.
+ * Um número só: o do card do motor, com as tarefas ao lado em palavras; sem card do motor, o das tarefas, com a conta dita.
+ */
+function Progress({ view, session, card, shown }: { view: SessionView; session: Session; card?: CardRef; shown: ShownProgress }) {
   const working = view.situation === 'working'
-  const progress = session.progress && (working || session.progress.percent !== null || session.progress.total > 0) ? session.progress : null
+  const progress = shown.progress && (working || shown.percent !== null || shown.tasks) ? shown.progress : null
   if (!progress && !session.tests && !card) return null
   return (
     <section aria-label="Andamento" className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 short:flex-nowrap short:py-1 lg:px-4">
-      {progress ? <ProgressBar progress={progress} label="Progresso da conversa" tone={view.info.tone} waiting={working} className="min-w-0 flex-1 basis-64" /> : null}
+      {progress ? <ProgressBar progress={progress} text={progressSaid(shown, true)} label="Progresso da conversa" tone={view.info.tone} waiting={working} className="min-w-0 flex-1 basis-64" /> : null}
       <TestsChip tests={session.tests} />
       <CardLink card={card} compact className="ml-auto @lg:hidden" /><CardLink card={card} className="ml-auto hidden max-w-80 @lg:inline-flex" />
     </section>
@@ -302,7 +308,9 @@ function Feed({ pc, id, device, data, view, optimistic, skew, stopReason }: { pc
     stick.current = false
     try { await loadOlder() } catch { anchor.current = null } finally { setLoadingOlder(false) }
   }
-  const working = (data.running || optimistic) && !data.pending.length
+  // Com o PC desligado ninguém sabe se a ação ainda roda: nada gira nem conta o tempo até ele voltar.
+  const live = data.running && view.situation !== 'offline'
+  const working = (live || optimistic) && !data.pending.length
   const activity = data.activity ?? { phase: 'starting', since: 0 }
   const Phase = phaseIcon[activity.phase] ?? Sparkles
   // Só o que terminou bem ganha a linha de fecho; o que parou sem terminar tem o aviso com o motivo, logo acima do campo de mensagem.
@@ -314,7 +322,7 @@ function Feed({ pc, id, device, data, view, optimistic, skew, stopReason }: { pc
         <div ref={list} className="mx-auto grid max-w-3xl gap-4 px-3 py-5 sm:px-4">
           {data.before !== null ? <Button variant="link" size="sm" busy={loadingOlder} className="mx-auto" onClick={() => void older()}>Mensagens anteriores</Button> : null}
           {items.map(item => item.kind === 'day' ? <div key={item.key} className="flex items-center gap-3 text-xs text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">{dayName(item.at)}</div>
-            : item.kind === 'tools' ? <ToolGroup key={item.key} messages={item.messages} nested={children} pc={pc} device={device} live={data.running} />
+            : item.kind === 'tools' ? <ToolGroup key={item.key} messages={item.messages} nested={children} pc={pc} device={device} live={live} />
             : <Bubble key={item.key} message={item.message} device={device} />)}
           {!items.length && !optimistic && !data.running && !STOPS[view.situation] ? <Empty icon={MessageSquareText} title="Conversa vazia">Envie a primeira mensagem para começar.</Empty> : null}
           {optimistic ? <div className="opacity-60"><Bubble device={device} message={{ sequence: -1, role: 'user', text: optimistic.text, attachments: optimistic.attachments }} /></div> : null}

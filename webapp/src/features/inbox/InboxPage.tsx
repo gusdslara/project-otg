@@ -46,9 +46,9 @@ function Counters({ inbox }: { inbox: Inbox }) {
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">{GROUPS.map(({ id, label, icon: Icon, tone }) => (
         <li key={id}>
           <button type="button" data-tone={tone} disabled={!inbox[id].length} aria-label={label + ': ' + count[id]} onClick={() => show(id)}
-            className={cn('flex min-h-14 w-full items-center gap-2.5 rounded-xl border bg-surface px-3 py-2 text-left transition-colors enabled:hover:border-line-strong disabled:text-muted', id === 'needs' && count[id] && 'border-tone bg-tone-soft')}>
+            className={cn('flex h-full min-h-14 w-full items-center gap-2.5 rounded-xl border bg-surface px-3 py-2 text-left transition-colors enabled:hover:border-line-strong disabled:text-muted', id === 'needs' && count[id] && 'border-tone bg-tone-soft')}>
             <Icon aria-hidden className={cn('size-5 shrink-0', count[id] ? 'text-tone' : 'text-muted')} />
-            <span className="font-mono text-xl font-semibold tabular-nums leading-none">{count[id]}</span>
+            <span className="shrink-0 font-mono text-xl font-semibold tabular-nums leading-none">{count[id]}</span>
             <span className="min-w-0 text-[0.8rem] font-medium leading-tight">{label}</span>
           </button>
         </li>

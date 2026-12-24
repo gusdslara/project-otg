@@ -1,0 +1,62 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, renderHook, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { access } from '@/features/auth/access'
+import { Dialogs } from '@/features/shell/feedback'
+import * as api from '@/lib/api'
+import { useKanban } from './api'
+
+const site = { id: 'site', name: 'Site', prefix: '', token: 't' }
+const signedIn = { ready: true, passwordLogin: true, devices: [site], adding: false, locked: false }
+afterEach(() => { vi.restoreAllMocks(); access.set({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false }) })
+
+function kanban() {
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queries}>{children}</QueryClientProvider>
+  render(<Dialogs />)
+  return renderHook(() => useKanban(), { wrapper }).result.current
+}
+const needsPassword = () => new api.ApiError('Os comandos de teste e de publicação rodam no PC. Abra o Terminal, confirme a senha do site e salve de novo.', 403, { elevate: true })
+
+it('salvar o comando de teste recusado com elevate pede a senha do site e salva de novo', async () => {
+  access.set(signedIn)
+  let elevated = false
+  const request = vi.spyOn(api, 'rootRequest').mockImplementation(async (_device, path) => {
+    if (path === 'elevate') { elevated = true; return { ok: true } as never }
+    if (!elevated) throw needsPassword()
+    return { project: {} } as never
+  })
+  const saving = kanban().project('p1', { testCommand: 'bun test' })
+  const dialog = await screen.findByRole('dialog', { name: 'Confirme a sua senha' })
+  expect(dialog).toHaveTextContent('Os comandos de teste e de publicação rodam no PC, como o terminal.')
+  await userEvent.type(screen.getByLabelText(/Senha do site/), 'senha-do-site')
+  await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
+  await saving
+  expect(request.mock.calls.map(call => [call[1], call[2]])).toEqual([
+    ['kanban/projects/p1', { testCommand: 'bun test' }],
+    ['elevate', { password: 'senha-do-site' }],
+    ['kanban/projects/p1', { testCommand: 'bun test' }],
+  ])
+})
+it('sem a senha nada é salvo, e a tela diz por quê', async () => {
+  access.set(signedIn)
+  const request = vi.spyOn(api, 'rootRequest').mockRejectedValue(needsPassword())
+  const saving = kanban().project('p1', { deployCommand: 'deployer up' })
+  const failed = expect(saving).rejects.toThrow('Sem a senha não dá para continuar.')
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
+  await failed
+  expect(request).toHaveBeenCalledTimes(1)
+})
+it('um 403 que não é falta de senha aparece como veio, sem pedir senha', async () => {
+  access.set(signedIn)
+  vi.spyOn(api, 'rootRequest').mockRejectedValue(new api.ApiError('Este projeto é de outro PC.', 403))
+  await expect(kanban().project('p1', { testCommand: 'bun test' })).rejects.toThrow('Este projeto é de outro PC.')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+it('aparelho pareado, que não tem a senha do site, recebe a instrução de liberar o aparelho', async () => {
+  access.set({ ...signedIn, passwordLogin: false })
+  vi.spyOn(api, 'rootRequest').mockRejectedValue(needsPassword())
+  await expect(kanban().project('p1', { testCommand: 'bun test' })).rejects.toThrow(/Este aparelho ainda não foi liberado/)
+})

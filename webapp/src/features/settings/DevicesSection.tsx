@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { KeyRound, Smartphone } from 'lucide-react'
 import { Badge, Hint, Section, Skeletons, Toggle } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
+import { PAIRED_ACCESS } from '@/features/auth/AuthPage'
 import { canElevate, elevate, refused, withElevation } from '@/features/auth/elevate'
 import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
 import { request } from '@/lib/api'
@@ -17,6 +18,7 @@ export function DevicesSection({ device }: { device: Device }) {
   const locked = refused(list.error)
   return (
     <Section title="Aparelhos" icon={Smartphone} count={locked ? undefined : list.data?.items.length}>
+      <Hint>{PAIRED_ACCESS}</Hint>
       {!allowed ? <Hint>Para ver, revogar ou liberar aparelhos, entre no console pelo navegador com a senha do site.</Hint>
         : locked ? <div className="flex flex-wrap items-center justify-between gap-3"><Hint>Confirme a senha para ver quem tem acesso a este PC.</Hint><Button icon={KeyRound} onClick={() => void attempt(async () => { if (await elevate()) await list.refetch() })}>Confirmar senha</Button></div>
         : list.isPending ? <Skeletons count={2} />

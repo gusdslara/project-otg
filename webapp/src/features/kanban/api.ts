@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText, rootRequest } from '@/lib/api'
 import type { Board, Card, CardAction, CardEvent, Column, CommentReply, EvidenceImage, KanbanProject } from '@/lib/types'
 import { kanbanDevice, kanbanLive } from '@/features/auth/access'
+import { asksPassword, withElevation } from '@/features/auth/elevate'
 import { toast } from '@/features/shell/feedback'
 import { keys } from '@/live/live'
 import { newerCard } from '@/live/reduce'
@@ -16,6 +17,8 @@ export function useBoard() {
   })
 }
 /** 503 é "sem banco configurado"; 404 é relay antigo ou acesso direto a um PC. */
+/** 409 com force: o servidor só conclui o card com pedido aberto na conversa depois de o dono confirmar. */
+export const needsForce = (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.force === true
 export const notConfigured = (error: unknown) => error instanceof ApiError && (error.status === 503 || error.status === 404)
 export const useCard = (id: string | undefined) => useQuery<{ card: Card; events: CardEvent[] }>({
   queryKey: keys.card(id ?? '-'), enabled: Boolean(id), retry: false, queryFn: ({ signal }) => kanbanLive()!.fetchCard(id!, signal),
@@ -66,8 +69,9 @@ export function useKanban() {
     move: (card: Card, column: Column, before?: string) => move.mutate({ card, column, before }),
     create: (body: object) => run(() => kanban('cards', body)),
     update: (card: Card, body: object) => run(() => kanban('cards/' + card.id, { version: card.version, ...body }, 'PATCH')),
-    action: (card: Card, action: CardAction) => run(async () => {
-      const result = await kanban('cards/' + card.id + '/action', { action })
+    /** force: o dono confirmou concluir mesmo com um pedido da IA em aberto. */
+    action: (card: Card, action: CardAction, force = false) => run(async () => {
+      const result = await kanban('cards/' + card.id + '/action', force ? { action, force: true } : { action })
       if (action === 'archive') queries.setQueryData<Board>(keys.board, board => board && { ...board, cards: board.cards.filter(c => c.id !== card.id) })
       return action === 'archive' ? undefined : result
     }),
@@ -84,7 +88,11 @@ export function useKanban() {
       void queries.invalidateQueries({ queryKey: keys.card(card.id) })
       return image
     },
-    project: async (id: string, body: Partial<KanbanProject>) => { await kanban('projects/' + encodeURIComponent(id), body, 'PATCH'); await queries.invalidateQueries({ queryKey: keys.board }) },
+    /** Mudar o comando de testes ou de publicação pede a senha do site (403 com elevate): eles rodam no PC, como o terminal. */
+    project: async (id: string, body: Partial<KanbanProject>) => {
+      await withElevation(() => kanban('projects/' + encodeURIComponent(id), body, 'PATCH'), 'Os comandos de teste e de publicação rodam no PC, como o terminal.', asksPassword)
+      await queries.invalidateQueries({ queryKey: keys.board })
+    },
     domain: async (id: string, body: object) => { const result = await kanban<{ project?: KanbanProject }>('projects/' + encodeURIComponent(id) + '/domain', body); await queries.invalidateQueries({ queryKey: keys.board }); return result },
     controls: async (body: { paused: boolean; reason?: string }) => {
       await kanban('controls', body)

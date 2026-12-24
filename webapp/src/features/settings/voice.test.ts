@@ -8,16 +8,16 @@ const pc = (settings: Inventory['settings'], capabilities: Partial<NonNullable<I
 
 describe('ajustes de voz mostram o que vale de verdade', () => {
   it('sem chave ou sem modelo, quem interpreta é o Claude deste PC, não o provedor escolhido', () => {
-    expect(commandVoice(pc({ voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: [] }))).toEqual({ value: 'claude', hint: 'Quem interpreta os comandos agora é o Claude deste PC. Para usar o Gemini, salve a chave dele em Integrações.' })
+    expect(commandVoice(pc({ voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: [] }))).toEqual({ value: 'claude', chooseClaude: false, hint: 'Quem interpreta os comandos agora é o Claude deste PC. Para usar o Gemini, salve a chave dele em Integrações.' })
     expect(commandVoice(pc({ voiceKind: 'openai', configured: ['openaiKey'] })).hint).toBe('Quem interpreta os comandos agora é o Claude deste PC. Para usar o OpenAI, informe o modelo abaixo.')
-    expect(commandVoice(pc({ configured: [] }))).toEqual({ value: 'claude', hint: 'Quem interpreta os comandos agora é o Claude deste PC.' })
+    expect(commandVoice(pc({ configured: [] }))).toEqual({ value: 'claude', chooseClaude: false, hint: 'Quem interpreta os comandos agora é o Claude deste PC.' })
   })
   it('com chave e modelo, mostra o provedor e o modelo', () => {
-    expect(commandVoice(pc({ voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: ['geminiKey'] }))).toEqual({ value: 'gemini', hint: 'Quem interpreta os comandos é o Gemini, com o modelo gemini-flash-latest.' })
+    expect(commandVoice(pc({ voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: ['geminiKey'] }))).toEqual({ value: 'gemini', chooseClaude: false, hint: 'Quem interpreta os comandos é o Gemini, com o modelo gemini-flash-latest.' })
   })
   it('sem nada que interprete, mostra o motivo que o PC deu', () => {
     const reason = 'Instale o Claude Code neste PC ou salve uma chave do Gemini ou da OpenAI.'
-    expect(commandVoice(pc({ voiceKind: 'gemini', configured: [] }, { command: { ready: false, reason } }))).toEqual({ value: 'gemini', hint: reason })
+    expect(commandVoice(pc({ voiceKind: 'gemini', configured: [] }, { command: { ready: false, reason } }))).toEqual({ value: 'gemini', chooseClaude: false, hint: reason })
   })
   it('o PC informa "off" sem escolha salva, mas dita com a chave que houver: aparece Automática, não Desligada', () => {
     expect(transcriptionVoice(pc({ transcription: 'off', configured: ['openaiKey'] }))).toMatchObject({ value: 'auto', auto: 'Automática (OpenAI)' })
@@ -28,5 +28,30 @@ describe('ajustes de voz mostram o que vale de verdade', () => {
     expect(transcriptionVoice(pc({ transcription: 'off', configured: ['geminiKey'] }, { transcription: off })).value).toBe('off')
     expect(transcriptionVoice(pc({ transcription: 'gemini', configured: ['geminiKey'] })).value).toBe('gemini')
     expect(transcriptionVoice(pc({ transcription: 'openai', configured: [] }, { transcription: off }))).toMatchObject({ value: 'openai', hint: off.reason })
+  })
+})
+
+describe('quando o PC diz o que vale (settings.effective), a tela mostra isso e não refaz a conta', () => {
+  const chosen = { voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: ['geminiKey'] }
+  it('comando: o provedor que o PC usa de verdade, mesmo quando a chave não está na lista (vem do ambiente do PC)', () => {
+    expect(commandVoice(pc({ voiceKind: 'openai', voiceModel: 'gpt-mini', configured: [], effective: { command: 'openai' } }))).toEqual({ value: 'openai', chooseClaude: true, hint: 'Quem interpreta os comandos é o OpenAI, com o modelo gpt-mini.' })
+  })
+  it('comando: o PC responde claude apesar da escolha salva, e a tela não mostra o provedor escolhido', () => {
+    expect(commandVoice(pc({ ...chosen, effective: { command: 'claude' } }))).toMatchObject({ value: 'claude', chooseClaude: true })
+    expect(commandVoice(pc({ voiceKind: 'claude', configured: ['geminiKey'], effective: { command: 'claude' } }))).toEqual({ value: 'claude', chooseClaude: true, hint: 'Quem interpreta os comandos agora é o Claude deste PC.' })
+  })
+  it('comando: null é ninguém, com o motivo que o PC deu', () => {
+    const reason = 'Instale o Claude Code neste PC, ou salve uma chave e um modelo do Gemini ou da OpenAI.'
+    expect(commandVoice(pc({ ...chosen, effective: { command: null } }, { command: { ready: false, reason } }))).toEqual({ value: 'gemini', chooseClaude: true, hint: reason })
+  })
+  it('ditado: Automática leva o nome de quem o PC usa, não o da primeira chave da lista', () => {
+    expect(transcriptionVoice(pc({ transcription: 'off', configured: ['geminiKey', 'openaiKey'], effective: { transcription: null, dictation: 'openai' } }))).toMatchObject({ value: 'auto', auto: 'Automática (OpenAI)', hint: expect.stringContaining('O ditado usa a chave do OpenAI salva neste PC.') })
+  })
+  it('ditado: ninguém dita (null) aparece Desligada, mesmo com chave salva e a capacidade antiga dizendo pronta', () => {
+    expect(transcriptionVoice(pc({ transcription: 'off', configured: ['geminiKey'], effective: { transcription: null, dictation: null } }))).toMatchObject({ value: 'off', auto: 'Automática (Gemini)' })
+  })
+  it('transcrição escolhida que o PC não consegue usar diz isso em vez do texto de quando funciona', () => {
+    expect(transcriptionVoice(pc({ transcription: 'gemini', configured: ['geminiKey'], effective: { transcription: 'gemini', dictation: 'gemini' } })).hint).toContain('Usada no microfone')
+    expect(transcriptionVoice(pc({ transcription: 'gemini', configured: [], effective: { transcription: null, dictation: null } }))).toMatchObject({ value: 'gemini', hint: 'O Gemini foi escolhido, mas este PC não consegue transcrever com ele agora. Confira a chave em Integrações.' })
   })
 })

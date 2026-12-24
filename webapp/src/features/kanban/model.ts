@@ -138,10 +138,12 @@ export function progressFacts(card: Card): string[] {
 export const messageBlocked = (card: Card) =>
   card.origin !== 'session' && (card.column === 'delivered' || card.pr?.state === 'merged') ? 'O PR deste card já foi mesclado: para pedir mudanças, crie outro card.' : ''
 /** A resposta do relay sobre quando a IA vai ler o comentário. */
-export function deliveryText(reply: CommentReply, card: Pick<Card, 'origin'>): string {
+export function deliveryText(reply: CommentReply, card: Card): string {
   if (reply.delivered === 'now') return card.origin === 'session' ? 'Enviado para a conversa. A IA lê agora.' : 'A IA recebeu agora.'
   if (reply.delivered === 'reopened') return 'O card voltou para a IA com a sua mensagem.'
-  if (reply.delivered === 'next_round') return card.origin === 'session' ? 'Guardado. A conversa recebe quando o PC voltar.' : 'Guardado. A IA lê quando voltar a trabalhar neste card.'
+  // Com um pedido aberto a conversa guarda a mensagem na fila dela: comentar não responde o pedido.
+  if (reply.delivered === 'next_round' && card.origin === 'session') return awaitsAnswer(card) ? 'Guardado na fila da conversa. A IA lê depois que você responder o pedido dela.' : 'Guardado. A conversa recebe quando o PC voltar.'
+  if (reply.delivered === 'next_round') return 'Guardado. A IA lê quando voltar a trabalhar neste card.'
   return 'Comentário guardado no card. A IA não foi avisada.'
 }
 /** Um print enviado junto com um comentário aparece só no comentário, não também como registro solto. */

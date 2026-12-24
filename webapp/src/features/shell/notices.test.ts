@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardNews, sessionNews } from './notices'
+import { cardNews, onScreen, sessionNews } from './notices'
 
 describe('avisos por situação', () => {
   it('avisa quando a conversa passa a precisar do dono, termina, falha ou para sozinha', () => {
@@ -28,6 +28,11 @@ describe('avisos por situação', () => {
     expect(cardNews('working', 'done', {})).toBe(true)
     expect(sessionNews('working', 'blocked', carded)).toBe(false)
     expect(cardNews('working', 'blocked', {})).toBe(true)
+  })
+  it('não avisa do card quando a conversa dele já está aberta', () => {
+    expect(onScreen('#/s/casa/s1', 'c1', 's1', undefined)).toBe(true)
+    expect(onScreen('#/kanban/c1', 'c1', undefined)).toBe(true)
+    expect(onScreen('#/s/casa/s2', 'c1', 's1', undefined, null)).toBe(false)
   })
   it('card avisa quando espera revisão ou publicação, é entregue ou falha; pausa e fila não', () => {
     for (const next of ['review', 'publish', 'delivered', 'error'] as const) expect(cardNews('working', next, {})).toBe(true)

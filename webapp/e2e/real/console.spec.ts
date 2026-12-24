@@ -106,3 +106,39 @@ test('card do início ao fim no Kanban real: projeto desligado, começar, aprova
   await page.getByRole('dialog').getByRole('button', { name: 'Parar tudo' }).click()
   await expect(page.getByText(/Automação parada/).first()).toBeVisible()
 })
+
+test('ajustes do projeto no servidor real: mudar o comando de testes recebe 403 com elevate, pede a senha do site e grava', async ({ page }) => {
+  await login(page, '#/kanban')
+  const open = async () => { await page.getByRole('button', { name: 'Ajustes do projeto' }).click(); return page.getByRole('dialog', { name: 'Ajustes do projeto' }) }
+  const patch = () => page.waitForResponse(response => response.request().method() === 'PATCH' && /\/v1\/kanban\/projects\//.test(response.url()))
+  let dialog = await open()
+  await expect(dialog.getByLabel('Comando de testes')).toHaveValue('sh teste.sh')
+  // O mesmo script por outro caminho: o card do outro teste continua rodando os mesmos testes.
+  await dialog.getByLabel('Comando de testes').fill('sh ./teste.sh')
+  const refused = patch()
+  await dialog.getByRole('button', { name: 'Salvar configuração' }).click()
+  const first = await refused
+  expect(first.status()).toBe(403)
+  expect(await first.json()).toMatchObject({ elevate: true })
+  const ask = page.getByRole('dialog', { name: 'Confirme a sua senha' })
+  await expect(ask).toContainText('Os comandos de teste e de publicação rodam no PC, como o terminal.')
+  await ask.getByLabel('Senha do site').fill('senha-de-teste')
+  const accepted = patch()
+  await ask.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  expect((await accepted).status()).toBe(200)
+  await expect(page.getByText('Configuração salva.')).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  // Gravou no servidor: a tela reaberta lê o projeto de novo.
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+  dialog = await open()
+  await expect(dialog.getByLabel('Comando de testes')).toHaveValue('sh ./teste.sh')
+  // Com a senha confirmada, a próxima mudança de comando grava direto. Volta ao comando original.
+  await dialog.getByLabel('Comando de testes').fill('sh teste.sh')
+  const direct = patch()
+  await dialog.getByRole('button', { name: 'Salvar configuração' }).click()
+  expect((await direct).status()).toBe(200)
+  await expect(page.getByRole('dialog', { name: 'Confirme a sua senha' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+  dialog = await open()
+  await expect(dialog.getByLabel('Comando de testes')).toHaveValue('sh teste.sh')
+})

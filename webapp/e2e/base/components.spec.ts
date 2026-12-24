@@ -52,7 +52,7 @@ test('conversas e cards do simulador: progresso com role progressbar, testes e i
   await expect(chats.getByRole('progressbar', { name: 'Progresso de Escolher o formato dos relatórios' })).not.toHaveAttribute('aria-valuenow')
   for (const state of ['running', 'passed', 'failed']) await expect(chats.locator('[data-tests=' + state + ']').first()).toBeVisible()
   for (const id of Object.keys(table.situations)) await expect(cards.locator('[data-situation="' + id + '"]').first(), id).toBeVisible()
-  await expect(cards.getByRole('progressbar', { name: 'Progresso do card 10' })).toHaveAttribute('aria-valuetext', '95% · 4 de 4 · Falta você concluir')
+  await expect(cards.getByRole('progressbar', { name: 'Progresso do card 10' })).toHaveAttribute('aria-valuetext', '95% · Falta você concluir')
   await expect(cards.getByRole('list', { name: 'Testes que falharam' })).toContainText('precos > arredonda centavos')
   await chats.getByRole('link', { name: /Abrir o card 10: Tema escuro/ }).click()
   await expect(page).toHaveURL(/#\/kanban\/00000000-0000-4000-8000-000000000010$/)

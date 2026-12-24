@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { unsubscribePush } from '@/features/shell/push'
 import { onUnauthorized, request } from '@/lib/api'
 import { native, nativeSession, tell } from '@/lib/native'
-import { createStore } from '@/lib/store'
+import { createStore, drafts } from '@/lib/store'
 import type { Device } from '@/lib/types'
 import { HostLive, KanbanLive } from '@/live/live'
 import { clearVault, hasVault, saveVault, unlockVault } from './vault'
@@ -85,7 +85,8 @@ export async function pair(input: { direct: boolean; machine: string; code: stri
 export async function unpair(device: Device) {
   await request(device, 'revoke', {})
   const next = access.get().devices.filter(d => d.id !== device.id)
-  if (!next.length) { clearVault(); location.reload(); return }
+  // Sem nenhum PC este navegador saiu da conta: os rascunhos das conversas vão junto.
+  if (!next.length) { clearVault(); drafts.clear(); location.reload(); return }
   await saveVault(next)
   setDevices(next)
 }
@@ -95,6 +96,7 @@ export async function logout() {
   // Quem saiu não recebe mais avisos neste navegador.
   await unsubscribePush(access.get().devices[0])
   if (token) await fetch('/v1/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(() => {})
+  drafts.clear()
   location.reload()
 }
 

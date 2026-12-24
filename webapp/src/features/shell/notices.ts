@@ -50,6 +50,9 @@ export function cardNews(previous: Situation | undefined, situation: Situation, 
   return info.needsYou || situation === 'done' || situation === 'delivered' || situation === 'error' || stoppedAlone(situation, card.stoppedBy)
 }
 
+/** O que o dono já está vendo não vira aviso: a conversa aberta, o card aberto ou a conversa daquele card. */
+export const onScreen = (hash: string, ...ids: (string | null | undefined)[]) => ids.some(id => Boolean(id) && hash.includes(id!))
+
 /** Na tela aberta, um aviso discreto; com ela escondida, a notificação do sistema (o relay manda a dele quando há push). Nunca os dois. */
 function announce(situation: Situation, name: string, origin: string, path: string, tag: string, watching: boolean) {
   const info = situationInfo(situation), text = info.label + ' · ' + name
@@ -78,7 +81,7 @@ export function useSessionNotices(inventories: Map<string, Inventory>) {
         states.set(row.id, situation)
         // Sem lista anterior é a primeira leitura deste PC: nada ali é novidade. Conversa do terminal só avisa se o OTG a acompanha.
         if (!previous || (row.external && !row.hook) || !sessionNews(previous.get(row.id), situation, row)) continue
-        announce(situation, row.title, inventory.machine.name, chatPath(pc, row.id), pc + row.id, location.hash.includes(row.id))
+        announce(situation, row.title, inventory.machine.name, chatPath(pc, row.id), pc + row.id, onScreen(location.hash, row.id))
       }
       known.current.set(pc, states)
     }
@@ -96,7 +99,7 @@ export function useCardNotices(cards: Card[] | undefined) {
       const situation = cardSituation(card)
       states.set(card.id, situation)
       if (!previous || !cardNews(previous.get(card.id), situation, card)) continue
-      announce(situation, '#' + card.number + ' ' + card.title, card.project.name, cardPath(card.id), 'card:' + card.id, location.hash.includes(card.id))
+      announce(situation, '#' + card.number + ' ' + card.title, card.project.name, cardPath(card.id), 'card:' + card.id, onScreen(location.hash, card.id, card.session?.id, card.reviewSession?.id))
     }
     known.current = states
   }, [cards])

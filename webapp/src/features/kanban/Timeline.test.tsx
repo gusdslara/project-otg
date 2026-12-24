@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
+import type { CardEvent } from '@/lib/types'
 import { card } from '@/test/helpers'
 import { mount } from '@/test/render'
 import { Timeline } from './Timeline'
@@ -16,9 +17,9 @@ class FakeRecognition {
   constructor() { FakeRecognition.last = this }
   say(text: string, isFinal = false) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal, 0: { transcript: text } }] })) }
 }
-function Host() {
+function Host({ events = [] }: { events?: CardEvent[] }) {
   const field = useRef<HTMLTextAreaElement>(null)
-  return <Timeline card={card({ id: 'c1' })} events={[]} field={field} />
+  return <Timeline card={card({ id: 'c1' })} events={events} field={field} />
 }
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comentário' })
 let settle: { resolve(value: unknown): void; reject(error: Error): void }
@@ -60,4 +61,15 @@ it('comentar com o ditado ouvindo encerra a escuta: a fala atrasada não volta a
   expect(box()).toHaveValue('')
   await act(async () => { settle.resolve({ delivered: 'now' }) })
   expect(box()).toHaveValue('')
+})
+it('a saída dos testes fica recolhida e com as linhas do terminal, sem virar Markdown', async () => {
+  const output = '> test\n> node --test\n\n✔ soma os itens\n✖ desconto\n    at preco.js:4'
+  mount(<Host events={[{ seq: 1, at: 1, author: 'system', kind: 'tests', important: true, text: '1 de 2 testes falharam.\nComando: npm test\n\n' + output } as CardEvent]} />)
+  const row = screen.getByRole('listitem')
+  expect(row.querySelector('p.whitespace-pre-line')).toHaveTextContent('1 de 2 testes falharam. Comando: npm test')
+  expect(row.querySelector('blockquote')).toBeNull()
+  expect(row.querySelector('details')).not.toHaveAttribute('open')
+  await userEvent.click(screen.getByText('Ver a saída dos testes'))
+  expect(row.querySelector('details')).toHaveAttribute('open')
+  expect(row.querySelector('pre')!.textContent).toBe(output)
 })

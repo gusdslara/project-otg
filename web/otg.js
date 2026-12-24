@@ -2192,7 +2192,6 @@ async function openRuntime() {
 
   const localInput = h('input', { type: 'number', min: 1, max: 65535, placeholder: '5173', required: true, 'aria-label': 'Porta local' })
   const remoteInput = h('input', { type: 'number', min: 1024, max: 65535, placeholder: 'Opcional (ex.: 18080)', 'aria-label': 'Porta remota' })
-  const targetInput = h('input', { type: 'text', placeholder: 'usuario@servidor', 'aria-label': 'Destino SSH' })
   const openBtn = h('button', { class: 'primary compact' }, icon('globe'), h('span', { text: 'Abrir túnel' }))
   const devProxyBtn = button('Expor via dev-proxy', () => void submitTunnel('dev-proxy'), 'tonal compact', 'link')
   devProxyBtn.hidden = true
@@ -2544,15 +2543,8 @@ async function openRuntime() {
       return
     }
     const payload = { action: 'tunnel-open', mode, localPort }
-    if (mode === 'ssh') {
-      if (remoteInput.value.trim()) payload.remotePort = Number(remoteInput.value)
-      if (targetInput.value.trim()) payload.target = targetInput.value.trim()
-      else if (!latestState?.tunnelConfigured) {
-        toast('Informe o destino SSH (ex.: usuario@servidor).', 'warn')
-        targetInput.focus()
-        return
-      }
-    }
+    // O destino do túnel vem do host.json do PC; sem ele o PC responde 409 com a instrução, mostrada no aviso de erro.
+    if (mode === 'ssh' && remoteInput.value.trim()) payload.remotePort = Number(remoteInput.value)
     openBtn.disabled = true
     devProxyBtn.disabled = true
     try {
@@ -2575,8 +2567,7 @@ async function openRuntime() {
   const tunnelForm = h('form', { class: 'tunnel-form', onsubmit: event => { event.preventDefault(); void submitTunnel('ssh') } },
     h('div', { class: 'tunnel-fields' },
       h('label', {}, 'Porta local', localInput),
-      h('label', {}, 'Porta remota', remoteInput),
-      h('label', {}, 'Destino SSH', targetInput)),
+      h('label', {}, 'Porta remota', remoteInput)),
     h('div', { class: 'row' }, openBtn, devProxyBtn))
 
   const headerTitle = (glyph, title, count) => h('h2', { class: 'section-title' }, icon(glyph), h('span', { text: title }),
@@ -2607,7 +2598,6 @@ async function openRuntime() {
 
   function render(state) {
     latestState = state
-    targetInput.placeholder = state.tunnelConfigured ? 'Usar padrão configurado no PC' : 'usuario@servidor'
     devProxyBtn.hidden = !state.devProxy?.available
 
     const servers = state.servers || []
@@ -2689,11 +2679,7 @@ async function openRuntime() {
           h('div', { class: 'row' },
             button('Túnel', () => {
               localInput.value = String(s.port)
-              if (state.tunnelConfigured || targetInput.value.trim()) void submitTunnel('ssh')
-              else {
-                toast('Informe o destino SSH e clique em Abrir túnel.', 'warn')
-                targetInput.focus()
-              }
+              void submitTunnel('ssh')
             }, 'tonal compact', 'globe'),
             button('Domínio local', () => {
               localPortInput.value = String(s.port)

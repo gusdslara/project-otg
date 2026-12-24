@@ -27,8 +27,12 @@ export function CardSummary({ card, project }: { card: Card; project?: KanbanPro
   const info = situationInfo(situation)
   const text = card.situationText ?? card.flagReason
   const facts = progressFacts(card)
+  // Sem percentual e sem ninguém trabalhando, "Em andamento" embaixo da barra vazia desmentiria o estado.
+  const idle = situation !== 'working' && percentOf(card.progress) === null
   const started = card.column !== 'ideas' && card.column !== 'todo'
   const review = card.review ? reviews[card.review.state] ?? { label: card.review.state, tone: 'busy' as const, icon: LoaderCircle } : undefined
+  // A review que ficou da tentativa anterior não vale para a de agora: aparece apagada e dita como tal.
+  const oldReview = card.review?.previous === true
   return (
     <section aria-label="Resumo" data-tone={info.tone} className={cn('grid gap-3.5 rounded-xl border bg-side p-3.5', (info.needsYou || situation === 'error') && 'border-tone/70')}>
       <div className="grid gap-1.5">
@@ -39,25 +43,25 @@ export function CardSummary({ card, project }: { card: Card; project?: KanbanPro
         </div>
         {text && text !== info.label ? <p className="text-sm [overflow-wrap:anywhere]">{text}</p> : null}
         {card.retryAt ? <p className="text-sm text-muted">A IA tenta de novo sozinha às {clock(card.retryAt)}.</p> : null}
-        {card.hold === 'question' ? <p className="text-sm text-muted">Responda no comentário abaixo: a resposta vai direto para a IA.</p> : null}
+        {card.hold === 'question' && card.origin !== 'session' ? <p className="text-sm text-muted">Responda no comentário abaixo: a resposta vai direto para a IA.</p> : null}
         {card.edited && !card.flag && card.origin !== 'session' ? <p className="text-sm text-muted">O card mudou depois que a IA começou. Antes do merge ela vai pedir a sua decisão.</p> : null}
       </div>
       {started || percentOf(card.progress) ? (
         <div className="grid gap-1.5">
           {/* A tarefa atual já está na frase acima quando as duas são iguais. */}
-          <ProgressBar progress={card.progress && card.progress.label === text ? { ...card.progress, label: '' } : card.progress} tone={info.tone} waiting={situation === 'working'} label="Progresso do card" />
+          <ProgressBar progress={card.progress && (idle || card.progress.label === text) ? { ...card.progress, label: '' } : card.progress} tone={info.tone} waiting={situation === 'working'} label="Progresso do card" />
           {facts.length ? <ul aria-label="De onde vem o progresso" className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">{facts.map(fact => <li key={fact}>{fact}</li>)}</ul> : null}
         </div>
       ) : null}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
         <Fact label="Testes" className="max-sm:col-span-2">{card.tests ? <TestsChip tests={card.tests} details /> : none('Ainda não rodaram')}</Fact>
-        {card.origin === 'session' ? null : <Fact label="Review">{review ? (
+        {card.origin === 'session' ? null : <Fact label="Review" className={card.review?.summary ? 'max-sm:col-span-2' : undefined}>{review ? (
           <span className="grid justify-items-start gap-1.5">
-            <span data-tone={review.tone} className="inline-flex h-6 items-center gap-1.5 rounded-full bg-tone-soft px-2 text-[0.78rem] font-semibold text-tone-ink"><review.icon aria-hidden className={cn('size-3.5', review.tone === 'busy' && 'animate-spin')} />{review.label}</span>
+            <span data-tone={oldReview ? 'muted' : review.tone} data-previous={oldReview || undefined} className="inline-flex h-6 items-center gap-1.5 rounded-full bg-tone-soft px-2 text-[0.78rem] font-semibold text-tone-ink"><review.icon aria-hidden className={cn('size-3.5', review.tone === 'busy' && !oldReview && 'animate-spin')} />{oldReview ? 'Tentativa anterior: ' : ''}{review.label}</span>
             {card.review?.summary ? <span className="text-muted">{card.review.summary}</span> : null}
           </span>
         ) : none('Ainda não houve')}</Fact>}
-        <Fact label="Custo">{card.costUsd === undefined ? none(card.coder?.agent === 'codex' ? 'O Codex não informa em dólar' : 'Não informado')
+        <Fact label="Custo">{card.costUsd == null ? none(card.coder?.agent === 'codex' ? 'O Codex não informa em dólar' : 'Não informado')
           : <span className="font-mono">{money(card.costUsd)}{project?.budgetUsd ? <span className="text-muted"> de {money(project.budgetUsd)}</span> : null}</span>}</Fact>
       </dl>
     </section>

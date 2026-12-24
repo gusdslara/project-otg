@@ -183,7 +183,8 @@ test('a conversa mostra o estado, o progresso com a tarefa atual, os testes e o 
   await expect(page.locator('header span[data-situation=working]')).toHaveText('Trabalhando')
   const progress = page.getByRole('region', { name: 'Andamento' })
   await expect(progress.getByRole('progressbar', { name: 'Progresso da conversa' })).toHaveAttribute('aria-valuenow', /^\d+$/)
-  await expect(progress).toContainText(/\d+% · \d de 4/)
+  // A conversa é de um card do motor: o percentual é o do card, e as tarefas vão ao lado, em palavras.
+  await expect(progress).toContainText(/\d+% do card · \d de 4 tarefas/)
   await expect(progress).toContainText('Rodar a suíte inteira')
   await expect(progress).toContainText('Testes rodando')
   await progress.getByRole('link', { name: /^Abrir o card 5: / }).click()
@@ -380,4 +381,77 @@ test('comando rápido: mensagem para uma conversa e mover um card viram proposta
   await expect(page).toHaveURL(/#\/kanban\/00000000-0000-4000-8000-000000000001/)
   expect(await sent(page, '/move')).toMatchObject([{ column: 'todo' }])
   expect(await sent(page, '/github')).toEqual([])
+})
+
+test('um número só: conversa de card do motor mostra o percentual do card, com as tarefas em palavras, na conversa, na Entrada e em Sessões', async ({ page, isMobile }) => {
+  // O card #6 está em 22%; a lista da conversa dele tem 1 de 3 tarefas feitas e 1 em andamento (50% pela conta das tarefas).
+  await login(page, '#/s/casa/s-perm')
+  const progress = page.getByRole('region', { name: 'Andamento' })
+  const bar = progress.getByRole('progressbar', { name: 'Progresso da conversa' })
+  await expect(bar).toHaveAttribute('aria-valuenow', '22')
+  await expect(progress).toContainText('22% do card · 1 de 3 tarefas')
+  await expect(progress).not.toContainText('50%')
+  // O card da mesma tarefa mostra o mesmo número.
+  await page.goto('/#/kanban/00000000-0000-4000-8000-000000000006')
+  await expect(page.getByRole('dialog').getByRole('region', { name: 'Resumo' }).getByRole('progressbar', { name: 'Progresso do card' })).toHaveAttribute('aria-valuenow', '22')
+  // Na Entrada e em Sessões, a conversa que trabalha num card do motor (#5, em 60%) mostra o número do card.
+  for (const hash of ['#/', '#/sessoes']) {
+    await page.goto('/' + hash)
+    const row = page.getByRole('main').getByRole('link', { name: /Fila de mensagens editável/ }).first()
+    await expect(row.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toHaveAttribute('aria-valuenow', '60')
+    await expect(row).toContainText('60%'); await expect(row).toContainText('2 de 4 tarefas')
+    await expect(row).not.toContainText('63%')
+  }
+  if (!isMobile) await expect(page.getByRole('navigation', { name: 'Sessões recentes' }).getByRole('link', { name: /Fila de mensagens editável/ })).toContainText('Trabalhando · 60%')
+  // O card anda ao vivo e a linha acompanha, sem recarregar.
+  await mock(page, 'live', { number: 5, change: { progress: { percent: 71, done: 3, total: 4, label: 'Abrindo o PR' } } })
+  await expect(page.getByRole('main').getByRole('link', { name: /Fila de mensagens editável/ }).first()).toContainText('71%')
+})
+
+test('conversa sem card do motor tira o percentual das tarefas e diz a conta', async ({ page }) => {
+  // O card #16 nasceu da conversa (não é do motor): 1 de 5 tarefas feita e 1 em andamento dão 30%.
+  await login(page, '#/s/notebook/s-site')
+  const progress = page.getByRole('region', { name: 'Andamento' })
+  await expect(progress.getByRole('progressbar', { name: 'Progresso da conversa' })).toHaveAttribute('aria-valuenow', '30')
+  await expect(progress).toContainText('30% · 1 de 5 tarefas, 1 em andamento')
+  await expect(progress).not.toContainText('do card')
+})
+
+test('o rascunho da mensagem é durável por conversa: volta em outra aba, some ao enviar e ao sair da conta', async ({ page, context }) => {
+  await login(page, '#/s/casa/s-relay')
+  await composer(page).fill('ideia pela metade')
+  await expect.poll(() => page.evaluate(() => [localStorage.getItem('otg-draft/casa/s-relay'), sessionStorage.getItem('otg-draft/casa/s-relay')])).toEqual(['ideia pela metade', null])
+  // Outra aba do mesmo navegador não herda o sessionStorage: só um rascunho durável aparece nela.
+  // A primeira aba sai do console antes: o navegador limita as conexões ao vivo por endereço.
+  await page.goto('about:blank')
+  const other = await context.newPage()
+  await login(other, '#/s/casa/s-relay')
+  await expect(composer(other)).toHaveValue('ideia pela metade')
+  // Em outra conversa o campo está vazio.
+  await other.goto('/#/s/casa/s-fila')
+  await expect(composer(other)).toHaveValue('')
+  await other.goto('/#/s/casa/s-relay')
+  await expect(composer(other)).toHaveValue('ideia pela metade')
+  await other.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(other.getByRole('log')).toContainText('ideia pela metade')
+  await expect.poll(() => other.evaluate(() => localStorage.getItem('otg-draft/casa/s-relay'))).toBeNull()
+  // Sair da conta apaga o que ficou escrito nas outras conversas.
+  await other.goto('/#/s/casa/s-fila')
+  await composer(other).fill('não mandei ainda')
+  await expect.poll(() => other.evaluate(() => localStorage.getItem('otg-draft/casa/s-fila'))).toBe('não mandei ainda')
+  await other.goto('/#/ajustes')
+  await other.getByRole('button', { name: 'Sair', exact: true }).click()
+  await other.getByRole('dialog', { name: 'Sair do OTG?' }).getByRole('button', { name: 'Sair' }).click()
+  await expect(other.getByLabel('Senha de acesso')).toBeVisible()
+  expect(await other.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('otg-draft/')))).toEqual([])
+  await other.close()
+})
+
+test('com o PC desligado a ação que rodava para de girar e de contar o tempo', async ({ page }) => {
+  await login(page, '#/s/casa/s-fila')
+  const log = page.getByRole('log')
+  await expect(log.locator('.animate-spin').first()).toBeVisible()
+  await mock(page, 'online', { pc: 'casa', online: false })
+  await expect(page.getByText('O PC está desligado. O que você escrever fica guardado aqui', { exact: false })).toBeVisible({ timeout: 15_000 })
+  await expect(log.locator('.animate-spin')).toHaveCount(0)
 })

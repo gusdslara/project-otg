@@ -184,6 +184,16 @@ function capabilities(pc: Pc): Row {
   const ready = Boolean(kind) && configured.includes(kind + 'Key')
   return { ...pc.data.capabilities, transcription: { ready, reason: ready ? null : 'Salve uma chave do Gemini ou da OpenAI em Ajustes.' } }
 }
+/** As escolhas de voz como valem de verdade (settings.effective do PC): null é ninguém. */
+function inEffect(pc: Pc): Row {
+  const { transcription, configured, voiceKind, voiceModel } = pc.data.settings
+  const keyed = (kind: string) => configured.includes(kind + 'Key')
+  const chosen = ['gemini', 'openai'].includes(transcription) && keyed(transcription) ? transcription : null
+  return {
+    transcription: chosen, dictation: chosen ?? (transcription ? null : ['gemini', 'openai'].find(keyed) ?? null),
+    command: ['gemini', 'openai'].includes(voiceKind) && voiceModel && keyed(voiceKind) ? voiceKind : 'claude',
+  }
+}
 
 // ---------- terminal ----------
 const encode = (text: string) => Buffer.from(text).toString('base64')
@@ -246,7 +256,7 @@ function git(pc: Pc, data: Row): Row {
 // ---------- rotas do PC ----------
 async function host(pc: Pc, method: string, path: string, url: URL, body: Row, token: string): Promise<{ status?: number; body: Row }> {
   if (method === 'GET') {
-    if (path === 'inventory') return { body: { machine: pc.data.machine, settings: pc.data.settings, agents: pc.data.agents, capabilities: capabilities(pc), projects: pc.data.projects, pending: pc.data.pending, sessions: pc.data.sessions.map(line),
+    if (path === 'inventory') return { body: { machine: pc.data.machine, settings: { ...pc.data.settings, effective: inEffect(pc) }, agents: pc.data.agents, capabilities: capabilities(pc), projects: pc.data.projects, pending: pc.data.pending, sessions: pc.data.sessions.map(line),
       sessionsTotal: pc.data.sessions.length + (pc.id === 'casa' ? 120 : 0), now: Date.now(), discovering: false } }
     if (path === 'runtime') return { body: pc.runtime }
     if (path === 'dns') return { body: pc.dns }
@@ -302,11 +312,13 @@ async function host(pc: Pc, method: string, path: string, url: URL, body: Row, t
         if (!name || name.length > 100) throw new Fail(400, 'Nome do aparelho inválido.')
         const created = { id: (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', ''), name, terminal: false }
         pc.devices.push(created)
+        // A credencial criada vale de verdade: o app pareado por aqui entra com ela, sem terminal liberado.
+        tokens.add('mock-' + created.id)
         return { status: 201, body: { token: 'mock-' + created.id, id: created.id, machine: pc.data.machine } }
       }
       const device = pc.devices.find(d => d.id === body.device)
       if (!device) throw new Fail(404, 'Aparelho não encontrado.')
-      if (body.action === 'revoke') pc.devices = pc.devices.filter(d => d !== device); else device.terminal = body.allowed === true
+      if (body.action === 'revoke') { pc.devices = pc.devices.filter(d => d !== device); tokens.delete('mock-' + device.id) } else device.terminal = body.allowed === true
       return { body: { ok: true } }
     }
     case 'files': return { body: files(pc, body) }
@@ -390,7 +402,14 @@ async function host(pc: Pc, method: string, path: string, url: URL, body: Row, t
 function runtime(pc: Pc, data: Row): Row {
   const state = pc.runtime
   if (data.action === 'start-dev') { const project = pc.data.projects.find((p: Row) => p.id === data.project); state.managed.push({ id: 'm' + state.managed.length, project: project.id, projectName: project.name, running: true, pid: 5000 + state.managed.length, command: 'bun run dev' }) }
-  else if (data.action === 'tunnel-open') { const url = 'https://p' + data.localPort + '.dev.exemplo.com.br/'; if (data.mode === 'dev-proxy') return { url }; state.tunnels.push({ id: 't' + state.tunnels.length, status: 'active', localPort: data.localPort, remotePort: data.remotePort ?? 42000, target: data.target ?? 'vps', url }); return { url } }
+  else if (data.action === 'tunnel-open') {
+    const url = 'https://p' + data.localPort + '.dev.exemplo.com.br/'
+    if (data.mode === 'dev-proxy') return { url }
+    // O destino é o do host.json do PC ('vps' aqui); o pedido só pode repeti-lo.
+    if (!state.tunnelConfigured) throw new Fail(409, 'Este PC não tem destino de túnel. Defina "tunnel.target" no host.json e reinicie o serviço.')
+    if (data.target !== undefined && data.target !== 'vps') throw new Fail(403, 'O túnel só abre para o destino definido no host.json deste PC.')
+    state.tunnels.push({ id: 't' + state.tunnels.length, status: 'active', localPort: data.localPort, remotePort: data.remotePort ?? 42000, target: 'vps', url }); return { url }
+  }
   else if (data.action === 'tunnel-close') state.tunnels = state.tunnels.filter((t: Row) => t.id !== data.id)
   else if (data.action === 'stop-process') state.managed = state.managed.map((m: Row) => m.id === data.id ? { ...m, running: false, exitCode: 0 } : m)
   else if (data.action === 'container') state.containers = state.containers.map((c: Row) => c.id === data.id ? { ...c, state: data.op === 'stop' ? 'exited' : 'running' } : c)
@@ -519,7 +538,9 @@ function deliver(card: Row, text: string): { delivered: 'now' | 'next_round' | '
   note(card, 'system', 'state', 'O card voltou para a IA por causa da sua mensagem.')
   return keep('reopened', { ...unflagged, column: 'coding', stage: 'coding', attempt: 0, lease: seen(project.host) ? 'live' : null, tests: null, review: null, progress: { ...card.progress, percent: 5, label: 'Programando' } })
 }
-function kanban(method: string, path: string, body: Row, url: URL): { status?: number; body: Row } {
+/** Os campos de um projeto que rodam comando no PC: mudar um deles pede a senha do site, como o relay faz. */
+const COMMANDS = [(p: Row) => p.testCommand, (p: Row) => p.deployCommand, (p: Row) => p.dev?.deployCommand]
+function kanban(method: string, path: string, body: Row, url: URL, token: string): { status?: number; body: Row } {
   if (kanbanOff) throw new Fail(503, 'O Kanban ainda não foi configurado nesta instalação.')
   if (path === 'board') return { body: { cards: board.cards.map((card: Row) => view(card)), projects: board.projects, controls: board.controls, seq: boardHub.seq, epoch: boardHub.epoch } }
   if (path === 'controls') { Object.assign(board.controls, { paused: body.paused, reason: body.paused ? body.reason ?? null : null }); boardHub.publish('controls', { controls: { paused: body.paused, reason: board.controls.reason } }); return { body: { controls: board.controls } } }
@@ -530,13 +551,20 @@ function kanban(method: string, path: string, body: Row, url: URL): { status?: n
     if (!found) throw new Fail(404, 'Imagem não encontrada.')
     // Um print enviado pelo dono não tem miniatura aqui: vai inteiro, como o relay faz quando não consegue reduzir.
     const { data, width, height } = size === 'thumb' && found.thumb ? found.thumb : found
-    return { body: { data: data.toString('base64'), mime: found.mime, width, height } }
+    // host: de que PC é o projeto do card, como o relay manda (é por ele que o relay decide quem pode ver a imagem).
+    const from = board.cards.find((card: Row) => card.id === found.card)
+    return { body: { data: data.toString('base64'), mime: found.mime, width, height, host: (from && owner(from).host) ?? null } }
   }
   const project = /^projects\/([^/]+)(\/domain)?$/.exec(path)
   if (project) {
     const row = board.projects.find((p: Row) => p.id === project[1])
     if (!row) throw new Fail(404, 'Projeto não encontrado.')
-    if (!project[2]) { Object.assign(row, body); boardHub.publish('project', { project: row }); return { body: { project: row } } }
+    if (!project[2]) {
+      if (COMMANDS.some(read => read(body) !== undefined && (read(body) || null) !== (read(row) || null)) && !elevated.has(token)) {
+        throw new Fail(403, 'Os comandos de teste e de publicação rodam no PC. Abra o Terminal, confirme a senha do site e salve de novo.', { elevate: true })
+      }
+      Object.assign(row, body); boardHub.publish('project', { project: row }); return { body: { project: row } }
+    }
     if (body.name === 'ocupado') throw new Fail(409, 'ocupado.' + body.domain + ' já existe e aponta para outro lugar. Nada foi alterado.')
     row.url = 'https://' + (body.name === '@' ? '' : body.name + '.') + body.domain + '/'
     return { status: 201, body: { ok: true, created: true, fqdn: row.url.slice(8, -1), url: row.url, project: row } }
@@ -600,6 +628,11 @@ function kanban(method: string, path: string, body: Row, url: URL): { status?: n
     const concluding = body.action === 'conclude'
     if (concluding === (card.column === 'delivered')) return { body: { card: view(card, true) } }
     if (concluding && card.column === 'coding' && card.signal?.situation === 'working') throw new Fail(409, 'A IA ainda está trabalhando. Espere terminar ou interrompa a conversa.')
+    // Com pedido aberto na conversa o relay só conclui depois de o dono confirmar (force).
+    const asked = card.signal?.situation
+    if (concluding && body.force !== true && (asked === 'question' || asked === 'permission')) {
+      throw new Fail(409, 'A conversa ainda espera ' + (asked === 'question' ? 'a resposta de uma pergunta' : 'uma permissão') + '. Responda antes, ou confirme para concluir mesmo assim.', { force: true })
+    }
     note(card, 'user', 'state', concluding ? 'Concluído por você.' : 'Card reaberto.')
     return { body: save(card, concluding ? { ...unflagged, column: 'delivered', stage: 'done', progress: { ...card.progress, percent: 100, label: 'Entregue' } } : { column: 'ready', stage: 'waiting_review', progress: { ...card.progress, percent: 95, label: 'Falta você concluir' } }) }
   }
@@ -652,7 +685,7 @@ const server = Bun.serve({
       if (request.method !== 'GET' && !key) throw new Fail(400, 'Falta Idempotency-Key.')
       const known = key ? replies.get(key) : undefined
       if (known) return json(known.body, known.status)
-      const result = pc ? await host(pc, request.method, path, url, body, token) : path.startsWith('kanban/') ? kanban(request.method, path.slice(7), body, url) : (() => { throw new Fail(404, 'Operação desconhecida.') })()
+      const result = pc ? await host(pc, request.method, path, url, body, token) : path.startsWith('kanban/') ? kanban(request.method, path.slice(7), body, url, token) : (() => { throw new Fail(404, 'Operação desconhecida.') })()
       const reply = { status: result.status ?? 200, body: result.body }
       if (key) replies.set(key, reply)
       return json(reply.body, reply.status)
@@ -677,6 +710,8 @@ function control(action: string, body: Row): Response {
   else if (action === 'kanban') { kanbanOff = body.off === true; boardHub.drop() }
   else if (action === 'uploads') { slowParts = body.slow ?? 0; failParts = body.fail ?? 0 }
   else if (action === 'elevation') elevated.clear()
+  // {pc, change}: muda o que o PC informa em runtime, como tunnelConfigured.
+  else if (action === 'runtime') Object.assign(pc.runtime, body.change)
   else if (action === 'message') append(pc, body.session, { role: 'assistant', text: body.text })
   else if (action === 'pending') { pc.data.pending.push(body.pending); pc.hub.publish('pending', { pending: body.pending }); asked(pc, body.pending.session) }
   else if (action === 'card') save(board.cards.find((c: Row) => c.number === body.number), body.change)

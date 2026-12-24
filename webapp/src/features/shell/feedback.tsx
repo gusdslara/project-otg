@@ -17,7 +17,8 @@ const dismiss = (id: number) => toasts.set(list => list.filter(t => t.id !== id)
 export function toast(message: string, tone: ToastTone = 'info', action?: Toast['action']) {
   const id = ++counter
   if (tone !== 'warn') tell('haptic', tone === 'error' ? 'error' : 'success')
-  toasts.set(list => [...list.slice(-3), { id, message, tone, action }])
+  // O mesmo aviso de novo toma o lugar do anterior, em vez de empilhar duas caixas iguais.
+  toasts.set(list => [...list.filter(t => t.message !== message).slice(-3), { id, message, tone, action }])
   setTimeout(() => dismiss(id), tone === 'error' ? 9000 : 6000)
 }
 /** Executa e mostra o erro como aviso. Devolve undefined quando falhou. */

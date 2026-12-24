@@ -218,7 +218,7 @@ test('Kanban: quadro, card, card de conversa, prints, comentário e ações têm
   same('quadro', { ...board, cards: [], projects: [] }, { ...sim, cards: [], projects: [] })
   same('projeto do quadro', board.projects, sim.projects, { free: ['[].agents'] })
   // PR, review, publicação e sessão de review são preenchidos pelo motor, que não roda neste teste (test/kanban/engine.test.ts cobre): aqui vale só que o campo existe.
-  same('card no quadro', board.cards, sim.cards, { allowed: { '[].tests.failures[]': 'Só quando algum teste falha.' }, free: ['[].pr', '[].review', '[].deployment', '[].reviewSession'] })
+  same('card no quadro', board.cards, sim.cards, { allowed: { '[].tests.failures[]': 'Só quando algum teste falha.', '[].tests.previous': 'Só no resultado que ficou da tentativa anterior de um card do motor (earlier em src/kanban/domain.ts), e o motor não roda neste teste.' }, free: ['[].pr', '[].review', '[].deployment', '[].reviewSession'] })
   same('card aberto', [full.card, finished, concluded.body.card, again.body.card], [simFull.card, (await relay('cards/' + number(16).id)).body.card])
   same('evento do card', full.events, simFull.events)
   const print = simFull.events.flatMap((event: Json) => event.images ?? [])[0] as Json
@@ -292,4 +292,46 @@ test('simulador: o comando muda com o texto, o card acompanha o pedido respondid
   assert.deepEqual(created.body.machine, (await pc('inventory')).body.machine)
   assert.ok((await pc('devices')).body.items.some((item: Json) => item.id === created.body.id && item.name === 'Celular novo' && item.terminal === false))
   assert.equal((await pc('devices', { action: 'create', name: '' })).status, 400)
+  // A credencial criada vale: o aparelho lê o inventário com ela, sem terminal liberado; revogada, deixa de valer.
+  const asDevice = (path: string, body?: Json) => mock('/pc/casa/v1/' + path, body, created.body.token)
+  assert.equal((await asDevice('inventory')).status, 200)
+  assert.equal((await asDevice('terminal', { action: 'list' })).status, 403)
+  assert.equal((await pc('devices', { action: 'revoke', device: created.body.id })).status, 200)
+  assert.equal((await asDevice('inventory')).status, 401)
+})
+
+test('simulador: senha para os comandos do projeto, conclusão com pedido aberto, custo não informado e rótulos de correção', async () => {
+  const board = (await relay('board')).body
+  const patch = async (id: string, body: Json, bearer: string) => {
+    const response = await fetch(base + '/v1/kanban/projects/' + id, { method: 'PATCH', body: JSON.stringify(body), headers: { Authorization: 'Bearer ' + bearer, 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' } })
+    return { status: response.status, body: await response.json() as Json }
+  }
+  // Como em src/kanban-scope.ts: mudar comando de teste ou de publicação sem a senha confirmada é 403 com elevate.
+  const fresh = (await mock('/v1/login', { password: 'otg-demo-1234' })).body.token as string
+  const project = board.projects[0] as Json
+  for (const change of [{ testCommand: 'bun test --bail' }, { deployCommand: 'deployer up' }, { dev: { ...project.dev, deployCommand: 'deployer up --env outro' } }]) {
+    const refused = await patch(project.id, change, fresh)
+    assert.deepEqual([refused.status, refused.body.elevate, refused.body.error], [403, true, 'Os comandos de teste e de publicação rodam no PC. Abra o Terminal, confirme a senha do site e salve de novo.'], JSON.stringify(change))
+  }
+  // O que não é comando, e o mesmo comando repetido, salvam sem a senha.
+  assert.equal((await patch(project.id, { autoReview: true, testCommand: project.testCommand, deployCommand: project.deployCommand }, fresh)).status, 200)
+  assert.equal((await mock('/v1/elevate', { password: 'otg-demo-1234' }, fresh)).status, 200)
+  const saved = await patch(project.id, { testCommand: 'bun test --bail' }, fresh)
+  assert.deepEqual([saved.status, saved.body.project.testCommand], [200, 'bun test --bail'])
+
+  // Como em src/kanban/domain.ts: concluir card de conversa com pedido aberto é 409 com force; com force, conclui.
+  const asking = board.cards.find((card: Json) => card.origin === 'session' && card.situation === 'question') as Json
+  const refusal = await relay('cards/' + asking.id + '/action', { action: 'conclude' })
+  assert.deepEqual([refusal.status, refusal.body.force, refusal.body.error], [409, true, 'A conversa ainda espera a resposta de uma pergunta. Responda antes, ou confirme para concluir mesmo assim.'])
+  const forced = await relay('cards/' + asking.id + '/action', { action: 'conclude', force: true })
+  assert.deepEqual([forced.status, forced.body.card.column], [200, 'delivered'])
+
+  // Custo que nenhuma IA informou é null (agy e Codex), nunca zero; os rótulos de correção são os do servidor.
+  assert.ok(board.cards.some((card: Json) => card.costUsd === null) && board.cards.some((card: Json) => typeof card.costUsd === 'number'))
+  assert.ok(board.cards.filter((card: Json) => card.coder?.agent === 'antigravity').every((card: Json) => card.costUsd === null))
+  const fixing = board.cards.map((card: Json) => card.progress.label as string).filter((label: string) => label.startsWith('Corrigindo'))
+  assert.ok(fixing.length >= 2)
+  for (const label of fixing) assert.match(label, /^Corrigindo (os testes|o que a review apontou|a mudança)(, tentativa \d+ de \d+)?$/)
+  // O resultado que ficou da tentativa anterior vem marcado.
+  assert.ok(board.cards.some((card: Json) => card.tests?.previous === true && card.attempt > 1))
 })

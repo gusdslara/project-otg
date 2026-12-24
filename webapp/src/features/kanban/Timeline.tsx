@@ -28,6 +28,19 @@ const kinds: Record<string, { label: string; icon: LucideIcon; tone?: ToneName }
 const unknown = { label: 'Registro', icon: CircleDot, tone: undefined }
 const authors = { user: { name: 'Você', icon: User }, coder: { name: 'IA programadora', icon: Bot }, reviewer: { name: 'IA revisora', icon: Bot }, system: { name: 'OTG', icon: Workflow } }
 
+/** O que o motor rodou: o resultado em cima e a saída do terminal como ela é, recolhida. Como Markdown as linhas se juntavam num parágrafo só. */
+function TestRun({ text }: { text: string }) {
+  const cut = text.indexOf('\n\n')
+  const output = cut < 0 ? '' : text.slice(cut).replace(/^\n+|\s+$/g, '')
+  return (
+    <div className="grid min-w-0 gap-1.5 text-sm">
+      <p className="whitespace-pre-line [overflow-wrap:anywhere]">{cut < 0 ? text : text.slice(0, cut)}</p>
+      {output ? <details className="min-w-0"><summary className="flex min-h-9 w-fit cursor-pointer items-center rounded-md text-accent hover:underline pointer-coarse:min-h-11">Ver a saída dos testes</summary>
+        <pre tabIndex={0} className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 px-3 py-2 font-mono text-[0.78rem] leading-relaxed">{output}</pre></details> : null}
+    </div>
+  )
+}
+
 interface Picture { key: string; file: File; url: string; sent?: string }
 interface Note { ok: boolean; text: string }
 
@@ -100,7 +113,7 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
                 <span className="inline-flex items-center gap-1 font-medium text-ink"><author.icon className="size-3.5" aria-hidden />{author.name}</span>
                 <span>{kind.label}</span><time dateTime={new Date(event.at).toISOString()} title={ago(event.at)}>{when(event.at)}</time>
               </p>
-              {event.text ? <div className="text-sm"><Markdown text={event.text} /></div> : null}
+              {!event.text ? null : event.kind === 'tests' && event.author === 'system' ? <TestRun text={event.text} /> : <div className="text-sm"><Markdown text={event.text} /></div>}
               {event.images?.length && device ? <Gallery label={'Prints de ' + author.name + ', ' + when(event.at)} images={event.images.map(image => evidenceImage(device, image))} /> : null}
               {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="hit inline-flex max-w-full items-center gap-1.5 text-sm text-accent hover:underline"><ExternalLink className="size-4 shrink-0" aria-hidden /><span className="min-w-0 break-all">{url.replace(/^https?:\/\//, '')}</span></a> : null}
             </div>
@@ -108,7 +121,7 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
         )
       })}</ol> : <p className="text-sm text-muted">{merged.length ? 'Nada importante ainda. Veja Tudo para acompanhar cada passo.' : 'Os passos da IA e os seus comentários aparecem aqui.'}</p>}
       <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void send() }}>
-        <Textarea ref={field} rows={2} aria-label="Comentário" placeholder={blocked ? 'Comentar' : 'Comentar ou orientar a IA'} value={text} onChange={event => write(event.target.value)}
+        <Textarea ref={field} rows={2} className="field-sizing-content max-h-60 min-h-18" aria-label="Comentário" placeholder={blocked ? 'Comentar' : 'Comentar ou orientar a IA'} value={text} onChange={event => write(event.target.value)}
           onPaste={event => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); add(files) } }}
           onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void send() } }} />
         {pictures.length ? <ul aria-label="Prints a enviar" className="flex flex-wrap gap-2">{pictures.map(picture => (

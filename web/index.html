@@ -41,6 +41,7 @@
           <label id="machine-field">ID do PC<input id="machine" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" placeholder="casa" required></label>
           <label>Código de pareamento<input id="code" pattern="[A-Fa-f0-9]{12}" maxlength="12" autocomplete="one-time-code" required></label>
           <label id="password-field">Crie uma senha para este navegador<input id="password" type="password" minlength="8" autocomplete="new-password" required></label>
+          <p class="hint">Um aparelho pareado tem acesso total aos projetos deste PC. Para ver o quadro de todos os PCs, o aparelho entra com a senha do site.</p>
           <div class="row"><button class="primary">Parear</button><button type="button" id="pair-cancel" class="ghost" hidden>Cancelar</button></div>
         </form>
       </section>

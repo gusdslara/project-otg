@@ -17,6 +17,8 @@ export interface TestReport {
   failures: string[]; summary: string; command: string; startedAt: number | null; at: number; durationMs: number | null
   /** engine: o motor rodou e vale para o merge; agent: só foi visto na conversa. */
   source: 'engine' | 'agent'
+  /** O resultado ficou de uma tentativa anterior do card: a tentativa de agora ainda não rodou os testes. */
+  previous?: boolean
 }
 export interface CardRef { id: string; number: number; title: string }
 /** Uma opção que o PC ou o agente oferece; desligada, a tela mostra o motivo. */
@@ -70,7 +72,9 @@ export interface Project { id: string; name: string; repos?: string[]; available
 export interface Inventory {
   machine: { id: string; name: string }
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
-  settings?: { codexPolicy?: string; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[] }
+  settings?: { codexPolicy?: string; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
+    /** As escolhas de voz como valem de verdade, depois do que falta no PC; null é ninguém. Um PC antigo não manda. */
+    effective?: { transcription?: string | null; dictation?: string | null; command?: string | null } }
   capabilities?: PcCapabilities
   agents?: unknown; projects: Project[]; sessions: Session[]; pending: Pending[]
 }
@@ -87,7 +91,8 @@ export type AttachmentKind = 'image' | 'audio' | 'video' | 'pdf' | 'file'
 export interface Attachment { id: string; name: string; mime: string; size: number; kind: AttachmentKind }
 export interface Message { sequence: number; role: 'user' | 'assistant' | 'tool' | 'system'; text: string; at?: number; tool?: ToolCall; attachments?: Attachment[]; part?: boolean }
 export interface QueueItem { id: string; text: string; created?: number; attachments?: Attachment[] }
-export interface Usage { contextTokens?: number; contextWindow?: number; inputTokens?: number; outputTokens?: number; costUsd?: number }
+/** costUsd null: o agente não informa o custo (agy, Codex). Nunca é mostrado como zero. */
+export interface Usage { contextTokens?: number; contextWindow?: number; inputTokens?: number; outputTokens?: number; costUsd?: number | null }
 export interface SessionDetail {
   session: Session; messages: Message[]; before: number | null; running: boolean; draft: string | null; now?: number; seq?: number
   activity: Activity | null; pending: Pending[]; queue: QueueItem[]; usage?: Usage; todos?: Todo[]
@@ -117,7 +122,7 @@ export type HostEvent =
     | { type: 'controls'; controls: Partial<Board['controls']> }
   ))
   // Chega sem id: não move o cursor nem fica gravado. O GET /board já traz o valor atual.
-  | { type: 'card.live'; card: string; percent: number | null; progress?: Progress; now: string | null; situation: Situation; situationText: string; tests: TestReport | null; costUsd?: number; at?: number }
+  | { type: 'card.live'; card: string; percent: number | null; progress?: Progress; now: string | null; situation: Situation; situationText: string; tests: TestReport | null; costUsd?: number | null; at?: number }
 
 export type Column = 'ideas' | 'todo' | 'coding' | 'ready' | 'review' | 'delivered'
 export type Stage = 'idle' | 'queued' | 'preparing' | 'coding' | 'testing' | 'opening_pr' | 'waiting_review' | 'reviewing' | 'merging' | 'waiting_publish' | 'publishing' | 'checking' | 'done'
@@ -131,9 +136,11 @@ export interface Card {
   attempt?: number; maxAttempts?: number; session?: { host: string; id: string } | null; reviewSession?: { host: string; id: string } | null
   branch?: string | null; pr?: { number: number; url: string; state: string } | null
   /** TestReport no v2.1; um relay antigo manda só {state, summary}. */
-  tests?: TestReport | { state: string; summary?: string } | null; review?: { state: string; summary?: string } | null
+  /** previous: ficou da tentativa anterior do card, não é o resultado da tentativa de agora. */
+  tests?: TestReport | { state: string; summary?: string; previous?: boolean } | null; review?: { state: string; summary?: string; previous?: boolean } | null
   deployment?: { state: string; url?: string | null; sha?: string; healthy?: boolean | null; checkedAt?: number | null } | null
-  url?: string | null; costUsd?: number; createdAt: number; updatedAt: number
+  /** null: nenhuma IA informou o custo (agy e Codex não informam). Não é zero. */
+  url?: string | null; costUsd?: number | null; createdAt: number; updatedAt: number
   /** v2.1. Use cardSituation() de lib/situations, que também entende um relay antigo. */
   situation?: Situation; situationText?: string; situationAt?: number; progress?: Progress | null
   /** O que a IA faz agora, em poucas palavras. */

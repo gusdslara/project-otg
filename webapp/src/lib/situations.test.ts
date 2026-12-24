@@ -2,7 +2,7 @@ import * as lucide from 'lucide-react'
 import { describe, expect, it } from 'vitest'
 import table from '../../../shared/situations.json'
 import { card, session } from '@/test/helpers'
-import { byUrgency, cardSituation, iconByName, needsYou, percentOf, progressText, sessionSituation, situationInfo, SITUATIONS, TESTS, testsText } from './situations'
+import { byUrgency, cardSituation, iconByName, needsYou, percentOf, sessionSituation, situationInfo, SITUATIONS, TESTS, tasksText, testsText } from './situations'
 import type { Situation, TestReport } from './types'
 
 const pascal = (name: string) => name.split('-').map(part => part[0]!.toUpperCase() + part.slice(1)).join('')
@@ -72,9 +72,13 @@ describe('progresso e testes em texto', () => {
     expect(percentOf({ percent: null, done: 0, total: 0, label: '' })).toBeNull()
     expect(percentOf({ percent: 141.6, done: 0, total: 0, label: '' })).toBe(100)
     expect(percentOf({ percent: -3, done: 0, total: 0, label: '' })).toBe(0)
-    expect(progressText({ percent: null, done: 0, total: 0, label: '' })).toBe('')
-    expect(progressText({ percent: null, done: 2, total: 5, label: '' })).toBe('2 de 5')
-    expect(progressText({ percent: 42.4, done: 3, total: 7, label: 'Rodando testes' })).toBe('42% · 3 de 7')
+  })
+  it('diz as tarefas em palavras, sem misturar com o percentual', () => {
+    expect(tasksText(null)).toBe('')
+    expect(tasksText({ done: 0, total: 0 })).toBe('')
+    expect(tasksText({ done: 1, total: 3 })).toBe('1 de 3 tarefas')
+    expect(tasksText({ done: 0, total: 1 })).toBe('0 de 1 tarefa')
+    expect(tasksText({ done: 1, total: 3 }, 1)).toBe('1 de 3 tarefas, 1 em andamento')
   })
   it('conta os testes quando o servidor informa e usa o rótulo da tabela quando não', () => {
     expect(testsText(report({ state: 'passed', total: 128, passed: 128 }))).toBe('128 passaram')

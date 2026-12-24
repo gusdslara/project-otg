@@ -81,6 +81,8 @@ describe('card.live', () => {
     const board = { cards: [card({ costUsd: 0.1, progress: { percent: 5, done: 1, total: 4, label: 'Preparando' } })], projects: [], controls: { paused: false } }
     const next = reduceBoard(board, { ...live, now: null, situation: 'question', progress: { percent: 62, done: 3, total: 5, label: 'Testar' }, costUsd: 0.4 })
     expect(next.cards[0]).toMatchObject({ situation: 'question', now: null, costUsd: 0.4, progress: { percent: 62, done: 3, total: 5, label: 'Testar' } })
+    // null é "nenhuma IA informou": chega à tela como null, nunca vira zero nem mantém o valor velho.
+    expect(reduceBoard(board, { ...live, costUsd: null }).cards[0]!.costUsd).toBeNull()
   })
   it('card que não está no quadro é ignorado, e um evento sem seq não é descartado como repetido', () => {
     const board = { cards: [card({ id: 'outro' })], projects: [], controls: { paused: false } }

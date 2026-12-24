@@ -10,10 +10,11 @@ import { Markdown } from '@/features/chat/Markdown'
 import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
 import { chatPath } from '@/features/shell/nav'
 import { agentFullNames, effortLabel, modelLabel } from '@/lib/agents'
+import { errorText } from '@/lib/api'
 import { ago, when } from '@/lib/time'
 import type { AgentPick, Card, CardAction, CardEvent, KanbanProject } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
-import { useCard, useKanban } from './api'
+import { needsForce, useCard, useKanban } from './api'
 import { CardForm } from './CardForm'
 import { CardRequests, CardSummary } from './CardSummary'
 import { MoveMenu } from './CardTile'
@@ -83,7 +84,17 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
     const ask: Act['ask'] = id === 'conclude' && asking ? ['Concluir mesmo assim?', 'A IA ainda espera sua resposta nesta conversa. Concluir o card não responde o pedido.', 'Concluir'] : table[id].ask
     if (ask && !await confirmDialog(...ask)) return
     setBusy(id)
-    try { await actions.action(card, sent[id] ?? id as CardAction); toast(done); if (id === 'archive') onClose() } finally { setBusy('') }
+    const action = sent[id] ?? id as CardAction
+    // O servidor recusa concluir com pedido aberto (409 com force). Quem já confirmou aqui vai com force;
+    // se a tela não sabia do pedido, a recusa vira a mesma pergunta, com o motivo que o servidor deu.
+    const send = async (force: boolean): Promise<boolean> => {
+      try { await actions.action(card, action, force); return true }
+      catch (error) {
+        if (force || id !== 'conclude' || !needsForce(error)) throw error
+        return await confirmDialog('Concluir mesmo assim?', errorText(error), 'Concluir') && send(true)
+      }
+    }
+    try { if (await send(id === 'conclude' && asking)) { toast(done); if (id === 'archive') onClose() } } finally { setBusy('') }
   })
   const button = (id: ActionId, first: boolean) => {
     // Pausar e assumir tiram o card da IA: nunca são o botão em destaque.
