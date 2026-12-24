@@ -8,6 +8,7 @@ import { useFleet } from '@/live/hooks'
 import { access, loadAccess } from '@/features/auth/access'
 import { AuthPage } from '@/features/auth/AuthPage'
 import { InboxPage } from '@/features/inbox/InboxPage'
+import { newSession } from '@/features/sessions/NewSession'
 import { SessionsPage } from '@/features/sessions/SessionsPage'
 import { Dialogs, Toasts } from '@/features/shell/feedback'
 import { chatPath } from '@/features/shell/nav'
@@ -35,6 +36,11 @@ function OldSessionLink() {
   if (fleet.loading) return <Page><Skeletons /></Page>
   return <Page><Empty icon={CircleAlert} title="Conversa não encontrada">Ela pode estar em um PC que está offline agora.</Empty></Page>
 }
+/** #/nova vem do atalho "Nova conversa" do app: abre o diálogo de nova sessão por cima da Entrada. */
+function NewLink() {
+  useEffect(() => { newSession() }, [])
+  return <Navigate replace to="/" />
+}
 function Failure() {
   const error = useRouteError()
   const stale = error instanceof Error && /dynamically imported module|Importing a module/i.test(error.message)
@@ -51,6 +57,7 @@ const router = createHashRouter([{
   element: <Shell />, errorElement: <Failure />,
   children: [
     { index: true, element: <InboxPage /> },
+    { path: 'nova', element: <NewLink /> },
     { path: 'sessoes', element: <SessionsPage /> },
     { path: 's/:id', element: <OldSessionLink /> },
     { path: 's/:pc/:id', element: <ChatPage /> },

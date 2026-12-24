@@ -195,6 +195,9 @@ test('impedida, falhou e interrompida dizem o motivo e oferecem a ação que ret
   const blocked = page.getByRole('region', { name: 'Impedida' })
   await expect(blocked).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
   await expect(page.locator('header span[data-situation=blocked]')).toContainText('Impedida')
+  // O motivo aparece uma vez só, no aviso com a ação: a mensagem do sistema com o mesmo texto não se repete na conversa.
+  await expect(page.getByRole('log')).toContainText('Troque o robô de preços por uma fila de trabalhos.')
+  await expect(page.getByRole('log')).not.toContainText('Limite de uso do Codex atingido.')
   await blocked.getByRole('button', { name: 'Tentar de novo' }).click()
   await expect(page.getByRole('log')).toContainText('Recebi: Tente de novo.')
   await page.goto('/#/s/casa/s-parada')
@@ -287,7 +290,8 @@ test('o comando rápido mostra o que entendeu e só inicia a conversa depois de 
   await expect(page).toHaveURL(/#\/s\/casa\/s-/)
   await expect(page.getByRole('log')).toContainText('Recebi: corrigir o menu do celular')
   await expect(page.getByRole('region', { name: 'Andamento' }).getByRole('link', { name: /^Abrir o card \d+: corrigir o menu do celular/ })).toBeVisible()
-  expect(await sent(page, '/start')).toEqual([{ project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular' }])
+  // A conversa nasce com o modelo e o esforço que a proposta mostrou, os mesmos de "Nova sessão".
+  expect(await sent(page, '/start')).toEqual([{ project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular', model: 'default', effort: 'high' }])
 })
 
 test('nova conversa mostra o que cada agente faz e por que uma opção está desligada', async ({ page }) => {
@@ -301,4 +305,79 @@ test('nova conversa mostra o que cada agente faz e por que uma opção está des
   const codex = page.getByRole('menuitemcheckbox', { name: /Codex/ }).or(page.getByRole('menuitem', { name: /Codex/ }))
   await expect(codex).toHaveAttribute('aria-disabled', 'true')
   await expect(codex).toContainText('Instale o Codex neste PC.')
+})
+
+test('o agente que não recebe áudio barra o anexo na entrada, com o motivo, e não oferece gravar', async ({ page }) => {
+  // s-limite é uma conversa do Codex, que neste PC só recebe imagem e arquivo.
+  await login(page, '#/s/casa/s-limite')
+  const form = page.getByRole('form', { name: 'Mensagem' })
+  await form.getByLabel('Escolher arquivos').setInputFiles([{ name: 'recado.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('som') }, { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('oi') }])
+  await expect(page.getByRole('alert').filter({ hasText: 'Codex não recebe áudio neste PC: recado.mp3 ficou de fora.' })).toBeVisible()
+  await expect(form.getByRole('listitem', { name: 'notas.txt' })).toBeVisible()
+  await expect(form.getByRole('listitem', { name: 'recado.mp3' })).toHaveCount(0)
+  await form.getByRole('button', { name: 'Anexar' }).click()
+  await expect(page.getByRole('menuitem', { name: /Arquivos/ })).toContainText('Codex recebe imagem e arquivo')
+  await expect(page.getByRole('menuitem', { name: 'Gravar áudio' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  expect((await sent(page, '/uploads')).map(item => item.name)).toEqual(['notas.txt'])
+})
+
+test('o aviso rápido não cobre o campo de mensagem no celular', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'No computador o aviso fica no canto, fora da conversa.')
+  await login(page, '#/s/casa/s-relay')
+  await page.getByRole('button', { name: 'Ações da conversa' }).click()
+  await page.getByRole('menuitem', { name: 'Copiar caminho da pasta' }).click()
+  const toast = page.locator('[aria-live=polite] > [role=status], [aria-live=polite] > [role=alert]').first()
+  await expect(toast).toBeVisible()
+  const [notice, field, header] = await Promise.all([toast.boundingBox(), page.getByRole('form', { name: 'Mensagem' }).boundingBox(), page.locator('header').first().boundingBox()])
+  expect(notice!.y + notice!.height).toBeLessThanOrEqual(field!.y)
+  expect(notice!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+})
+
+test('com o celular deitado sobra conversa para ler, mesmo com um pedido aberto', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Tela baixa é o celular deitado.')
+  await page.setViewportSize({ width: 740, height: 360 })
+  await login(page, '#/s/casa/s-perm')
+  await expect(page.getByRole('article', { name: 'Executar comando' })).toBeVisible()
+  const feed = await page.getByRole('log').boundingBox()
+  // Antes sobravam 74 px: duas linhas de conversa.
+  expect(feed!.height).toBeGreaterThanOrEqual(130)
+  // O pedido e o campo de mensagem continuam alcançáveis rolando a parte de baixo.
+  await page.getByRole('form', { name: 'Mensagem' }).scrollIntoViewIfNeeded()
+  await expect(composer(page)).toBeInViewport()
+})
+
+test('comando rápido: mensagem para uma conversa e mover um card viram proposta, e só valem depois de confirmar', async ({ page }) => {
+  await login(page, '#/s/casa/s-relay')
+  await composer(page).fill('rascunho que já estava aqui')
+  await page.goto('/#/')
+  await page.getByRole('button', { name: 'Comando', exact: true }).click()
+  const command = page.getByRole('dialog', { name: 'Comando rápido' })
+  await command.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('diga na conversa Corrigir a reconexão do relay: rode os testes de novo')
+  await command.getByRole('button', { name: 'Interpretar' }).click()
+  const proposal = command.getByRole('region', { name: 'O que foi entendido' })
+  await expect(proposal.getByRole('heading', { name: 'Enviar uma mensagem' })).toBeVisible()
+  await expect(proposal).toContainText('Corrigir a reconexão do relay')
+  await expect(proposal.getByRole('textbox', { name: 'Mensagem' })).toHaveValue('rode os testes de novo')
+  expect(await sent(page, '/message')).toEqual([])
+  await proposal.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page).toHaveURL(/#\/s\/casa\/s-relay/)
+  // A mensagem aparece na conversa, e o rascunho que estava no campo continua lá.
+  await expect(page.getByRole('log')).toContainText('rode os testes de novo')
+  await expect(composer(page)).toHaveValue('rascunho que já estava aqui')
+  expect(await sent(page, '/message')).toEqual([{ session: 's-relay', text: 'rode os testes de novo' }])
+
+  // Mover um card: pelo Kanban do OTG, com proposta. Nada vai ao GitHub.
+  await page.goto('/#/')
+  await page.getByRole('button', { name: 'Comando', exact: true }).click()
+  await command.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('mova o card #1 para a coluna A fazer')
+  await command.getByRole('button', { name: 'Interpretar' }).click()
+  await expect(proposal.getByRole('heading', { name: 'Mover um card' })).toBeVisible()
+  await expect(proposal).toContainText('#1 Resumo diário por voz no relógio')
+  await expect(proposal).toContainText('Ideias'); await expect(proposal).toContainText('A fazer')
+  expect(await sent(page, '/move')).toEqual([])
+  await proposal.getByRole('button', { name: 'Mover card' }).click()
+  await expect(page).toHaveURL(/#\/kanban\/00000000-0000-4000-8000-000000000001/)
+  expect(await sent(page, '/move')).toMatchObject([{ column: 'todo' }])
+  expect(await sent(page, '/github')).toEqual([])
 })

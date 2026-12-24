@@ -146,8 +146,8 @@ export interface Card {
 export interface EvidenceImage { id: string; width: number; height: number; caption?: string | null; mime: string }
 export interface CardEvent {
   seq: number; card: string; author: 'user' | 'coder' | 'reviewer' | 'system'
-  /** 'evidence' (prints, v2.1) e o que um relay mais novo mandar chegam como texto: a tela precisa de um ícone de reserva. */
-  kind: 'comment' | 'plan' | 'decision' | 'blocker' | 'state' | 'pr' | 'tests' | 'review' | 'merge' | 'publish' | (string & {})
+  /** Os tipos do contrato v2.1. Um relay mais novo pode mandar outro: a linha do tempo tem um ícone de reserva para ele. */
+  kind: 'comment' | 'plan' | 'decision' | 'blocker' | 'state' | 'pr' | 'tests' | 'review' | 'merge' | 'publish' | 'evidence'
   text: string; url?: string; at: number; important: boolean
   /** Prints do evento (kind 'evidence'); cada um abre por GET /v1/kanban/evidence/:id. */
   images?: EvidenceImage[]

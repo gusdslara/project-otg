@@ -3,6 +3,8 @@
 @import '@fontsource-variable/geist-mono/index.css';
 
 @custom-variant hocus (&:hover, &:focus-visible);
+/* Tela baixa: celular deitado ou janela achatada. A conversa aperta o que fica em volta dela para sobrar o que ler. */
+@custom-variant short (@media (max-height: 30rem));
 
 :root {
   color-scheme: dark light;

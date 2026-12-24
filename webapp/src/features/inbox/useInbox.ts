@@ -4,7 +4,7 @@ import { useNow } from '@/lib/time'
 import type { Fleet } from '@/live/hooks'
 import { buildInbox } from './model'
 
-/** A Entrada pronta, com os PCs já filtrados: a tela e os selos do menu contam pela mesma lista. */
+/** A Entrada da frota recebida: a tela passa a filtrada; os selos do menu, a de todos os PCs (useFleet(true)). */
 export function useInbox(fleet: Fleet) {
   const board = useBoard()
   const now = useNow(60)

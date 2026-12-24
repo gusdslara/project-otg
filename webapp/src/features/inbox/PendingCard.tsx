@@ -100,7 +100,8 @@ function QuestionBody({ questions, decide, voice, disabled }: { questions: Quest
       const text = other[q.question]?.trim()
       const chosen = picked[q.question] ?? []
       if (!text && !chosen.length) { toast('Responda a todas as perguntas.', 'error'); return }
-      result[q.question] = text || (q.multiSelect ? chosen : chosen[0])
+      // Várias respostas: as opções marcadas e o que foi escrito vão juntos. Uma só: vale o texto, que desmarca a opção.
+      result[q.question] = q.multiSelect && chosen.length ? (text ? [...chosen, text] : chosen) : text || chosen[0]
     }
     return result
   }
@@ -117,7 +118,7 @@ function QuestionBody({ questions, decide, voice, disabled }: { questions: Quest
                 className={cn('grid min-h-11 content-center rounded-lg border bg-surface px-3 py-2 text-left text-sm transition-colors hover:border-accent', on ? 'border-accent bg-accent-soft' : 'border-line-strong')}
                 onClick={() => {
                   if (instant) return decide({ answers: { [q.question]: option.label } })
-                  setOther(current => ({ ...current, [q.question]: '' }))
+                  if (!q.multiSelect) setOther(current => ({ ...current, [q.question]: '' }))
                   setPicked(current => {
                     const list = current[q.question] ?? []
                     return { ...current, [q.question]: list.includes(option.label) ? list.filter(l => l !== option.label) : q.multiSelect ? [...list, option.label] : [option.label] }
@@ -125,7 +126,12 @@ function QuestionBody({ questions, decide, voice, disabled }: { questions: Quest
                 }}><strong className="font-medium">{option.label}</strong>{option.description ? <span className="text-muted">{option.description}</span> : null}</button>
             )
           })}</div> : null}
-          <OtherAnswer value={other[q.question] ?? ''} onChange={text => setOther(current => ({ ...current, [q.question]: text }))} placeholder={q.options?.length ? 'Outra resposta…' : 'Sua resposta'}
+          <OtherAnswer value={other[q.question] ?? ''} placeholder={q.options?.length ? (q.multiSelect ? 'Acrescentar outra resposta…' : 'Outra resposta…') : 'Sua resposta'}
+            onChange={text => {
+              setOther(current => ({ ...current, [q.question]: text }))
+              // Escolha única: a resposta escrita toma o lugar da opção, e a opção aparece desmarcada.
+              if (!q.multiSelect && text.trim()) setPicked(current => current[q.question]?.length ? { ...current, [q.question]: [] } : current)
+            }}
             voice={voice} disabled={disabled} submit={instant} onSubmit={() => { if (instant && other[q.question]?.trim()) submit() }} />
         </div>
       ))}

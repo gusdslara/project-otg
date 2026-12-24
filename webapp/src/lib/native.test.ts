@@ -10,7 +10,7 @@ it('o tema que o app manda não chega ao console: vale o escolhido em Ajustes, o
   // Antes o valor era gravado a cada abertura, apagando a escolha do dono e travando o tema quando o Android mudava.
   window.OtgNative = { session: () => JSON.stringify({ theme: 'dark', pcs: [] }) } as unknown as Window['OtgNative']
   expect(nativeSession()).toEqual({ pcs: [] })
-  expect(nativeSession()?.theme).toBeUndefined()
+  expect(nativeSession()).not.toHaveProperty('theme')
 })
 it('método ausente no app não derruba o console', () => {
   expect(tell('haptic', 'tick')).toBe(false)

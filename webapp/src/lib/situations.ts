@@ -75,11 +75,11 @@ export function progressText(progress: Progress | null | undefined): string {
 
 export const isTestReport = (tests: Card['tests']): tests is TestReport => Boolean(tests) && Array.isArray((tests as TestReport).failures)
 export const testsInfo = (state: unknown): TestsInfo => TESTS[typeof state === 'string' && Object.hasOwn(TESTS, state) ? state as TestState : 'running']
-/** "128 passaram", "4 de 131 falharam" ou o rótulo da tabela quando o agente não informou a contagem. */
-export function testsText(tests: NonNullable<Card['tests']>): string {
+/** "128 passaram", "4 de 131 falharam" (short: "4 falharam") ou o rótulo da tabela quando o agente não informou a contagem. */
+export function testsText(tests: NonNullable<Card['tests']>, short = false): string {
   const info = testsInfo(tests.state)
   if (!isTestReport(tests)) return info.label
-  if (tests.state === 'failed' && tests.failed !== null) return tests.failed + (tests.total === null ? '' : ' de ' + tests.total) + (tests.failed === 1 ? ' falhou' : ' falharam')
+  if (tests.state === 'failed' && tests.failed !== null) return tests.failed + (short || tests.total === null ? '' : ' de ' + tests.total) + (tests.failed === 1 ? ' falhou' : ' falharam')
   const passed = tests.passed ?? tests.total
   if (tests.state === 'passed' && passed !== null) return plural(passed, 'passou', 'passaram')
   return info.label

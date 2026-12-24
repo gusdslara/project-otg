@@ -17,7 +17,7 @@ import { useCard, useKanban } from './api'
 import { CardForm } from './CardForm'
 import { CardRequests, CardSummary } from './CardSummary'
 import { MoveMenu } from './CardTile'
-import { actionsFor, columnLabel, ownUrl, priorityLabel, type ActionId } from './model'
+import { actionsFor, awaitsAnswer, columnLabel, ownUrl, priorityLabel, type ActionId } from './model'
 import { Timeline } from './Timeline'
 
 export function CardDialog({ id, projects, onClose }: { id: string; projects: KanbanProject[]; onClose(): void }) {
@@ -76,15 +76,19 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
   const follows = card.origin === 'session'
   const { main, more } = actionsFor(card, project)
   const table = acts(card)
+  const asking = awaitsAnswer(card)
   const run = (id: Exclude<ActionId, 'answer' | 'review'>) => attempt(async () => {
-    const { ask, done } = table[id]
+    const { done } = table[id]
+    // Concluir com um pedido da IA em aberto pede uma confirmação: o pedido ficaria sem resposta.
+    const ask: Act['ask'] = id === 'conclude' && asking ? ['Concluir mesmo assim?', 'A IA ainda espera sua resposta nesta conversa. Concluir o card não responde o pedido.', 'Concluir'] : table[id].ask
     if (ask && !await confirmDialog(...ask)) return
     setBusy(id)
     try { await actions.action(card, sent[id] ?? id as CardAction); toast(done); if (id === 'archive') onClose() } finally { setBusy('') }
   })
   const button = (id: ActionId, first: boolean) => {
     // Pausar e assumir tiram o card da IA: nunca são o botão em destaque.
-    const variant = first && id !== 'pause' && id !== 'take_over' ? 'primary' : 'outline'
+    // Nem concluir enquanto a IA espera uma resposta: o destaque fica com o pedido.
+    const variant = first && id !== 'pause' && id !== 'take_over' && !(id === 'conclude' && asking) ? 'primary' : 'outline'
     if (id === 'answer') return <Button key={id} size="sm" variant={variant} icon={MessageSquareReply} onClick={() => { comment.current?.scrollIntoView({ block: 'center' }); comment.current?.focus() }}>Responder</Button>
     if (id === 'review') return <Button key={id} size="sm" variant={variant} icon={GitPullRequestArrow} onClick={() => actions.move(card, 'review')}>Autorizar review e merge</Button>
     return <Button key={id} size="sm" variant={variant} icon={table[id].icon} busy={busy === id} onClick={() => void run(id)}>{table[id].label}</Button>

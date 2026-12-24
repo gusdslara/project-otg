@@ -68,7 +68,16 @@ test('card do início ao fim no Kanban real: projeto desligado, começar, aprova
   await expect(page.getByText('Nenhum projeto está com a automação ligada', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Novo card' }).first().click()
   const form = page.getByRole('dialog', { name: 'Novo card' })
-  await expect(form.getByRole('combobox', { name: 'Agente' }).first().locator('option')).toHaveText(['Padrão do projeto', 'Claude Code', 'Antigravity (AGY)'])
+  // O agente falso do teste (AGY) sempre pode ser usado. Claude Code e Codex dependem do que está instalado e logado na máquina
+  // que roda o teste (o HOME daqui é descartável): quando não podem ser usados aparecem na lista desligados, com o motivo logo abaixo.
+  const agents = form.getByRole('combobox', { name: 'Agente' }).first()
+  await expect(agents.locator('option')).toHaveText(['Padrão do projeto', /^Claude Code( \(indisponível\))?$/, 'Antigravity (AGY)', /^Codex( \(indisponível\))?$/])
+  await expect(agents.locator('option', { hasText: 'Antigravity (AGY)' })).toBeEnabled()
+  for (const option of await agents.locator('option', { hasText: '(indisponível)' }).all()) {
+    await expect(option).toBeDisabled()
+    const name = (await option.textContent())!.replace(' (indisponível)', '')
+    await expect(form.getByRole('list', { name: 'Indisponíveis em quem programa' }).getByRole('listitem').filter({ hasText: name })).toHaveText(new RegExp('^' + name + ' indisponível: .{8,}'))
+  }
   await form.getByLabel('Título').fill('Somar números')
   await form.getByLabel(/Descrição/).fill('Crie a soma.')
   await form.getByLabel('Começa em').selectOption('todo')

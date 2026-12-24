@@ -62,10 +62,13 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
   const send = async () => {
     const body = text.trim()
     if (!body && !pictures.length) return
+    const sent = pictures
     setSending(true); setNote(null)
+    // O campo esvazia na hora do envio: o que a pessoa escrever enquanto espera é do próximo comentário.
+    write('')
     try {
       const ids: string[] = []
-      for (const picture of pictures) {
+      for (const picture of sent) {
         // Numa nova tentativa, o que já subiu não sobe de novo.
         const id = picture.sent ?? (await evidence(card, picture.file)).id
         if (!picture.sent) setPictures(list => list.map(item => item.key === picture.key ? { ...item, sent: id } : item))
@@ -73,10 +76,14 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
       }
       if (body) setNote({ ok: true, text: deliveryText(await comment(card, body, toAgent, ids), card) })
       else setNote({ ok: true, text: plural(ids.length, 'print guardado', 'prints guardados') + ' no card.' + (blocked ? '' : ' Para a IA ver, escreva uma mensagem junto.') })
-      write('')
-      pictures.forEach(picture => URL.revokeObjectURL(picture.url))
-      setPictures([])
-    } catch (error) { setNote({ ok: false, text: errorText(error) }) } finally { setSending(false) }
+      sent.forEach(picture => URL.revokeObjectURL(picture.url))
+      setPictures(list => list.filter(item => !sent.some(picture => picture.key === item.key)))
+    } catch (error) {
+      // Falhou: o texto volta, antes do que foi escrito nesse meio tempo.
+      const typed = field.current?.value ?? ''
+      write(body && typed.trim() ? body + '\n' + typed : body || typed)
+      setNote({ ok: false, text: errorText(error) })
+    } finally { setSending(false) }
   }
   return (
     <section aria-label="Linha do tempo" className="grid gap-3">
@@ -109,7 +116,7 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
             <IconButton icon={X} label={'Remover ' + (picture.file.name || 'print')} variant="outline" disabled={sending} className="absolute -right-2 -top-2 size-6 rounded-full pointer-coarse:size-8 [&_svg]:size-3.5" onClick={() => remove(picture)} /></li>
         ))}</ul> : null}
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <MicButton field={field} value={text} onChange={write} device={voice.device} transcription={voice.transcription} />
+          <MicButton field={field} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />
           <IconButton icon={ImagePlus} label="Anexar print" disabled={sending || pictures.length >= MAX_PICTURES} onClick={() => picker.current?.click()} />
           <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="Escolher prints" onChange={event => { add([...event.target.files ?? []]); event.target.value = '' }} />
           {blocked ? <span className="min-w-0 flex-1 text-xs text-muted">{blocked}</span>

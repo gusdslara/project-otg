@@ -154,7 +154,8 @@ export default function KanbanPage() {
         <nav aria-label="Ir para a coluna" className="hidden shrink-0 gap-1 overflow-x-auto border-b px-2 sm:flex xl:hidden">
           {columns.map(c => <button key={c.id} type="button" className={cn(jump, 'border-transparent text-muted hover:text-ink')} onClick={() => lanes.current?.querySelector('[data-column="' + c.id + '"]')?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'smooth' })}>{c.label}<Counts cards={byColumn(c.id)} /></button>)}
         </nav>
-        <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 xl:overflow-x-hidden">{columns.map(c => column(c.id, true))}</div>
+        {/* De 1280 a 1535 px as seis colunas ficam estreitas: as folgas encolhem para o estado e os testes de cada card caberem inteiros. */}
+        <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 xl:overflow-x-hidden xl:max-2xl:gap-1 xl:max-2xl:px-2">{columns.map(c => column(c.id, true))}</div>
         <div className="flex min-h-0 flex-1 flex-col sm:hidden">
           <div ref={tabs} role="tablist" aria-label="Colunas" className="flex shrink-0 gap-1 overflow-x-auto border-b px-2">
             {columns.map(c => (
@@ -186,7 +187,7 @@ function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { i
     <section ref={setNodeRef} aria-label={info.label} data-column={sortable ? id : undefined}
       className={cn('flex min-h-0 min-w-0 flex-col transition-opacity', sortable ? 'shrink-0 snap-start basis-[calc((100%-0.5rem)/2)] md:basis-[calc((100%-1rem)/3)] xl:shrink xl:grow xl:basis-0' : 'flex-1', refused && 'opacity-45')}>
       {sortable ? <header className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{info.label}</h2><Counts cards={cards} /></header> : null}
-      <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
+      <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5 xl:max-2xl:p-1' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
         <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy} disabled={!sortable}>
           {cards.map(card => sortable ? <SortableCard key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} /> : <CardTile key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} />)}
         </SortableContext>

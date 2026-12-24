@@ -94,8 +94,8 @@ export function Shell() {
   useSessionNotices(fleet.inventories)
   usePush()
   useCardNotices(board.data?.cards)
-  // O selo da Entrada, o do ícone do app e o título da tela contam a mesma lista.
-  const inbox = useInbox(fleet)
+  // O selo da Entrada e o do ícone do app contam todos os PCs, mesmo com o filtro em um só: um pedido nunca fica sem aviso.
+  const inbox = useInbox(useFleet(true))
   const attention = inbox.needs.length
   useEffect(() => { tell('setBadge', attention ? String(attention) : '') }, [attention])
   const counts: Record<string, number> = { '/': attention, '/kanban': cardCount(inbox.needs) }

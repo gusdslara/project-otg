@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { card, session } from '@/test/helpers'
-import type { Card, Session } from '@/lib/types'
+import { cardSituation, needsYou, SITUATIONS } from '@/lib/situations'
+import type { Card, Session, Situation } from '@/lib/types'
 import type { PendingRow, Row } from '@/live/hooks'
 import { buildInbox, cardCount, STUCK_WINDOW } from './model'
 
@@ -40,13 +41,14 @@ describe('Entrada', () => {
     expect(keys(inbox.needs)).toEqual(['cc7'])
     expect(keys(inbox.finished)).toEqual(['scasa/s-relay'])
   })
-  it('separa o que travou do que terminou', () => {
+  it('conversa impedida ou que falhou espera o dono, como a tabela única diz; interrompida só parou', () => {
     const inbox = build({ sessions: [
       row({ id: 'ok', situation: 'done', situationAt: NOW - 1000 }), row({ id: 'limite', situation: 'blocked', status: 'erro', situationAt: NOW - 2000 }),
       row({ id: 'erro', situation: 'error', status: 'erro', situationAt: NOW - 3000 }), row({ id: 'parada', situation: 'interrupted', status: 'interrompida', situationAt: NOW - 4000 }),
       row({ id: 'velha', situation: 'error', status: 'erro', situationAt: NOW - STUCK_WINDOW - 1 }), row({ id: 'arquivada', situation: 'error', status: 'erro', archived: true }),
     ], cards: [card({ id: 'falhou', situation: 'error', flag: 'failed', situationAt: NOW - 2500 })] })
-    expect(keys(inbox.stuck)).toEqual(['scasa/limite', 'cfalhou', 'scasa/erro', 'scasa/parada'])
+    expect(keys(inbox.needs)).toEqual(['scasa/limite', 'cfalhou', 'scasa/erro'])
+    expect(keys(inbox.stuck)).toEqual(['scasa/parada'])
     expect(keys(inbox.finished)).toEqual(['scasa/ok'])
     expect(inbox.finishedToday).toBe(1)
   })
@@ -81,5 +83,16 @@ describe('Entrada', () => {
     const inbox = build({ cards: [card({ id: 'hoje', situation: 'delivered', column: 'delivered', situationAt: NOW - 3_600_000 }), card({ id: 'ontem', situation: 'delivered', column: 'delivered', situationAt: NOW - 30 * 3_600_000 })] })
     expect(keys(inbox.finished)).toEqual(['choje'])
     expect(inbox.finishedToday).toBe(1)
+  })
+  it('conta como "precisa de você" exatamente o que a tabela única marca, em conversas e em cards (o mesmo número do Kanban)', () => {
+    const all = Object.keys(SITUATIONS) as Situation[]
+    const sessions = all.map(situation => row({ id: 's-' + situation, situation: situation as Session['situation'], situationAt: NOW - 1000 }))
+    const cards = all.map(situation => card({ id: 'c-' + situation, situation, situationAt: NOW - 1000 }))
+    const wanted = all.filter(needsYou)
+    expect(wanted).toEqual(expect.arrayContaining(['blocked', 'error']))
+    expect(build({ sessions }).needs.map(item => item.situation).sort()).toEqual([...wanted].sort())
+    const inbox = build({ cards })
+    expect(inbox.needs.map(item => item.situation).sort()).toEqual([...wanted].sort())
+    expect(cardCount(inbox.needs)).toBe(cards.filter(item => needsYou(cardSituation(item))).length)
   })
 })

@@ -55,7 +55,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, agent: wan
         </Select>
       </Field>
       <Composer key={text ?? ''} draftKey={autoFocus ? 'otg-new-draft' : 'otg-quick-draft'} initialText={text} initialFiles={files} device={device} target={project ? { project: project.id } : undefined} commands={agent?.commands} autoFocus={autoFocus} minRows={3}
-        placeholder="O que vamos construir agora? Descreva a tarefa, bug ou feature…" label="O que vamos construir agora?" sendLabel="Iniciar conversa" sendWith="ctrl" blocked={blocked} note={capabilityNote(agent)}
+        placeholder="O que vamos construir agora? Descreva a tarefa, bug ou feature…" label="O que vamos construir agora?" sendLabel="Iniciar conversa" sendWith="ctrl" blocked={blocked} note={capabilityNote(agent)} accepts={agent?.capabilities && { agent: agent.name, kinds: agent.capabilities.attachments }}
         controls={agent ? <>
           <AgentMenu agents={agents} value={agent.id} onChange={id => { setAgent(id); setModel(undefined); setEffort(undefined); saved.set('otg-agent', id) }} />
           <RunMenu agent={agent} model={modelId} effort={effortId} onModel={id => { setModel(id); saved.set('otg-model/' + agent.id, id) }} onEffort={id => { setEffort(id); saved.set('otg-effort/' + agent.id, id) }} />

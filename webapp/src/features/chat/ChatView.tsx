@@ -32,7 +32,7 @@ import { followsEnd } from './follow'
 import { Markdown } from './Markdown'
 import { QueueList } from './QueueList'
 import { ModeMenu, RunMenu } from './RunMenu'
-import { buildTimeline } from './timeline'
+import { buildTimeline, withoutStopEcho } from './timeline'
 import { ToolGroup } from './ToolView'
 import { UsageMeter } from './UsageMeter'
 
@@ -108,6 +108,9 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
   const canStop = data.running && mode === 'message' && !offline
   // A mensagem otimista some quando a verdadeira chega ou quando o PC a colocou na fila.
   const shownOptimistic = optimistic && !data.messages.some(m => m.role === 'user' && m.sequence > optimistic.after) ? optimistic : null
+  // Parada sem terminar: o aviso com o motivo fica acima do campo de mensagem, e o mesmo texto não se repete na conversa.
+  const stopped = !data.running && !shownOptimistic
+  const stopReason = stopped ? stopText(view, shown.stoppedBy) : undefined
 
   useEffect(() => { if (!several) document.title = session.title + ' · Project OTG'; return () => { document.title = 'Project OTG' } }, [session.title, several])
 
@@ -150,7 +153,7 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
 
   return (
     <div className="@container flex h-full min-w-0 flex-col" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); addFiles.current?.(event.dataTransfer.files) } }}>
-      <header className="flex min-h-14 shrink-0 items-center gap-1 border-b px-1.5 pt-[env(safe-area-inset-top)] lg:pl-4">
+      <header className="flex min-h-14 shrink-0 items-center gap-1 border-b px-1.5 pt-[env(safe-area-inset-top)] short:min-h-11 lg:pl-4">
         <IconButton icon={ArrowLeft} label="Voltar" className="lg:hidden" onClick={() => goBack('/sessoes')} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[0.95rem] font-semibold tracking-normal">{session.title}</h1>
@@ -176,15 +179,15 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
       <Progress view={view} session={shown} card={card} />
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <Feed pc={pc} id={id} device={device} data={data} view={view} optimistic={shownOptimistic} skew={skew} />
-          <div className="mx-auto grid max-h-[70%] w-full max-w-3xl shrink-0 gap-2 overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 [&:has([role=listbox])]:overflow-visible">
+          <Feed pc={pc} id={id} device={device} data={data} view={view} optimistic={shownOptimistic} skew={skew} stopReason={stopReason} />
+          <div className="mx-auto grid max-h-[70%] w-full max-w-3xl shrink-0 gap-2 overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] short:max-h-1/2 short:pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:px-4 [&:has([role=listbox])]:overflow-visible">
             {data.pending.map(item => <PendingCard key={item.id} item={item} pc={pc} offline={offline} />)}
-            {data.running || shownOptimistic ? null : <StopNotice view={view} stoppedBy={shown.stoppedBy} onAct={mode === 'hook' || mode === 'blocked' || offline ? undefined : text => attempt(() => send({ text, attachments: [], now: false }))} />}
+            {stopped ? <StopNotice view={view} stoppedBy={shown.stoppedBy} onAct={mode === 'hook' || mode === 'blocked' || offline ? undefined : text => attempt(() => send({ text, attachments: [], now: false }))} /> : null}
             {data.queue.length ? <QueueList pc={pc} device={device} session={id} items={data.queue} /> : null}
             {mode === 'hook' ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">Esta conversa roda no terminal do PC. Por aqui você responde permissões e perguntas; para conversar, use o terminal.</p> : (
               <Composer draftKey={'otg-draft/' + key} device={device} target={{ session: id }} commands={agent?.commands} localCommands={localCommands} onReady={onReady}
                 label="Mensagem" placeholder={mode === 'fork' ? 'Continuar em uma cópia…' : 'Mensagem para ' + (agentNames[session.agent] ?? 'o agente')} sendLabel={mode === 'fork' ? 'Enviar em uma cópia' : 'Enviar'}
-                busy={canStop} onStop={() => void interrupt(pc, id)} autoFocus={!several}
+                busy={canStop} onStop={() => void interrupt(pc, id)} autoFocus={!several} accepts={agent?.capabilities && { agent: agent.name, kinds: agent.capabilities.attachments }}
                 blocked={offline ? 'O PC está desligado. O que você escrever fica guardado aqui e dá para enviar quando ele ligar.' : mode === 'blocked' ? 'Esta sessão já está rodando fora do OTG. Encerre no PC para continuar daqui.' : undefined} note={note}
                 controls={agent ? <>
                   <RunMenu agent={agent} model={model} effort={effort} onModel={value => { choose({ model: value }); saved.set('otg-model/' + agent.id, value) }} onEffort={value => { choose({ effort: value }); saved.set('otg-effort/' + agent.id, value) }} note={data.running ? 'Vale a partir da próxima mensagem.' : undefined} />
@@ -207,7 +210,7 @@ function Progress({ view, session, card }: { view: SessionView; session: Session
   const progress = session.progress && (working || session.progress.percent !== null || session.progress.total > 0) ? session.progress : null
   if (!progress && !session.tests && !card) return null
   return (
-    <section aria-label="Andamento" className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 lg:px-4">
+    <section aria-label="Andamento" className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 short:flex-nowrap short:py-1 lg:px-4">
       {progress ? <ProgressBar progress={progress} label="Progresso da conversa" tone={view.info.tone} waiting={working} className="min-w-0 flex-1 basis-64" /> : null}
       <TestsChip tests={session.tests} />
       <CardLink card={card} compact className="ml-auto @lg:hidden" /><CardLink card={card} className="ml-auto hidden max-w-80 @lg:inline-flex" />
@@ -224,6 +227,12 @@ const STOPS: Partial<Record<Situation, { text: string; action?: string; message?
 }
 const STOPPED_BY: Record<string, string> = { user: 'Você interrompeu a IA.', restart: 'O OTG foi reiniciado no PC e a IA parou no meio.', agent: 'A IA parou sozinha, sem terminar.' }
 
+/** O motivo da parada como o aviso mostra; undefined quando a conversa não está parada. */
+const stopText = (view: SessionView, stoppedBy: Session['stoppedBy']) => {
+  const stop = STOPS[view.situation]
+  return stop && (view.text || (view.situation === 'interrupted' && stoppedBy ? STOPPED_BY[stoppedBy] : undefined) || stop.text)
+}
+
 /** Impedida, falhou, interrompida ou PC desligado: o motivo por extenso e, quando dá para escrever, a ação que retoma. */
 function StopNotice({ view, stoppedBy, onAct }: { view: SessionView; stoppedBy: Session['stoppedBy']; onAct?(message: string): Promise<unknown> }) {
   const [sending, setSending] = useState(false)
@@ -233,7 +242,7 @@ function StopNotice({ view, stoppedBy, onAct }: { view: SessionView; stoppedBy: 
   return (
     <section aria-label={view.info.label} data-tone={view.info.tone} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-tone bg-tone-soft px-3.5 py-3">
       <SituationIcon value={view.situation} decorative className="self-start mt-0.5" />
-      <div className="min-w-0 flex-1 basis-56"><h3>{view.info.label}</h3><p className="whitespace-pre-wrap text-sm">{view.text || (view.situation === 'interrupted' && stoppedBy ? STOPPED_BY[stoppedBy] : undefined) || stop.text}</p></div>
+      <div className="min-w-0 flex-1 basis-56"><h3>{view.info.label}</h3><p className="whitespace-pre-wrap text-sm">{stopText(view, stoppedBy)}</p></div>
       {action && message && onAct ? <Button size="sm" variant="tonal" busy={sending} onClick={() => { setSending(true); void onAct(message).finally(() => setSending(false)) }}>{action}</Button> : null}
     </section>
   )
@@ -241,8 +250,8 @@ function StopNotice({ view, stoppedBy, onAct }: { view: SessionView; stoppedBy: 
 
 const phaseIcon: Record<string, typeof Wrench> = { starting: Clock3, thinking: Sparkles, tool: Wrench, writing: Pencil }
 
-function Feed({ pc, id, device, data, view, optimistic, skew }: { pc: string; id: string; device: Device; data: SessionDetail; view: SessionView; optimistic: Optimistic | null; skew: number }) {
-  const { items, children } = useMemo(() => buildTimeline(data.messages), [data.messages])
+function Feed({ pc, id, device, data, view, optimistic, skew, stopReason }: { pc: string; id: string; device: Device; data: SessionDetail; view: SessionView; optimistic: Optimistic | null; skew: number; stopReason?: string }) {
+  const { items, children } = useMemo(() => buildTimeline(withoutStopEcho(data.messages, stopReason)), [data.messages, stopReason])
   const loadOlder = useOlderMessages(pc, id)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [away, setAway] = useState(false)

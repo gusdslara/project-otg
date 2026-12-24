@@ -1,6 +1,6 @@
 import { LoaderCircle, Mic, MicOff, Square } from 'lucide-react'
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { dictationVia, insertSpoken, startDictation, type Dictation, type DictationState } from '@/lib/dictation'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { dictationVia, insertSpoken, recordReady, startDictation, type Dictation, type DictationState } from '@/lib/dictation'
 import { tell } from '@/lib/native'
 import type { Capability, Device } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,9 @@ import { IconButton } from './ui/button'
  * No app Android usa o ditado do aparelho; no navegador, o reconhecimento de fala em pt-BR; sem nenhum dos dois,
  * grava e pede a transcrição ao PC (por isso device e transcription). Sem caminho possível, o botão aparece
  * desligado com o motivo. Os estados "Ouvindo…", "Transcrevendo…" e o erro aparecem ao lado do botão.
+ *
+ * Passe disabled enquanto o texto é enviado: a escuta em curso termina ali e o que ela ainda entender é ignorado,
+ * para a fala não voltar ao campo que acabou de ser limpo (e ser enviada de novo).
  */
 export function MicButton({ field, value, onChange, device, transcription, disabled, className }: {
   field: RefObject<HTMLTextAreaElement | HTMLInputElement | null>
@@ -43,6 +46,8 @@ export function MicButton({ field, value, onChange, device, transcription, disab
     caret.current = null
   }, [field, value])
   useEffect(() => () => running.current?.cancel(), [])
+  // No mesmo commit em que o campo é limpo, antes de qualquer resultado atrasado do reconhecedor chegar.
+  useLayoutEffect(() => { if (disabled) { running.current?.cancel(); spoken.current = null } }, [disabled])
 
   const write = (text: string, final: boolean) => {
     // Um final vazio só encerra a rodada: o que já entrou no campo fica.
@@ -73,7 +78,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         if (next === 'error') { setError(message ?? 'O ditado falhou.'); spoken.current = null; tell('haptic', 'error') }
         if (next === 'idle' || next === 'error') running.current = null
       },
-    }, device)
+    }, device, { fallback: recordReady({ device, transcription }) })
   }
   const listening = state === 'listening'
   const label = !support.via ? 'Ditado indisponível: ' + support.reason : listening ? 'Parar o ditado' : state === 'transcribing' ? 'Transcrevendo' : 'Ditar'

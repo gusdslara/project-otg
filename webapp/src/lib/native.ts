@@ -9,6 +9,8 @@ export interface OtgNative {
   /** Ditado do Android; o texto volta por window.otgDictation com o mesmo id. Falta em versões antigas do app. */
   dictate?(id: string): void
   stopDictation?(id: string): void
+  /** Abre os ajustes do app (avisos, som, vibração). Falta em versões antigas do app. */
+  settings?(): void
 }
 export interface DictationEvent { id: string; state: 'listening' | 'partial' | 'final' | 'error'; text?: string }
 declare global {
@@ -18,6 +20,8 @@ declare global {
     otgOpen?: (hash: string) => void
     otgShare?: (files: unknown, text?: string) => void
     otgDictation?: (event: DictationEvent) => void
+    /** O app avisa que as credenciais mudaram (PC pareado, removido ou token novo); com ela definida ele não recarrega a página. */
+    otgSession?: (session: string) => void
   }
 }
 export const native = (): OtgNative | undefined => window.OtgNative
@@ -33,10 +37,9 @@ export function tell<K extends Told>(method: K, value: Parameters<NonNullable<Ot
     return true
   } catch { return false }
 }
+/** Do que o app manda em session(), o console só lê os PCs. O tema que vem junto não é usado: a WebView já segue prefers-color-scheme. */
 export interface NativeSession {
   pcs: { id: string; name: string; prefix: string; token: string }[]
-  /** O app manda o tema do aparelho, mas o console não usa: a WebView já segue prefers-color-scheme, e gravar esse valor apagava o tema escolhido em Ajustes. */
-  theme?: string
 }
 export function nativeSession(): NativeSession | undefined {
   try {

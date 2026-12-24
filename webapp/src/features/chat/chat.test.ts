@@ -4,7 +4,7 @@ import { parsePanes, panesPath } from '@/features/sessions/panes'
 import { parsePatch } from './diff'
 import { changeQueue } from './queue'
 import { applySuggestion, findTrigger, splitPath } from './suggest'
-import { buildTimeline } from './timeline'
+import { buildTimeline, withoutStopEcho } from './timeline'
 
 describe('fila', () => {
   const queue = ['a', 'b', 'c'].map(id => ({ id, text: id }))
@@ -46,4 +46,12 @@ it('até quatro conversas, sem repetir, cabem no endereço', () => {
   expect(path).toBe('/s/casa/s1')
   expect(parsePanes('casa', 's1', '?' + search)).toEqual(panes)
   expect(parsePanes('casa', 's1', '?lado=casa~s1,casa~s2,x~1,x~2,x~3')).toHaveLength(4)
+})
+it('o motivo da parada não aparece duas vezes: com o aviso à vista, a última mensagem do sistema igual a ele sai da conversa', () => {
+  const messages: Message[] = [{ sequence: 1, role: 'user', text: 'oi' }, { sequence: 2, role: 'system', text: 'Uma mensagem da fila não foi enviada.' }, { sequence: 3, role: 'assistant', text: 'Comecei.' }, { sequence: 4, role: 'system', text: 'Você interrompeu a IA.' }]
+  expect(withoutStopEcho(messages, 'Você interrompeu a IA.').map(m => m.sequence)).toEqual([1, 2, 3])
+  // Sem aviso (conversa rodando), com outro motivo ou com outra mensagem por último, nada some.
+  expect(withoutStopEcho(messages, undefined)).toBe(messages)
+  expect(withoutStopEcho(messages, 'A IA parou por causa de um erro.')).toBe(messages)
+  expect(withoutStopEcho(messages.slice(0, 3), 'Comecei.')).toHaveLength(3)
 })

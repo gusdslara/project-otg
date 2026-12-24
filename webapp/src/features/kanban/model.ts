@@ -114,6 +114,9 @@ export function actionsFor(card: Card, project?: Pick<KanbanProject, 'enabled'>)
   return { main, more: [...((inWork || card.column === 'todo') && !merged ? ['cancel' as const] : []), 'archive'] }
 }
 
+/** A conversa do card ainda espera o dono (pergunta ou permissão): concluir agora deixaria o pedido sem resposta. */
+export const awaitsAnswer = (card: Card) => { const situation = cardSituation(card); return situation === 'question' || situation === 'permission' }
+
 // ---------- progresso ----------
 /** De onde vem o percentual: etapa, tarefas da IA, critérios e tentativa. */
 export function progressFacts(card: Card): string[] {

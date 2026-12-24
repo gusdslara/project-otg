@@ -34,10 +34,21 @@ self.addEventListener('fetch', event => {
 self.addEventListener('push', event => {
   let data = {}
   try { data = event.data ? event.data.json() : {} } catch { /* Aviso sem conteúdo legível. */ }
-  event.waitUntil(self.registration.showNotification(String(data.title || 'Project OTG'), {
-    body: String(data.body || ''), tag: data.tag ? String(data.tag) : undefined, icon: '/icon-192.png', badge: '/icon-192.png',
+  const tag = data.tag ? String(data.tag) : undefined
+  // "silent": o aviso aparece sem som nem vibração.
+  const show = silent => self.registration.showNotification(String(data.title || 'Project OTG'), {
+    body: String(data.body || ''), tag, icon: '/icon-192.png', badge: '/icon-192.png', silent,
     data: { hash: typeof data.hash === 'string' && data.hash.startsWith('#/') ? data.hash : '#/' },
-  }))
+  })
+  if (data.clear !== true || !tag) { event.waitUntil(show(data.silent === true)); return }
+  // "clear": o motivo do aviso passou (o PC voltou) e o aviso daquele tag sai da tela.
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    // Sem o console à vista o navegador exige um aviso a cada push (senão mostra um genérico por conta própria):
+    // o texto novo entra calado no lugar do antigo, que tem o mesmo tag.
+    if (!windows.some(client => client.visibilityState === 'visible')) return show(true)
+    for (const notice of await self.registration.getNotifications({ tag })) notice.close()
+  })())
 })
 self.addEventListener('notificationclick', event => {
   event.notification.close()

@@ -7,7 +7,6 @@ import { Dialog } from '@/components/ui/dialog'
 import { attempt, confirmDialog, copy, toast } from '@/features/shell/feedback'
 import { Page } from '@/features/shell/Shell'
 import { request } from '@/lib/api'
-import { useStore } from '@/lib/store'
 import type { Device, Project } from '@/lib/types'
 import { safeUrl } from '@/lib/utils'
 import { pcFilter, useFleet } from '@/live/hooks'
@@ -40,14 +39,15 @@ export function Item({ tone, title, badges, lines, error, actions }: { tone: Ton
 
 export default function ServersPage() {
   const fleet = useFleet(true)
-  const chosen = useStore(pcFilter)
+  // Escolha desta tela: o filtro do menu não muda, para os pedidos dos outros PCs continuarem à vista.
+  const [chosen, setChosen] = useState(() => pcFilter.get())
   const online = fleet.devices.filter(d => !fleet.offline.has(d.id))
   const device = online.find(d => d.id === chosen) ?? online[0]
   const name = (id: string) => fleet.inventories.get(id)?.machine.name ?? fleet.devices.find(d => d.id === id)?.name ?? id
   return (
     <Page width="max-w-5xl">
       <PageHead title="Servidores" subtitle="Portas, containers, túneis e endereços de cada PC">
-        {fleet.devices.length > 1 ? <Select aria-label="PC" className="w-auto" value={device?.id ?? ''} onChange={event => pcFilter.set(event.target.value)}>{fleet.devices.map(d => <option key={d.id} value={d.id} disabled={fleet.offline.has(d.id)}>{name(d.id)}{fleet.offline.has(d.id) ? ' (offline)' : ''}</option>)}</Select> : null}
+        {fleet.devices.length > 1 ? <Select aria-label="PC" className="w-auto" value={device?.id ?? ''} onChange={event => setChosen(event.target.value)}>{fleet.devices.map(d => <option key={d.id} value={d.id} disabled={fleet.offline.has(d.id)}>{name(d.id)}{fleet.offline.has(d.id) ? ' (offline)' : ''}</option>)}</Select> : null}
       </PageHead>
       {device ? <PcServers key={device.id} device={device} projects={fleet.inventories.get(device.id)?.projects ?? []} /> : fleet.loading ? <Skeletons /> : <Empty icon={Server} title="Nenhum PC conectado">Os servidores aparecem quando um PC voltar.</Empty>}
     </Page>

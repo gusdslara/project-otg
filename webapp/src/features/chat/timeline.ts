@@ -6,6 +6,15 @@ export type TimelineItem =
   | { key: string; kind: 'message'; message: Message }
   | { key: string; kind: 'tools'; messages: Message[] }
 
+/**
+ * A última mensagem do sistema costuma ser o motivo da parada, que o aviso logo acima do campo de mensagem já mostra
+ * com a ação para retomar: com o aviso à vista ela sai da lista, para o motivo não aparecer duas vezes.
+ */
+export function withoutStopEcho(messages: Message[], stop: string | undefined): Message[] {
+  const last = messages.at(-1)
+  return stop && last?.role === 'system' && last.text.trim() === stop.trim() ? messages.slice(0, -1) : messages
+}
+
 /** Agrupa ações seguidas, separa por dia e pendura as ações de subagentes na ação que os criou. */
 export function buildTimeline(messages: Message[]): { items: TimelineItem[]; children: Map<string, Message[]> } {
   const ids = new Set(messages.flatMap(m => m.tool ? [m.tool.id] : []))

@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { access, queryClient } from '@/features/auth/access'
 import * as kanbanApi from '@/features/kanban/api'
 import * as api from '@/lib/api'
-import type { Board, Inventory } from '@/lib/types'
-import { card } from '@/test/helpers'
+import type { Board, Device, Inventory } from '@/lib/types'
+import { card, session } from '@/test/helpers'
 import { keys } from '@/live/live'
-import { interpret } from './command'
+import { sharedToChat } from './share'
+import { cardText, interpret } from './command'
 
 const ready = { ready: true }
 const inventory = (change: Partial<Inventory> = {}): Inventory => ({
@@ -25,12 +26,12 @@ describe('comando rápido', () => {
   it('iniciar conversa volta como proposta: nada começa antes de confirmar', async () => {
     const request = answer({ action: 'start', project: 'otg', agent: 'claude', text: 'corrigir o menu' })
     const proposal = await interpret('iniciar claude no otg com: corrigir o menu', go)
-    expect(proposal).toMatchObject({ title: 'Iniciar uma conversa', confirm: 'Iniciar conversa', facts: [['Projeto', 'Project OTG'], ['Agente', 'Claude Code'], ['Pedido', 'corrigir o menu']] })
+    expect(proposal).toMatchObject({ title: 'Iniciar uma conversa', confirm: 'Iniciar conversa', facts: [['Projeto', 'Project OTG'], ['Agente', 'Claude Code'], ['Modelo', 'Padrão'], ['Esforço', 'High'], ['Pedido', 'corrigir o menu']] })
     expect(proposal?.note).toContain('card no Kanban')
     expect(request).toHaveBeenCalledTimes(1)
     expect(go).not.toHaveBeenCalled()
     await proposal!.run()
-    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'casa' }), 'start', { project: 'p-otg', agent: 'claude', text: 'corrigir o menu' })
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'casa' }), 'start', { project: 'p-otg', agent: 'claude', text: 'corrigir o menu', model: 'default', effort: 'high' })
     expect(go).toHaveBeenCalledWith('/s/casa/s-nova')
   })
   it('com os cards automáticos desligados no PC, a proposta não promete card', async () => {
@@ -43,7 +44,7 @@ describe('comando rápido', () => {
     answer({ action: 'card_create', project: 'otg', text: 'Exportar conversa' })
     const create = vi.spyOn(kanbanApi, 'kanban').mockResolvedValue({ card: card({ id: 'c-novo' }) })
     const proposal = await interpret('criar card no otg: exportar conversa', go)
-    expect(proposal).toMatchObject({ title: 'Criar um card', confirm: 'Criar card', facts: [['Projeto', 'Project OTG'], ['Título', 'Exportar conversa'], ['Coluna', 'Ideias']] })
+    expect(proposal).toMatchObject({ title: 'Criar um card', confirm: 'Criar card', facts: [['Projeto', 'Project OTG'], ['Coluna', 'Ideias']], fields: [{ id: 'title', label: 'Título', value: 'Exportar conversa', maxLength: 200 }, { id: 'spec', label: 'Descrição', value: '', multiline: true }] })
     expect(create).not.toHaveBeenCalled()
     await proposal!.run()
     expect(create).toHaveBeenCalledWith('cards', { project: 'k1', title: 'Exportar conversa', column: 'ideas' })
@@ -63,5 +64,90 @@ describe('comando rápido', () => {
   it('comando que a IA não entendeu vira um erro claro', async () => {
     answer({ action: 'unknown' })
     await expect(interpret('blá', go)).rejects.toThrow('Não entendi o comando')
+  })
+  it('a conversa iniciada por comando usa o modelo e o esforço escolhidos por último para o agente, e a proposta os mostra', async () => {
+    localStorage.setItem('otg-model/claude', 'opus'); localStorage.setItem('otg-effort/claude', 'max')
+    const request = answer({ action: 'start', project: 'otg', agent: 'claude', text: 'corrigir o menu' })
+    const proposal = await interpret('iniciar claude no otg com: corrigir o menu', go)
+    expect(proposal!.facts).toEqual(expect.arrayContaining([['Modelo', 'Opus (mais recente)'], ['Esforço', 'Max']]))
+    await proposal!.run()
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'casa' }), 'start', expect.objectContaining({ model: 'opus', effort: 'max' }))
+  })
+  it('card ditado: a fala longa vira título curto e descrição inteira, os dois corrigíveis na proposta', async () => {
+    const spoken = 'Quero exportar a conversa inteira em PDF. Precisa ter as imagens, os blocos de código com cor e a data de cada mensagem, e o botão fica no menu de ações da conversa, ao lado de arquivar, sem mexer no resto da tela.'
+    expect(spoken.length).toBeGreaterThan(200)
+    expect(cardText(spoken)).toEqual({ title: 'Quero exportar a conversa inteira em PDF', spec: spoken })
+    expect(cardText('Exportar conversa')).toEqual({ title: 'Exportar conversa', spec: '' })
+    const endless = cardText('exportar ' + 'a conversa inteira com tudo dentro '.repeat(12))
+    expect(endless.title.length).toBeLessThanOrEqual(81)
+    expect(endless.title.endsWith('…')).toBe(true)
+    queryClient.setQueryData<Board>(keys.board, { cards: [], projects: [{ id: 'k1', name: 'Project OTG', host: 'casa' }], controls: { paused: false } } as unknown as Board)
+    answer({ action: 'card_create', project: 'otg', text: spoken })
+    const create = vi.spyOn(kanbanApi, 'kanban').mockResolvedValue({ card: card({ id: 'c-novo' }) })
+    const proposal = await interpret('criar card', go)
+    expect(proposal!.fields).toEqual([{ id: 'title', label: 'Título', value: 'Quero exportar a conversa inteira em PDF', maxLength: 200 }, { id: 'spec', label: 'Descrição', value: spoken, multiline: true }])
+    await proposal!.run({ title: 'Exportar a conversa em PDF', spec: spoken })
+    expect(create).toHaveBeenCalledWith('cards', { project: 'k1', title: 'Exportar a conversa em PDF', column: 'ideas', spec: spoken })
+  })
+  it('PC que caiu não conta como ligado; se o primeiro responde 503, o comando vai ao próximo PC pronto', async () => {
+    const notebook = { id: 'notebook', name: 'Notebook', prefix: '/pc/notebook', token: 't' }
+    access.set(current => ({ ...current, devices: [...current.devices, notebook] }))
+    queryClient.setQueryData(keys.inventory('notebook'), inventory({ machine: { id: 'notebook', name: 'Notebook' } }))
+    const calls: string[] = []
+    const request = vi.spyOn(api, 'request').mockImplementation(async (device, path) => {
+      const id = (device as Partial<Device>).id
+      calls.push(id + ' ' + path)
+      if (id === 'casa') throw new api.ApiError('PC offline', 503)
+      return { action: 'list_pending' } as never
+    })
+    expect(await interpret('o que precisa de mim?', go)).toBeNull()
+    expect(calls).toEqual(['casa command', 'notebook command'])
+    // A consulta do primeiro PC já falhou: ele nem é tentado.
+    await queryClient.fetchQuery({ queryKey: keys.inventory('casa'), queryFn: () => Promise.reject(new Error('PC offline')), retry: false, staleTime: 0 }).catch(() => {})
+    expect(queryClient.getQueryState(keys.inventory('casa'))?.error).toBeTruthy()
+    calls.length = 0
+    expect(await interpret('o que precisa de mim?', go)).toBeNull()
+    expect(calls).toEqual(['notebook command'])
+    expect(request).toHaveBeenCalledTimes(3)
+  })
+  it('mensagem para uma conversa vira proposta com Enviar; revisar na conversa acrescenta ao rascunho em vez de trocá-lo', async () => {
+    queryClient.setQueryData(keys.inventory('casa'), inventory({ sessions: [session({ id: 's1', title: 'Fila editável', status: 'pronta' })] }))
+    sessionStorage.setItem('otg-draft/casa/s1', 'rascunho que eu já tinha')
+    const request = answer({ action: 'message', session: 'fila', text: 'rode os testes de novo' })
+    const proposal = await interpret('diga na fila editável: rode os testes de novo', go)
+    expect(proposal).toMatchObject({ title: 'Enviar uma mensagem', confirm: 'Enviar', facts: [['Conversa', 'Fila editável']], fields: [{ id: 'text', label: 'Mensagem', value: 'rode os testes de novo', multiline: true }] })
+    expect(go).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('otg-draft/casa/s1')).toBe('rascunho que eu já tinha')
+    proposal!.adjust!.run()
+    expect(sharedToChat.get()).toEqual({ files: [], text: 'rode os testes de novo', pc: 'casa', session: 's1' })
+    expect(sessionStorage.getItem('otg-draft/casa/s1')).toBe('rascunho que eu já tinha')
+    sharedToChat.set(null)
+    await proposal!.run({ text: 'rode os testes de novo, só os do relay' })
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'casa' }), 'message', { session: 's1', text: 'rode os testes de novo, só os do relay' })
+    expect(go).toHaveBeenLastCalledWith('/s/casa/s1')
+  })
+  it('programar e mover um card usam o Kanban do OTG, com proposta e confirmação, e dizem por que não dá', async () => {
+    const todo = card({ id: 'c3', number: 3, title: 'Exportar conversa', column: 'todo', stage: 'idle', version: 4, project: { id: 'k1', name: 'Project OTG' } })
+    const idea = card({ id: 'c4', number: 4, title: 'Tema claro', column: 'ideas', project: { id: 'k1', name: 'Project OTG' } })
+    queryClient.setQueryData<Board>(keys.board, { cards: [todo, idea], projects: [{ id: 'k1', name: 'Project OTG', host: 'casa', enabled: true }], controls: { paused: false } } as unknown as Board)
+    const call = vi.spyOn(kanbanApi, 'kanban').mockResolvedValue({ card: todo })
+    const request = answer({ action: 'card_start', session: 'exportar' })
+    const start = await interpret('programar o card exportar conversa', go)
+    expect(start).toMatchObject({ title: 'Programar um card', confirm: 'Programar agora', facts: [['Card', '#3 Exportar conversa'], ['Projeto', 'Project OTG'], ['Coluna', 'A fazer']] })
+    expect(call).not.toHaveBeenCalled()
+    await start!.run()
+    expect(call).toHaveBeenCalledWith('cards/c3/action', { action: 'start' })
+    expect(go).toHaveBeenLastCalledWith('/kanban/c3')
+    answer({ action: 'card_move', session: '#3', text: 'ideias' })
+    const move = await interpret('mover o card 3 para ideias', go)
+    expect(move).toMatchObject({ title: 'Mover um card', confirm: 'Mover card', facts: [['Card', '#3 Exportar conversa'], ['Projeto', 'Project OTG'], ['De', 'A fazer'], ['Para', 'Ideias']] })
+    await move!.run()
+    expect(call).toHaveBeenLastCalledWith('cards/c3/move', { column: 'ideas', version: 4 })
+    answer({ action: 'card_start', session: '#4' })
+    await expect(interpret('programar o card 4', go)).rejects.toThrow('#4 Tema claro não pode começar agora: está em Ideias. Mova para A fazer primeiro.')
+    answer({ action: 'card_move', session: '#4', text: 'entregue' })
+    await expect(interpret('mover o card 4 para entregue', go)).rejects.toThrow('Entregue só recebe cards pela automação.')
+    // Nada foi ao GitHub: só o PC que interpretou foi chamado, e só para interpretar.
+    expect(request.mock.calls.every(([, path]) => path === 'command')).toBe(true)
   })
 })

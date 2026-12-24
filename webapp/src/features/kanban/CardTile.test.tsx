@@ -16,7 +16,9 @@ it('mostra num relance: estado, número, projeto, progresso, tarefa atual, teste
   expect(within(article).getByRole('progressbar', { name: 'Progresso do card 12' })).toHaveAttribute('aria-valuenow', '60')
   expect(article).toHaveTextContent('60%')
   expect(article.querySelector('[data-line]')).toHaveTextContent('Executando bun test')
-  expect(article.querySelector('[data-tests]')).toHaveTextContent('4 de 131 falharam')
+  // No card estreito do quadro vai a forma curta, que cabe inteira; o total fica na dica.
+  expect(article.querySelector('[data-tests]')).toHaveTextContent(/^Testes falharam: 4 falharam$/)
+  expect(article.querySelector('[data-tests]')).toHaveAttribute('title', '4 de 131 falharam')
   expect(article).toHaveTextContent('Programa: Antigravity')
   expect(article).not.toHaveTextContent('Conversa')
 })

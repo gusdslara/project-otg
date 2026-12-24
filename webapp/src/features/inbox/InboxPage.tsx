@@ -18,7 +18,8 @@ import { agentNames } from '@/lib/agents'
 import { percentOf, situationInfo, SITUATIONS, type ToneName } from '@/lib/situations'
 import type { Card } from '@/lib/types'
 import { cn, plural } from '@/lib/utils'
-import { useFleet } from '@/live/hooks'
+import { useStore } from '@/lib/store'
+import { pcFilter, useFleet } from '@/live/hooks'
 import type { Inbox, InboxItem } from './model'
 import { PendingCard } from './PendingCard'
 import { useInbox } from './useInbox'
@@ -96,6 +97,9 @@ function CardRow({ card, item }: { card: Card; item: InboxItem }) {
 export function InboxPage() {
   const fleet = useFleet()
   const inbox = useInbox(fleet)
+  // Com o filtro em um PC, o que espera o dono nos outros não aparece nas listas: a tela avisa e oferece ver tudo.
+  const filtered = useStore(pcFilter)
+  const elsewhere = useInbox(useFleet(true)).needs.length - inbox.needs.length
   const navigate = useNavigate()
   const roomy = useMedia('(min-width: 640px)')
   const [composing, setComposing] = useState(false)
@@ -124,6 +128,13 @@ export function InboxPage() {
         {noPc ? null : <Button size="sm" icon={AudioLines} onClick={() => openCommand()}>Comando</Button>}
       </PageHead>
       <Counters inbox={inbox} />
+      {filtered && elsewhere > 0 ? (
+        <p role="status" data-tone={SITUATIONS.permission.tone} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-tone/60 bg-tone-soft p-3.5 text-sm">
+          <BellRing className="size-4 shrink-0 text-tone" aria-hidden />
+          <span className="min-w-0 flex-1 basis-60"><strong className="font-medium">{plural(elsewhere, 'item espera', 'itens esperam')} por você em outro PC.</strong> O filtro mostra só {fleet.inventories.get(filtered)?.machine.name ?? filtered}.</span>
+          <Button size="sm" onClick={() => pcFilter.set('')}>Ver todos os PCs</Button>
+        </p>
+      ) : null}
       {noPc ? (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-surface p-3.5 text-sm">
           <PlugZap className="size-4 shrink-0 text-muted" aria-hidden /><strong className="font-medium">Nenhum PC conectado</strong>

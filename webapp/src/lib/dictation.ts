@@ -35,6 +35,9 @@ const recognition = (): (new () => Recognition) | undefined => {
 }
 const canRecord = () => Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined'
 
+/** Dá para gravar aqui e transcrever no PC? É a reserva quando o reconhecedor do navegador fica sem o serviço dele. */
+export const recordReady = (options: { device?: Device; transcription?: Capability } = {}) => canRecord() && Boolean(options.device) && options.transcription?.ready !== false
+
 /** Qual caminho este aparelho oferece. Sem nenhum, vem o motivo para a tela mostrar no botão desligado. */
 export function dictationVia(options: { device?: Device; transcription?: Capability } = {}): { via: DictationVia } | { via: null; reason: string } {
   if (native() && can('dictate')) return { via: 'native' }
@@ -73,27 +76,46 @@ function viaNative(handlers: DictationHandlers): Dictation {
   }
 }
 
-function viaSpeech(handlers: DictationHandlers): Dictation {
+/** b continua a (repete tudo o que a já dizia)? Sem contar maiúsculas, que o reconhecedor troca ao fechar a frase. */
+const extends_ = (a: string, b: string) => Boolean(a.trim()) && b.toLowerCase().startsWith(a.toLowerCase())
+/**
+ * O texto de uma escuta, refeito a cada evento a partir de todos os resultados. No Chrome do computador cada resultado
+ * final é um trecho novo; no do Android o resultado seguinte costuma repetir os anteriores desde o começo
+ * ("olá", depois "olá mundo"): somar tudo duplicava palavras, então um trecho que repete o que já havia toma o lugar dele.
+ */
+export function heardText(results: ArrayLike<SpeechResult>): string {
+  let settled = '', interim = ''
+  for (let i = 0; i < results.length; i++) {
+    const result = results[i]!, text = result[0].transcript
+    if (result.isFinal) settled = extends_(settled, text) ? text : settled + text
+    else interim = extends_(interim, text) ? text : interim + text
+  }
+  return extends_(settled, interim) ? interim : settled + interim
+}
+
+/** record: como passar a gravar e transcrever no PC quando o serviço de voz do navegador não responde. */
+function viaSpeech(handlers: DictationHandlers, record?: () => Dictation): Dictation {
   const engine = new (recognition()!)()
   engine.lang = 'pt-BR'; engine.continuous = true; engine.interimResults = true
-  let settled = '', heard = '', failed = false, dropped = false
+  let heard = '', failed = false, dropped = false
+  let other: Dictation | undefined
   engine.onresult = event => {
-    let interim = ''
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const result = event.results[i]!
-      if (result.isFinal) settled += result[0].transcript; else interim += result[0].transcript
-    }
-    heard = settled + interim
+    heard = heardText(event.results)
     if (!dropped) handlers.onPartial(heard)
   }
   engine.onerror = event => {
     if (event.error === 'aborted' || dropped) return
+    // Sem rede ou sem o serviço de voz do navegador, e nada ouvido ainda: a mesma escuta segue gravando para o PC transcrever.
+    if (record && !heard && (event.error === 'network' || event.error === 'service-not-allowed')) { dropped = true; engine.abort(); other = record(); return }
     failed = true
     handlers.onState('error', speechErrors[event.error] ?? 'O ditado falhou. Tente de novo.')
   }
   engine.onend = () => { if (dropped || failed) return; handlers.onFinal(heard); handlers.onState('idle') }
   try { engine.start(); handlers.onState('listening') } catch { handlers.onState('error', 'O ditado falhou. Tente de novo.') }
-  return { stop: () => engine.stop(), cancel: () => { dropped = true; engine.abort(); handlers.onState('idle') } }
+  return {
+    stop: () => other ? other.stop() : engine.stop(),
+    cancel: () => { if (other) return other.cancel(); dropped = true; engine.abort(); handlers.onState('idle') },
+  }
 }
 
 function viaRecord(handlers: DictationHandlers, device: Device): Dictation {
@@ -117,9 +139,10 @@ function viaRecord(handlers: DictationHandlers, device: Device): Dictation {
   }
 }
 
-export function startDictation(via: DictationVia, handlers: DictationHandlers, device?: Device): Dictation {
+/** fallback: o PC pode transcrever (recordReady), então o ditado do navegador que ficar sem serviço passa a gravar. */
+export function startDictation(via: DictationVia, handlers: DictationHandlers, device?: Device, options: { fallback?: boolean } = {}): Dictation {
   if (via === 'native') return viaNative(handlers)
-  if (via === 'speech') return viaSpeech(handlers)
+  if (via === 'speech') return viaSpeech(handlers, options.fallback && device ? () => viaRecord(handlers, device) : undefined)
   if (!device) { handlers.onState('error', 'Nenhum PC ligado para transcrever o áudio.'); return { stop() {}, cancel() {} } }
   return viaRecord(handlers, device)
 }

@@ -5,6 +5,7 @@ import { Dialog as Radix } from 'radix-ui'
 import { useDeferredValue, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Badge, Mono } from '@/components/ui/basics'
+import { useTopLayer } from '@/components/ui/dialog'
 import { agentNames } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { createStore, useStore } from '@/lib/store'
@@ -45,6 +46,7 @@ function Item({ icon: Icon, children, onSelect, value, extra }: { icon?: LucideI
 
 export function Palette() {
   const open = useStore(paletteOpen)
+  const top = useTopLayer(open, () => paletteOpen.set(false))
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); paletteOpen.set(value => !value) }
@@ -56,7 +58,7 @@ export function Palette() {
     <Radix.Root open={open} onOpenChange={next => paletteOpen.set(next)}>
       <Radix.Portal>
         <div aria-hidden className="fixed inset-0 z-40 bg-black/45" />
-        <Radix.Content aria-describedby={undefined} className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-xl animate-pop overflow-hidden rounded-2xl border bg-surface shadow-lift outline-none sm:top-[12vh]">
+        <Radix.Content aria-describedby={undefined} {...top} className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-xl animate-pop overflow-hidden rounded-2xl border bg-surface shadow-lift outline-none sm:top-[12vh]">
           <Radix.Title className="sr-only">Buscar e executar</Radix.Title>
           <PaletteBody />
         </Radix.Content>

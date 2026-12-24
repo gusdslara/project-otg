@@ -1,5 +1,5 @@
 import { pendingBySession, sessionView, whileAway, type SessionView } from '@/features/sessions/view'
-import { cardSituation, situationInfo } from '@/lib/situations'
+import { cardSituation, needsYou, situationInfo } from '@/lib/situations'
 import { dayKey } from '@/lib/time'
 import type { Card, Situation } from '@/lib/types'
 import type { PendingRow, Row } from '@/live/hooks'
@@ -10,10 +10,10 @@ export type InboxItem =
   | { kind: 'session'; key: string; situation: Situation; at: number; row: Row; view: SessionView; card?: Card }
   | { kind: 'card'; key: string; situation: Situation; at: number; card: Card }
 export interface Inbox {
-  /** Espera uma resposta ou decisão do dono. */
+  /** Espera o dono: tudo o que a tabela única marca com needsYou (pedido, pergunta, impedida, falhou, publicar, revisar). */
   needs: InboxItem[]
   working: InboxItem[]
-  /** Parou sem terminar: impedida, falhou, interrompida ou PC desligado. */
+  /** Parou sem terminar e não depende de uma decisão: interrompida pelo dono ou PC desligado. */
   stuck: InboxItem[]
   /** Terminou, do mais recente para o mais antigo. */
   finished: InboxItem[]
@@ -23,8 +23,14 @@ type Group = 'needs' | 'working' | 'stuck' | 'finished'
 
 /** Uma conversa que parou há mais tempo que isto já foi vista; ela continua em Sessões. */
 export const STUCK_WINDOW = 72 * 3_600_000
-const SESSION_GROUP: Partial<Record<Situation, Group>> = { question: 'needs', permission: 'needs', working: 'working', blocked: 'stuck', error: 'stuck', interrupted: 'stuck', offline: 'stuck', done: 'finished' }
-const CARD_GROUP: Partial<Record<Situation, Group>> = { question: 'needs', permission: 'needs', blocked: 'needs', publish: 'needs', review: 'needs', working: 'working', error: 'stuck', interrupted: 'stuck', offline: 'stuck', done: 'finished', delivered: 'finished' }
+/**
+ * O grupo sai da tabela única (shared/situations.json), para a Entrada, o selo do menu e o filtro "Precisa de você"
+ * do Kanban contarem igual: uma conversa impedida ou que falhou espera o dono tanto quanto uma pergunta.
+ */
+const groupOf = (situation: Situation): Group | undefined => needsYou(situation) ? 'needs' : situation === 'working' ? 'working'
+  : situation === 'interrupted' || situation === 'offline' ? 'stuck' : situation === 'done' || situation === 'delivered' ? 'finished' : undefined
+/** Conversa parada (impedida, falhou ou interrompida) que envelhece e sai da Entrada. */
+const stops = (situation: Situation) => situation === 'blocked' || situation === 'error' || situation === 'interrupted'
 
 export function buildInbox({ sessions, pending, cards, offline, now }: { sessions: Row[]; pending: PendingRow[]; cards: Card[]; offline: ReadonlySet<string>; now: number }): Inbox {
   const groups: Record<Group, InboxItem[]> = { needs: [], working: [], stuck: [], finished: [] }
@@ -36,21 +42,21 @@ export function buildInbox({ sessions, pending, cards, offline, now }: { session
   const put = (group: Group, item: InboxItem) => { groups[group].push(item); if (item.kind !== 'card' && item.card) shown.add(group + item.card.id) }
 
   const asked = pendingBySession(pending)
-  // Com o PC desligado não há como responder: o pedido some daqui e a conversa aparece em "Travou" como PC desligado.
+  // Com o PC desligado não há como responder: o pedido some daqui e a conversa aparece em "Parou sem terminar" como PC desligado.
   for (const item of pending) if (!offline.has(item.pc)) put('needs', { kind: 'pending', key: 'p' + item.pc + '/' + item.id, situation: item.kind === 'permission' ? 'permission' : 'question', at: item.row?.situationAt ?? item.row?.updated ?? now, pending: item, card: cardOf(item.row) })
   for (const row of sessions) {
     if (row.archived) continue
     const key = row.pc + '/' + row.id, away = offline.has(row.pc)
     if (asked.has(key) && !away) continue
     const view = sessionView(row, { pending: asked.get(key), offline: away })
-    const group = SESSION_GROUP[view.situation]
+    const group = groupOf(view.situation)
     const at = view.since ?? view.at ?? row.updated ?? 0
-    if (!group || (group === 'stuck' && view.situation !== 'offline' && now - at > STUCK_WINDOW)) continue
+    if (!group || (stops(view.situation) && now - at > STUCK_WINDOW)) continue
     put(group, { kind: 'session', key: 's' + key, situation: view.situation, at, row, view, card: cardOf(row) })
   }
   for (const card of cards) {
     // O quadro pode ainda dizer "trabalhando" de um card cuja conversa está num PC desligado: vale o que a conversa mostra.
-    const own = cardSituation(card), situation = card.session && offline.has(card.session.host) ? whileAway(own) : own, group = CARD_GROUP[situation]
+    const own = cardSituation(card), situation = card.session && offline.has(card.session.host) ? whileAway(own) : own, group = groupOf(situation)
     const at = card.situationAt ?? card.updatedAt
     if (!group || shown.has(group + card.id) || (group === 'finished' && dayKey(at) !== dayKey(now))) continue
     put(group, { kind: 'card', key: 'c' + card.id, situation, at, card })

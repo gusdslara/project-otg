@@ -44,10 +44,10 @@ export function CardTile({ card, onOpen, onMove, handle, dragging, overlay, ...p
   const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
     <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
-      className={cn('group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
+      className={cn('group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors xl:max-2xl:p-2 hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
       <div className="flex min-w-0 items-center gap-1.5">
+        {/* O estado fica sozinho na linha: com o número ao lado, "Interrompida" e "PC desligado" eram cortados nas seis colunas de 1280 a 1440 px. */}
         <SituationChip value={situation} short solid={info.needsYou} detail={card.situationText} className="min-w-0 shrink" />
-        <span className="ml-auto shrink-0 font-mono text-xs text-muted">#{card.number}</span>
         {handle ? <button type="button" {...handle} aria-label={'Arrastar card ' + card.number} className="absolute right-1 top-1.5 z-1 hidden size-7 cursor-grab place-items-center rounded-lg bg-surface text-muted opacity-0 hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 sm:grid"><GripVertical className="size-4" aria-hidden /></button> : null}
       </div>
       <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl">{card.title}</button>
@@ -58,9 +58,10 @@ export function CardTile({ card, onOpen, onMove, handle, dragging, overlay, ...p
           {percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}
         </div>
       ) : null}
-      {card.tests ? <TestsChip tests={card.tests} /> : null}
+      {card.tests ? <TestsChip tests={card.tests} short className="xl:max-2xl:gap-1 xl:max-2xl:px-1.5" /> : null}
       <div className="flex min-w-0 items-end gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+          <span className="shrink-0 font-mono">#{card.number}</span>
           <span className="min-w-0 truncate font-mono">{card.project.name}</span>
           {agent ? <span className={mark} title={reviewing ? 'Quem revisa' : 'Quem programa'}>{reviewing ? <Eye aria-hidden /> : <Bot aria-hidden />}<span className="sr-only">{reviewing ? 'Revisa: ' : 'Programa: '}</span>{agentNames[agent] ?? agent}</span> : null}
           {card.origin === 'session' ? <span className={mark} title="Card criado sozinho a partir de uma conversa"><MessagesSquare aria-hidden />Conversa</span> : null}

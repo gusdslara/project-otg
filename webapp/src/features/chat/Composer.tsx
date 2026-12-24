@@ -1,15 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUp, Camera, CircleAlert, File as FileIcon, FileText, Folder, ListPlus, Mic, Paperclip, Pause, Play, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { MicButton } from '@/components/MicButton'
 import { Elapsed } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem } from '@/components/ui/menu'
 import { toast } from '@/features/shell/feedback'
-import { UploadList, type UploadItem } from '@/features/uploads/uploads'
+import { kindName, listed } from '@/features/sessions/capabilities'
+import { kindOf, UploadList, type UploadItem } from '@/features/uploads/uploads'
 import { errorText, request } from '@/lib/api'
 import { drafts } from '@/lib/store'
-import type { Attachment, Device } from '@/lib/types'
+import type { Attachment, AttachmentKind, Device } from '@/lib/types'
 import { cn, fileSize } from '@/lib/utils'
 import { useVoicePc } from '@/live/hooks'
 import { startRecording, type Recording } from './recorder'
@@ -22,6 +23,8 @@ export interface ComposerProps {
   placeholder: string; label: string; sendLabel?: string; sendWith?: 'enter' | 'ctrl'; minRows?: number; autoFocus?: boolean
   /** Motivo para não deixar enviar. */
   blocked?: string
+  /** O que o agente da conversa recebe neste PC (capabilities.attachments). Sem isto (PC antigo), nada é barrado. */
+  accepts?: { agent: string; kinds: AttachmentKind[] }
   /** O agente está ocupado: a mensagem entra na fila, ou interrompe e vai agora. */
   busy?: boolean; onStop?(): void
   controls?: ReactNode; note?: ReactNode
@@ -32,9 +35,10 @@ export interface ComposerProps {
 interface Entry { name: string; path: string; dir: boolean }
 interface Option { key: string; label: string; hint?: string; dir?: boolean; choose(): void }
 const fine = () => window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? true
+const kindOfFile = (file: Pick<File, 'type'>) => kindOf(file.type || 'application/octet-stream')
 
 export function Composer(props: ComposerProps) {
-  const { draftKey, device, target, placeholder, label, busy, blocked, sendWith = 'enter', minRows = 1 } = props
+  const { draftKey, device, target, placeholder, label, busy, blocked, accepts, sendWith = 'enter', minRows = 1 } = props
   const [text, setText] = useState(() => props.initialText || drafts.get(draftKey))
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
@@ -50,12 +54,21 @@ export function Composer(props: ComposerProps) {
   const listId = useId()
   const voice = useVoicePc(device?.id)
 
+  /** Põe os arquivos na fila de envio. O que o agente não recebe fica de fora, com o motivo, em vez de falhar depois de enviado. */
+  const accepted = useRef(accepts)
+  useLayoutEffect(() => { accepted.current = accepts })
+  const take = useCallback((list: Iterable<File>) => {
+    const files = [...list], rule = accepted.current
+    const fit = rule ? files.filter(file => rule.kinds.includes(kindOfFile(file))) : files
+    for (const file of files) if (!fit.includes(file)) toast(rule!.agent + ' não recebe ' + kindName(kindOfFile(file)) + ' neste PC: ' + (file.name || 'o arquivo') + ' ficou de fora.', 'error')
+    for (const reason of uploads.add(fit)) toast(reason, 'error')
+  }, [uploads])
   const { initialFiles } = props
   useEffect(() => {
     uploads.use(device)
     // Arquivos compartilhados com o app entram uma vez só, quando já há um PC para recebê-los.
-    if (device && initialFiles?.length) for (const reason of uploads.add(initialFiles.splice(0))) toast(reason, 'error')
-  }, [device, uploads, initialFiles])
+    if (device && initialFiles?.length) take(initialFiles.splice(0))
+  }, [device, uploads, initialFiles, take])
   useLayoutEffect(() => {
     const element = area.current
     if (!element) return
@@ -63,15 +76,14 @@ export function Composer(props: ComposerProps) {
     element.style.height = Math.min(element.scrollHeight, Math.max(220, window.innerHeight * 0.35)) + 'px'
   }, [text])
   const write = (value: string) => { setText(value); drafts.set(draftKey, value) }
-  const add = (list: Iterable<File>) => { for (const reason of uploads.add(list)) toast(reason, 'error') }
   const { onReady } = props
   useEffect(() => {
     onReady?.((list, extra) => {
-      for (const reason of uploads.add(list)) toast(reason, 'error')
+      take(list)
       // Entra depois do que já estava escrito, para nada do rascunho se perder.
       if (extra) setText(current => { const next = current.trim() ? current.trimEnd() + '\n' + extra : extra; drafts.set(draftKey, next); return next })
     })
-  }, [onReady, uploads, draftKey])
+  }, [onReady, draftKey, take])
   useEffect(() => () => recording?.cancel(), [recording])
 
   const path = trigger?.kind === 'file' ? splitPath(trigger.query) : null
@@ -101,7 +113,11 @@ export function Composer(props: ComposerProps) {
   const uploading = items.some(item => item.state === 'sending')
   const failed = items.some(item => item.state === 'error' || item.state === 'paused')
   const empty = !text.trim() && !items.length
-  const canSend = !sending && !blocked && !empty && !uploading && !failed && Boolean(device) && !recording
+  // Um anexo que entrou antes de o agente ser trocado e que o agente novo não recebe: o envio espera a pessoa tirar.
+  const unfit = accepts ? items.filter(item => !accepts.kinds.includes(item.kind)) : []
+  const problem = error || (unfit.length ? accepts!.agent + ' não recebe ' + kindName(unfit[0]!.kind) + ' neste PC. Remova ' + unfit.map(item => item.name).join(', ') + ' para enviar.' : '')
+  const none = accepts && !accepts.kinds.length ? accepts.agent + ' não recebe anexos neste PC.' : ''
+  const canSend = !sending && !blocked && !empty && !uploading && !failed && !unfit.length && Boolean(device) && !recording
   const send = async (now = false) => {
     if (!canSend) { if (failed) setError('Tente de novo ou remova os arquivos com problema antes de enviar.'); return }
     const body = text.trim()
@@ -109,18 +125,23 @@ export function Composer(props: ComposerProps) {
     setSending(true); setError(''); setTrigger(null)
     write('')
     try { await props.onSend({ text: body, attachments, now }); uploads.clear() }
-    catch (failure) { write(body); setError(errorText(failure)) }
+    catch (failure) {
+      // O que não foi enviado volta para o campo, antes do que a pessoa escreveu enquanto esperava: nada se perde.
+      const typed = area.current?.value ?? ''
+      write(body && typed.trim() ? body + '\n' + typed : body || typed)
+      setError(errorText(failure))
+    }
     finally { setSending(false); if (fine()) area.current?.focus() }
   }
   const record = async () => { try { setRecording(await startRecording()) } catch (failure) { toast(errorText(failure), 'error') } }
-  const finishRecording = async () => { const rec = recording; setRecording(null); if (rec) try { add([await rec.stop()]) } catch (failure) { toast(errorText(failure), 'error') } }
+  const finishRecording = async () => { const rec = recording; setRecording(null); if (rec) try { take([await rec.stop()]) } catch (failure) { toast(errorText(failure), 'error') } }
 
   return (
     <form aria-label={label} className={cn('relative rounded-2xl border border-line-strong bg-surface transition-colors focus-within:border-accent', over && 'border-accent bg-accent-soft')}
       onSubmit={event => { event.preventDefault(); void send() }}
       onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true) } }}
       onDragLeave={() => setOver(false)}
-      onDrop={event => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); setOver(false); add(event.dataTransfer.files) }}>
+      onDrop={event => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); setOver(false); take(event.dataTransfer.files) }}>
       {trigger && (options.length || listing.isFetching) ? (
         <ul id={listId} role="listbox" aria-label={trigger.kind === 'file' ? 'Arquivos' : 'Comandos'} className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-72 overflow-y-auto rounded-xl border bg-surface p-1 shadow-lift">
           {options.length ? options.map((option, index) => (
@@ -133,13 +154,13 @@ export function Composer(props: ComposerProps) {
         </ul>
       ) : null}
       {items.length ? <ul aria-label="Anexos" className="flex gap-2 overflow-x-auto px-3 pt-3">{items.map(item => <UploadChip key={item.key} item={item} uploads={uploads} />)}</ul> : null}
-      {error ? <p role="alert" className="flex items-start gap-2 px-3.5 pt-3 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{error}</p> : null}
+      {problem ? <p role="alert" className="flex items-start gap-2 px-3.5 pt-3 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{problem}</p> : null}
       <textarea ref={area} rows={minRows} value={text} aria-label={label} placeholder={placeholder} autoFocus={props.autoFocus && fine()} enterKeyHint={sendWith === 'enter' ? 'send' : 'enter'}
         aria-autocomplete="list" aria-controls={trigger && options.length ? listId : undefined} aria-activedescendant={trigger && options.length ? listId + current : undefined}
         className="block w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 outline-none pointer-coarse:text-base"
         onChange={event => { write(event.target.value); setActive(0); setTrigger(findTrigger(event.target.value, event.target.selectionStart)) }}
         onBlur={() => setTrigger(null)}
-        onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); add(event.clipboardData.files) } }}
+        onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); take(event.clipboardData.files) } }}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) return
           if (trigger && options.length) {
@@ -156,12 +177,12 @@ export function Composer(props: ComposerProps) {
           <div className="flex flex-1 items-center gap-2 pl-1.5" role="status"><span className="size-2.5 animate-pulse-dot rounded-full bg-danger" aria-hidden /><span className="whitespace-nowrap text-sm">Gravando</span><Elapsed since={recording.startedAt} />
             <span className="ml-auto flex gap-1.5"><Button size="sm" variant="ghost" icon={Trash2} onClick={() => { recording.cancel(); setRecording(null) }}>Descartar</Button><Button size="sm" variant="primary" icon={Square} onClick={() => void finishRecording()}>Anexar</Button></span></div>
         ) : <>
-          <Menu align="start" label="Anexar" trigger={<IconButton icon={Paperclip} label="Anexar" disabled={!device} />}>
-            <MenuItem icon={FileIcon} hint="Imagem, vídeo, áudio, PDF ou código" onSelect={() => files.current?.click()}>Arquivos</MenuItem>
+          {none ? <IconButton icon={Paperclip} label={'Anexar indisponível: ' + none} aria-disabled onClick={() => toast(none, 'warn')} /> : <Menu align="start" label="Anexar" trigger={<IconButton icon={Paperclip} label="Anexar" disabled={!device} />}>
+            <MenuItem icon={FileIcon} hint={accepts ? accepts.agent + ' recebe ' + listed(accepts.kinds.map(kindName)) : 'Imagem, vídeo, áudio, PDF ou código'} onSelect={() => files.current?.click()}>Arquivos</MenuItem>
             {fine() ? null : <MenuItem icon={Camera} onSelect={() => camera.current?.click()}>Câmera</MenuItem>}
-            <MenuItem icon={Mic} onSelect={() => void record()}>Gravar áudio</MenuItem>
-          </Menu>
-          <MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} />
+            {!accepts || accepts.kinds.includes('audio') ? <MenuItem icon={Mic} onSelect={() => void record()}>Gravar áudio</MenuItem> : null}
+          </Menu>}
+          <MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />
           {props.controls}
           <span className="ml-auto flex items-center gap-1.5">
             {busy && !empty ? <Button size="sm" variant="ghost" icon={Zap} disabled={!canSend} title="Interrompe o agente e envia (Ctrl+Enter)" onClick={() => void send(true)}>Enviar agora</Button> : null}
@@ -171,8 +192,8 @@ export function Composer(props: ComposerProps) {
         </>}
       </div>
       {blocked || props.note ? <p className="border-t px-3.5 py-2 text-xs text-muted">{blocked ?? props.note}</p> : null}
-      <input ref={files} type="file" multiple hidden aria-label="Escolher arquivos" onChange={event => { if (event.target.files) add([...event.target.files]); event.target.value = '' }} />
-      <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden aria-label="Abrir câmera" onChange={event => { if (event.target.files) add([...event.target.files]); event.target.value = '' }} />
+      <input ref={files} type="file" multiple hidden aria-label="Escolher arquivos" onChange={event => { if (event.target.files) take([...event.target.files]); event.target.value = '' }} />
+      <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden aria-label="Abrir câmera" onChange={event => { if (event.target.files) take([...event.target.files]); event.target.value = '' }} />
     </form>
   )
 }

@@ -32,7 +32,8 @@ const toastIcon = { info: CircleCheck, warn: TriangleAlert, error: CircleAlert }
 export function Toasts() {
   const list = useStore(toasts)
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-70 grid justify-items-end gap-2 lg:bottom-4 lg:left-auto lg:right-4">
+    // No celular os avisos ficam logo abaixo do cabeçalho: embaixo eles cobriam o campo de mensagem e os botões dos diálogos.
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-3 top-[calc(3.75rem+env(safe-area-inset-top))] z-70 grid justify-items-end gap-2 lg:left-auto lg:right-4 lg:top-auto lg:bottom-4">
       {list.map(item => {
         const Icon = toastIcon[item.tone]
         return (

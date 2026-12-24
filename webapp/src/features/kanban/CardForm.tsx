@@ -1,22 +1,35 @@
 import { Plus, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MicButton } from '@/components/MicButton'
 import { Field, Hint, Input, Select, Textarea } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { errorText } from '@/lib/api'
+import { drafts } from '@/lib/store'
 import type { Card, KanbanProject } from '@/lib/types'
 import { useVoicePc } from '@/live/hooks'
 import { AgentPicker, pickBody } from './AgentPicker'
 import { priorityLabel } from './model'
 
 const choice = (value: string) => value === 'null' ? null : value === 'true'
+interface Draft { title: string; spec: string; acceptance: { text: string; done: boolean }[] }
+const readDraft = (key: string): Draft | null => {
+  try { const value = JSON.parse(drafts.get(key) || 'null') as Partial<Draft> | null; return value && typeof value.title === 'string' && typeof value.spec === 'string' && Array.isArray(value.acceptance) ? value as Draft : null } catch { return null }
+}
 
 export function CardForm({ card, projects, project: initialProject, submitLabel, onSubmit, onCancel }: {
   card?: Card; projects: KanbanProject[]; project?: string; submitLabel: string; onSubmit(body: Record<string, unknown>): Promise<unknown>; onCancel(): void
 }) {
-  const [title, setTitle] = useState(card?.title ?? '')
-  const [spec, setSpec] = useState(card?.spec ?? '')
-  const [acceptance, setAcceptance] = useState(() => (card?.acceptance ?? []).map((a, index) => ({ ...a, key: index })))
+  // O texto (escrito ou ditado) fica guardado enquanto não é salvo: fechar o diálogo com Esc ou um toque fora não o apaga.
+  const draftKey = 'otg-card-form/' + (card ? card.id + '/' + card.version : 'novo')
+  const [kept] = useState(() => readDraft(draftKey))
+  const [restored, setRestored] = useState(Boolean(kept))
+  const [title, setTitle] = useState(kept?.title ?? card?.title ?? '')
+  const [spec, setSpec] = useState(kept?.spec ?? card?.spec ?? '')
+  const [acceptance, setAcceptance] = useState(() => (kept?.acceptance ?? card?.acceptance ?? []).map((a, index) => ({ ...a, key: index })))
+  const saved = JSON.stringify({ title: card?.title ?? '', spec: card?.spec ?? '', acceptance: (card?.acceptance ?? []).map(a => ({ text: a.text, done: a.done })) } satisfies Draft)
+  const current = JSON.stringify({ title, spec, acceptance: acceptance.map(a => ({ text: a.text, done: a.done })) } satisfies Draft)
+  useEffect(() => { drafts.set(draftKey, current === saved ? '' : current) }, [draftKey, current, saved])
+  const discard = () => { setTitle(card?.title ?? ''); setSpec(card?.spec ?? ''); setAcceptance((card?.acceptance ?? []).map((a, index) => ({ ...a, key: index }))); setRestored(false) }
   const [project, setProject] = useState(card?.project.id ?? initialProject ?? projects[0]?.id ?? '')
   const [priority, setPriority] = useState(card?.priority ?? 'normal')
   const [column, setColumn] = useState('ideas')
@@ -43,10 +56,12 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
         title: title.trim(), spec: spec.trim(), acceptance: acceptance.filter(a => a.text.trim()).map(a => ({ text: a.text.trim(), done: a.done })), priority,
         ...(follows ? {} : { ...(card ? (project !== card.project.id ? { project } : {}) : { project, column }), coder: pickBody(coder), reviewer: pickBody(reviewer), automation: { review, publish } }),
       })
+      drafts.set(draftKey, '')
     } catch (failure) { setError(errorText(failure)) } finally { setBusy(false) }
   }
   return (
     <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit() }}>
+      {restored ? <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-surface-2 px-3 py-1.5 text-sm">Recuperamos o que você tinha escrito e não salvou.<Button size="sm" variant="link" onClick={discard}>Descartar rascunho</Button></p> : null}
       <div className="flex min-w-0 items-end gap-1.5">
         <Field label="Título" className="min-w-0 flex-1"><Input ref={titleField} value={title} onChange={event => setTitle(event.target.value)} required autoFocus maxLength={200} /></Field>
         <div role="group" aria-label="Falar o nome do card" className="flex max-w-[45%] shrink-0"><MicButton field={titleField} value={title} onChange={setTitle} device={voice.device} transcription={voice.transcription} /></div>
@@ -83,7 +98,7 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
         {chosen?.dev?.enabled && !card ? <Hint>Este projeto usa o ambiente de dev: o card nasce da branch {chosen.dev.branch} e faz merge nela.</Hint> : null}
       </>}
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-      <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-2 border-t bg-surface px-4 py-3 sm:-mx-5 sm:px-5"><Button variant="ghost" onClick={onCancel}>Cancelar</Button><Button type="submit" variant="primary" busy={busy} disabled={!title.trim() || (!follows && !project)}>{submitLabel}</Button></div>
+      <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-2 border-t bg-surface px-4 py-3 sm:-mx-5 sm:px-5"><Button variant="ghost" onClick={() => { drafts.set(draftKey, ''); onCancel() }}>Cancelar</Button><Button type="submit" variant="primary" busy={busy} disabled={!title.trim() || (!follows && !project)}>{submitLabel}</Button></div>
     </form>
   )
 }

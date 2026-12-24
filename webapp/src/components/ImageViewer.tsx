@@ -6,7 +6,7 @@ import { fileName, imageKeys, type RemoteImage } from '@/lib/images'
 import { native } from '@/lib/native'
 import { cn } from '@/lib/utils'
 import { Button, IconButton, LinkButton } from './ui/button'
-import { useReturnFocus } from './ui/dialog'
+import { useReturnFocus, useTopLayer } from './ui/dialog'
 
 /**
  * Visualizador de imagens em tela cheia, para ler um print de verdade.
@@ -54,6 +54,7 @@ export function ImageViewer({ images, index, onIndex, onClose }: { images: Remot
   const touches = useRef(new Map<number, Point>())
   const swipe = useRef<Point | null>(null)
   const returnFocus = useReturnFocus(true)
+  const top = useTopLayer(true, onClose)
   const full = useQuery({ queryKey: image ? imageKeys.full(image) : ['image', 'none'], queryFn: ({ signal }) => image!.full(signal), enabled: Boolean(image), staleTime: Infinity, gcTime: Infinity, retry: 1 })
   // A miniatura já está no cache de quem abriu: aparece na hora enquanto a imagem inteira chega.
   const thumb = useQuery({ queryKey: image ? imageKeys.thumb(image) : ['image', 'none'], queryFn: ({ signal }) => image!.thumb(signal), enabled: Boolean(image) && !full.data, staleTime: Infinity, retry: false })
@@ -127,7 +128,7 @@ export function ImageViewer({ images, index, onIndex, onClose }: { images: Remot
   return (
     <Radix.Root open onOpenChange={next => { if (!next) onClose() }}>
       <Radix.Portal>
-        <Radix.Content aria-describedby={undefined} onCloseAutoFocus={returnFocus} onKeyDown={key} className="fixed inset-0 z-50 flex animate-pop flex-col bg-black outline-none">
+        <Radix.Content aria-describedby={undefined} {...top} onCloseAutoFocus={returnFocus} onKeyDown={key} className="fixed inset-0 z-50 flex animate-pop flex-col bg-black outline-none">
           <header className="flex items-center gap-0.5 border-b bg-surface px-2 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-ink">
             <div className="min-w-0 flex-1 px-2">
               <Radix.Title className="truncate text-sm font-semibold">{image.name}</Radix.Title>

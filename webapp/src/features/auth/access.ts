@@ -16,6 +16,7 @@ export const access = createStore<Access>({ ready: false, passwordLogin: false, 
 
 const lives = new Map<string, HostLive>()
 let kanban: KanbanLive | undefined
+let kanbanToken = ''
 export const liveFor = (pc: string) => lives.get(pc)
 export const kanbanLive = () => kanban
 export const kanbanDevice = () => access.get().devices[0]
@@ -31,16 +32,23 @@ function setDevices(devices: Device[]) {
   }
   for (const device of devices) if (!lives.has(device.id)) lives.set(device.id, new HostLive(device, queryClient))
   const first = devices[0]
-  if (!first) { kanban?.close(); kanban = undefined }
-  else kanban ??= new KanbanLive(first, queryClient)
+  // A credencial do quadro é a do primeiro PC: se ela muda (o app trocou o token em uso), a conexão é refeita.
+  if (!first || first.token !== kanbanToken) { kanban?.close(); kanban = first && new KanbanLive(first, queryClient); kanbanToken = first?.token ?? '' }
   access.set(current => ({ ...current, devices, adding: false, notice: undefined }))
+}
+
+/** No app Android as credenciais vêm da ponte. */
+function fromApp() {
+  const pcs = nativeSession()?.pcs ?? []
+  if (pcs.length || access.get().devices.length) setDevices(pcs.map(pc => ({ ...pc, name: pc.name || pc.id })))
+  access.set(current => ({ ...current, ready: true, notice: pcs.length ? undefined : 'Nenhum PC pareado neste celular. Pareie um PC nos ajustes do app.' }))
 }
 
 export async function loadAccess() {
   if (native()) {
-    const pcs = nativeSession()?.pcs ?? []
-    if (pcs.length) setDevices(pcs.map(pc => ({ ...pc, name: pc.name || pc.id })))
-    access.set(current => ({ ...current, ready: true, notice: pcs.length ? undefined : 'Nenhum PC pareado neste celular. Pareie um PC nos ajustes do app.' }))
+    fromApp()
+    // Quando um PC é pareado, removido ou ganha token novo, o app chama isto e o console troca em uso, sem recarregar a página.
+    window.otgSession = fromApp
     return
   }
   const response = await fetch('/v1/access').catch(() => undefined)

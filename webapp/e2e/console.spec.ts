@@ -57,7 +57,7 @@ test('dentro do app usa as credenciais dele, abre notificações e trata o botã
   await page.evaluate(() => window.otgOpen!('#/ajustes'))
   await expect(page.getByText('Este navegador não oferece notificações.')).toHaveCount(0)
   await page.getByRole('button', { name: 'Avisos do app' }).click()
-  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(expect.arrayContaining(['abrir https://html.spec.whatwg.org/multipage/server-sent-events.html', 'ajustes do app', 'selo 5']))
+  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(expect.arrayContaining(['abrir https://html.spec.whatwg.org/multipage/server-sent-events.html', 'ajustes do app', 'selo 8']))
 })
 
 test('uma conversa aberta por notificação volta para a lista sem laço', async ({ page, isMobile }) => {
@@ -74,8 +74,11 @@ test('uma conversa aberta por notificação volta para a lista sem laço', async
 test('a Entrada mostra em uma olhada o que precisa de você, o que trabalha, o que parou e o que terminou', async ({ page, isMobile }) => {
   await login(page)
   const summary = page.getByRole('navigation', { name: 'Resumo' })
-  for (const label of ['Precisa de você: 5', 'Trabalhando: 3', 'Parou sem terminar: 5', 'Terminou hoje: 3']) await expect(summary.getByRole('button', { name: label })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Seções' }).first().getByRole('link', { name: /Entrada/ })).toContainText('5')
+  for (const label of ['Precisa de você: 8', 'Trabalhando: 3', 'Parou sem terminar: 2', 'Terminou hoje: 3']) await expect(summary.getByRole('button', { name: label })).toBeVisible()
+  // O selo da Entrada conta tudo o que espera o dono: os 6 cards que o Kanban conta e mais 2 conversas sem card.
+  const sections = page.getByRole('navigation', { name: 'Seções' }).first()
+  await expect(sections.getByRole('link', { name: /Entrada/ })).toContainText('8')
+  await expect(sections.getByRole('link', { name: /Kanban/ })).toContainText('6')
   // O pedido e o card da mesma conversa são um item só, com o card a um toque.
   const needs = page.getByRole('region', { name: 'Precisa de você' })
   await expect(needs.getByRole('article', { name: 'Executar comando' }).getByRole('link', { name: /^Abrir o card 6: / })).toBeVisible()
@@ -84,11 +87,15 @@ test('a Entrada mostra em uma olhada o que precisa de você, o que trabalha, o q
   await expect(needs.getByRole('link', { name: /#8 Busca de lojas por nome/ })).toContainText('Publicar')
   await expect(needs.getByRole('link', { name: /#7 Reconexão sem perder mensagens/ })).toContainText('Revisar')
   await expect(needs.getByRole('link', { name: /#12 Avisar no relógio/ })).toContainText('Limite de uso do Claude atingido. Volta às 18h.')
-  // O que parou sem terminar tem lista própria, com o motivo, fora das últimas respostas.
+  // Impedida e falhou esperam o dono (tabela de estados): ficam em "Precisa de você", com o motivo, e não em "Parou sem terminar".
+  await expect(needs.getByRole('link', { name: /Trocar o robô de preços por filas/ })).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
+  await expect(needs.getByRole('link', { name: /#11 Exportar relatórios em PDF/ })).toContainText('4 de 131 falharam')
+  await expect(needs.getByRole('link', { name: /Atualizar dependências/ })).toContainText('O agente foi fechado no meio do trabalho.')
+  // O que parou sem depender do dono (interrompida, PC desligado) tem lista própria, com o motivo, fora das últimas respostas.
   const stuck = page.getByRole('region', { name: 'Parou sem terminar' })
-  await expect(stuck.getByRole('link', { name: /Trocar o robô de preços por filas/ })).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
-  await expect(stuck.getByRole('link', { name: /#11 Exportar relatórios em PDF/ })).toContainText('4 de 131 falharam')
-  await expect(stuck.getByRole('link', { name: /Atualizar dependências/ })).toContainText('O agente foi fechado no meio do trabalho.')
+  await expect(stuck.getByRole('link', { name: /Cache das imagens de produto/ })).toContainText('Você interrompeu a IA.')
+  await expect(stuck.getByRole('link', { name: /#14 Backup diário das conversas/ })).toContainText('PC desligado')
+  await expect(stuck.getByRole('link', { name: /Trocar o robô de preços por filas|#11 Exportar|Atualizar dependências/ })).toHaveCount(0)
   const answered = page.getByRole('region', { name: 'Últimas respostas' })
   await expect(answered).toContainText('Corrigir a reconexão do relay')
   await expect(answered).not.toContainText('Atualizar dependências')
@@ -96,7 +103,7 @@ test('a Entrada mostra em uma olhada o que precisa de você, o que trabalha, o q
   const working = page.getByRole('region', { name: 'Trabalhando' })
   await expect(working.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toBeVisible()
   await expect(working.getByRole('link', { name: /Fila de mensagens editável/ })).toContainText('Testes rodando')
-  await summary.getByRole('button', { name: 'Parou sem terminar: 5' }).click()
+  await summary.getByRole('button', { name: 'Parou sem terminar: 2' }).click()
   await expect(stuck.getByRole('heading', { name: 'Parou sem terminar' })).toBeInViewport()
   // No celular o compositor fica recolhido para as listas caberem na primeira tela.
   const start = page.getByRole('form', { name: 'O que vamos construir agora?' })
@@ -185,4 +192,35 @@ test('todas as telas cabem em 360 px e em 1920 px', async ({ page }) => {
       expect(await sideways(page), hash + ' em ' + width).toEqual([])
     }
   }
+})
+
+test('escolher o PC em Servidores e em Ajustes não filtra o console; com o filtro ligado, a Entrada diz o que ficou em outro PC', async ({ page, isMobile }) => {
+  await login(page, '#/servidores')
+  await page.getByRole('combobox', { name: 'PC', exact: true }).selectOption({ label: 'Notebook' })
+  await page.goto('/#/ajustes')
+  await page.getByRole('combobox', { name: /^Ajustes do PC/ }).selectOption({ label: 'Notebook' })
+  await page.goto('/#/')
+  const summary = page.getByRole('navigation', { name: 'Resumo' })
+  await expect(summary.getByRole('button', { name: 'Precisa de você: 8' })).toBeVisible()
+  await expect(page.getByText(/em outro PC/)).toHaveCount(0)
+  if (isMobile) return
+  // O filtro de verdade fica no menu de PCs. O selo continua contando tudo, e a Entrada avisa o que o filtro escondeu.
+  await page.getByRole('button', { name: 'PC: todos' }).click()
+  await page.getByRole('menuitemcheckbox', { name: /Notebook/ }).or(page.getByRole('menuitem', { name: /Notebook/ })).first().click()
+  // Os cards são do relay e continuam à vista; as 2 conversas sem card do outro PC saem da lista, e o aviso conta por elas.
+  await expect(summary.getByRole('button', { name: 'Precisa de você: 6' })).toBeVisible()
+  const hidden = page.getByRole('status').filter({ hasText: 'em outro PC' })
+  await expect(hidden).toContainText('2 itens esperam por você em outro PC. O filtro mostra só Notebook.')
+  await expect(page.getByRole('navigation', { name: 'Seções' }).first().getByRole('link', { name: /Entrada/ })).toContainText('8')
+  await hidden.getByRole('button', { name: 'Ver todos os PCs' }).click()
+  await expect(summary.getByRole('button', { name: 'Precisa de você: 8' })).toBeVisible()
+  await expect(hidden).toHaveCount(0)
+})
+
+test('#/nova, o atalho "Nova conversa" do app, abre o diálogo de nova sessão sobre a Entrada', async ({ page }) => {
+  await login(page, '#/nova')
+  await expect(page.getByRole('dialog', { name: 'Nova sessão' })).toBeVisible()
+  await expect(page).toHaveURL(/#\/$/)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'Entrada' })).toBeVisible()
 })

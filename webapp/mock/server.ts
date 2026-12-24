@@ -156,6 +156,27 @@ function detail(pc: Pc, id: string, before?: string | null): Row {
     cwd: row.cwd ?? '/home/demo/dev/' + row.project.replace(/^p-/, ''), branch: pc.data.branches?.[id] ?? null, card: row.card ?? null, pending: pc.data.pending.filter((p: Row) => p.session === id) }
 }
 
+/**
+ * O que o PC entenderia de um comando. No PC de verdade quem interpreta é uma IA (src/voice.ts); aqui bastam
+ * palavras-chave, para cada tipo de ação poder ser testado. O que não casa com nada vira "iniciar uma conversa".
+ */
+function understand(pc: Pc, spoken: unknown): Row {
+  const said = String(spoken ?? '').trim(), low = said.toLowerCase()
+  const pick = (pattern: RegExp) => pattern.exec(said)?.[1]?.trim() || undefined
+  const project = pc.data.projects.find((p: Row) => low.includes(p.name.toLowerCase()))?.name
+  const session = pc.data.sessions.find((s: Row) => low.includes(String(s.title).toLowerCase()))?.title
+  const card = pick(/#(\d+)/) ?? pick(/\bcard\s+(?:de\s+|do\s+|da\s+)?(.+?)(?:\s+(?:para|pra)\s|$)/i)
+  if (!/\p{L}{2}/u.test(said)) return { action: 'unknown' }
+  if (/\bpend[eê]ncias?\b|precisa de mim/.test(low)) return { action: 'list_pending' }
+  if (/^(crie|criar|cria|anote|anotar|novo)\b.*\bcard\b/.test(low)) return { action: 'card_create', project, text: pick(/\bcard\b\s*(?:para\s+|de\s+|com\s+)?:?\s*([\s\S]+)/i) ?? said }
+  if (/^(mova|mover|move|passe|passar)\b.*\bcard\b/.test(low)) return { action: 'card_move', project, session: card, text: pick(/\b(?:para|pra)\s+(?:a\s+coluna\s+)?(.+)$/i) }
+  if (/^(programe|programar|inicie|iniciar|comece|começar)\b.*\bcard\b/.test(low)) return { action: 'card_start', project, session: card }
+  if (/^(diga|dizer|responda|responder|avise|mande|envie)\b.*\b(conversa|sessão)\b/.test(low)) return { action: 'message', session, text: pick(/:\s*([\s\S]+)$/) }
+  if (/^(interrompa|interromper|pare|parar)\b/.test(low)) return { action: 'interrupt', session }
+  if (/^(abra|abrir)\b.*\bprojeto\b/.test(low)) return { action: 'open_project', project }
+  return { action: 'start', project: 'p-otg', agent: 'claude', text: said }
+}
+
 /** Como o PC decide: a transcrição vale quando há chave salva do provedor escolhido, ou de qualquer um quando nada foi escolhido. */
 function capabilities(pc: Pc): Row {
   const { transcription, configured } = pc.data.settings
@@ -275,6 +296,14 @@ async function host(pc: Pc, method: string, path: string, url: URL, body: Row, t
     case 'terminal': if (!elevated.has(token)) throw new Fail(403, 'O terminal não está liberado para este aparelho.'); return { body: terminal(pc, body) }
     case 'devices': {
       if (!elevated.has(token)) throw new Fail(403, 'Confirme a senha do console para gerenciar os aparelhos.')
+      // Quem entrou com a senha ganha uma credencial própria do aparelho, revogável, como no PC de verdade.
+      if (body.action === 'create') {
+        const name = String(body.name ?? '').trim()
+        if (!name || name.length > 100) throw new Fail(400, 'Nome do aparelho inválido.')
+        const created = { id: (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', ''), name, terminal: false }
+        pc.devices.push(created)
+        return { status: 201, body: { token: 'mock-' + created.id, id: created.id, machine: pc.data.machine } }
+      }
       const device = pc.devices.find(d => d.id === body.device)
       if (!device) throw new Fail(404, 'Aparelho não encontrado.')
       if (body.action === 'revoke') pc.devices = pc.devices.filter(d => d !== device); else device.terminal = body.allowed === true
@@ -346,10 +375,11 @@ async function host(pc: Pc, method: string, path: string, url: URL, body: Row, t
       delete row.activity
       append(pc, row.id, { role: 'assistant', text: answer })
       situate(pc, row, 'done', answer, { finished: Date.now(), answered: Date.now() })
+      asked(pc, item.session)
       return { body: { ok: true } }
     }
     case 'settings': { const set = new Set(pc.data.settings.configured); if (/Key$|Token$/.test(body.key)) { if (body.value) set.add(body.key); else set.delete(body.key); pc.data.settings.configured = [...set] } else pc.data.settings[body.key] = body.value; return { body: { ok: true } } }
-    case 'command': return { body: { action: 'start', project: 'p-otg', agent: 'claude', text: body.text } }
+    case 'command': return { body: understand(pc, body.text) }
     case 'runtime': return { body: runtime(pc, body) }
     case 'dns': return { body: dns(pc, body) }
     case 'github': return { body: githubCall(body) }
@@ -429,6 +459,18 @@ const place = (column: string, before?: string, self?: string) => {
   return left === undefined ? (right ?? 1) - 1 : right === undefined ? left + 1 : (left + right) / 2
 }
 const nextNumber = () => Math.max(...board.cards.map((c: Row) => c.number)) + 1
+
+/**
+ * O card do Kanban que roda numa conversa acompanha os pedidos dela: com um pedido em aberto ele precisa de você
+ * (permissão ou pergunta); respondido o último, a IA segue e o card volta a trabalhar.
+ */
+function asked(pc: Pc, id: string) {
+  const card = board.cards?.find((c: Row) => c.origin !== 'session' && c.session?.host === pc.id && c.session.id === id)
+  if (!card) return
+  const open = pc.data.pending.find((p: Row) => p.session === id)
+  if (open) save(card, { flag: 'needs_you', hold: open.kind === 'question' ? 'question' : 'pending', flagReason: open.kind === 'question' ? 'A IA perguntou: ' + open.title : 'A IA pediu permissão: ' + open.title })
+  else if (card.hold === 'pending' || card.hold === 'question') { note(card, 'system', 'decision', 'Pedido respondido. A IA continua.'); save(card, { flag: null, flagReason: null, hold: null }) }
+}
 
 /** O card de uma conversa acompanha a conversa: estado, progresso e testes vêm dela, e ele nunca inicia nem para nada. */
 function follow(pc: Pc, row: Row) {
@@ -636,7 +678,7 @@ function control(action: string, body: Row): Response {
   else if (action === 'uploads') { slowParts = body.slow ?? 0; failParts = body.fail ?? 0 }
   else if (action === 'elevation') elevated.clear()
   else if (action === 'message') append(pc, body.session, { role: 'assistant', text: body.text })
-  else if (action === 'pending') { pc.data.pending.push(body.pending); pc.hub.publish('pending', { pending: body.pending }) }
+  else if (action === 'pending') { pc.data.pending.push(body.pending); pc.hub.publish('pending', { pending: body.pending }); asked(pc, body.pending.session) }
   else if (action === 'card') save(board.cards.find((c: Row) => c.number === body.number), body.change)
   // {pc, session, change}: muda uma conversa como o PC faria (situation, progress, tests...), e o card dela acompanha.
   else if (action === 'session') { const row = session(pc, body.session); if (body.change.situation) situate(pc, row, body.change.situation, body.change.situationText ?? row.situationText, body.change); else touch(pc, row, body.change) }

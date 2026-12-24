@@ -77,8 +77,8 @@ export function CardRequests({ card }: { card: Card }) {
   }
   return (
     <section aria-label="Pedido da IA" className="grid gap-2">
-      {items.map(item => <PendingCard key={item.pc + item.id} item={item} pc={item.pc} />)}
-      {items.some(item => fleet.offline.has(item.pc)) ? <p role="status" className="text-sm text-muted">O PC está desligado: a resposta só chega quando ele voltar.</p> : null}
+      {/* Com o PC desligado a resposta não teria para onde ir: o pedido fica à vista, sem botões ativos e com o motivo. */}
+      {items.map(item => <PendingCard key={item.pc + item.id} item={item} pc={item.pc} offline={fleet.offline.has(item.pc)} />)}
     </section>
   )
 }

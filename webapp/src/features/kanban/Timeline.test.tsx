@@ -1,0 +1,63 @@
+import { act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useRef } from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as api from '@/lib/api'
+import { card } from '@/test/helpers'
+import { mount } from '@/test/render'
+import { Timeline } from './Timeline'
+
+class FakeRecognition {
+  static last: FakeRecognition
+  lang = ''; continuous = false; interimResults = false
+  onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+  start = vi.fn(); abort = vi.fn()
+  stop = vi.fn(() => this.onend?.())
+  constructor() { FakeRecognition.last = this }
+  say(text: string, isFinal = false) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal, 0: { transcript: text } }] })) }
+}
+function Host() {
+  const field = useRef<HTMLTextAreaElement>(null)
+  return <Timeline card={card({ id: 'c1' })} events={[]} field={field} />
+}
+const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comentário' })
+let settle: { resolve(value: unknown): void; reject(error: Error): void }
+beforeEach(() => {
+  Object.assign(window, { webkitSpeechRecognition: FakeRecognition })
+  vi.spyOn(api, 'rootRequest').mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject } }) as never)
+})
+afterEach(() => { Reflect.deleteProperty(window, 'webkitSpeechRecognition') })
+
+it('o campo esvazia na hora do envio e o que for escrito enquanto espera fica', async () => {
+  mount(<Host />)
+  await userEvent.type(box(), 'primeiro comentário')
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  expect(box()).toHaveValue('')
+  await userEvent.type(box(), 'já o segundo')
+  await act(async () => { settle.resolve({ delivered: 'now' }) })
+  expect(await screen.findByText('A IA recebeu agora.')).toBeVisible()
+  expect(box()).toHaveValue('já o segundo')
+  expect(sessionStorage.getItem('otg-comment/c1')).toBe('já o segundo')
+})
+it('se o envio falha, o comentário volta antes do que foi escrito na espera', async () => {
+  mount(<Host />)
+  await userEvent.type(box(), 'primeiro comentário')
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  await userEvent.type(box(), 'já o segundo')
+  await act(async () => { settle.reject(new Error('Sem conexão com o relay.')) })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sem conexão com o relay.')
+  expect(box()).toHaveValue('primeiro comentário\njá o segundo')
+})
+it('comentar com o ditado ouvindo encerra a escuta: a fala atrasada não volta ao campo', async () => {
+  mount(<Host />)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  FakeRecognition.last.say('rode os testes')
+  expect(box()).toHaveValue('rode os testes')
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  expect(FakeRecognition.last.abort).toHaveBeenCalled()
+  FakeRecognition.last.say('rode os testes de novo', true)
+  act(() => FakeRecognition.last.onend?.())
+  expect(box()).toHaveValue('')
+  await act(async () => { settle.resolve({ delivered: 'now' }) })
+  expect(box()).toHaveValue('')
+})

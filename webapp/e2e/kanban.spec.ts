@@ -202,8 +202,8 @@ test('o card mostra estado, progresso ao vivo, tarefa atual, testes, agente e or
   // card.live: o que muda a cada instante chega sem recarregar o quadro.
   await mock(page, 'live', { number: 5, change: { progress: { percent: 68, done: 3, total: 4, label: 'Conferindo a fila' }, now: 'Executando bun test fila', tests: { state: 'failed', total: 12, passed: 11, failed: 1, skipped: 0, failures: ['fila > mantém a ordem'], summary: '1 de 12 falhou', command: 'bun test', startedAt: null, at: Date.now(), durationMs: 900, source: 'engine' } } })
   await expect(tile.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '68')
-  await expect(tile).toContainText('68%'); await expect(tile).toContainText('Executando bun test fila'); await expect(tile).toContainText('1 de 12 falhou')
-  await expect(coding.getByRole('article', { name: /Exportar relatórios em PDF/ })).toContainText('4 de 131 falharam')
+  await expect(tile).toContainText('68%'); await expect(tile).toContainText('Executando bun test fila'); await expect(tile).toContainText('1 falhou')
+  await expect(coding.getByRole('article', { name: /Exportar relatórios em PDF/ })).toContainText('4 falharam')
   await expect(coding.getByRole('article', { name: /Migrar o cadastro/ }).locator('span[data-situation]')).toHaveAttribute('data-situation', 'permission')
   await expect(coding.getByRole('article', { name: /Trocar a galeria/ })).toContainText('Conversa')
   await expect(coding.getByRole('article', { name: /Trocar a galeria/ })).toContainText('Antigravity')
@@ -309,7 +309,20 @@ test('card de conversa: prints ampliáveis, concluir, reabrir, editar o nome e a
   const viewer = page.getByRole('dialog').last()
   await expect(viewer.getByRole('img').first()).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(1)
+  // Com o print por cima o card fica fora da árvore de acessibilidade, então contar diálogos não prova nada:
+  // o que vale é o print sumir e o card continuar aberto.
+  await expect(page.getByTestId('viewer-stage')).toHaveCount(0)
+  await expect(actions.getByRole('button', { name: 'Concluir' })).toBeVisible()
+  // Esc logo depois de abrir o print, antes de a Radix trocar de camada (acontecia com a máquina carregada e com o
+  // voltar do Android): fecha só o print, nunca o card junto.
+  await print.getByRole('button', { name: /^Ampliar/ }).evaluate(async (button: HTMLElement) => {
+    button.click()
+    for (let turn = 0; turn < 50; turn++) await Promise.resolve()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  await expect(page.getByTestId('viewer-stage')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp('#/kanban/' + uid(10) + '$'))
+  await expect(actions.getByRole('button', { name: 'Concluir' })).toBeVisible()
   await actions.getByRole('button', { name: 'Concluir' }).click()
   await expect(dialog.getByRole('region', { name: 'Resumo' }).locator('span[data-situation]')).toHaveAttribute('data-situation', 'delivered')
   await expect(dialog.getByRole('region', { name: 'Resumo' }).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100')
@@ -525,4 +538,34 @@ test('voltar não reabre o card: fechar desfaz a abertura em vez de empilhar', a
   await expect(page).toHaveURL(new RegExp('#/kanban\\?projeto=' + uid(901) + '$'))
   await page.goBack()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('card de conversa com pergunta em aberto: concluir pede confirmação e não é a ação em destaque', async ({ page }) => {
+  await login(page, '#/kanban/' + uid(18))
+  const dialog = page.getByRole('dialog', { name: /Escolher o formato dos relatórios/ })
+  await expect(dialog.getByRole('article', { name: 'Pergunta' })).toBeVisible()
+  await dialog.getByRole('group', { name: 'Ações do card' }).getByRole('button', { name: 'Concluir' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Concluir mesmo assim?' })
+  await expect(confirm).toContainText('A IA ainda espera sua resposta nesta conversa.')
+  await confirm.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(dialog.getByRole('article', { name: 'Pergunta' })).toBeVisible()
+  const { items } = await mock(page, 'log')
+  expect(items!.filter(item => item.path.endsWith('/action'))).toEqual([])
+})
+
+test('com as seis colunas lado a lado, todo card mostra o estado e o resultado dos testes inteiros, sem cortar', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'O corte acontecia nas seis colunas lado a lado.')
+  await login(page, '#/kanban')
+  const tiles = page.locator('[data-column] article')
+  await expect(page.getByRole('region', { name: 'Programando', exact: true }).getByRole('article', { name: /Exportar relatórios em PDF/ })).toContainText('4 falharam')
+  // O rótulo mais largo da tabela: testes que passaram sem a contagem (resultado visto só na conversa).
+  await mock(page, 'card', { number: 5, change: { tests: { state: 'passed' } } })
+  await expect(tiles.filter({ hasText: 'Fila de mensagens editável' })).toContainText('Testes passaram')
+  for (const width of [1360, 1280]) {
+    await page.setViewportSize({ width, height: 860 })
+    // Nenhum selo de estado ou de testes está cortado com reticências: o texto cabe na largura dele.
+    const cut = await tiles.locator('span[data-situation], span[data-tests]').evaluateAll(nodes => nodes.flatMap(node => [node, ...node.querySelectorAll(':not(.sr-only)')]).filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent))
+    expect(cut, 'cortado em ' + width + ' px').toEqual([])
+    expect(await tiles.count()).toBeGreaterThan(10)
+  }
 })

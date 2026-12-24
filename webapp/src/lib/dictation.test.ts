@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { json } from '@/test/helpers'
-import { dictationVia, insertSpoken, startDictation, type DictationState } from './dictation'
+import { dictationVia, heardText, insertSpoken, recordReady, startDictation, type DictationState } from './dictation'
 
 const stopRecording = vi.hoisted(() => vi.fn<() => Promise<File>>())
 vi.mock('@/features/chat/recorder', () => ({ startRecording: vi.fn(() => Promise.resolve({ startedAt: 1, cancel: vi.fn(), stop: stopRecording })) }))
@@ -60,6 +60,53 @@ describe('reconhecimento do navegador', () => {
     engine.say([['corrija o teste', true], [' do relay', false]])
     dictation.stop()
     expect(h.log).toEqual(['listening', 'parcial corrija o ', 'parcial corrija o teste do relay', 'final corrija o teste do relay', 'idle'])
+  })
+  it('Chrome do Android repete nos resultados seguintes o que já tinha entregue: as palavras não saem duplicadas', () => {
+    const h = handlers()
+    const dictation = startDictation('speech', h)
+    const engine = FakeRecognition.last
+    engine.say([['olá', true]])
+    // O segundo resultado final traz de novo o primeiro, e o parcial traz os dois.
+    engine.say([['olá', true], ['Olá mundo', true]], 1)
+    engine.say([['olá', true], ['Olá mundo', true], ['olá mundo tudo bem', false]], 2)
+    dictation.stop()
+    expect(h.log).toEqual(['listening', 'parcial olá', 'parcial Olá mundo', 'parcial olá mundo tudo bem', 'final olá mundo tudo bem', 'idle'])
+    const list = (items: [string, boolean][]) => items.map(([transcript, isFinal]) => ({ isFinal, 0: { transcript } }))
+    // No computador cada final é um trecho novo, mesmo quando começa com a mesma palavra: nada some.
+    expect(heardText(list([['sim', true], [' sim senhor', true], [' pode', false]]))).toBe('sim sim senhor pode')
+    expect(heardText(list([['corrija o teste', true], [' do relay', false]]))).toBe('corrija o teste do relay')
+  })
+  it('a lista de resultados é lida inteira a cada evento, mesmo quando o evento aponta só para o último', () => {
+    const h = handlers()
+    const dictation = startDictation('speech', h)
+    FakeRecognition.last.say([['corrija o teste', true]])
+    FakeRecognition.last.say([['corrija o teste', true], [' do relay', true]], 1)
+    dictation.stop()
+    expect(h.log.at(-2)).toBe('final corrija o teste do relay')
+  })
+  it('sem rede para o ditado do navegador, a mesma escuta passa a gravar e o PC transcreve', async () => {
+    media()
+    const fetcher = vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pelo PC' }) : json({ id: 'up1', received: [0] })))
+    vi.stubGlobal('fetch', fetcher)
+    stopRecording.mockResolvedValue(new File(['som'], 'gravacao.webm', { type: 'audio/webm' }))
+    expect(recordReady({ device, transcription: { ready: true } })).toBe(true)
+    expect(recordReady({ device, transcription: { ready: false, reason: 'Sem chave.' } })).toBe(false)
+    expect(recordReady({})).toBe(false)
+    const h = handlers()
+    const dictation = startDictation('speech', h, device, { fallback: true })
+    FakeRecognition.last.onerror!({ error: 'network' })
+    FakeRecognition.last.onend!()
+    expect(FakeRecognition.last.abort).toHaveBeenCalled()
+    await vi.waitFor(() => expect(h.log).toEqual(['listening', 'listening']))
+    dictation.stop()
+    await vi.waitFor(() => expect(h.log).toEqual(['listening', 'listening', 'transcribing', 'final texto pelo PC', 'idle']))
+  })
+  it('sem PC que transcreva, a falta de rede continua sendo um erro claro', () => {
+    const h = handlers()
+    startDictation('speech', h, device)
+    FakeRecognition.last.onerror!({ error: 'network' })
+    FakeRecognition.last.onend!()
+    expect(h.log).toEqual(['listening', 'error Sem conexão para o ditado.'])
   })
   it('microfone bloqueado vira um erro em português e não entrega texto', () => {
     const h = handlers()

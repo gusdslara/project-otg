@@ -261,3 +261,35 @@ test('Kanban: quadro, card, card de conversa, prints, comentário e ações têm
   assert.ok(sim.cards.filter((card: Json) => card.origin === 'session').length >= 3 && sim.projects.some((item: Json) => item.dev.enabled))
   assert.ok(sim.cards.every((card: Json) => card.column === 'delivered' ? card.progress.percent === 100 : card.progress.percent === null || card.progress.percent < 100), 'só card entregue chega a 100%')
 })
+
+// Fica por último: muda o estado dos cards de exemplo.
+test('simulador: o comando muda com o texto, o card acompanha o pedido respondido e o aparelho ganha credencial própria', async () => {
+  const command = async (text: string) => (await pc('command', { text })).body
+  assert.deepEqual(await command('corrigir o menu do celular'), { action: 'start', project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular' })
+  assert.deepEqual(await command('crie um card para exportar o relatório em PDF'), { action: 'card_create', text: 'exportar o relatório em PDF' })
+  assert.deepEqual(await command('mova o card #7 para a coluna A fazer'), { action: 'card_move', session: '7', text: 'A fazer' })
+  assert.deepEqual(await command('programe o card #7 do PratoFeito'), { action: 'card_start', project: 'PratoFeito', session: '7' })
+  assert.deepEqual(await command('diga na conversa Corrigir a reconexão do relay: rode os testes de novo'), { action: 'message', session: 'Corrigir a reconexão do relay', text: 'rode os testes de novo' })
+  assert.deepEqual(await command('quais são as pendências?'), { action: 'list_pending' })
+  assert.deepEqual(await command('...'), { action: 'unknown' })
+
+  // O card que roda na conversa s-perm espera a permissão; respondida, ele volta a trabalhar. Um pedido novo o traz de volta.
+  const card = async () => (await relay('board')).body.cards.find((item: Json) => item.origin !== 'session' && item.session?.id === 's-perm') as Json
+  assert.equal((await card()).situation, 'permission')
+  assert.equal((await pc('decision', { pending: 'pd-1', option: 'allow' })).status, 200)
+  assert.equal((await card()).situation, 'working')
+  await mock('/__mock/pending', { pc: 'casa', pending: { id: 'pd-novo', session: 's-perm', kind: 'question', title: 'Qual banco?', expiry: Date.now() + 60_000, questions: [{ question: 'Qual banco?', header: 'Banco', options: [{ label: 'Testes', description: '' }, { label: 'Produção', description: '' }] }] } })
+  assert.deepEqual([(await card()).situation, (await card()).situationText], ['question', 'A IA perguntou: Qual banco?'])
+
+  // Credencial do aparelho (contrato: POST /v1/devices {action: create, name} com elevate → {token, id, machine}).
+  const refused = await pc('devices', { action: 'create', name: 'Celular novo' })
+  assert.deepEqual([refused.status, refused.body.error], [403, 'Confirme a senha do console para gerenciar os aparelhos.'])
+  assert.equal((await mock('/v1/elevate', { password: 'otg-demo-1234' }, token)).status, 200)
+  const created = await pc('devices', { action: 'create', name: 'Celular novo' })
+  assert.equal(created.status, 201)
+  assert.deepEqual(Object.keys(created.body).sort(), ['id', 'machine', 'token'])
+  assert.match(created.body.id, /^[0-9a-f]{64}$/)
+  assert.deepEqual(created.body.machine, (await pc('inventory')).body.machine)
+  assert.ok((await pc('devices')).body.items.some((item: Json) => item.id === created.body.id && item.name === 'Celular novo' && item.terminal === false))
+  assert.equal((await pc('devices', { action: 'create', name: '' })).status, 400)
+})

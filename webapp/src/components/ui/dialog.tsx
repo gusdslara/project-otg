@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { Dialog as Radix } from 'radix-ui'
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { IconButton } from './button'
 
@@ -25,6 +25,36 @@ export function useReturnFocus(open: boolean) {
   }
 }
 
+/** Diálogos nossos que estão abertos, do de baixo para o de cima. */
+const stack: { close(): void }[] = []
+
+/**
+ * Esc e toque fora valem só para o diálogo de cima. A Radix cuida disso, mas só duas tarefas depois de a camada nova
+ * montar: nesse intervalo o Esc (ou o voltar do Android) ainda chegava ao diálogo de baixo e fechava o card inteiro
+ * com o print aberto junto. Aqui a pilha é atualizada na montagem, e o diálogo de baixo repassa o Esc ao de cima.
+ *
+ *   <Radix.Content {...useTopLayer(open, onClose)}>
+ */
+export function useTopLayer(open: boolean, onClose: () => void) {
+  const layer = useRef({ close: onClose })
+  useLayoutEffect(() => { layer.current.close = onClose })
+  useLayoutEffect(() => {
+    if (!open) return
+    const mine = layer.current
+    stack.push(mine)
+    return () => { stack.splice(stack.indexOf(mine), 1) }
+  }, [open])
+  return {
+    onEscapeKeyDown: (event: KeyboardEvent) => {
+      const top = stack.at(-1)
+      if (!top || top === layer.current) return
+      event.preventDefault()
+      top.close()
+    },
+    onInteractOutside: (event: Event) => { if (stack.at(-1) !== layer.current) event.preventDefault() },
+  }
+}
+
 /**
  * Diálogo acessível da Radix, sem o Overlay dela: ele injeta uma tag <style> (trava de rolagem) que a CSP bloqueia.
  * A página não rola por trás porque o body já é fixo.
@@ -33,11 +63,12 @@ export function Dialog({ open = true, onClose, title, description, wide, childre
   open?: boolean; onClose(): void; title: ReactNode; description?: string; wide?: boolean; children?: ReactNode; footer?: ReactNode; className?: string
 }) {
   const returnFocus = useReturnFocus(open)
+  const top = useTopLayer(open, onClose)
   return (
     <Radix.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
       <Radix.Portal>
         <div aria-hidden className="fixed inset-0 z-40 bg-black/45" />
-        <Radix.Content {...(description ? {} : { 'aria-describedby': undefined })} onCloseAutoFocus={returnFocus}
+        <Radix.Content {...(description ? {} : { 'aria-describedby': undefined })} {...top} onCloseAutoFocus={returnFocus}
           className={cn('fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] animate-sheet flex-col overflow-hidden rounded-t-2xl border bg-surface shadow-lift outline-none',
             'sm:inset-0 sm:m-auto sm:h-fit sm:max-h-[min(88dvh,60rem)] sm:w-[calc(100%-2rem)] sm:animate-pop sm:rounded-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg', className)}>
           <header className="flex items-start gap-3 border-b px-4 py-3 sm:px-5">

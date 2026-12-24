@@ -6,7 +6,6 @@ import { access, logout, unpair } from '@/features/auth/access'
 import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
 import { notifyOn, notifySupported, toggleNotify } from '@/features/shell/notices'
 import { Page } from '@/features/shell/Shell'
-import { pcCapability } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { useStore } from '@/lib/store'
 import { pcFilter, useFleet, useInventory } from '@/live/hooks'
@@ -14,6 +13,7 @@ import type { Device } from '@/lib/types'
 import { native } from '@/lib/native'
 import { DevicesSection } from './DevicesSection'
 import { currentTheme, setTheme, type Theme } from './theme'
+import { commandVoice, transcriptionVoice } from './voice'
 
 const secrets = [
   { key: 'githubToken', label: 'Token GitHub', hint: 'Escopos repo e project' }, { key: 'claudeKey', label: 'Chave Claude', hint: 'Opcional: usa a conta já conectada no PC' },
@@ -23,7 +23,8 @@ const secrets = [
 export default function SettingsPage() {
   const fleet = useFleet(true)
   const { passwordLogin } = useStore(access)
-  const chosen = useStore(pcFilter)
+  // Qual PC ajustar é escolha desta tela. O filtro do menu não muda aqui: mudá-lo escondia os pedidos dos outros PCs.
+  const [chosen, setChosen] = useState(() => pcFilter.get())
   const notify = useStore(notifyOn)
   const [theme, setThemeState] = useState<Theme>(currentTheme)
   const online = fleet.devices.filter(d => !fleet.offline.has(d.id))
@@ -31,7 +32,7 @@ export default function SettingsPage() {
   const name = (id: string) => fleet.inventories.get(id)?.machine.name ?? fleet.devices.find(d => d.id === id)?.name ?? id
   const managed = passwordLogin || Boolean(native())
   // Dentro do app Android quem avisa é o app (som, vibração e quais situações): o ajuste fica na tela dele.
-  const app = native() as { settings?(): void } | undefined
+  const app = native()
   return (
     <Page width="max-w-3xl" className="gap-9">
       <PageHead title="Ajustes" />
@@ -54,7 +55,7 @@ export default function SettingsPage() {
             {managed ? null : <Button size="sm" variant="danger" icon={Unplug} onClick={() => void attempt(async () => { if (await confirmDialog('Desparear ' + name(d.id) + '?', 'Este navegador perde o acesso a esse PC até um novo pareamento.', 'Desparear', true)) await unpair(d) })}>Desparear</Button>}</li>
         })}</ul>
       </Section>
-      {fleet.devices.length > 1 ? <Field label="Ajustes do PC" hint="As seções abaixo valem só para este PC."><Select value={device?.id ?? ''} onChange={event => pcFilter.set(event.target.value)}>{fleet.devices.map(d => <option key={d.id} value={d.id} disabled={fleet.offline.has(d.id)}>{name(d.id)}{fleet.offline.has(d.id) ? ' (offline)' : ''}</option>)}</Select></Field> : null}
+      {fleet.devices.length > 1 ? <Field label="Ajustes do PC" hint="As seções abaixo valem só para este PC."><Select value={device?.id ?? ''} onChange={event => setChosen(event.target.value)}>{fleet.devices.map(d => <option key={d.id} value={d.id} disabled={fleet.offline.has(d.id)}>{name(d.id)}{fleet.offline.has(d.id) ? ' (offline)' : ''}</option>)}</Select></Field> : null}
       {device ? <><DevicesSection key={'a' + device.id} device={device} /><PcSettings key={device.id} device={device} /></> : fleet.loading ? <Skeletons /> : <Hint>Conecte um PC para mudar as integrações e o comportamento dele.</Hint>}
       {native() ? null : <Section title="Acesso" icon={Lock}>
         {passwordLogin ? <div className="flex flex-wrap items-center justify-between gap-3"><Hint>Você entrou com a senha do site. Sair encerra o acesso neste navegador.</Hint><Button variant="danger" icon={LogOut} onClick={() => void attempt(async () => { if (await confirmDialog('Sair do OTG?', 'Você precisará da senha para entrar de novo neste navegador.', 'Sair')) await logout() })}>Sair</Button></div>
@@ -69,7 +70,8 @@ function PcSettings({ device }: { device: Device }) {
   const settings = data?.settings
   const save = (key: string, value: string) => attempt(async () => { await request(device, 'settings', { key, value }); toast('Salvo no PC.'); await refetch(); return true })
   if (!data) return <Skeletons />
-  const transcription = pcCapability(data, 'transcription')
+  const command = commandVoice(data)
+  const transcription = transcriptionVoice(data)
   return (
     <>
       <Section title="Integrações" icon={KeyRound}>
@@ -86,9 +88,9 @@ function PcSettings({ device }: { device: Device }) {
       <Section title="Comportamento" icon={SlidersHorizontal}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Aprovação do Codex"><Select value={settings?.codexPolicy || 'default'} onChange={event => void save('codexPolicy', event.target.value)}><option value="default">Pedir quando necessário</option><option value="review">Revisar cada comando</option></Select></Field>
-          <Field label="IA do comando rápido"><Select value={settings?.voiceKind || 'gemini'} onChange={event => void save('voiceKind', event.target.value)}><option value="gemini">Gemini</option><option value="openai">OpenAI</option></Select></Field>
+          <Field label="IA do comando rápido" hint={command.hint}><Select value={command.value} onChange={event => void save('voiceKind', event.target.value)}>{command.value === 'claude' ? <option value="claude" disabled>Claude deste PC</option> : null}<option value="gemini">Gemini</option><option value="openai">OpenAI</option></Select></Field>
           {settings?.autoCards !== undefined ? <Field label="Card automático das conversas" hint="Uma conversa iniciada sem card ganha um no Kanban, com o nome dado pela IA."><Select value={settings.autoCards} onChange={event => void save('autoCards', event.target.value)}><option value="all">Toda conversa nova</option><option value="otg">Só as iniciadas pelo OTG</option><option value="off">Não criar</option></Select></Field> : null}
-          {settings?.transcription !== undefined ? <Field label="Transcrição e ditado por voz" hint={(settings.transcription || 'off') !== 'off' && !transcription.ready && transcription.reason ? transcription.reason : 'Usada no microfone dos campos de texto e nos áudios anexados. O áudio vai ao serviço escolhido, com a chave deste PC.'}><Select value={settings.transcription || 'off'} onChange={event => void save('transcription', event.target.value)}><option value="off">Desligada</option><option value="gemini">Gemini</option><option value="openai">OpenAI</option></Select></Field> : null}
+          {settings?.transcription !== undefined ? <Field label="Transcrição e ditado por voz" hint={transcription.hint}><Select value={transcription.value} onChange={event => void save('transcription', event.target.value === 'auto' ? '' : event.target.value)}><option value="auto">{transcription.auto}</option><option value="gemini">Gemini</option><option value="openai">OpenAI</option><option value="off">Desligada</option></Select></Field> : null}
           {settings?.autoResume !== undefined ? <Field label="Depois de reiniciar o OTG" hint="Vale para conversas interrompidas pelo reinício."><Select value={settings.autoResume} onChange={event => void save('autoResume', event.target.value)}><option value="on">Continuar as conversas</option><option value="off">Esperar por mim</option></Select></Field> : null}
         </div>
         <form className="grid grid-cols-[1fr_auto] items-end gap-2" onSubmit={event => { event.preventDefault(); void save('voiceModel', String(new FormData(event.currentTarget).get('model') ?? '')) }}>

@@ -1,5 +1,8 @@
 import { screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import * as access from '@/features/auth/access'
+import * as api from '@/lib/api'
 import type { Pending } from '@/lib/types'
 import { mount } from '@/test/render'
 import { PendingCard } from './PendingCard'
@@ -21,4 +24,42 @@ it('a outra resposta de uma pergunta pode ser ditada', () => {
   mount(<PendingCard item={question} pc="casa" />)
   expect(screen.getByRole('textbox', { name: 'Outra resposta' })).toBeVisible()
   expect(screen.getByRole('button', { name: /^Dita/ })).toBeVisible()
+})
+
+const several: Pending = { id: 'pd-3', session: 's1', kind: 'question', questions: [
+  { question: 'Quais telas entram?', multiSelect: true, options: [{ label: 'Entrada' }, { label: 'Kanban' }, { label: 'Ajustes' }] },
+  { question: 'Qual banco?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] },
+] }
+function answering() {
+  vi.spyOn(access, 'liveFor').mockReturnValue({ device: { id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' } } as never)
+  return vi.spyOn(api, 'request').mockResolvedValue({} as never)
+}
+it('várias respostas: as opções marcadas e a resposta escrita vão juntas, em qualquer ordem de preenchimento', async () => {
+  const request = answering()
+  mount(<PendingCard item={several} pc="casa" />)
+  const [extra, bank] = screen.getAllByRole('textbox', { name: 'Outra resposta' })
+  await userEvent.click(screen.getByRole('button', { name: 'Entrada' }))
+  await userEvent.type(extra!, 'a tela de Servidores')
+  // Marcar outra opção depois de escrever não apaga o texto, e escrever não desmarca nada.
+  await userEvent.click(screen.getByRole('button', { name: 'Kanban' }))
+  expect(extra).toHaveValue('a tela de Servidores')
+  expect(screen.getByRole('button', { name: 'Entrada' })).toHaveAttribute('aria-pressed', 'true')
+  await userEvent.click(screen.getByRole('button', { name: 'Postgres' }))
+  expect(bank).toHaveValue('')
+  await userEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }))
+  expect(request).toHaveBeenCalledWith(expect.anything(), 'decision', { pending: 'pd-3', answers: { 'Quais telas entram?': ['Entrada', 'Kanban', 'a tela de Servidores'], 'Qual banco?': 'Postgres' } })
+})
+it('escolha única: escrever outra resposta desmarca a opção à vista, e marcar uma opção limpa o texto', async () => {
+  const request = answering()
+  mount(<PendingCard item={several} pc="casa" />)
+  const bank = screen.getAllByRole('textbox', { name: 'Outra resposta' })[1]!
+  await userEvent.click(screen.getByRole('button', { name: 'Entrada' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Postgres' }))
+  await userEvent.type(bank, 'MariaDB')
+  expect(screen.getByRole('button', { name: 'Postgres' })).toHaveAttribute('aria-pressed', 'false')
+  await userEvent.click(screen.getByRole('button', { name: 'SQLite' }))
+  expect(bank).toHaveValue('')
+  await userEvent.type(bank, 'MariaDB')
+  await userEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }))
+  expect(request).toHaveBeenCalledWith(expect.anything(), 'decision', { pending: 'pd-3', answers: { 'Quais telas entram?': ['Entrada'], 'Qual banco?': 'MariaDB' } })
 })
