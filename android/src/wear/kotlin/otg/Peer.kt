@@ -8,8 +8,10 @@ import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
@@ -22,57 +24,119 @@ import java.util.concurrent.TimeUnit
 object Peer {
     private const val ALERTS = "otg_alerts"
 
-    /** O telefone está por perto e já avisa: as notificações dele aparecem aqui sozinhas. */
-    @Volatile private var covered = false
+    /** O telefone está por perto e já avisa: as notificações dele aparecem aqui sozinhas. Null até a primeira consulta. */
+    @Volatile private var covered: Boolean? = null
+
+    /** O relógio sabe que está sem o celular: os avisos dependem só dele. */
+    val alone: Boolean get() = covered == false
 
     val deviceName: String get() = "Relógio · " + Build.MODEL.take(60)
 
     fun bridge(context: Context): Bridge? = GmsBridge(context)
 
-    fun shouldNotify(context: Context) = !covered
+    fun shouldNotify(context: Context) = covered != true
 
     /** Consulta quem está por perto antes de gastar rede. Fora da thread principal. */
     fun shouldPoll(context: Context): Boolean {
-        covered = runCatching {
+        val near = runCatching {
             Tasks.await(Wearable.getCapabilityClient(context).getCapability(ALERTS, CapabilityClient.FILTER_REACHABLE), 5, TimeUnit.SECONDS).nodes.isNotEmpty()
         }.getOrDefault(false)
-        return !covered
+        covered(context, near)
+        return !near
+    }
+
+    /** O celular apareceu ou sumiu. */
+    fun covered(context: Context, near: Boolean) {
+        covered = near
+        review(context)
     }
 
     fun announce(context: Context) = Unit
 
-    fun publish(context: Context, counts: Counts) = store(context, counts, System.currentTimeMillis())
+    /** A contagem dos avisos deste relógio. Com o app aberto vale a da tela, mais completa, que ele mesmo grava. */
+    fun publish(context: Context, counts: Counts) {
+        if (!AlertCenter.visible) store(context, counts, System.currentTimeMillis())
+        review(context)
+    }
+
+    private fun file(context: Context) = context.getSharedPreferences("glance", Context.MODE_PRIVATE)
 
     fun glance(context: Context): Pair<Counts, Long> {
-        val file = context.getSharedPreferences("glance", Context.MODE_PRIVATE)
-        return Counts(file.getInt("needs", 0), file.getInt("running", 0)) to file.getLong("at", 0)
+        val file = file(context)
+        fun brief(name: String) = file.getString(name, null)?.let { runCatching { Brief.load(JSONObject(it)) }.getOrNull() }
+        return Counts(file.getInt("needs", 0), file.getInt("running", 0), brief("urgent"), brief("active")) to file.getLong("at", 0)
     }
 
     fun store(context: Context, counts: Counts, at: Long) {
         val (before, _) = glance(context)
-        context.getSharedPreferences("glance", Context.MODE_PRIVATE).edit {
+        file(context).edit {
             putInt("needs", counts.needs)
             putInt("running", counts.running)
+            putString("urgent", counts.urgent?.save()?.toString())
+            putString("active", counts.active?.save()?.toString())
             putLong("at", at)
         }
         if (before != counts) refreshGlances(context)
+    }
+
+    /** Avisos na hora quando o relógio está sem o celular. Ligado de fábrica; o dono desliga nos Ajustes. */
+    fun immediate(context: Context) = file(context).getBoolean("immediate", true)
+
+    fun setImmediate(context: Context, on: Boolean) {
+        file(context).edit { putBoolean("immediate", on) }
+        review(context)
+    }
+
+    /**
+     * Liga a conexão contínua só enquanto ela faz falta: relógio sem o celular, com credencial própria e com algo
+     * rodando ou esperando. Fora disso basta a verificação a cada 15 minutos, que gasta menos bateria. Usa a mesma
+     * trava do AlertCenter, que chama aqui já com ela na mão.
+     */
+    fun review(context: Context, direct: (Context) -> Boolean = { Otg.api(it).vault.machines().any { machine -> !machine.viaPhone } }) {
+        synchronized(AlertCenter) {
+            if (!AlertCenter.enabled(context)) return
+            val file = file(context)
+            val live = AlertCenter.live(context)
+            var raised = file.getBoolean("raised", false)
+            // "Desligar", no aviso fixo da conexão, vale como desligar os avisos imediatos: senão ela voltaria sozinha.
+            if (raised && !live) {
+                file.edit { putBoolean("immediate", false).putBoolean("raised", false) }
+                raised = false
+            }
+            val (counts, _) = glance(context)
+            val want = immediate(context) && alone && counts.needs + counts.running > 0 && direct(context)
+            // Só mexe na conexão que ele mesmo ligou: a que foi ligada de outro jeito fica como está.
+            if (want == live || live && !raised) return
+            file.edit { putBoolean("raised", want) }
+            AlertCenter.configure(context, enabled = true, live = want)
+        }
     }
 
     private fun refreshGlances(context: Context) {
         runCatching { TileService.getUpdater(context).requestUpdate(OtgTile::class.java) }
         runCatching { ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, OtgComplication::class.java)).requestUpdateAll() }
     }
+
+    /** O que o telefone manda quando algo muda: as contagens, o mais urgente e o trabalho mais recente. */
+    fun received(context: Context, data: DataMap) {
+        fun brief(name: String) = data.getString(name)?.let { runCatching { Brief.load(JSONObject(it)) }.getOrNull() }
+        store(context, Counts(data.getInt("needs"), data.getInt("running"), brief("urgent"), brief("active")), data.getLong("at"))
+        covered(context, true)
+    }
 }
 
-/** O telefone conta na hora quando o número de pendências ou de agentes rodando muda. */
+/** O telefone conta na hora o que mudou, e o sistema conta quando ele aparece ou some. */
 class StateListener : WearableListenerService() {
     override fun onDataChanged(events: DataEventBuffer) {
         for (event in events) {
             if (event.type != DataEvent.TYPE_CHANGED || event.dataItem.uri.path != "/project-otg/state") continue
-            val data = DataMapItem.fromDataItem(event.dataItem).dataMap
-            Peer.store(this, Counts(data.getInt("needs"), data.getInt("running")), data.getLong("at"))
+            Peer.received(this, DataMapItem.fromDataItem(event.dataItem).dataMap)
             WearModel.nudge()
         }
+    }
+
+    override fun onCapabilityChanged(info: CapabilityInfo) {
+        if (info.name == "otg_alerts") Peer.covered(this, info.nodes.isNotEmpty())
     }
 }
 

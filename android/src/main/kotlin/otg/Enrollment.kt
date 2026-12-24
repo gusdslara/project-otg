@@ -19,7 +19,9 @@ class Enrollment(private val api: Api, private val device: String) {
         val token = session.getString("token")
         val pcs = session.getJSONArray("machines").objects()
         val online = pcs.filter { it.optBoolean("online") }.map { it.getString("id") }.toSet()
-        val known = vault.machines().filter { !it.viaPhone && !it.account && it.remote == remote && it.id !in renew }.map { it.id }.toSet()
+        // A tela pode ainda não saber de uma recusa: quem diz se a credencial vale é o próprio PC.
+        val known = vault.machines().filter { !it.viaPhone && !it.account && it.remote == remote && it.id !in renew && (it.id !in online || api.authorized(it)) }
+            .map { it.id }.toSet()
         val wanted = pcs.map { it.getString("id") }.filter { ID.matches(it) && it !in known }
         if (pcs.isEmpty()) throw Failure(404, "Nenhum PC cadastrado neste servidor.")
         // Credenciais recusadas dão lugar às novas; as que funcionam ficam.

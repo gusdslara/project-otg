@@ -9,11 +9,13 @@ import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders.Clickable
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.material3.ColorScheme
 import androidx.wear.protolayout.material3.Typography
 import androidx.wear.protolayout.material3.materialScope
 import androidx.wear.protolayout.material3.primaryLayout
 import androidx.wear.protolayout.material3.text
 import androidx.wear.protolayout.material3.textEdgeButton
+import androidx.wear.protolayout.types.argb
 import androidx.wear.protolayout.types.layoutString
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
@@ -23,27 +25,114 @@ import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.data.LongTextComplicationData
 import androidx.wear.watchface.complications.data.MonochromaticImage
 import androidx.wear.watchface.complications.data.PlainComplicationText
+import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceService
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import otg.project.R
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** Bloco: quantos esperam e quantos rodam, com a porta certa para cada caso. */
+/** O que o bloco e a complicação dizem. Sai da mesma contagem que a tela Início grava, para os três concordarem. */
+object Glance {
+    /** Uma linha do bloco: o texto e o tom da cor; sem tom, é texto comum. */
+    data class Row(val text: String, val tone: Tone? = null, val strong: Boolean = false)
+
+    /** Antes da primeira leitura não há o que afirmar: o título é só o nome do app. */
+    fun title(counts: Counts, at: Long, small: Boolean = false) = when {
+        at == 0L -> "Project OTG"
+        // Na tela pequena com a letra grande cabem poucas letras: fica o número e o verbo.
+        small && counts.needs > 0 -> if (counts.needs == 1) "1 espera" else "${counts.needs} esperam"
+        else -> title(counts)
+    }
+
+    fun title(counts: Counts) = when (counts.needs) {
+        0 -> if (counts.running == 0) "Tudo parado" else "Nada espera você"
+        1 -> "1 espera você"
+        else -> "${counts.needs} esperam você"
+    }
+
+    /**
+     * Primeiro o mais urgente, com o estado na cor dele; depois o trabalho que anda, com a porcentagem. No máximo três
+     * linhas, para nada ficar atrás do botão; a que avisa que o número é velho nunca sai.
+     */
+    fun rows(counts: Counts, at: Long, now: Long = System.currentTimeMillis()): List<Row> {
+        val urgent = counts.urgent?.takeIf { counts.needs > 0 }
+        val active = counts.active?.takeIf { counts.running > 0 }
+        val old = stale(at, now)?.let { Row(it) }
+        val rows = listOfNotNull(
+            urgent?.let { Row(it.situation.short, it.situation.tone, strong = true) },
+            urgent?.let { Row(it.title) },
+            active?.let { Row(listOfNotNull(it.percent?.let { percent -> "$percent%" }, it.title).joinToString(" · "), Tone.BUSY.takeIf { urgent == null }, strong = urgent == null) },
+            active?.takeIf { urgent == null && it.text.isNotBlank() && it.text != it.situation.label }?.let { Row(it.text) },
+            Row(if (counts.running == 1) "1 rodando" else "${counts.running} rodando").takeIf { counts.running > 0 && active == null },
+        )
+        return rows.take(if (old == null) ROWS else ROWS - 1) + listOfNotNull(old)
+    }
+
+    private const val ROWS = 3
+
+    /** Um número velho não pode parecer atual. */
+    fun stale(at: Long, now: Long = System.currentTimeMillis()): String? = when {
+        at == 0L -> "Abra para atualizar"
+        now - at < 20 * 60_000 -> null
+        now - at < 24 * 3_600_000 -> "Visto às " + SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(at))
+        else -> "Sem notícias desde ontem"
+    }
+
+    /** O botão do bloco e para onde ele leva: responder quando algo espera, falar quando não. */
+    fun door(counts: Counts, small: Boolean = false): Pair<String, String> = if (counts.needs > 0) (if (small) "Abrir" else "Responder") to NEEDS else "Falar" to SPEAK
+
+    /** Poucos caracteres: quantos esperam ou, sem ninguém esperando, o andamento do que roda. */
+    fun short(counts: Counts): Pair<String, String> = when {
+        counts.needs > 0 -> "${counts.needs}" to if (counts.needs == 1) "espera" else "esperam"
+        counts.running > 0 -> (counts.active?.percent?.let { "$it%" } ?: "${counts.running}") to "rodando"
+        else -> "0" to "esperam"
+    }
+
+    fun long(counts: Counts): String {
+        val urgent = counts.urgent?.takeIf { counts.needs > 0 }
+        val active = counts.active?.takeIf { counts.running > 0 }
+        return when {
+            urgent != null -> urgent.situation.short + ": " + urgent.title
+            active != null -> listOfNotNull(active.percent?.let { "$it%" }, active.title).joinToString(" · ")
+            else -> counts.text
+        }
+    }
+
+    /** O andamento do que roda, de 0 a 100; zero quando nada roda ou ainda não há tarefas. */
+    fun percent(counts: Counts): Int = counts.active?.takeIf { counts.running > 0 }?.percent ?: 0
+
+    const val NEEDS = "otg://needs"
+    const val SPEAK = "otg://speak"
+}
+
+/** Bloco: o que espera o dono e o andamento do que roda, com a porta certa para cada caso. */
 class OtgTile : TileService() {
     override fun onTileRequest(request: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val (counts, at) = Peer.glance(this)
-        val layout = materialScope(this, request.deviceConfiguration) {
+        // Na tela pequena ou com a letra grande, os textos do bloco encurtam e cada linha ocupa uma só.
+        val small = request.deviceConfiguration.screenWidthDp < 210 || request.deviceConfiguration.fontScale > 1.15f
+        val (label, link) = Glance.door(counts, small)
+        val layout = materialScope(this, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = COLORS) {
             primaryLayout(
-                titleSlot = { text("Project OTG".layoutString) },
+                titleSlot = { text(Glance.title(counts, at, small).layoutString, color = if (counts.needs > 0) Tone.WARN.dark.argb else colorScheme.onSurfaceVariant) },
                 mainSlot = {
-                    LayoutElementBuilders.Column.Builder().setWidth(expand())
-                        .addContent(text((if (counts.needs == 1) "1 espera" else "${counts.needs} esperam").layoutString, typography = Typography.TITLE_LARGE))
-                        .addContent(text("${counts.running} rodando".layoutString, typography = Typography.BODY_LARGE, color = colorScheme.onSurfaceVariant))
-                        .addContent(text(age(at).layoutString, typography = Typography.BODY_SMALL, color = colorScheme.onSurfaceVariant)).build()
+                    val column = LayoutElementBuilders.Column.Builder().setWidth(expand())
+                    for (row in Glance.rows(counts, at)) {
+                        column.addContent(
+                            text(
+                                row.text.layoutString, typography = if (row.strong) Typography.TITLE_MEDIUM else Typography.BODY_MEDIUM,
+                                color = row.tone?.dark?.argb ?: if (row.strong) colorScheme.onSurface else colorScheme.onSurfaceVariant, maxLines = if (small || row.strong) 1 else 2,
+                            ),
+                        )
+                    }
+                    column.build()
                 },
-                bottomSlot = { textEdgeButton(onClick = open(if (counts.needs > 0) "otg://needs" else Links.HOME)) { text((if (counts.needs > 0) "Responder" else "Abrir").layoutString) } },
+                bottomSlot = { textEdgeButton(onClick = open(link)) { text(label.layoutString) } },
                 onClick = open(Links.HOME),
             )
         }
@@ -63,14 +152,12 @@ class OtgTile : TileService() {
         ).build(),
     ).build()
 
-    companion object {
-        /** Um número velho não pode parecer atual. */
-        fun age(at: Long, now: Long = System.currentTimeMillis()): String = when {
-            at == 0L -> "Abra para atualizar"
-            now - at < 20 * 60_000 -> "Atualizado"
-            now - at < 24 * 3_600_000 -> "Visto às " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(java.util.Date(at))
-            else -> "Sem notícias desde ontem"
-        }
+    private companion object {
+        /** As cores do app, para o bloco não parecer de outro. */
+        val COLORS = ColorScheme(
+            primary = Palette.PRIMARY.argb, onPrimary = Palette.ON_PRIMARY.argb, primaryContainer = Palette.PRIMARY_CONTAINER.argb, onPrimaryContainer = Palette.ON_PRIMARY_CONTAINER.argb,
+            surfaceContainer = Palette.SURFACE.argb, onSurface = Palette.ON_SURFACE.argb, onSurfaceVariant = Palette.ON_SURFACE_VARIANT.argb, onBackground = Palette.ON_SURFACE.argb,
+        )
     }
 }
 
@@ -79,19 +166,25 @@ class OtgComplication : ComplicationDataSourceService() {
         listener.onComplicationData(data(request.complicationType, Peer.glance(this).first))
     }
 
-    override fun getPreviewData(type: ComplicationType): ComplicationData? = data(type, Counts(2, 3))
+    override fun getPreviewData(type: ComplicationType): ComplicationData? =
+        data(type, Counts(1, 2, Brief(Situation.QUESTION, "Corrigir o login", "", null, ""), Brief(Situation.WORKING, "Fila de mensagens", "", 62, "")))
 
     private fun data(type: ComplicationType, counts: Counts): ComplicationData? {
-        val about = PlainComplicationText.Builder(counts.text).build()
+        val (value, unit) = Glance.short(counts)
+        val about = PlainComplicationText.Builder(Glance.title(counts) + ". " + Glance.long(counts)).build()
+        val text = PlainComplicationText.Builder(value).build()
+        val title = PlainComplicationText.Builder(unit).build()
         val icon = MonochromaticImage.Builder(Icon.createWithResource(this, R.drawable.otg_notification)).build()
         val tap = PendingIntent.getActivity(
-            this, 0, Intent(this, OtgActivity::class.java).putExtra("link", if (counts.needs > 0) "otg://needs" else Links.HOME),
+            this, 0, Intent(this, OtgActivity::class.java).putExtra("link", if (counts.needs > 0) Glance.NEEDS else Links.HOME),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return when (type) {
-            ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(PlainComplicationText.Builder("${counts.needs}/${counts.running}").build(), about)
+            ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text, about).setTitle(title).setMonochromaticImage(icon).setTapAction(tap).build()
+            ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(Glance.percent(counts).toFloat(), 0f, 100f, about).setText(text).setTitle(title)
                 .setMonochromaticImage(icon).setTapAction(tap).build()
-            ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(about, about).setMonochromaticImage(icon).setTapAction(tap).build()
+            ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(PlainComplicationText.Builder(Glance.long(counts)).build(), about)
+                .setTitle(PlainComplicationText.Builder(counts.text).build()).setMonochromaticImage(icon).setTapAction(tap).build()
             else -> null
         }
     }

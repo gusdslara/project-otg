@@ -1,0 +1,114 @@
+package otg
+
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** O que o relógio pede ao PC e ao Kanban, e o que ele conta ao dono depois. */
+@RunWith(RobolectricTestRunner::class)
+class WearModelTest {
+    private val server = FakeServer()
+    private val desk = Desk(server)
+    private val opened = mutableListOf<String>()
+    private lateinit var model: WearModel
+
+    @Before
+    fun start() {
+        AlertCenter.visible = true
+        val vault = vault()
+        vault.save(server.machine())
+        model = WearModel(context, Api(vault))
+        model.open = { opened += it }
+    }
+
+    @After
+    fun close() {
+        AlertCenter.visible = false
+        server.close()
+    }
+
+    private fun done() = wait("a ação terminar") { !model.state.value.busy }
+
+    @Test
+    fun `com a IA ocupada, a mensagem entra na fila e o dono fica sabendo`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/message")) FakeServer.ok(json("queued" to true), 202) else null }
+        model.message(server.machine(), "s1", "rode o lint")
+        done()
+        assertEquals("Na fila: a IA lê quando terminar", model.state.value.notice)
+        assertEquals("s1 rode o lint", server.posts("/v1/message").single().body.let { it.getString("session") + " " + it.getString("text") })
+    }
+
+    @Test
+    fun `a sessão nova começa no PC e abre a conversa criada`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/start")) FakeServer.ok(json("session" to json("id" to "s77")), 201) else null }
+        model.start(Draft("casa", "otg", "claude", text = "corrija o login"))
+        done()
+        assertEquals(listOf(Links.session("casa", "s77")), opened)
+    }
+
+    @Test
+    fun `o card novo usa o que foi dito como título e, se for longo, guarda tudo na descrição`() {
+        desk.reply = { call -> if (call.method == "POST" && call.path.endsWith("/v1/kanban/cards")) FakeServer.ok(json("card" to json("id" to "c9")), 201) else null }
+        val long = "Quero exportar os relatórios do mês em PDF " + "com gráficos e totais por loja ".repeat(5)
+        model.createCard(Draft(repo = "r-otg", text = long))
+        done()
+        val body = server.posts("/v1/kanban/cards").single().body
+        assertTrue(body.getString("title").length <= 120 && body.getString("title").endsWith("…"))
+        assertEquals(long.trim(), body.getString("spec"))
+        assertEquals("r-otg ideas", body.getString("project") + " " + body.getString("column"))
+        assertEquals(listOf(Links.card("c9")), opened)
+    }
+
+    @Test
+    fun `o comentário diz quando a IA vai ler`() {
+        desk.reply = { call -> if (call.path.endsWith("/comment")) FakeServer.ok(json("delivered" to "next_round")) else null }
+        model.comment("c1", "troque a cor")
+        done()
+        assertEquals("A IA lê na próxima rodada", model.state.value.notice)
+        assertTrue(server.posts("/cards/c1/comment").single().body.getBoolean("toSession"))
+    }
+
+    @Test
+    fun `arquivar tira o card da lista e volta uma tela`() {
+        val card = Card.of(card("c1", "idle", 5, "column" to "ideas"))!!
+        model.state.value = model.state.value.copy(cards = listOf(card), card = CardPage(card))
+        model.cardAction(card, CardAction.ARCHIVE)
+        done()
+        assertEquals("archive", server.posts("/cards/c1/action").single().body.getString("action"))
+        assertEquals(listOf(WearModel.BACK), opened)
+        assertNull(model.state.value.card)
+        assertTrue(model.state.value.cards.isEmpty())
+    }
+
+    @Test
+    fun `pedido já resolvido em outro lugar some daqui com a explicação`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/decision")) FakeServer.status(409) else null }
+        val ask = Ask(server.machine(), Pending.of(permission("p1", "s1"))!!, null)
+        model.state.value = model.state.value.copy(asks = listOf(ask))
+        model.decide(ask, ask.pending.allowBody()!!, "Permitido")
+        done()
+        assertEquals("Já foi resolvido em outro lugar.", model.state.value.notice)
+        assertTrue(model.state.value.asks.isEmpty())
+    }
+
+    @Test
+    fun `o bloco recebe a contagem da tela mesmo com um PC fora do ar, e não com todos`() {
+        vault().save(Machine("longe", "Longe", "http://localhost:9", token = "t"))
+        desk.sessions = listOf(row("s1", "question", 5), row("s2", "working", 9))
+        desk.pending = listOf(question("p1", "s1", "Sim", "Não"))
+        runBlocking { model.refresh() }
+        assertEquals(setOf("Longe"), model.state.value.errors.keys)
+        val (counts, at) = Peer.glance(context)
+        assertEquals(1 to 1, counts.needs to counts.running)
+        assertEquals("Conversa s1", counts.urgent?.title)
+        desk.reply = { FakeServer.status(503) }
+        runBlocking { model.refresh() }
+        assertEquals("sem resposta de ninguém, fica o último número", counts to at, Peer.glance(context))
+    }
+}

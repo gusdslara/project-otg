@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 plugins {
@@ -14,6 +15,79 @@ val signingFile = file(
 )
 val signing = Properties().apply { if (signingFile.isFile) signingFile.inputStream().use { load(it) } }
 val signed = signing.getProperty("storeFile") != null
+
+/** Transforma shared/situations.json em código: um estado novo sem ícone em res/drawable para o build aqui. */
+abstract class GenerateSituations : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val table: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val drawables: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @Suppress("UNCHECKED_CAST")
+    @TaskAction
+    fun run() {
+        val data = JsonSlurper().parse(table.get().asFile) as Map<String, Map<String, Map<String, Any>>>
+        fun name(id: String) = id.replace('-', '_').uppercase()
+        fun quote(value: Any?) = "\"" + value.toString().replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$") + "\""
+        fun color(value: Any?) = "0xFF" + value.toString().removePrefix("#").uppercase() + ".toInt()"
+        fun icon(id: String, value: Any?): String {
+            val file = "otg_" + value.toString().replace('-', '_')
+            if (!drawables.file("$file.xml").get().asFile.isFile) throw GradleException("Falta src/main/res/drawable/$file.xml: o ícone Lucide \"$value\" do estado \"$id\".")
+            return "R.drawable.$file"
+        }
+        fun entries(rows: Map<String, Map<String, Any>>, line: (String, Map<String, Any>) -> String) =
+            rows.entries.joinToString(",\n    ", "    ", ",\n    ;\n") { (id, row) -> name(id) + "(" + quote(id) + ", " + line(id, row) + ")" }
+        val tones = entries(data.getValue("tones")) { _, row -> color(row["light"]) + ", " + color(row["dark"]) }
+        val situations = entries(data.getValue("situations")) { id, row ->
+            listOf(quote(row["label"]), quote(row["short"]), "Tone." + name(row["tone"].toString()), icon(id, row["icon"]), row["needsYou"], row["rank"], row["sound"], row["spin"] == true).joinToString()
+        }
+        val tests = entries(data.getValue("tests")) { id, row -> listOf(quote(row["label"]), "Tone." + name(row["tone"].toString()), icon(id, row["icon"])).joinToString() }
+        output.file("otg/Situation.kt").get().asFile.apply { parentFile.mkdirs() }.writeText(
+            """
+            |// Gerado de shared/situations.json pelo build. Não edite.
+            |package otg
+            |
+            |import androidx.annotation.ColorInt
+            |import androidx.annotation.DrawableRes
+            |import otg.project.R
+            |
+            |enum class Tone(val id: String, @param:ColorInt val light: Int, @param:ColorInt val dark: Int) {
+            |$tones}
+            |
+            |/** O que está acontecendo com uma sessão ou um card. A cor nunca é o único sinal: use sempre com o ícone ou o rótulo. */
+            |enum class Situation(
+            |    val id: String, val label: String, val short: String, val tone: Tone, @param:DrawableRes val icon: Int,
+            |    val needsYou: Boolean, val rank: Int, val sound: Boolean, val spin: Boolean,
+            |) {
+            |$situations
+            |    companion object {
+            |        fun of(id: String): Situation? = entries.firstOrNull { it.id == id }
+            |    }
+            |}
+            |
+            |enum class TestState(val id: String, val label: String, val tone: Tone, @param:DrawableRes val icon: Int) {
+            |$tests
+            |    companion object {
+            |        fun of(id: String): TestState? = entries.firstOrNull { it.id == id }
+            |    }
+            |}
+            |
+            """.trimMargin(),
+        )
+    }
+}
+
+val generateSituations = tasks.register<GenerateSituations>("generateSituations") {
+    table = layout.projectDirectory.file("../shared/situations.json")
+    drawables = layout.projectDirectory.dir("src/main/res/drawable")
+}
+androidComponents.onVariants { variant -> variant.sources.kotlin?.addGeneratedSourceDirectory(generateSituations, GenerateSituations::output) }
 
 android {
     namespace = "otg.project"

@@ -1,6 +1,8 @@
 package otg
 
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -95,7 +97,7 @@ fun PhoneApp(app: OtgActivity) = OtgTheme {
 
 @Composable
 private fun LockScreen(app: OtgActivity) = Message(
-    R.drawable.otg_lock, "Project OTG bloqueado", "Use sua biometria ou o bloqueio do aparelho.", "Desbloquear", app::unlock,
+    R.drawable.otg_lock, "Project OTG bloqueado", app.lockProblem ?: "Use sua biometria ou o bloqueio do aparelho.", "Desbloquear", app::unlock,
 )
 
 @Composable
@@ -270,15 +272,21 @@ fun AlertChoice(mode: Int, change: (Int) -> Unit) = Column(Modifier.selectableGr
 @Composable
 private fun AlertsScreen(app: OtgActivity) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
+    var watch by rememberSaveable { mutableStateOf(true) }
     Page("Avisos") {
         Text(
             "Saiba quando um agente precisa de você e responda direto da notificação. Na tela de bloqueio aparece só que há algo à espera.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AlertChoice(mode) { mode = it }
+        if (app.watch) {
+            HorizontalDivider()
+            Toggle("Usar também no relógio", "Seu relógio está conectado. Ele vê e responde os agentes pela conexão deste telefone.", watch) { watch = it }
+        }
         Button(
             {
                 app.alerts(mode < 2, mode == 0)
+                if (app.watch) app.share(watch)
                 app.openConsole()
             },
             Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -287,26 +295,31 @@ private fun AlertsScreen(app: OtgActivity) {
 }
 
 @Composable
-private fun Banner(@DrawableRes icon: Int, text: String, action: String, click: () -> Unit) = Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+private fun Banner(@DrawableRes icon: Int, text: String, action: String, click: () -> Unit, dismiss: (() -> Unit)? = null) = Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Glyph(icon, MaterialTheme.colorScheme.tertiary)
         Text(text, Modifier.weight(1f).padding(vertical = 8.dp), MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
         TextButton(click, Modifier.heightIn(min = 48.dp)) { Text(action, color = MaterialTheme.colorScheme.tertiary) }
+        dismiss?.let { IconButton(it) { Icon(painterResource(R.drawable.otg_x), "Agora não", Modifier.size(20.dp), MaterialTheme.colorScheme.onTertiaryContainer) } }
     }
 }
 
 @Composable
 private fun ConsoleScreen(app: OtgActivity) = Column(Modifier.fillMaxSize()) {
-    if (!Console.supported) {
-        Message(R.drawable.otg_alert, "Atualize o Android System WebView", "O console precisa de uma versão mais nova do componente que mostra páginas no Android.", "Abrir a loja", {
-            app.external("https://play.google.com/store/apps/details?id=com.google.android.webview")
-        })
+    if (app.console == null && !Console.supported(app)) {
+        Message(
+            R.drawable.otg_alert, "Atualize o Android System WebView",
+            "O console precisa da versão ${Console.OLDEST} ou mais nova do componente que mostra páginas no Android. Os avisos continuam funcionando.",
+            "Abrir a loja", { app.external("https://play.google.com/store/apps/details?id=com.google.android.webview") },
+            "Ajustes do aparelho" to app::openSettings,
+        )
         return@Column
     }
     if (app.refused.isNotEmpty()) {
         val names = app.machines.filter { it.id in app.refused }.joinToString { it.name }
         Banner(R.drawable.otg_lock, "O acesso a $names expirou ou foi revogado.", "Entrar", app::openLogin)
     }
+    if (app.watch) Banner(R.drawable.otg_watch, "Relógio conectado. Ver e responder os agentes por ele?", "Ligar", { app.share(true) }) { app.share(false) }
     // O console ainda não conhece os ajustes do aparelho: a entrada para eles aparece junto dos ajustes dele.
     if (app.route.startsWith("#/ajustes") || app.route.startsWith("#/mais")) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -325,17 +338,20 @@ private fun ConsoleScreen(app: OtgActivity) = Column(Modifier.fillMaxSize()) {
         app.console?.let { console ->
             key(console) {
                 AndroidView(
-                    { console.view.apply { (parent as? android.view.ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize(),
-                    update = { it.visibility = if (app.page == OtgActivity.Page.OFFLINE) android.view.View.INVISIBLE else android.view.View.VISIBLE },
+                    { console.view.apply { (parent as? ViewGroup)?.removeView(this) } }, Modifier.fillMaxSize(),
+                    update = { it.visibility = if (app.page == OtgActivity.Page.OFFLINE) View.INVISIBLE else View.VISIBLE },
                 )
             }
         }
         when (app.page) {
             OtgActivity.Page.LOADING -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            OtgActivity.Page.OFFLINE -> Message(
-                R.drawable.otg_offline, "Sem conexão com o console", "Confira a internet e tente de novo.", "Tentar de novo", app::retry,
-                "Ajustes do aparelho" to app::openSettings,
-            )
+            OtgActivity.Page.OFFLINE -> {
+                Message(
+                    R.drawable.otg_offline, "Sem conexão com o console", app.trouble + " O app volta sozinho assim que der.",
+                    if (app.trying) "Tentando…" else "Tentar agora", app::retry, "Ajustes do aparelho" to app::openSettings,
+                )
+                if (app.trying) LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             OtgActivity.Page.READY -> Unit
         }
     }

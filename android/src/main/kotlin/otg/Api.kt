@@ -2,6 +2,7 @@ package otg
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -142,7 +143,7 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
                 } catch (_: JSONException) {
                     throw Failure(if (response.isSuccessful) 502 else response.code, "Resposta inválida do servidor OTG.")
                 }
-                if (!response.isSuccessful) throw Failure(response.code, result.text("error").ifEmpty { "PC indisponível." })
+                if (!response.isSuccessful) throw Failure(response.code, result.text("error").ifEmpty { "PC indisponível." }, result)
                 return result
             }
         }
@@ -166,5 +167,9 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
 
 /** Ponto único de acesso para telas, serviço e notificações. */
 object Otg {
-    fun api(context: Context): Api = Api(Vault(context.applicationContext), Peer.bridge(context.applicationContext))
+    /** Os testes trocam por uma cifra sem o cofre de chaves do Android. */
+    @VisibleForTesting
+    var sealer: Sealer = KeystoreSealer
+
+    fun api(context: Context): Api = Api(Vault(context.applicationContext, sealer), Peer.bridge(context.applicationContext))
 }

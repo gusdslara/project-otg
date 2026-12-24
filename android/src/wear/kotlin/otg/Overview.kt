@@ -1,0 +1,162 @@
+package otg
+
+import org.json.JSONObject
+import java.text.Normalizer
+
+/** Algo que espera o dono: um pedido da IA, uma conversa parada ou um card. */
+sealed interface Need {
+    val situation: Situation
+    val at: Long
+    val brief: Brief
+
+    data class Asked(val ask: Ask) : Need {
+        override val situation get() = ask.situation
+        override val at get() = ask.session?.situationAt ?: 0
+        override val brief get() = Brief(situation, ask.session?.title ?: ask.machine.name, ask.pending.body, null, Links.session(ask.machine.id, ask.pending.session))
+    }
+
+    data class Stuck(val talk: Talk) : Need {
+        override val situation get() = talk.session.situation
+        override val at get() = talk.session.situationAt
+        override val brief get() = Brief(situation, talk.session.title, talk.session.headline, null, Links.session(talk.machine.id, talk.session.id))
+    }
+
+    data class Held(val card: Card) : Need {
+        override val situation get() = card.situation
+        override val at get() = card.situationAt
+        override val brief get() = Brief(situation, Overview.name(card), card.headline, card.progress?.percent, Overview.link(card))
+    }
+}
+
+/** Trabalho em andamento: um card ou uma conversa sem card. */
+data class Work(val title: String, val text: String, val percent: Int?, val tests: Tests?, val at: Long, val card: Card?, val talk: Talk?) {
+    val brief get() = Brief(Situation.WORKING, title, text, percent, card?.let(Overview::link) ?: talk?.let { Links.session(it.machine.id, it.session.id) } ?: Links.HOME)
+}
+
+/** Pasta de um PC onde dá para começar uma sessão. */
+data class Folder(val machine: Machine, val project: ProjectFolder, val last: Long)
+
+/** O resumo que a tela inicial, o bloco e a complicação mostram: uma conta só, para os três dizerem o mesmo. */
+object Overview {
+    fun name(card: Card) = "#${card.number} ${card.title}"
+
+    /** O card criado para uma conversa abre a conversa; os outros abrem no quadro. */
+    fun link(card: Card) = if (card.ofSession && ID.matches(card.sessionHost) && ID.matches(card.session)) Links.session(card.sessionHost, card.session) else Links.card(card.id)
+
+    /** Do mais urgente para o menos. A conversa de um card conta uma vez só: pelo pedido aberto, senão pelo card. */
+    fun needs(state: WearState): List<Need> {
+        val asking = state.asks.map { it.machine.id to it.pending.session }.toSet()
+        val stuck = state.sessions.filter { it.session.situation.needsYou && (it.machine.id to it.session.id) !in asking && card(state, it) == null }
+        val held = state.cards.filter { it.situation.needsYou && (it.sessionHost to it.session) !in asking }
+        return (state.asks.map(Need::Asked) + stuck.map(Need::Stuck) + held.map(Need::Held)).sortedWith(compareBy<Need> { it.situation.rank }.thenByDescending { it.at })
+    }
+
+    fun works(state: WearState): List<Work> {
+        val cards = state.cards.filter { it.situation == Situation.WORKING }
+        val talks = state.sessions.filter { talk -> talk.session.running && cards.none { it.id == card(state, talk)?.id } }
+        val list = cards.map { card -> Work(name(card), card.headline, card.progress?.percent, card.tests, card.situationAt, card, state.talk(card.sessionHost, card.session)) } +
+            talks.map { Work(it.session.title, it.session.headline, it.session.progress?.percent, it.session.tests, it.session.updated, null, it) }
+        return list.sortedByDescending { it.at }
+    }
+
+    fun counts(state: WearState): Counts {
+        val needs = needs(state)
+        return Counts(needs.size, state.sessions.count { it.session.running }, needs.firstOrNull()?.brief, works(state).firstOrNull()?.brief)
+    }
+
+    /** O card que acompanha uma conversa, quando o quadro o conhece. */
+    fun card(state: WearState, talk: Talk): Card? = state.cards.firstOrNull { card ->
+        card.id == talk.session.card || card.id == talk.session.cardRef?.id || card.sessionHost == talk.machine.id && card.session == talk.session.id
+    }
+
+    /** Onde começar: as pastas usadas por último vêm primeiro. */
+    fun folders(state: WearState): List<Folder> = state.machines.flatMap { machine ->
+        state.pcs[machine.id]?.projects.orEmpty().map { project ->
+            Folder(machine, project, state.sessions.filter { it.machine.id == machine.id && it.session.project == project.id }.maxOfOrNull { it.session.updated } ?: 0)
+        }
+    }.sortedWith(compareByDescending<Folder> { it.project.ability.ready }.thenByDescending { it.last }.thenBy { it.project.name })
+
+    /** O agente usado por último nesta pasta, senão neste PC, senão o primeiro que funciona. */
+    fun agent(state: WearState, pc: String, project: String): String {
+        val ready = state.pcs[pc]?.agents.orEmpty().filter { it.ability.ready }.map { it.id }
+        val used = state.sessions.filter { it.machine.id == pc && it.session.agent in ready }.sortedByDescending { it.session.updated }
+        return (used.firstOrNull { it.session.project == project } ?: used.firstOrNull())?.session?.agent ?: ready.firstOrNull().orEmpty()
+    }
+
+    /** Completa o que falta em uma sessão nova com os padrões. */
+    fun session(state: WearState, draft: Draft): Draft {
+        val folders = folders(state)
+        val folder = folders.firstOrNull { it.machine.id == draft.pc && it.project.id == draft.project } ?: folders.firstOrNull { it.project.ability.ready } ?: return draft
+        val ready = state.pcs[folder.machine.id]?.agents.orEmpty().filter { it.ability.ready }.map { it.id }
+        return draft.copy(pc = folder.machine.id, project = folder.project.id, agent = draft.agent.takeIf { it in ready } ?: agent(state, folder.machine.id, folder.project.id))
+    }
+
+    /** Repositórios do quadro, o do card mexido por último primeiro. */
+    fun repos(state: WearState): List<Repo> {
+        val last = state.cards.groupBy { it.project }.mapValues { (_, cards) -> cards.maxOf { it.situationAt } }
+        return state.repos.sortedWith(compareByDescending<Repo> { last[it.name] ?: 0L }.thenBy { it.name })
+    }
+
+    fun card(state: WearState, draft: Draft): Draft = if (state.repos.any { it.id == draft.repo }) draft else draft.copy(repo = repos(state).firstOrNull()?.id.orEmpty())
+
+    /** Por que o comando por voz não funciona agora, ou null quando funciona em algum PC. */
+    fun voiceOff(state: WearState): String? {
+        val able = state.machines.filter { it.name !in state.errors }.mapNotNull { state.pcs[it.id]?.command }
+        return when {
+            able.isEmpty() -> "Nenhum PC conectado."
+            able.any { it.ready } -> null
+            else -> able.first().reason.ifEmpty { "O comando por voz não está configurado no PC." }
+        }
+    }
+}
+
+sealed interface Destination {
+    data object Needs : Destination
+
+    data object Talks : Destination
+
+    data class Conversation(val machine: Machine, val session: String, val draft: String = "") : Destination
+
+    data class NewSession(val draft: Draft) : Destination
+
+    data class NewCard(val draft: Draft) : Destination
+
+    data class OfCard(val id: String) : Destination
+
+    data class Unknown(val reason: String) : Destination
+}
+
+/** Traduz o que o interpretador do PC entendeu para uma tela do relógio, já preenchida. Quem confirma é o dono, nela. */
+object Command {
+    fun resolve(result: JSONObject, state: WearState): Destination {
+        val text = result.text("text")
+        return when (result.text("action")) {
+            "list_pending", "decision" -> Destination.Needs
+            "open_project" -> Destination.Talks
+            "start" -> {
+                val folder = Overview.folders(state).firstOrNull { matches(it.machine.name + " " + it.machine.id, result.text("machine")) && wanted(it.project.name + " " + it.project.id, result.text("project")) }
+                Destination.NewSession(Overview.session(state, Draft(folder?.machine?.id.orEmpty(), folder?.project?.id.orEmpty(), result.text("agent"), text = text)))
+            }
+            "card_create" -> Destination.NewCard(Overview.card(state, Draft(repo = state.repos.firstOrNull { wanted(it.name, result.text("project")) }?.id.orEmpty(), text = text)))
+            "card_start", "card_move" -> state.cards.filter { matches(Overview.name(it), result.text("session")) && matches(it.project, result.text("project")) }
+                .minByOrNull { it.situation.rank }?.let { Destination.OfCard(it.id) } ?: Destination.Unknown("Card não encontrado.")
+            "open_session", "message", "interrupt", "resume" -> {
+                val found = state.sessions.filter { row ->
+                    matches(row.machine.name + " " + row.machine.id, result.text("machine")) && matches(row.project + " " + row.session.project, result.text("project")) &&
+                        matches(row.session.agent, result.text("agent")) && matches(row.session.title, result.text("session"))
+                }.sortedWith(compareByDescending<Talk> { it.session.active }.thenByDescending { it.session.updated })
+                val target = found.firstOrNull() ?: return Destination.Unknown("Nenhuma conversa encontrada.")
+                Destination.Conversation(target.machine, target.session.id, if (result.text("action") == "message") text else "")
+            }
+            "unknown" -> Destination.Unknown("Não entendi. Tente de novo ou use os botões.")
+            else -> Destination.Unknown("Faça isso pelo celular.")
+        }
+    }
+
+    private fun matches(value: String, wanted: String) = wanted.isBlank() || normal(wanted) in normal(value)
+
+    /** Um nome que foi dito precisa bater; sem nome, não escolhe nada e vale o padrão. */
+    private fun wanted(value: String, wanted: String) = wanted.isNotBlank() && matches(value, wanted)
+
+    private fun normal(value: String) = Normalizer.normalize(value.lowercase().trim(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+}

@@ -1,8 +1,14 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut android:shortcutId="kanban" android:enabled="true" android:icon="@drawable/otg_kanban" android:shortcutShortLabel="@string/shortcut_kanban">
+    <shortcut android:shortcutId="new" android:enabled="true" android:icon="@drawable/shortcut_new" android:shortcutShortLabel="@string/shortcut_new">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="otg.project" android:targetClass="otg.OtgActivity" android:data="otg://new"/>
+    </shortcut>
+    <shortcut android:shortcutId="sessions" android:enabled="true" android:icon="@drawable/shortcut_sessions" android:shortcutShortLabel="@string/shortcut_sessions">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="otg.project" android:targetClass="otg.OtgActivity" android:data="otg://sessions"/>
+    </shortcut>
+    <shortcut android:shortcutId="kanban" android:enabled="true" android:icon="@drawable/shortcut_kanban" android:shortcutShortLabel="@string/shortcut_kanban">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="otg.project" android:targetClass="otg.OtgActivity" android:data="otg://kanban"/>
     </shortcut>
-    <shortcut android:shortcutId="settings" android:enabled="true" android:icon="@drawable/otg_settings" android:shortcutShortLabel="@string/shortcut_settings">
+    <shortcut android:shortcutId="settings" android:enabled="true" android:icon="@drawable/shortcut_settings" android:shortcutShortLabel="@string/shortcut_settings">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="otg.project" android:targetClass="otg.OtgActivity" android:data="otg://settings"/>
     </shortcut>
 </shortcuts>

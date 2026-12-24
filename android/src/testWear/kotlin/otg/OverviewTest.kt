@@ -1,0 +1,93 @@
+package otg
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class OverviewTest {
+    private fun talk(row: JSONObject, project: String = "Project OTG") = Talk(casa, Session.of(row)!!, project)
+
+    private fun ask(pending: JSONObject, session: JSONObject) = Ask(casa, Pending.of(pending)!!, Session.of(session))
+
+    private val abilities = Abilities.of(
+        json(
+            "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true), json("id" to "codex", "name" to "Codex", "available" to true), json("id" to "agy", "name" to "Antigravity", "available" to false)),
+            "projects" to list(json("id" to "otg", "name" to "Project OTG", "available" to true), json("id" to "loja", "name" to "Loja", "available" to true), json("id" to "velho", "name" to "Arquivo", "available" to false, "reason" to "Pasta não encontrada")),
+            "capabilities" to json("command" to json("ready" to false, "reason" to "Falta a chave do interpretador")),
+        ),
+    )
+
+    @Test
+    fun `o que espera o dono conta uma vez só e vem do mais urgente para o menos`() {
+        val asked = row("s1", "question", 5)
+        val state = WearState(
+            machines = listOf(casa), asks = listOf(ask(question("p1", "s1", "Sim", "Não"), asked)),
+            sessions = listOf(talk(asked), talk(row("s3", "blocked", 9)), talk(row("s4", "working", 9)), talk(row("s5", "error", 4, "card" to "c2"))),
+            cards = listOf(
+                Card.of(card("c1", "question", 5, "session" to json("id" to "s1", "host" to "casa")))!!,
+                Card.of(card("c2", "error", 4, "number" to 9, "session" to json("id" to "s5", "host" to "casa")))!!,
+            ),
+        )
+        val needs = Overview.needs(state)
+        // s1 aparece pelo pedido aberto (não pelo card nem pela conversa); s5 pelo card; s3, sem card, pela conversa.
+        assertEquals(listOf("Asked", "Held", "Stuck"), needs.map { it::class.simpleName.orEmpty() }.sorted())
+        assertEquals(needs.map { it.situation.rank }.sorted(), needs.map { it.situation.rank })
+        val counts = Overview.counts(state)
+        assertEquals(3 to 1, counts.needs to counts.running)
+        assertEquals(needs.first().brief, counts.urgent)
+        assertEquals("Conversa s4", counts.active?.title)
+    }
+
+    @Test
+    fun `o trabalho de um card e o da conversa dele aparecem como um só, com o andamento`() {
+        val state = WearState(
+            machines = listOf(casa), sessions = listOf(talk(row("s2", "working", 9, "updated" to 9))),
+            cards = listOf(Card.of(card("c1", "working", 7, "session" to json("id" to "s2", "host" to "casa"), "progress" to json("percent" to 40, "done" to 2, "total" to 5)))!!),
+        )
+        val work = Overview.works(state).single()
+        assertEquals("#5 Tela de login" to 40, work.title to work.percent)
+        assertEquals(Links.card("c1"), work.brief.link)
+    }
+
+    @Test
+    fun `a sessão nova sugere a pasta e o agente usados por último e nunca um desligado`() {
+        val state = WearState(
+            machines = listOf(casa), pcs = mapOf("casa" to abilities),
+            sessions = listOf(talk(row("s1", "done", 1, "updated" to 10, "agent" to "agy", "project" to "velho")), talk(row("s2", "done", 1, "updated" to 5, "agent" to "codex", "project" to "loja"))),
+        )
+        assertEquals(Draft("casa", "loja", "codex"), Overview.session(state, Draft()))
+        assertEquals("Uma escolha válida do dono fica", Draft("casa", "otg", "claude"), Overview.session(state, Draft("casa", "otg", "claude")))
+        assertEquals("Falta a chave do interpretador", Overview.voiceOff(state))
+        assertNull(Overview.voiceOff(state.copy(pcs = mapOf("casa" to Abilities.of(json())))))
+    }
+
+    @Test
+    fun `o card novo sugere o projeto mexido por último, mesmo havendo projeto sem card`() {
+        val state = WearState(
+            repos = listOf(Repo("r-a", "Arquivo", "casa", true), Repo("r-otg", "OTG", "casa", true)),
+            cards = listOf(Card.of(card("c1", "idle", 5))!!),
+        )
+        assertEquals("r-otg", Overview.card(state, Draft()).repo)
+        assertEquals("r-a", Overview.card(state, Draft(repo = "r-a")).repo)
+    }
+
+    @Test
+    fun `o comando por voz abre a tela certa já preenchida`() {
+        val state = WearState(
+            machines = listOf(casa), pcs = mapOf("casa" to abilities), repos = listOf(Repo("r-otg", "OTG", "casa", true)),
+            sessions = listOf(talk(row("s2", "working", 9, "updated" to 9, "title" to "Fila de mensagens"))),
+            cards = listOf(Card.of(card("c1", "idle", 5))!!),
+        )
+        assertEquals(Destination.NewSession(Draft("casa", "loja", "codex", text = "corrija o login")), Command.resolve(json("action" to "start", "project" to "loja", "agent" to "codex", "text" to "corrija o login"), state))
+        assertEquals(Destination.NewCard(Draft(repo = "r-otg", text = "exportar em PDF")), Command.resolve(json("action" to "card_create", "project" to "otg", "text" to "exportar em PDF"), state))
+        assertEquals(Destination.Conversation(casa, "s2", "rode o lint"), Command.resolve(json("action" to "message", "session" to "fila", "text" to "rode o lint"), state))
+        assertEquals(Destination.OfCard("c1"), Command.resolve(json("action" to "card_start", "session" to "login"), state))
+        assertEquals(Destination.Needs, Command.resolve(json("action" to "list_pending"), state))
+        assertTrue(Command.resolve(json("action" to "unknown"), state) is Destination.Unknown)
+    }
+}

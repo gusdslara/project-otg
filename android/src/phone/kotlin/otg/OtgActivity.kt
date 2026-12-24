@@ -1,10 +1,13 @@
 package otg
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +15,7 @@ import android.os.CancellationSignal
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.WindowManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -33,13 +37,18 @@ import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import otg.project.R
 import java.io.File
 
 /** Tela única do telefone: entrada, console web, ajustes do aparelho e bloqueio. */
+// O lint olha a versão de uma biblioteca de Fragment que vem de carona; esta Activity não usa Fragment.
+@SuppressLint("InvalidFragmentVersionForActivityResult")
 class OtgActivity : ComponentActivity() {
     enum class Screen { LOGIN, ALERTS, CONSOLE, SETTINGS }
 
@@ -51,7 +60,20 @@ class OtgActivity : ComponentActivity() {
         private set
     var console by mutableStateOf<Console?>(null)
         private set
+    /** O que impediu o console de abrir, para a tela sem conexão. */
+    var trouble by mutableStateOf("")
+        private set
+
+    /** Uma nova tentativa está em curso com a tela sem conexão ainda visível. */
+    var trying by mutableStateOf(false)
+        private set
     var locked by mutableStateOf(false)
+        private set
+    var lockProblem by mutableStateOf<String?>(null)
+        private set
+
+    /** Há um relógio pareado e o dono ainda não disse se ele pode usar este telefone. */
+    var watch by mutableStateOf(false)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -69,10 +91,19 @@ class OtgActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private val lan by lazy { LanFinder(this) }
     private var pendingHash: String? = null
-    private var pendingShare: Pair<List<Uri>, String?>? = null
+    private var pendingShare: Shared? = null
     private var chooser: ValueCallback<Array<Uri>>? = null
     private var captures = emptyList<Uri>()
-    private var microphone: PermissionRequest? = null
+    private val recorders = mutableSetOf<PermissionRequest>()
+    private var onMicrophone: ((Boolean) -> Unit)? = null
+    private val voice by lazy { Voice(this, ::withMicrophone) { id, state, text -> console?.dictation(id, state, text) } }
+    private var retrying: Job? = null
+    private var pause = FIRST_RETRY
+    private val crashes = ArrayDeque<Long>()
+
+    private val networks = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = runOnUiThread { if (page == Page.OFFLINE && !trying) retry() }
+    }
 
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -93,13 +124,14 @@ class OtgActivity : ComponentActivity() {
     }
 
     private val audioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        microphone?.let { if (granted) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
-        microphone = null
-        if (!granted) say("Sem acesso ao microfone. Libere nas permissões do app para gravar.")
+        onMicrophone?.invoke(granted)
+        onMicrophone = null
+        if (!granted) say("Sem acesso ao microfone.", "Abrir ajustes") { system(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) }
     }
 
     private val noticePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) say("As notificações do Project OTG estão bloqueadas no Android.")
+        // O que já esperava resposta ainda não tinha como aparecer.
+        if (granted) AlertCenter.restore(this) else say("As notificações estão bloqueadas no Android.", "Abrir ajustes", ::openNotices)
     }
 
     override fun onCreate(state: Bundle?) {
@@ -111,7 +143,9 @@ class OtgActivity : ComponentActivity() {
         protect()
         reload()
         screen = if (machines.isEmpty()) Screen.LOGIN else Screen.CONSOLE
-        if (state == null) receive(intent)
+        // Recriada pelo sistema, volta para onde estava; o pedido que a abriu da primeira vez já foi atendido.
+        if (state == null) receive(intent) else pendingHash = state.getString(ROUTE)
+        lifecycleScope.launch { AlertCenter.refusals.collect { mark() } }
         onBackPressedDispatcher.addCallback(this) { back() }
         setContent { PhoneApp(this@OtgActivity) }
         if (screen == Screen.CONSOLE && !locked) show()
@@ -124,8 +158,16 @@ class OtgActivity : ComponentActivity() {
         if (!locked) deliver()
     }
 
+    override fun onSaveInstanceState(state: Bundle) {
+        super.onSaveInstanceState(state)
+        state.putString(ROUTE, (pendingHash ?: route).ifEmpty { null })
+    }
+
     override fun onStart() {
         super.onStart()
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
+        // Sem PIN no aparelho não há mais com o que desbloquear.
+        if (locked && !lockEnabled) unlocked()
         if (lockEnabled && !recentlyUnlocked()) locked = true
         if (locked && !prompting && SystemClock.elapsedRealtime() - dismissed > 1500) unlock()
         lan.start()
@@ -135,10 +177,13 @@ class OtgActivity : ComponentActivity() {
         super.onResume()
         AlertCenter.visible = !locked
         console?.view?.onResume()
+        // O componente que mostra páginas pode ter sido atualizado enquanto o app esperava.
+        if (screen == Screen.CONSOLE && console == null && !locked) show()
         lifecycleScope.launch {
             val added = withContext(Dispatchers.IO) { runCatching { Enrollment(api, Peer.deviceName).complete().added }.getOrDefault(emptyList()) }
             if (added.isNotEmpty()) changed("Agora com acesso próprio: " + added.joinToString())
             LiveService.sync(this@OtgActivity)
+            findWatch()
         }
     }
 
@@ -150,6 +195,8 @@ class OtgActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        voice.close()
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks)
         if (!locked) lastSeen = SystemClock.elapsedRealtime()
         lan.stop()
     }
@@ -189,8 +236,25 @@ class OtgActivity : ComponentActivity() {
     private var prompting = false
     private var dismissed = 0L
 
+    private fun unlocked() {
+        locked = false
+        lockProblem = null
+        AlertCenter.visible = true
+        if (screen == Screen.CONSOLE && console == null) show() else deliver()
+    }
+
     fun unlock() {
         prompting = true
+        lockProblem = null
+        // O sistema recusar o pedido nunca pode fechar o app: a tela de bloqueio fica e oferece tentar de novo.
+        runCatching(::prompt).onFailure {
+            prompting = false
+            dismissed = SystemClock.elapsedRealtime()
+            lockProblem = "O Android não abriu o desbloqueio. Tente de novo."
+        }
+    }
+
+    private fun prompt() {
         val prompt = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Project OTG").setSubtitle("Desbloqueie para controlar seus PCs")
             .setAllowedAuthenticators(
                 android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
@@ -202,14 +266,15 @@ class OtgActivity : ComponentActivity() {
                 override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
                     prompting = false
                     lastSeen = SystemClock.elapsedRealtime()
-                    locked = false
-                    AlertCenter.visible = true
-                    if (screen == Screen.CONSOLE && console == null) show() else deliver()
+                    unlocked()
                 }
 
                 override fun onAuthenticationError(code: Int, message: CharSequence) {
                     prompting = false
                     dismissed = SystemClock.elapsedRealtime()
+                    val gaveUp = code == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
+                        code == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                    lockProblem = message.toString().takeIf { it.isNotBlank() && !gaveUp }
                 }
             },
         )
@@ -220,8 +285,13 @@ class OtgActivity : ComponentActivity() {
     private fun reload() {
         machines.clear()
         machines += api.vault.machines().filter { !it.viaPhone }
+        mark()
+    }
+
+    /** Quais PCs recusaram a credencial, segundo o serviço de avisos ou o próprio console. */
+    private fun mark() {
         refused.clear()
-        refused += machines.filter { AlertCenter.isRefused(this, it.id) }.map { it.id }
+        refused += machines.filter { AlertCenter.isRefused(this, if (it.account) "conta" else it.id) }.map { it.id }
     }
 
     val server get() = api.vault.server
@@ -255,11 +325,13 @@ class OtgActivity : ComponentActivity() {
     }
 
     private fun entered(message: String?) {
+        reload()
         for (id in refused.toList()) AlertCenter.forget(this, id)
         AlertCenter.forget(this, "conta")
         changed(message)
         screen = if (prefs.getBoolean("alertsAsked", false) || AlertCenter.enabled(this)) Screen.CONSOLE else Screen.ALERTS
         if (screen == Screen.CONSOLE) show()
+        lifecycleScope.launch { findWatch() }
     }
 
     /** As credenciais mudaram: serviço, console e telas passam a usar as novas. */
@@ -298,6 +370,25 @@ class OtgActivity : ComponentActivity() {
         }
     }
 
+    fun openNotices() = system(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+
+    private fun system(page: String) {
+        val intent = Intent(page).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        if (page == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) intent.data = Uri.fromParts("package", packageName, null)
+        runCatching { startActivity(intent) }
+    }
+
+    private suspend fun findWatch() {
+        watch = machines.isNotEmpty() && Peer.undecided(this) && withContext(Dispatchers.IO) { Peer.watches(this@OtgActivity) }.isNotEmpty()
+    }
+
+    /** Liga ou desliga o acesso do relógio; a pergunta não volta. */
+    fun share(enabled: Boolean) {
+        watch = false
+        Peer.share(this, enabled)
+        if (enabled) say("Relógio liberado. Nele, abra o Project OTG e toque em Usar o celular.")
+    }
+
     // ---------- Navegação ----------
 
     fun openLogin() {
@@ -318,16 +409,25 @@ class OtgActivity : ComponentActivity() {
     fun show(origin: Origin? = null) {
         val target = origin ?: console?.origin?.takeIf { it in Origin.all(machines) } ?: Origin.all(machines).firstOrNull() ?: return
         screen = Screen.CONSOLE
+        voice.close()
         console?.destroy()
-        page = Page.LOADING
+        console = null
+        if (!Console.supported(this)) return
+        if (page == Page.OFFLINE) trying = true else page = Page.LOADING
+        // Se a página não abrir, a nova tentativa vai para o mesmo lugar.
+        route = pendingHash.orEmpty()
         console = Console(this, target).also { it.load(pendingHash) }
         pendingHash = null
         deliver()
     }
 
     fun retry() {
-        page = Page.LOADING
-        console?.load(route.ifEmpty { null }) ?: show()
+        retrying?.cancel()
+        trying = true
+        console?.load(route.ifEmpty { null }) ?: run {
+            pendingHash = pendingHash ?: route.ifEmpty { null }
+            show()
+        }
     }
 
     private fun back() {
@@ -347,15 +447,10 @@ class OtgActivity : ComponentActivity() {
     private fun receive(intent: Intent) {
         when (intent.action) {
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
-                val files = if (intent.action == Intent.ACTION_SEND) {
-                    listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-                } else {
-                    IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-                }
-                val safe = files.filter(::foreign)
-                val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).distinct().joinToString("\n").ifBlank { null }
+                val shared = Shared.of(intent)
+                val safe = shared.files.filter(::foreign)
                 if (safe.size > 10) say("Cada mensagem aceita até 10 arquivos: os demais ficaram de fora.")
-                if (safe.isNotEmpty() || text != null) pendingShare = safe.take(10) to text
+                if (safe.isNotEmpty() || shared.text != null) pendingShare = Shared(safe.take(10), shared.text)
                 if (machines.isEmpty()) say("Entre primeiro; o que você compartilhou fica guardado.")
             }
             Intent.ACTION_VIEW -> {
@@ -402,16 +497,34 @@ class OtgActivity : ComponentActivity() {
     }
 
     fun loaded() {
+        retrying?.cancel()
+        pause = FIRST_RETRY
+        trying = false
         page = Page.READY
     }
 
-    fun offline() {
+    /** O console não abriu. Tenta de novo sozinho, cada vez mais devagar, e na hora em que a rede voltar. */
+    fun offline(reason: String) {
+        val online = getSystemService(ConnectivityManager::class.java).activeNetwork != null
+        trouble = if (online) reason else "O celular está sem internet."
+        trying = false
         page = Page.OFFLINE
+        retrying?.cancel()
+        retrying = lifecycleScope.launch {
+            delay(pause)
+            pause = (pause * 2).coerceAtMost(LAST_RETRY)
+            lifecycle.withStarted { retry() }
+        }
     }
 
     fun crashed() {
         console?.view?.destroy()
         console = null
+        pendingHash = pendingHash ?: route.ifEmpty { null }
+        val now = SystemClock.elapsedRealtime()
+        crashes.removeAll { now - it > 60_000 }
+        crashes += now
+        if (crashes.size >= 3) return offline("O console parou várias vezes seguidas.")
         show()
         say("O console foi reiniciado.")
     }
@@ -422,7 +535,6 @@ class OtgActivity : ComponentActivity() {
         lifecycleScope.launch {
             if (withContext(Dispatchers.IO) { runCatching { api.authorized(machine) }.getOrDefault(true) }) return@launch
             AlertCenter.refused(this@OtgActivity, machine)
-            if (pc !in refused) refused += pc
         }
     }
 
@@ -444,18 +556,30 @@ class OtgActivity : ComponentActivity() {
     }
 
     fun microphone(request: PermissionRequest) {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-        } else {
-            microphone?.deny()
-            microphone = request
-            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        recorders += request
+        withMicrophone { granted ->
+            // A página pode ter desistido enquanto a permissão era pedida.
+            if (recorders.remove(request)) if (granted) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
         }
     }
 
     fun microphoneCanceled(request: PermissionRequest) {
-        if (microphone == request) microphone = null
+        recorders -= request
     }
+
+    private fun withMicrophone(then: (Boolean) -> Unit) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return then(true)
+        val waiting = onMicrophone
+        onMicrophone = then
+        // Um pedido por vez na tela: quem já esperava desiste, e a resposta serve a quem pediu por último.
+        if (waiting != null) waiting(false) else audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    fun dictate(id: String) = voice.start(id)
+
+    fun stopDictation(id: String) = voice.stop(id)
+
+    fun hush() = voice.close()
 
     fun pick(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
         chooser?.onReceiveValue(null)
@@ -517,8 +641,27 @@ class OtgActivity : ComponentActivity() {
 
     private companion object {
         const val TOLERANCE = 5 * 60_000L
+        const val ROUTE = "route"
+        const val FIRST_RETRY = 2_000L
+        const val LAST_RETRY = 30_000L
 
         /** Quando o app saiu da frente. Vive só no processo: abrir do zero sempre pede o desbloqueio. */
         var lastSeen = 0L
+    }
+}
+
+/** O que outro app mandou. */
+data class Shared(val files: List<Uri>, val text: String?) {
+    companion object {
+        fun of(intent: Intent) = Shared(
+            if (intent.action == Intent.ACTION_SEND) {
+                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            } else {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            },
+            // Texto com formatação não chega como String. O assunto costuma repetir o texto.
+            listOf(Intent.EXTRA_SUBJECT, Intent.EXTRA_TEXT).mapNotNull { intent.getCharSequenceExtra(it)?.toString()?.trim() }
+                .filter { it.isNotEmpty() }.distinct().joinToString("\n").ifEmpty { null },
+        )
     }
 }

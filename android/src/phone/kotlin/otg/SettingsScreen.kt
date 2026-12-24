@@ -1,5 +1,6 @@
 package otg
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -18,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -27,6 +30,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import otg.project.BuildConfig
 import otg.project.R
 import pro.gustavolara.apps.AppUpdater
@@ -68,6 +74,13 @@ fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
     var lock by remember { mutableStateOf(app.lockEnabled) }
     var watch by remember { mutableStateOf(Peer.sharing(context)) }
     var removing by remember { mutableStateOf<Machine?>(null) }
+    var blocked by remember { mutableStateOf(false) }
+    // Volta dos ajustes do Android com a resposta nova.
+    LifecycleResumeEffect(Unit) {
+        blocked = !context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    val watches by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { Peer.watches(context) } }
     Problem(app.error)
     Section("PCs") {
         for (machine in app.machines) PcRow(app, machine) { removing = machine }
@@ -79,11 +92,11 @@ fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
             live = it == 0
             app.alerts(enabled, live)
         }
-        if (enabled) {
-            TextButton(
-                { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) },
-                Modifier.heightIn(min = 48.dp),
-            ) { Text("Sons e canais no Android") }
+        if (enabled && blocked) {
+            Problem("O Android está bloqueando as notificações deste app: nenhum aviso aparece.")
+            Button(app::openNotices, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Liberar as notificações") }
+        } else if (enabled) {
+            TextButton(app::openNotices, Modifier.heightIn(min = 48.dp)) { Text("Som de cada tipo de aviso") }
         }
         if (live) {
             TextButton({ runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }, Modifier.heightIn(min = 48.dp)) {
@@ -103,9 +116,15 @@ fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
         }
     }
     Section("Relógio") {
-        Toggle("Permitir o relógio pareado", "O relógio usa a conexão deste telefone para ver e responder os agentes.", watch) {
+        val near = watches
+        val about = when {
+            near == null -> ""
+            near.isEmpty() -> " Nenhum relógio conectado agora."
+            else -> " Conectado agora: ${near.joinToString()}."
+        }
+        Toggle("Permitir o relógio pareado", "O relógio usa a conexão deste telefone para ver e responder os agentes.$about", watch) {
             watch = it
-            Peer.share(context, it)
+            app.share(it)
         }
     }
     Section("Aplicativo") {

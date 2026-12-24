@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -32,6 +33,8 @@ import otg.project.R
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val jobs = HashMap<String, Job>()
+
+    /** Estado da conexão com cada PC que este aparelho deveria alcançar agora. */
     private val states = HashMap<String, LinkState>()
 
     /** Muda quando vale a pena tentar de novo já, sem esperar o fim da pausa. */
@@ -68,8 +71,15 @@ class LiveService : Service() {
         val connectivity = getSystemService(ConnectivityManager::class.java)
         network = connectivity.activeNetwork
         connectivity.registerDefaultNetworkCallback(networks)
+        scope.launch {
+            while (true) {
+                delay(TICK)
+                AlertCenter.tick(this@LiveService)
+            }
+        }
     }
 
+    @Synchronized
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) AlertCenter.configure(this, enabled = AlertCenter.enabled(this), live = false)
         if (!AlertCenter.live(this)) {
@@ -77,7 +87,8 @@ class LiveService : Service() {
             return START_NOT_STICKY
         }
         foreground(shown.ifEmpty { "Conectando…" })
-        AlertCenter.restore(this)
+        // O app foi aberto ou algo mudou: vale tentar já os PCs que estavam desligados.
+        nudge.value++
         refresh()
         return START_STICKY
     }
@@ -107,74 +118,71 @@ class LiveService : Service() {
         val wanted = machines.associateBy { it.id + " " + digest(it.token).take(12) }
         val servers = machines.filter { it.remote.isNotEmpty() }.groupBy { it.remote }.mapKeys { "kanban " + it.key }
         streaming = machines.isNotEmpty()
-        for (key in jobs.keys - wanted.keys - servers.keys) {
-            jobs.remove(key)?.cancel()
-            synchronized(states) { states.remove(key) }
+        for (key in jobs.keys - wanted.keys - servers.keys) jobs.remove(key)?.cancel()
+        synchronized(states) {
+            states.keys.retainAll(wanted.keys)
+            for (key in wanted.keys) states.putIfAbsent(key, LinkState.CONNECTING)
         }
         for ((key, machine) in wanted) if (jobs[key]?.isActive != true) jobs[key] = scope.launch { follow(key, machine, api) }
-        for ((key, list) in servers) if (jobs[key]?.isActive != true) jobs[key] = scope.launch { followBoard(key, list, api) }
+        for ((key, list) in servers) if (jobs[key]?.isActive != true) jobs[key] = scope.launch { followBoard(list, api) }
         if (api.vault.account() != null) {
             scope.launch(Dispatchers.IO) { if (Enrollment(api, Peer.deviceName).complete().added.isNotEmpty()) refresh() }
         }
         describe()
     }
 
+    /** `key` inclui a credencial: com uma nova, o estado do PC é lido de novo em vez de seguir de onde a antiga parou. */
     private suspend fun follow(key: String, machine: Machine, api: Api) {
         val direct = machine.route.isEmpty()
         val base = if (direct) Api.lan[machine.id] ?: machine.local else machine.route
-        stream(key, Api.client(if (direct) machine.pin else ""), "$base/v1/events", machine.token, "pc:" + machine.id, object : Feed {
+        stream(Api.client(if (direct) machine.pin else ""), "$base/v1/events", machine.token, "pc:$key", object : Feed {
             override suspend fun snapshot() = AlertCenter.inventory(this@LiveService, machine, api.get(machine, "/v1/inventory"))
 
             override suspend fun item(item: JSONObject) = AlertCenter.event(this@LiveService, machine, item)
 
-            override fun state(state: LinkState) {
-                if (state == LinkState.EXPIRED) AlertCenter.refused(this@LiveService, machine)
+            override fun state(state: LinkState, since: Long) {
+                when (state) {
+                    LinkState.LIVE -> AlertCenter.back(this@LiveService, machine)
+                    LinkState.PC_OFF -> AlertCenter.away(this@LiveService, machine, since)
+                    LinkState.EXPIRED -> AlertCenter.refused(this@LiveService, machine)
+                    else -> Unit
+                }
                 report(key, state)
             }
         })
     }
 
-    private suspend fun followBoard(key: String, machines: List<Machine>, api: Api) {
+    private suspend fun followBoard(machines: List<Machine>, api: Api) {
         val feed = object : Feed {
             override suspend fun snapshot() = AlertCenter.board(this@LiveService, api.kanban("/board"))
 
             override suspend fun item(item: JSONObject) = AlertCenter.boardEvent(this@LiveService, item)
-
-            override fun state(state: LinkState) = report(key, state)
         }
         // Qualquer credencial do servidor serve: se uma foi revogada, segue com a próxima.
         for (machine in machines.sortedBy { it.account }) {
-            stream(key, Api.shared, machine.remote + "/v1/kanban/events", machine.token, "kanban:" + machine.remote, feed)
+            stream(Api.shared, machine.remote + "/v1/kanban/events", machine.token, "kanban:" + machine.remote, feed)
         }
     }
 
-    private suspend fun stream(key: String, http: okhttp3.OkHttpClient, url: String, token: String, source: String, feed: Feed) =
+    private suspend fun stream(http: okhttp3.OkHttpClient, url: String, token: String, source: String, feed: Feed) =
         EventStream(http, { url }, token, AlertCenter.cursors(this, source), feed, { millis ->
             val now = nudge.value
             withTimeoutOrNull(millis) { nudge.first { it != now } }
         }).run()
 
+    /** Uma conexão que já foi encerrada ainda pode dar notícia: só conta a dos PCs atuais. */
     private fun report(key: String, state: LinkState) {
-        synchronized(states) { states[key] = state }
+        synchronized(states) { if (key in states) states[key] = state }
         describe()
     }
 
+    /** Conta e publica de uma vez só: senão a contagem mais antiga de duas conexões poderia ficar por último. */
+    @Synchronized
     private fun describe() {
-        val text = synchronized(states) {
-            val pcs = states.filterKeys { !it.startsWith("kanban ") }.values
-            val live = pcs.count { it == LinkState.LIVE }
-            when {
-                saving() -> "Economia de bateria: verificando a cada 15 minutos"
-                pcs.isEmpty() -> "Nenhum PC conectado a este aparelho"
-                live == pcs.size -> if (live == 1) "Conectado a 1 PC" else "Conectado a $live PCs"
-                live == 0 -> "Sem conexão com os PCs, tentando de novo"
-                else -> "Conectado a $live de ${pcs.size} PCs"
-            }
-        }
+        val text = if (saving()) "Economia de bateria: verificando a cada 15 minutos" else summary(synchronized(states) { states.values.toList() })
         if (text != shown) foreground(text)
     }
 
-    @Synchronized
     private fun foreground(text: String) {
         shown = text
         val stop = PendingIntent.getService(this, 0, Intent(this, LiveService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
@@ -193,12 +201,35 @@ class LiveService : Service() {
         private const val ID = 40
         private const val STOP = "otg.STOP"
 
+        /** De quanto em quanto tempo conferir os avisos que dependem do relógio. */
+        private const val TICK = 30_000L
+
+        /** O que o aviso fixo diz sobre as conexões. */
+        fun summary(pcs: List<LinkState>): String {
+            val live = pcs.count { it == LinkState.LIVE }
+            fun all(state: LinkState) = pcs.all { it == state }
+            return when {
+                pcs.isEmpty() -> "Nenhum PC conectado a este aparelho"
+                live == pcs.size -> if (live == 1) "Conectado a 1 PC" else "Conectado a $live PCs"
+                live > 0 -> "Conectado a $live de ${pcs.size} PCs"
+                all(LinkState.EXPIRED) -> "Acesso recusado: entre de novo no app"
+                all(LinkState.PC_OFF) -> if (pcs.size == 1) "O PC está desligado" else "Os PCs estão desligados"
+                all(LinkState.CONNECTING) -> "Conectando…"
+                else -> "Sem conexão com os PCs, tentando de novo"
+            }
+        }
+
         /** Há um fluxo aberto cuidando dos avisos: a verificação periódica pode descansar. */
         @Volatile var streaming = false
             private set
 
-        /** Liga, atualiza ou desliga o serviço conforme as preferências e as credenciais atuais. */
+        /**
+         * Põe os avisos em dia: verificação agendada, avisos que faltam na bandeja e o serviço, ligado ou não conforme as
+         * preferências e as credenciais atuais. Chamado sempre que o app abre, porque forçar a parada apaga os três.
+         */
         fun sync(context: Context) {
+            SessionAlerts.schedule(context)
+            AlertCenter.restore(context)
             val intent = Intent(context, LiveService::class.java)
             if (!AlertCenter.live(context)) {
                 context.stopService(intent)
@@ -215,8 +246,6 @@ class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         AlertCenter.channels(context)
-        AlertCenter.restore(context)
-        SessionAlerts.schedule(context)
         LiveService.sync(context)
         Peer.announce(context)
     }

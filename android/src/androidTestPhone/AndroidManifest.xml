@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Fala por um microfone de mentira: o emulador não tem voz, mas o caminho até a página é o de verdade. -->
+        <service android:name="otg.FakeSpeech" android:exported="true">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
+        </service>
+        <!-- O arquivo de outro app que chega pelo compartilhar. O nome não pode começar com o do OTG, que recusa os próprios. -->
+        <provider android:name="otg.FakeGallery" android:authorities="galeria.de.teste" android:exported="true"/>
+    </application>
+</manifest>

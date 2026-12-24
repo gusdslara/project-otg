@@ -1,3 +1,4 @@
 <resources>
     <color name="otg_background">#F4F8F6</color>
+    <color name="otg_shortcut">#00704E</color>
 </resources>

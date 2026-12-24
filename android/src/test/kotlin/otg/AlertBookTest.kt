@@ -1,0 +1,333 @@
+package otg
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class AlertBookTest {
+    private var now = 1_000_000L
+    private var book = AlertBook(clock = { now })
+
+    private fun session(row: JSONObject, at: Long = row.optLong("situationAt")) = book.event(casa, json("type" to "session", "at" to at, "session" to row))
+
+    private fun pending(row: JSONObject) = book.event(casa, json("type" to "pending", "pending" to row))
+
+    private fun settled(id: String) = book.event(casa, json("type" to "pending.done", "id" to id))
+
+    private fun boardCard(row: JSONObject) = book.boardEvent(json("type" to "card", "card" to row))
+
+    private fun List<Change>.rang() = filterIsInstance<Change.Show>().filter { !it.quiet }.map { it.alert.tag }
+
+    private fun List<Change>.alert() = filterIsInstance<Change.Show>().single().alert
+
+    private fun List<Change>.canceled() = filterIsInstance<Change.Cancel>().map { it.tag }
+
+    private fun restart() {
+        book = AlertBook(JSONObject(book.save().toString()), clock = { now })
+    }
+
+    @Test
+    fun `cada fim de trabalho avisa no canal e com o estado certos`() {
+        val expected = mapOf("done" to Channel.DONE, "error" to Channel.NEEDS, "blocked" to Channel.NEEDS, "interrupted" to Channel.RESULTS)
+        for ((situation, channel) in expected) {
+            assertEquals(emptyList<String>(), session(row("s-$situation", "working", 10)).rang())
+            val alert = session(row("s-$situation", situation, 20, "situationText" to "Limite de uso até 14:30")).alert()
+            assertEquals(channel, alert.channel)
+            assertEquals("Casa · " + Situation.of(situation)!!.label, alert.title)
+            assertEquals("Conversa s-$situation" to "Limite de uso até 14:30", alert.name to alert.body)
+            assertEquals("otg://session/casa/s-$situation", alert.link)
+            assertTrue(alert.reply)
+        }
+        assertEquals(2, book.counts.needs)
+    }
+
+    @Test
+    fun `interrupção pedida pelo dono e sessão parada não avisam`() {
+        session(row("s1", "working", 10))
+        assertEquals(emptyList<String>(), session(row("s1", "interrupted", 20, "stoppedBy" to "user")).rang())
+        session(row("s1", "working", 30))
+        assertEquals(emptyList<String>(), session(row("s1", "idle", 40)).rang())
+        session(row("s1", "working", 50))
+        assertEquals(listOf("s/casa/s1"), session(row("s1", "interrupted", 60, "stoppedBy" to "restart")).rang())
+    }
+
+    @Test
+    fun `lote reenviado e reinício do app não tocam de novo`() {
+        session(row("s1", "working", 10))
+        val end = row("s1", "error", 20)
+        assertEquals(1, session(end).rang().size)
+        pending(question("q1", "s2"))
+        assertEquals(emptyList<String>(), session(end).rang() + pending(question("q1", "s2")).rang())
+        restart()
+        assertEquals(emptyList<String>(), session(end).rang() + pending(question("q1", "s2")).rang())
+        assertEquals(emptyList<String>(), book.inventory(casa, snapshot(30, listOf(end, row("s2", "question", 25)), listOf(question("q1", "s2")))).rang())
+        assertEquals(2, book.counts.needs)
+        // Falhar outra vez é outra ocorrência.
+        assertEquals(1, session(row("s1", "error", 40)).rang().size)
+    }
+
+    @Test
+    fun `primeira leitura mostra o que espera resposta e ignora o histórico`() {
+        val rows = listOf(row("velha", "error", 5), row("feita", "done", 6), row("s1", "permission", 7), row("terminal", "question", 8, "external" to true))
+        val changes = book.inventory(casa, snapshot(100, rows, listOf(permission("p1", "s1"))))
+        assertEquals(setOf("p/casa/p1", "s/casa/terminal"), changes.rang().toSet())
+    }
+
+    @Test
+    fun `sessão que terminou sem ter sido vista rodando avisa uma vez`() {
+        book.inventory(casa, snapshot(100))
+        assertEquals(listOf("s/casa/s1"), book.inventory(casa, snapshot(200, listOf(row("s1", "done", 150)))).rang())
+        assertEquals(emptyList<String>(), book.inventory(casa, snapshot(300, listOf(row("s1", "done", 150)))).rang())
+        assertEquals(listOf("s/casa/s2"), session(row("s2", "done", 350)).rang())
+    }
+
+    @Test
+    fun `sessão do terminal que espera avisa uma vez, conta e some quando volta a trabalhar`() {
+        session(row("t1", "working", 10, "external" to true))
+        val alert = session(row("t1", "question", 20, "external" to true, "situationText" to "Pergunta: qual banco?")).alert()
+        assertEquals("Casa · Tem pergunta" to Channel.NEEDS, alert.title to alert.channel)
+        assertFalse(alert.reply)
+        assertEquals(emptyList<String>(), session(row("t1", "question", 20, "external" to true)).rang())
+        assertEquals(1, book.counts.needs)
+        assertTrue("s/casa/t1" in session(row("t1", "working", 30, "external" to true)).canceled())
+        assertEquals(0, book.counts.needs)
+    }
+
+    @Test
+    fun `pergunta com pendência avisa só pela pendência, com ou sem ordem`() {
+        assertEquals(emptyList<String>(), session(row("s1", "question", 10)).rang())
+        val alert = pending(question("q1", "s1", "Postgres", "SQLite")).alert()
+        assertEquals("p/casa/q1" to "Conversa s1", alert.tag to alert.name)
+        assertEquals(emptyList<String>(), session(row("t1", "question", 11, "external" to true, "hook" to true)).rang())
+        session(row("t2", "permission", 12, "external" to true))
+        val changes = pending(permission("p2", "t2"))
+        assertTrue("s/casa/t2" in changes.canceled())
+        assertEquals(listOf("p/casa/p2"), changes.rang())
+        assertEquals(2, book.counts.needs)
+    }
+
+    @Test
+    fun `pendência resolvida em outro lugar some`() {
+        pending(question("q1", "s1"))
+        assertEquals(listOf("p/casa/q1"), settled("q1").canceled())
+        pending(question("q2", "s1"))
+        assertEquals(listOf("p/casa/q2"), book.inventory(casa, snapshot(100)).canceled())
+        assertEquals(0, book.counts.needs)
+    }
+
+    @Test
+    fun `card avisa na mudança, uma vez por ocorrência`() {
+        boardCard(card("c1", "working", 1))
+        for ((index, situation) in listOf("question", "blocked", "error", "publish", "review", "done", "delivered").withIndex()) {
+            val row = card("c1", situation, 10L + index, "situationText" to "motivo")
+            val alert = boardCard(row).alert()
+            assertEquals("OTG · " + Situation.of(situation)!!.label, alert.title)
+            assertEquals("#5 Tela de login" to "otg://card/c1", alert.name to alert.link)
+            assertEquals(situation == "question", alert.reply)
+            assertEquals(emptyList<String>(), boardCard(row).rang())
+            restart()
+            assertEquals(emptyList<String>(), book.board(json("cards" to list(row))).rang())
+        }
+        assertEquals(1, boardCard(card("c1", "error", 90)).rang().size)
+        assertEquals(1, boardCard(card("c1", "error", 91)).rang().size)
+    }
+
+    @Test
+    fun `card interrompido só avisa quando não foi o dono`() {
+        boardCard(card("c1", "working", 1))
+        assertEquals(emptyList<String>(), boardCard(card("c1", "interrupted", 2, "stoppedBy" to "user", "situationText" to "Pausado por você.")).rang())
+        boardCard(card("c1", "working", 3))
+        assertEquals(Channel.RESULTS, boardCard(card("c1", "interrupted", 4, "stoppedBy" to "other", "situationText" to "O serviço reiniciou")).alert().channel)
+    }
+
+    @Test
+    fun `primeiro quadro mostra o que espera o dono e só conta as falhas antigas`() {
+        val changes = book.board(json("cards" to list(card("c1", "review"), card("c2", "error"), card("c3", "delivered"), card("c4", "working"))))
+        assertEquals(listOf("c/c1"), changes.rang())
+        assertEquals(2, book.counts.needs)
+    }
+
+    @Test
+    fun `motivo que muda no mesmo estado atualiza o aviso calado`() {
+        val first = boardCard(card("c1", "blocked", 1, "situationText" to "um")).alert()
+        val change = boardCard(card("c1", "blocked", 1, "situationText" to "dois")).single() as Change.Show
+        assertTrue(change.quiet)
+        assertEquals("dois" to first.key, change.alert.body to change.alert.key)
+    }
+
+    @Test
+    fun `card parado pela pendência avisa uma vez e volta se continuar parado`() {
+        val bound = "session" to json("id" to "s1", "host" to "casa")
+        boardCard(card("c1", "blocked", 1, bound))
+        assertEquals(listOf("c/c1"), pending(question("q1", "s1")).canceled())
+        assertEquals(1, book.counts.needs)
+        settled("q1")
+        assertEquals("ainda conta: o card segue parado", 1, book.counts.needs)
+        assertEquals(emptyList<Change>(), book.overdue())
+        restart()
+        now += AlertBook.GRACE
+        assertEquals(listOf("c/c1"), book.overdue().rang())
+        assertEquals(emptyList<Change>(), book.overdue())
+    }
+
+    @Test
+    fun `card que voltou a andar depois da resposta não avisa`() {
+        val bound = "session" to json("id" to "s1", "host" to "casa")
+        boardCard(card("c1", "question", 1, bound))
+        pending(question("q1", "s1"))
+        settled("q1")
+        boardCard(card("c1", "working", 2, bound))
+        now += AlertBook.GRACE * 2
+        assertEquals(emptyList<Change>(), book.overdue())
+    }
+
+    @Test
+    fun `card respondido que não anda avisa de novo com outra chave`() {
+        val alert = boardCard(card("c1", "question", 1)).alert()
+        book.answered(alert)
+        assertEquals(emptyList<Alert>(), book.standing())
+        now += AlertBook.GRACE
+        assertNotEquals(alert.key, book.overdue().alert().key)
+    }
+
+    @Test
+    fun `pedido da sessão do card espera pelos botões e só avisa pelo card se eles não vierem`() {
+        book.inventory(casa, snapshot(1))
+        val bound = "session" to json("id" to "s1", "host" to "casa")
+        assertEquals(emptyList<String>(), boardCard(card("c1", "permission", 2, bound, "hold" to "pending")).rang())
+        assertEquals(listOf("p/casa/p1"), pending(permission("p1", "s1")).rang())
+        now += AlertBook.GRACE
+        assertEquals(emptyList<Change>(), book.overdue())
+        boardCard(card("c2", "permission", 3, "session" to json("id" to "s2", "host" to "casa"), "hold" to "pending"))
+        now += AlertBook.GRACE
+        assertEquals(listOf("c/c2"), book.overdue().rang())
+    }
+
+    @Test
+    fun `sessão com card avisa pelo card e abre a conversa`() {
+        val bound = arrayOf<Pair<String, Any?>>("origin" to "session", "session" to json("id" to "s1", "host" to "casa"))
+        val ref = "cardRef" to json("id" to "c1", "number" to 5, "title" to "Tela de login")
+        boardCard(card("c1", "working", 1, *bound))
+        session(row("s1", "working", 10, ref))
+        assertEquals(emptyList<String>(), session(row("s1", "done", 20, ref)).rang())
+        val alert = boardCard(card("c1", "done", 20, *bound)).alert()
+        assertEquals("otg://session/casa/s1" to true, alert.link to alert.reply)
+        assertEquals("concluir foi o próprio dono", emptyList<String>(), boardCard(card("c1", "delivered", 30, *bound)).rang())
+    }
+
+    @Test
+    fun `card que chega depois do aviso da sessão troca o aviso sem tocar`() {
+        session(row("s1", "working", 10))
+        assertEquals(listOf("s/casa/s1"), session(row("s1", "error", 20)).rang())
+        val changes = boardCard(card("c1", "error", 21, "origin" to "session", "session" to json("id" to "s1", "host" to "casa")))
+        assertEquals(emptyList<String>(), changes.rang())
+        assertEquals(listOf("s/casa/s1"), changes.canceled())
+        assertEquals("c/c1", changes.alert().tag)
+        assertEquals(1, book.counts.needs)
+    }
+
+    @Test
+    fun `sessão do motor nunca avisa por conta própria`() {
+        session(row("s1", "working", 10, "card" to "c9"))
+        assertEquals(emptyList<String>(), session(row("s1", "error", 20, "card" to "c9")).rang())
+    }
+
+    @Test
+    fun `card arquivado ou apagado leva o aviso junto`() {
+        boardCard(card("c1", "error", 1))
+        assertEquals(listOf("c/c1"), boardCard(card("c1", "error", 1, "archivedAt" to 5)).canceled())
+        boardCard(card("c2", "error", 1))
+        assertEquals(listOf("c/c2"), book.board(json("cards" to list())).canceled())
+        assertEquals(0, book.counts.needs)
+    }
+
+    @Test
+    fun `andamento ao vivo muda a porcentagem sem avisar`() {
+        boardCard(card("c1", "working", 1, "progress" to json("percent" to 20, "done" to 1, "total" to 4, "label" to "Tela")))
+        val live = json("type" to "card.live", "card" to "c1", "percent" to 62, "progress" to json("percent" to 62, "done" to 3, "total" to 4), "now" to "Rodando bun test", "situation" to "question")
+        assertEquals(emptyList<Change>(), book.boardEvent(live))
+        val active = book.counts.active!!
+        assertEquals(listOf(62, "Rodando bun test", "#5 Tela de login"), listOf(active.percent, active.text, active.title))
+        assertEquals(emptyList<Change>(), book.boardEvent(json("type" to "card.live", "card" to "outro", "percent" to 1)))
+    }
+
+    @Test
+    fun `PC fora do ar avisa uma vez depois de 5 minutos e some na volta`() {
+        book.away(casa, 0)
+        now += AlertBook.AWAY
+        assertEquals("nunca respondeu a este aparelho", emptyList<Change>(), book.overdue())
+        book.inventory(casa, snapshot(100, listOf(row("s1", "working", 90))))
+        book.away(casa, 0)
+        now += AlertBook.AWAY - 1
+        book.away(casa, 0)
+        assertEquals(emptyList<Change>(), book.overdue())
+        restart()
+        now += 1
+        val alert = book.overdue().alert()
+        assertEquals(listOf("PC Casa saiu do ar", Channel.QUIET, Situation.OFFLINE), listOf(alert.title, alert.channel, alert.situation))
+        assertEquals("o que rodava lá não conta mais", 0, book.counts.running)
+        restart()
+        now += AlertBook.AWAY
+        assertEquals(emptyList<Change>(), book.overdue())
+        assertEquals(listOf("h/casa"), book.back(casa).canceled())
+        assertEquals(1, book.counts.running)
+        now += AlertBook.AWAY
+        assertEquals(emptyList<Change>(), book.overdue())
+    }
+
+    @Test
+    fun `o tempo fora do ar conta desde quando o servidor diz`() {
+        book.inventory(casa, snapshot(100))
+        book.away(casa, now - AlertBook.AWAY)
+        assertEquals(1, book.overdue().rang().size)
+    }
+
+    @Test
+    fun `credencial recusada avisa uma vez e some quando o acesso volta`() {
+        assertEquals("Acesso a Casa recusado", book.refused(casa).alert().title)
+        assertEquals(emptyList<Change>(), book.refused(casa))
+        assertTrue(book.refused("casa"))
+        assertEquals(setOf("casa"), book.refusals)
+        assertEquals(listOf("x/casa"), book.back(casa).canceled())
+        assertFalse(book.refused("casa"))
+    }
+
+    @Test
+    fun `o mais urgente e o que anda vão para o relógio`() {
+        session(row("s1", "working", 10, "progress" to json("percent" to 40, "done" to 2, "total" to 5, "label" to "Testes"), "situationText" to "Executando bun test"))
+        assertEquals(Brief(Situation.WORKING, "Conversa s1", "Executando bun test", 40, "otg://session/casa/s1"), book.counts.active)
+        boardCard(card("c1", "review", 1))
+        pending(permission("p1", "s2"))
+        assertEquals(Situation.PERMISSION to "otg://session/casa/s2", book.counts.urgent!!.let { it.situation to it.link })
+        assertEquals("2 esperam, 1 rodando", book.counts.text)
+    }
+
+    @Test
+    fun `só a porcentagem mudando é quase igual`() {
+        val brief = Brief(Situation.WORKING, "Card", "um", 10, "x")
+        assertTrue(Counts(1, 1, null, brief).alike(Counts(1, 1, null, brief.copy(percent = 20, text = "dois"))))
+        assertFalse(Counts(1, 1, null, brief).alike(Counts(2, 1, null, brief)))
+        assertFalse(Counts(1, 1, null, brief).alike(Counts(1, 1, null, brief.copy(link = "y"))))
+    }
+
+    @Test
+    fun `o que é gravado não leva o detalhe do pedido`() {
+        pending(permission("p1", "s1").put("detail", "SENHA=123"))
+        assertFalse("SENHA" in book.save().toString())
+    }
+
+    @Test
+    fun `endereços internos viram rotas do console`() {
+        assertEquals("#/s/s1?pc=casa", Links.hash("otg", "session", listOf("casa", "s1")))
+        assertEquals("#/s/s1?pc=casa", Links.hash("otg-session", "open", listOf("casa", "s1")))
+        assertEquals("#/kanban/c1", Links.hash("otg", "card", listOf("c1")))
+        assertEquals(null, Links.hash("otg", "card", listOf("../x")))
+        assertEquals(null, Links.hash("https", "card", listOf("c1")))
+    }
+}

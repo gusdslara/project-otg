@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
@@ -13,6 +14,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import android.view.HapticFeedbackConstants
+import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ServiceWorkerClient
@@ -41,7 +43,10 @@ import java.util.concurrent.Executors
 /** O console web dentro do app. Só a origem configurada carrega aqui e só ela enxerga a ponte. */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 class Console(private val activity: OtgActivity, val origin: Origin) {
-    val view = WebView(activity)
+    val view = WebView(activity).apply {
+        // Sem isto a altura entra como "do tamanho do conteúdo" e, para a página, 100dvh vale zero.
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
     private var script: ScriptHandler? = null
     private var proxy: JavaScriptReplyProxy? = null
     private val queue = ArrayDeque<JSONObject>()
@@ -49,8 +54,10 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     private val files = Executors.newSingleThreadExecutor()
     private val saving = HashMap<String, Saving>()
     private var session = ""
-    var failed = false
-        private set
+    private var failed = false
+
+    /** A página já abriu inteira: daí em diante um arquivo que falte é problema dela, não do endereço. */
+    private var opened = false
 
     private class Shared(val uri: Uri, val mime: String)
 
@@ -79,15 +86,14 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
             override fun shouldInterceptRequest(request: WebResourceRequest) = attachment(request.url)
         })
-        if (supported) {
-            WebViewCompat.addWebMessageListener(view, "OtgPort", setOf(origin.rule)) { _, message, source, main, reply ->
-                if (main && origin.contains(source)) message.data?.let { receive(JSONObject(it), reply) }
-            }
+        WebViewCompat.addWebMessageListener(view, "OtgPort", setOf(origin.rule)) { _, message, source, main, reply ->
+            if (main && origin.contains(source)) message.data?.let { receive(JSONObject(it), reply) }
         }
     }
 
     fun load(hash: String?) {
         failed = false
+        opened = false
         inject()
         proxy = null
         view.loadUrl(origin.page(hash))
@@ -105,7 +111,7 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
 
     /** O tema entra em `session()` e também no prefers-color-scheme da página. */
     private fun describe(): String {
-        val pcs = Vault(activity).machines().filter { Origin.of(it) == origin }.map {
+        val pcs = Otg.api(activity).vault.machines().filter { Origin.of(it) == origin }.map {
             json("id" to it.id, "name" to it.name, "prefix" to origin.prefix(it), "token" to it.token)
         }
         val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -113,7 +119,6 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     }
 
     private fun inject() {
-        if (!supported) return
         session = describe()
         val source = activity.assets.open("otg-native.js").bufferedReader().use { it.readText() }
         script?.remove()
@@ -126,6 +131,11 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     }
 
     fun open(hash: String) = post(json("t" to "open", "hash" to hash))
+
+    /** Só interessa à página que pediu: sem ela por perto, não fica guardado. */
+    fun dictation(id: String, state: Dictation.State, text: String) {
+        proxy?.postMessage(json("t" to "dictation", "value" to json("id" to id, "state" to state.id, "text" to text)).toString())
+    }
 
     fun share(items: List<Uri>, text: String?) {
         shared.clear()
@@ -170,6 +180,8 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     private fun receive(data: JSONObject, reply: JavaScriptReplyProxy) {
         when (data.text("m")) {
             "hello" -> {
+                // Uma página nova não sabe do ditado que a anterior pediu.
+                activity.hush()
                 proxy = reply
                 activity.route(data.text("a"))
                 while (queue.isNotEmpty()) reply.postMessage(queue.removeFirst().toString())
@@ -179,6 +191,8 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             "back" -> activity.leave()
             "external" -> activity.external(data.text("a"))
             "settings" -> activity.openSettings()
+            "dictate" -> data.text("a").takeIf(ID::matches)?.let(activity::dictate)
+            "dictate-stop" -> activity.stopDictation(data.text("a"))
             "haptic" -> view.performHapticFeedback(
                 when (data.text("a")) {
                     "success" -> HapticFeedbackConstants.CONFIRM
@@ -282,20 +296,28 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         }
 
         override fun onPageFinished(web: WebView, url: String) {
-            if (!failed) activity.loaded()
+            if (failed) return
+            opened = true
+            activity.loaded()
         }
 
         override fun onReceivedError(web: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) fail()
+            if (needed(request)) fail("O servidor não respondeu.")
         }
 
         override fun onReceivedHttpError(web: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (request.isForMainFrame) fail()
+            if (needed(request)) fail("O servidor respondeu com o erro ${response.statusCode}.")
         }
+
+        /** Sem o próprio endereço ou sem o código dele o console seria uma tela vazia. */
+        private fun needed(request: WebResourceRequest) =
+            request.isForMainFrame || !opened && origin.contains(request.url) && request.url.path.orEmpty().endsWith(".js") && request.url.path != "/sw.js"
 
         /** Só o PC pareado pela rede local usa certificado próprio, e ele tem de ser exatamente o do pareamento. */
         override fun onReceivedSslError(web: WebView, handler: SslErrorHandler, error: SslError) {
-            if (origin.contains(Uri.parse(error.url)) && Api.matches(error.certificate.x509Certificate, origin.pin)) handler.proceed() else handler.cancel()
+            if (origin.contains(Uri.parse(error.url)) && Api.matches(error.certificate.x509Certificate, origin.pin)) return handler.proceed()
+            handler.cancel()
+            if (!opened) fail("O certificado do servidor não confere.")
         }
 
         override fun onRenderProcessGone(web: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -303,9 +325,11 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             return true
         }
 
-        private fun fail() {
+        private fun fail(reason: String) {
+            if (failed) return
             failed = true
-            activity.offline()
+            proxy = null
+            activity.offline(reason)
         }
     }
 
@@ -326,8 +350,14 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         private const val SHARE = "/.otg-compartilhado/"
         private const val MAX_SAVE = 300L * 1024 * 1024
 
-        /** WebView de 2021 ou mais nova. Sem estas funções não há como prender a ponte à origem. */
-        val supported get() = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        /** O estilo do console (cores oklch e @property) só funciona daqui em diante. */
+        const val OLDEST = 111
+
+        /** Versão do componente que mostra páginas, dita por ele mesmo; 0 quando não há nenhum. */
+        fun version(agent: String): Int = Regex("Chrome/(\\d+)").find(agent)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+        /** As duas funções prendem a ponte à origem: sem elas o console não abre. */
+        fun supported(context: Context) = version(runCatching { WebSettings.getDefaultUserAgent(context) }.getOrDefault("")) >= OLDEST &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
     }
 }

@@ -24,13 +24,11 @@
     const list = []
     for (const item of files) {
       const response = await fetch(item.url)
-      if (!response.ok) throw new Error('Arquivo indisponível.')
+      if (!response.ok) throw new Error('O outro app não liberou o arquivo.')
       list.push(new File([await response.blob()], item.name, { type: item.mime }))
     }
     const take = await when('otgShare', 15000)
-    if (!take) throw new Error('O console não aceitou o arquivo.')
-    // Um console que só conhece arquivos recebe o texto como arquivo, para nada se perder.
-    if (text && take.length < 2) list.push(new File([text], 'texto.txt', { type: 'text/plain' }))
+    if (!take) throw new Error('O console não aceitou o que foi compartilhado.')
     await take(list, text)
   }
   port.onmessage = event => {
@@ -40,6 +38,7 @@
       if (typeof window.otgSession === 'function') window.otgSession(session)
       else if (data.reload) location.reload()
     } else if (data.t === 'open') void open(data.hash)
+    else if (data.t === 'dictation') window.otgDictation?.(data.value)
     else if (data.t === 'share') share(data).then(() => send('shared', data.id), error => send('share-failed', String(error.message || error)))
     else if (data.t === 'ack') { acks.get(data.id)?.(data.ok); acks.delete(data.id) }
   }
@@ -52,6 +51,8 @@
     haptic: kind => send('haptic', String(kind)),
     setBadge: text => send('badge', String(text ?? '')),
     settings: () => send('settings'),
+    dictate: id => send('dictate', String(id)),
+    stopDictation: id => send('dictate-stop', String(id)),
   })
 
   // Downloads: o console monta o arquivo na memória (blob:), que o Android não sabe baixar sozinho.

@@ -24,7 +24,8 @@ interface CursorStore {
     fun save(cursor: Cursor?)
 }
 
-enum class LinkState { CONNECTING, LIVE, OFFLINE, EXPIRED, UNSUPPORTED }
+/** `PC_OFF`: o servidor respondeu que o PC está desligado; `OFFLINE`: nem se sabe, a falha pode ser deste aparelho. */
+enum class LinkState { CONNECTING, LIVE, OFFLINE, PC_OFF, EXPIRED, UNSUPPORTED }
 
 interface Feed {
     /** Relê o estado inteiro. Lança se não conseguir: a conexão é refeita. */
@@ -32,7 +33,8 @@ interface Feed {
 
     suspend fun item(item: JSONObject)
 
-    fun state(state: LinkState) {}
+    /** `since`: desde quando o PC está desligado, quando o servidor sabe. */
+    fun state(state: LinkState, since: Long = 0) {}
 }
 
 /** Junta linhas de text/event-stream em itens. */
@@ -56,11 +58,16 @@ class SseParser {
 }
 
 object Backoff {
-    private const val CAP = 120_000L
-
-    /** Espera crescente com sorteio. PC desligado (503) e servidor sem eventos (404) esperam mais: insistir só gasta bateria. */
+    /**
+     * Espera crescente com sorteio. Um PC que volta costuma trazer uma pergunta, então o teto do desligado (503) é curto: a
+     * conexão do Kanban já mantém o rádio acordado. Servidor sem eventos (404) não muda sozinho e espera mais.
+     */
     fun delay(attempt: Int, status: Int, random: Double = Random.nextDouble()): Long {
-        val cap = if (status == 503 || status == 404) 300_000L else CAP
+        val cap = when (status) {
+            503 -> 30_000L
+            404 -> 300_000L
+            else -> 60_000L
+        }
         val base = (1_000L shl attempt.coerceIn(0, 12)).coerceAtMost(cap)
         return (base * (0.5 + random / 2)).toLong()
     }
@@ -87,16 +94,19 @@ class EventStream(
             currentCoroutineContext().ensureActive()
             val started = clock()
             feed.state(LinkState.CONNECTING)
-            val status = try {
+            val failure = try {
                 connect()
-                0
+                null
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Failure) {
-                error.status
+                error
             } catch (_: IOException) {
-                0
+                null
             }
+            // Fechar a conexão para encerrar também chega como erro de rede: quem foi encerrado não dá mais notícia.
+            currentCoroutineContext().ensureActive()
+            val status = failure?.status ?: 0
             if (status == 401) {
                 feed.state(LinkState.EXPIRED)
                 return
@@ -112,6 +122,8 @@ class EventStream(
                     throw error
                 } catch (_: Exception) {
                 }
+            } else if (failure?.pcOff == true) {
+                feed.state(LinkState.PC_OFF, failure.data.optLong("since"))
             } else {
                 feed.state(LinkState.OFFLINE)
             }
@@ -135,7 +147,9 @@ class EventStream(
         var position = known
         try {
             call.execute().use { response ->
-                if (!response.isSuccessful) throw Failure(response.code, "Eventos indisponíveis.")
+                if (!response.isSuccessful) {
+                    throw Failure(response.code, "Eventos indisponíveis.", runCatching { JSONObject(response.peekBody(4096).string()) }.getOrDefault(JSONObject()))
+                }
                 if (response.body.contentType()?.subtype != "event-stream") throw Failure(404, "Servidor sem eventos.")
                 val source = response.body.source()
                 val parser = SseParser()
@@ -162,8 +176,13 @@ class EventStream(
                             position = refresh(it)
                         }
                         else -> {
-                            val seq = item.optLong("seq")
                             val at = position ?: continue
+                            // Andamento ao vivo não tem número: não fica gravado no servidor e não move o cursor.
+                            if (!item.has("seq")) {
+                                feed.item(item)
+                                continue
+                            }
+                            val seq = item.optLong("seq")
                             if (seq <= at.seq) continue
                             feed.item(item)
                             position = at.copy(seq = seq).also(cursors::save)

@@ -24,9 +24,13 @@ class OtgActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         model.haptic = { ok -> runOnUiThread { window.decorView.performHapticFeedback(if (ok) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT) } }
+        // A tela volta para trás ou segue para o que acabou de ser criado.
+        model.open = { link.value = it }
         if (state == null) link.value = target(intent)
         setContent { WearApp(model, link, ::openOnPhone) }
         lifecycleScope.launch(Dispatchers.IO) {
+            // Agenda a verificação e repõe a conexão e os avisos que o sistema possa ter derrubado.
+            LiveService.sync(this@OtgActivity)
             Peer.shouldPoll(this@OtgActivity)
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 AlertCenter.visible = true
@@ -56,7 +60,7 @@ class OtgActivity : ComponentActivity() {
                 }
             }.isSuccess
             model.haptic(ok)
-            model.state.value = model.state.value.copy(notice = if (ok) "Aberto no celular" else "Celular fora de alcance")
+            model.say(if (ok) "Aberto no celular" else "Celular fora de alcance")
         }
     }
 }

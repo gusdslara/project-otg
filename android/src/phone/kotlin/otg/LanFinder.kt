@@ -8,7 +8,7 @@ import java.net.Inet6Address
 /** Procura os PCs pareados na rede local enquanto o app está aberto. O certificado fixado no pareamento é que os identifica. */
 class LanFinder(context: Context) {
     private val nsd = context.getSystemService(NsdManager::class.java)
-    private val vault = Vault(context)
+    private val vault = Otg.api(context).vault
     private var listener: NsdManager.DiscoveryListener? = null
 
     fun start() {

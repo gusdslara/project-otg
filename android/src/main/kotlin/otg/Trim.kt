@@ -3,91 +3,163 @@ package otg
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Recorta respostas do PC para o relógio, sem perder o fio: o que ficou de fora continua alcançável pelo cursor. */
+/**
+ * Recorta respostas do PC para o relógio, sem perder o fio: o que ficou de fora continua alcançável pelo cursor. O que o
+ * celular já recortou passa direto.
+ */
 object Trim {
     const val MESSAGES = 5
     const val TEXT = 3500
     private const val SESSIONS = 30
 
+    /** Cabe na ponte com o celular (85 mil bytes), com folga para o resto da resposta. */
+    private const val ROOM = 60_000
+    private const val IMAGES = 6
+    private const val MARK = "trimmed"
+
+    /** Um caractere a mais que o limite do Risk: cortar não pode transformar um comando longo em aprovável. */
+    private const val DETAIL_ROOM = 1201
+    private const val SUMMARY_ROOM = 600
+
     /**
      * Deixa as últimas mensagens da conversa. O cursor `before` passa a apontar para a primeira que ficou: mantê-lo como
-     * veio do PC pulava tudo o que foi cortado.
+     * veio do PC pulava tudo o que foi cortado. Ferramentas não ocupam o lugar das mensagens: viram um resumo em `tools`
+     * na mensagem seguinte, com as imagens que produziram; as que vieram depois da última ficam no `tools` da resposta.
      */
-    fun detail(source: JSONObject): JSONObject {
+    fun detail(source: JSONObject): JSONObject = once(source) {
         val messages = source.optJSONArray("messages") ?: return source
-        val result = JSONObject(source, source.keys().asSequence().filter { it in DETAIL }.toList().toTypedArray())
         val rows = messages.objects()
         val numbered = rows.any { it.has("sequence") }
-        // Ferramentas não aparecem no relógio e não podem ocupar o lugar das mensagens.
-        val readable = if (numbered) rows.filter { it.text("role") in SPOKEN && it.text("text").isNotBlank() } else rows
+        val steps = mutableListOf<JSONObject>()
+        val readable = mutableListOf<JSONObject>()
+        for (row in rows) {
+            when {
+                !numbered -> readable += row
+                row.text("role") == "tool" -> steps += row
+                row.text("role") in SPOKEN && (row.text("text").isNotBlank() || Picture.attached(row.optJSONArray("attachments")).isNotEmpty()) -> {
+                    readable += message(row, steps)
+                    steps.clear()
+                }
+            }
+        }
         val kept = readable.takeLast(MESSAGES)
         val dropped = readable.size - kept.size
-        if (dropped > 0) {
-            result.put("before", if (numbered) kept.first().getLong("sequence") else source.optLong("before") + dropped)
-        } else {
-            result.put("before", source.opt("before") ?: JSONObject.NULL)
+        JSONObject(source, DETAIL).apply {
+            put("before", if (dropped == 0) source.opt("before") ?: JSONObject.NULL else if (numbered) kept.first().getLong("sequence") else source.optLong("before") + dropped)
+            put("messages", JSONArray(if (numbered) kept else kept.map { message(it, emptyList()) }))
+            if (steps.isNotEmpty()) put("tools", tools(steps))
+            put("pending", pending(source.optJSONArray("pending")))
+            put("queue", JSONArray(source.optJSONArray("queue").objects().map { json("id" to it.text("id"), "text" to it.text("text").take(200)) }))
         }
-        result.put(
-            "messages",
-            JSONArray(
-                kept.map { row ->
-                    val text = row.text("text")
-                    json("role" to row.text("role"), "text" to if (text.length > TEXT) text.take(TEXT) + "…" else text, "at" to row.opt("at")).apply {
-                        if (row.has("sequence")) put("sequence", row.getLong("sequence"))
-                        if (text.length > TEXT) put("truncated", true)
-                        row.optJSONArray("attachments")?.length()?.takeIf { it > 0 }?.let { put("files", it) }
-                    }
-                },
-            ),
-        )
-        result.put("pending", pending(source.optJSONArray("pending")))
-        return result
     }
 
-    fun inventory(source: JSONObject): JSONObject {
+    private fun message(row: JSONObject, steps: List<JSONObject>): JSONObject {
+        val text = row.text("text")
+        return json("role" to row.text("role"), "text" to if (text.length > TEXT) text.take(TEXT) + "…" else text, "at" to row.opt("at")).apply {
+            if (row.has("sequence")) put("sequence", row.getLong("sequence"))
+            if (text.length > TEXT) put("truncated", true)
+            val files = row.optJSONArray("attachments")
+            if (files != null && files.length() > 0) {
+                put("files", files.length())
+                images(files.objects())?.let { put("images", it) }
+            }
+            if (steps.isNotEmpty()) put("tools", tools(steps))
+        }
+    }
+
+    private fun tools(steps: List<JSONObject>): JSONObject {
+        val last = steps.last().optJSONObject("tool")
+        return json(
+            "count" to steps.size, "failed" to steps.count { it.optJSONObject("tool")?.text("state") == "error" },
+            "last" to last?.let { it.text("title").ifEmpty { it.text("name") } }.orEmpty().ifEmpty { steps.last().text("text") }.take(120),
+            "images" to images(steps.flatMap { it.optJSONArray("attachments").objects() }),
+        )
+    }
+
+    /** As imagens mais novas, no formato de anexo que [Picture.attached] lê. */
+    private fun images(files: List<JSONObject>): JSONArray? = files.filter { it.text("kind") == "image" }.takeLast(IMAGES).ifEmpty { null }
+        ?.let { list -> JSONArray(list.map { JSONObject(it, IMAGE).put("name", it.text("name").take(80)) }) }
+
+    fun inventory(source: JSONObject): JSONObject = once(source) {
         val rows = source.optJSONArray("sessions").objects()
         val waiting = source.optJSONArray("pending").objects().map { it.text("session") }.toSet()
-        val (active, idle) = rows.partition { it.text("id") in waiting || Session.of(it)?.active == true }
-        val sessions = (active + idle.sortedByDescending { it.optLong("updated") }.take(SESSIONS)).take(80)
-        return json(
-            "machine" to source.opt("machine"), "now" to source.opt("now"),
-            "projects" to JSONArray(source.optJSONArray("projects").objects().map { json("id" to it.text("id"), "name" to it.text("name")) }),
-            "sessions" to JSONArray(sessions.map { row -> JSONObject(row, SESSION).put("title", row.text("title").take(160)) }),
+        val (first, rest) = rows.partition { row -> row.text("id") in waiting || Session.of(row)?.let { it.active || it.situation == Situation.BLOCKED } == true }
+        val sessions = (first + rest.sortedByDescending { it.optLong("updated") }.take(SESSIONS)).take(80)
+        json(
+            "machine" to source.opt("machine"), "now" to source.opt("now"), "capabilities" to source.opt("capabilities"),
+            "agents" to JSONArray(source.optJSONArray("agents").objects().map { JSONObject(it, AGENT) }),
+            "projects" to JSONArray(source.optJSONArray("projects").objects().map { JSONObject(it, PROJECT) }),
+            "sessions" to fit(sessions.map { row -> JSONObject(row, SESSION).put("title", row.text("title").take(160)).put("tests", tests(row, 80)) }),
             "pending" to pending(source.optJSONArray("pending")),
         )
     }
 
-    fun board(source: JSONObject): JSONObject {
+    fun board(source: JSONObject): JSONObject = once(source) {
         val rows = source.optJSONArray("cards").objects()
         val open = rows.filter { it.text("column") != "delivered" || it.text("flag").isNotEmpty() }
         val delivered = rows.filter { it !in open }.sortedByDescending { it.optLong("updatedAt") }.take(5)
-        return json(
+        // Se nem tudo couber, fica o que é mais urgente.
+        val cards = (open + delivered).sortedBy { (Situation.of(it.text("situation")) ?: Situation.IDLE).rank }
+        json(
             "controls" to source.opt("controls"),
-            "cards" to JSONArray((open + delivered).take(120).map { row -> JSONObject(row, CARD).put("excerpt", row.text("excerpt").take(200)) }),
+            "projects" to JSONArray(source.optJSONArray("projects").objects().map { JSONObject(it, REPO) }),
+            "cards" to fit(cards.map { row -> JSONObject(row, CARD).put("excerpt", row.text("excerpt").take(200)).put("tests", tests(row, 80)) }),
         )
     }
 
-    fun card(source: JSONObject): JSONObject = json(
-        "card" to source.optJSONObject("card")?.let { row -> JSONObject(row, CARD).put("excerpt", row.text("excerpt").ifEmpty { row.text("spec") }.take(600)) },
-        "events" to JSONArray(
-            source.optJSONArray("events").objects().sortedBy { it.optLong("seq") }.takeLast(12).map {
-                json("author" to it.text("author"), "kind" to it.text("kind"), "text" to it.text("text").take(600), "at" to it.opt("at"), "important" to it.optBoolean("important"))
+    fun card(source: JSONObject): JSONObject = once(source) {
+        val events = source.optJSONArray("events").objects().sortedBy { it.optLong("seq") }
+        json(
+            "card" to source.optJSONObject("card")?.let { row ->
+                JSONObject(row, CARD).put("excerpt", row.text("excerpt").ifEmpty { row.text("spec") }.take(600)).put("tests", tests(row, 600))
+                    .put("acceptance", row.opt("acceptance")).put("branch", row.opt("branch"))
             },
-        ),
-    )
+            "events" to JSONArray(events.takeLast(12).map { row -> JSONObject(row, EVENT).put("text", row.text("text").take(600)) }),
+            // Os prints ficam à parte: os últimos podem ser mais antigos do que as novidades mostradas.
+            "evidence" to JSONArray(events.flatMap { it.optJSONArray("images").objects() }.takeLast(IMAGES)),
+        )
+    }
+
+    private fun tests(row: JSONObject, summary: Int): Any = row.optJSONObject("tests")
+        ?.let { JSONObject(it, TESTS).put("summary", it.text("summary").take(summary)) } ?: JSONObject.NULL
+
+    private inline fun once(source: JSONObject, cut: () -> JSONObject): JSONObject = if (source.optBoolean(MARK)) source else cut().put(MARK, true)
+
+    /** Do começo da lista até encher o espaço. */
+    private fun fit(rows: List<JSONObject>): JSONArray {
+        var left = ROOM
+        return JSONArray(
+            rows.takeWhile {
+                left -= it.toString().toByteArray().size
+                left >= 0
+            },
+        )
+    }
 
     private fun pending(source: JSONArray?) = JSONArray(
         source.objects().map { row ->
-            // Um caractere a mais que o limite do Risk: cortar não pode transformar um comando longo em aprovável.
-            JSONObject(row, PENDING).put("detail", row.text("detail").take(1201)).put("summary", row.text("summary").take(600))
+            JSONObject(row, PENDING).put("detail", row.text("detail").take(DETAIL_ROOM)).put("summary", row.text("summary").take(SUMMARY_ROOM))
         },
     )
 
+    /** O pedido chegou inteiro: dá para ler tudo antes de decidir, sem abrir em outro aparelho. */
+    fun whole(pending: Pending) = pending.detail.length < DETAIL_ROOM && pending.summary.length < SUMMARY_ROOM
+
     private val SPOKEN = setOf("user", "assistant")
-    private val DETAIL = setOf("session", "running", "draft", "now", "activity", "mode")
-    private val SESSION = arrayOf("id", "project", "agent", "title", "status", "state", "external", "hook", "live", "updated", "finished", "activity", "card")
+    private val DETAIL = arrayOf("session", "running", "draft", "now", "activity", "mode")
+    private val SESSION = arrayOf(
+        "id", "project", "agent", "title", "status", "state", "external", "hook", "live", "updated", "finished", "activity", "card",
+        "situation", "situationText", "situationAt", "stoppedBy", "progress", "cardRef",
+    )
     private val PENDING = arrayOf("id", "session", "kind", "title", "tool", "options", "questions", "schema", "expiry")
     private val CARD = arrayOf(
         "id", "number", "version", "title", "column", "stage", "flag", "flagReason", "hold", "project", "session", "url", "pr", "deployment", "updatedAt",
+        "situation", "situationText", "situationAt", "stoppedBy", "progress", "now", "origin", "priority", "coder", "reviewer", "environment",
     )
+    private val EVENT = arrayOf("author", "kind", "text", "url", "at", "important", "images")
+    private val TESTS = arrayOf("state", "total", "passed", "failed", "failures", "at", "source")
+    private val IMAGE = arrayOf("id", "name", "kind", "width", "height")
+    private val AGENT = arrayOf("id", "name", "available", "capabilities")
+    private val PROJECT = arrayOf("id", "name", "available", "reason")
+    private val REPO = arrayOf("id", "name", "host", "enabled")
 }

@@ -67,6 +67,7 @@ class SessionAlerts : JobService() {
                 } catch (error: Failure) {
                     // Antes a recusa era ignorada e os avisos paravam sem ninguém saber.
                     if (error.status == 401) AlertCenter.refused(context, machine)
+                    if (error.pcOff) AlertCenter.away(context, machine, error.data.optLong("since"))
                 }
             }
             if (machines.any { it.remote.isNotEmpty() }) runCatching { AlertCenter.board(context, api.kanban("/board")) }
