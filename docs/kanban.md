@@ -12,8 +12,29 @@ Um card bem escrito vira branch, código, testes, PR, review, merge e publicaç�
 | `src/session-cards.ts` | PC | Mantém o card de cada conversa iniciada sem card e leva os comentários dele para a conversa. |
 | `src/tests-report.ts` | PC | Lê a saída dos testes: contagem e nomes das falhas. |
 
+O motor fala com o relay por `/v1/host/<pc>/kanban/<ação>`. As ações estão em `Api`, em `src/engine/ports.ts`. A `history` traz o que já foi dito no
+card, e a `resume` leva para ele o que o dono escreveu na conversa.
+
 O relay decide **o que pode** acontecer; o PC faz. As regras de merge são conferidas nos dois lados: um motor com defeito não
 consegue marcar merge ou entrega sem testes e review do mesmo commit.
+
+## Ajustes do projeto
+
+Cada projeto tem os seus, na tela **Ajustes do projeto** do quadro. O PC e a pasta não são ajuste: vêm do repositório achado no PC.
+
+| Ajuste | O que faz |
+|---|---|
+| Automação ligada | `enabled`. Desligada, a IA não pega nenhum card do projeto. |
+| Programador e revisor | IA (Claude Code, Antigravity ou Codex), modelo e esforço de cada papel. O card pode trocar os dois só para ele. |
+| Branch de destino | De onde o card sai e onde é mesclado. |
+| Comando de testes | Vazio, o motor procura um no projeto. Sem nenhum, o card para e pede. |
+| Publicação, endereço e DNS | Comando que publica, endereço conferido depois e criação do nome. |
+| Automático | `autoStart`, `autoReview` e `autoPublish`. O card pode mudar os dois últimos só para ele. |
+| Limites | Tentativas por card, minutos por tentativa e custo em dólares. |
+| Ambiente de dev | Branch, publicação e endereço próprios. Veja [Ambiente de dev](#ambiente-de-dev). |
+
+O endereço **do card** é só o que ele mesmo publicou (`deployment.url`). Antes disso, `url` traz o endereço do projeto, e a tela o mostra com esse nome:
+card sem publicação não aparece como publicado.
 
 ## Caminho de um card
 
@@ -23,7 +44,8 @@ consegue marcar merge ou entrega sem testes e review do mesmo commit.
    tocada. A IA programa; o motor faz o commit e roda o comando de testes nesse commit. Só o resultado do motor conta.
 3. **Pronto.** Branch enviada e PR aberto.
 4. **Review.** Uma pessoa move o card, ou `autoReview`. Antes, a branch recebe o que mudou no destino e é testada de novo. Outra sessão, em
-   outra pasta e só leitura, dá o veredito para o commit exato. Reprovou: volta para Programando com os achados.
+   outra pasta e só leitura, dá o veredito para o commit exato. Reprovou: volta para Programando com os achados. O revisor recebe o texto do card, o que
+   o dono disse e, como dado não confiável, o que as IAs registraram e as reviews anteriores. Só a palavra do dono amplia o pedido.
 5. **Merge.** Só com testes e review aprovados no mesmo commit, destino já contido nele e verificações do GitHub verdes, quando existem.
 6. **Publicação.** Com `deployCommand`: automática (`autoPublish`) ou pelo botão. Publica a ponta da branch de destino, para nunca desfazer um card
    publicado depois. O endereço só é dado como saudável depois de responder por HTTP. Sem comando, o card vai direto para Entregue.
@@ -34,6 +56,12 @@ consegue marcar merge ou entrega sem testes e review do mesmo commit.
   e os nomes estão em `src/contract.ts`; a conta, em `situationOf`.
 - O progresso vai de 0 a 100 e nunca diminui na mesma rodada. A lista de tarefas da IA preenche de 5 a 60; daí em diante contam testes, PR, review, merge
   e publicação. Só Entregue vale 100. Uma rodada nova (comentário depois de Pronto, por exemplo) recomeça a conta.
+- O percentual não volta quando os testes ou a review reprovam: o rótulo diz o que está sendo corrigido e, a partir da segunda, qual é a tentativa. O
+  resultado que ficou da tentativa anterior vem com `previous: true`.
+- Só falha do trabalho da própria IA gasta tentativa. Se os testes quebram depois de juntar a branch de destino, commits de fora ou mudanças feitas na
+  pasta, o card volta para a IA corrigir sem gastar.
+- Card de conversa sem lista de tarefas não tem percentual: mostra "Em andamento". Com lista, vai até 95; os 100 são da ação do dono.
+- PC sem chamar há 30 segundos aparece como desligado, mesmo antes de a reserva vencer.
 - O que muda a cada segundo (atividade e tarefas) vai com a renovação da reserva, como evento `card.live`, sem entrar no histórico.
 - `tests` mostra quando estão rodando, a contagem e até cinco nomes de falhas. Quem decide é o código de saída; a contagem só explica. No Gradle ela vem
   dos arquivos JUnit daquela execução.
@@ -41,6 +69,9 @@ consegue marcar merge ou entrega sem testes e review do mesmo commit.
 ### Falar com a IA pelo card
 
 - Um comentário para a IA chega na hora se ela trabalha, e responde a uma pergunta. Em Pronto ou Review, devolve o card para Programando.
+- Escrever na conversa do card vale o mesmo que comentar: a mensagem, ou a resposta a uma pergunta da IA, fica registrada no card e solta a pergunta que ele
+  esperava. Aprovações (limite, custo, arquivo protegido) continuam só no card.
+- `delivered` diz a verdade: com um pedido aberto na conversa ou o PC desligado, a mensagem é `next_round`, porque a IA só a lê depois.
 - Interromper a IA na conversa para o card. Ele continua ao retomar, ao comentar ou ao escrever na própria conversa. Um corte por reinício continua sozinho.
 - Se a IA termina sem mudar nada, a resposta dela vira pergunta ao dono antes de contar como falha.
 - Mudanças feitas na pasta depois dos testes entram no card e passam por testes e review de novo; o merge nunca as deixa para trás.
@@ -68,7 +99,8 @@ Editar um card em execução não muda o que está sendo feito: as IAs usam a c�
 
 Uma conversa que começa a trabalhar sem card ganha um (`origin: 'session'`). O motor nunca pega esse card: quem conduz é a conversa.
 
-- O nome começa com o pedido e depois é trocado pelo que a IA escreve. O nome dado pelo dono fica.
+- O nome começa com o pedido e é trocado uma vez pelo que a IA escreve. Depois só o dono muda. Enquanto o pedido de uma conversa do terminal não é
+  conhecido, o card se chama "Conversa em" e a pasta.
 - O card registra pedidos, plano, resumo do que foi mexido, resposta final, testes, imagens, perguntas e interrupções.
 - Quando a IA termina, o card vai para Pronto e espera a ação `conclude`. Se a conversa continua, o mesmo card volta. Depois de 7 dias parado é arquivado, e
   volta se a conversa continuar; se foi o dono quem arquivou, não volta.
@@ -78,7 +110,7 @@ Uma conversa que começa a trabalhar sem card ganha um (`origin: 'session'`). O 
 ## Ambiente de dev
 
 Vem desligado, e desligado nada muda. Ligado no projeto (`dev.enabled`), os cards novos saem da branch de dev, são mesclados nela e publicados com o comando e
-o endereço de dev. O card guarda o ambiente em que nasceu. Não há promoção automática de dev para a branch principal.
+o endereço de dev. O relay exige os três, diferentes dos de produção. O card guarda o ambiente em que nasceu, e mudar o ajuste não muda cards já criados. Não há promoção automática de dev para a branch principal.
 
 ## Arquivos protegidos
 

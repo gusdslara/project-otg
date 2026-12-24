@@ -14,6 +14,9 @@ const MAX = 50
 const MAX_RINGS = 1000
 const derive = (salt: Buffer, key: Buffer, info: Buffer | string, size: number) => Buffer.from(hkdfSync('sha256', key, salt, info, size))
 
+/** Node drops the zeros at the start of a private key, so one key in 256 comes out shorter than its 32 bytes. */
+const whole = (key: Buffer) => Buffer.concat([Buffer.alloc(32 - key.length), key])
+
 /** RFC 8291: only the browser that subscribed can read the notice. */
 export function encrypt(target: Subscription, text: string): Buffer {
   const client = Buffer.from(target.p256dh, 'base64url')
@@ -33,11 +36,12 @@ export function createPush(file: string, request: typeof fetch = fetch, delay = 
   const pair = createECDH('prime256v1')
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'))
-    if (Buffer.from(String(saved?.key), 'base64url').length !== 32) throw new Error('Chave ausente.')
-    pair.setPrivateKey(saved.key, 'base64url')
+    const stored = Buffer.from(String(saved?.key), 'base64url')
+    if (stored.length < 16 || stored.length > 32) throw new Error('Chave ausente.')
+    pair.setPrivateKey(whole(stored))
     const items = (Array.isArray(saved.items) ? saved.items : []).filter((item: Data) => ['endpoint', 'p256dh', 'auth'].every(name => typeof item?.[name] === 'string'))
     const rings = Object.entries<Ring>(saved.rings ?? {}).filter(([, ring]) => typeof ring?.key === 'string')
-    state = { key: saved.key, items, rings: Object.fromEntries(rings) }
+    state = { key: whole(stored).toString('base64url'), items, rings: Object.fromEntries(rings) }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       // Notices are secondary: a damaged file must not keep every PC out of reach. The browsers subscribe again when opened.
@@ -45,13 +49,13 @@ export function createPush(file: string, request: typeof fetch = fetch, delay = 
       renameSync(file, file + '.ruim')
     }
     pair.generateKeys()
-    state = { key: pair.getPrivateKey('base64url'), items: [], rings: {} }
+    state = { key: whole(pair.getPrivateKey()).toString('base64url'), items: [], rings: {} }
     save()
   }
   const point = pair.getPublicKey()
   const publicKey = point.toString('base64url')
   const signer = createPrivateKey({ format: 'jwk', key: {
-    kty: 'EC', crv: 'P-256', d: pair.getPrivateKey().toString('base64url'),
+    kty: 'EC', crv: 'P-256', d: state.key,
     x: point.subarray(1, 33).toString('base64url'), y: point.subarray(33).toString('base64url'),
   } })
   const waiting = new Map<string, NodeJS.Timeout>()

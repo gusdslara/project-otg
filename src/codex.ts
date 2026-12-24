@@ -196,7 +196,7 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
       if (lasting && grants?.has(signature)) return { decision: 'accept' }
       const amendment = command && Array.isArray(p.proposedExecpolicyAmendment) && p.proposedExecpolicyAmendment.length
         && p.proposedExecpolicyAmendment.every((part: unknown) => typeof part === 'string') ? p.proposedExecpolicyAmendment as string[] : null
-      const answer = await ask({ kind: 'permission', tool: command ? 'Comando' : 'Editar arquivos',
+      const answer = await ask({ kind: 'permission', toolUse: p.itemId, tool: command ? 'Comando' : 'Editar arquivos',
         title: command ? 'Codex quer executar um comando' : 'Codex quer alterar arquivos',
         summary: (command ? line : files.join(', ') || String(p.grantRoot ?? p.reason ?? '')).slice(0, 400),
         detail: JSON.stringify({ ...p, ...(command ? { command: line } : { changes: changes.get(p.itemId) }) }, null, 2),
@@ -330,6 +330,8 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     conclude(extra, signal.aborted ? { situation: 'interrupted', reason: 'O turno foi interrompido.' }
       : { situation: 'error', reason: error instanceof Error ? error.message : 'O Codex parou com um erro.' })
   } finally {
+    // What was written before the cut belongs to the conversation.
+    if (writing.trim()) event('assistant', writing, { interrupted: true })
     draft?.(null)
     for (const { sequence, tool } of tools.values()) if (sequence !== undefined) extra.onToolUpdate?.(sequence, closeTool(tool))
     signal.removeEventListener('abort', stop)

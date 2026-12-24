@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { scryptSync } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -250,4 +250,22 @@ test('CLI setup resgata OTG_ENROLL_CODE no relay, grava host.json chmod 600 e n�
       await new Promise<void>(resolve => server.close(() => resolve()))
     }
   }
+})
+
+test('com o Claude no PC, o setup mostra como ligar o terminal e não mexe na configuração do Claude', () => {
+  const root = mkdtempSync(join(tmpdir(), 'otg-setup-hook-'))
+  try {
+    const bin = join(root, 'bin'), configPath = join(root, 'minha config', 'host.json'), hook = join(root, 'minha config', 'otg-claude-hook.json')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 })
+    const env = { HOME: root, PATH: `${bin}:/usr/bin:/bin` }
+    const output = execFileSync(process.execPath, [join(process.cwd(), 'src', 'main.ts'), 'setup', '--id', 'casa', '--relay', 'https://otg.example.com', '--dir', root,
+      '--config', configPath, '--database', join(root, 'casa.sqlite'), '--no-service'], { env, encoding: 'utf8' })
+    const step = /1\. node (.+)/.exec(output)![1]
+    assert.match(output, /2\. claude --settings '.*otg-claude-hook\.json'/)
+    assert.ok(!existsSync(join(root, '.claude')), 'a configuração do Claude é do dono')
+    // The line printed is the one that works, also with a space in the folder.
+    execFileSync('/bin/sh', ['-c', `"${process.execPath}" ${step}`], { env })
+    assert.ok(JSON.parse(readFileSync(hook, 'utf8')).hooks.PermissionRequest)
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })

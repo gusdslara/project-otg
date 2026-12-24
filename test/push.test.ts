@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -8,6 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { digest, type Data } from '../src/common.ts'
 import { createPush } from '../src/push.ts'
 import { createRelay } from '../src/relay.ts'
+import { until } from './host-app.ts'
 
 function browser(host = 'fcm.googleapis.com') {
   const pair = createECDH('prime256v1')
@@ -87,7 +88,27 @@ function station(file: string, options: Data = {}, timing = { poll: 40, job: 400
   }
   return { sent, open }
 }
-const settled = () => wait(70)
+/** The notices that are due rang: one more never comes after this, however slow this machine is. */
+const settled = async (file: string) => {
+  await until(() => !Object.values<Data>(JSON.parse(readFileSync(file, 'utf8')).rings).some(ring => ring.notice))
+  await wait(30)
+}
+
+test('chave que começa com zero sobrevive ao reinício, com os navegadores e o que já tocou', () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
+  try {
+    const file = join(path, 'push.json'), phone = browser(), pair = createECDH('prime256v1')
+    // One key in 256 is like this. Node gives it back with 31 bytes, and the file used to be taken as damaged.
+    do pair.generateKeys(); while (pair.getPrivateKey().length === 32)
+    for (const key of [pair.getPrivateKey('base64url'), Buffer.concat([Buffer.alloc(1), pair.getPrivateKey()]).toString('base64url')]) {
+      writeFileSync(file, JSON.stringify({ key, items: [{ endpoint: phone.subscription.endpoint, ...phone.subscription.keys }], rings: { x: { key: 'k', at: 1 } } }))
+      const push = createPush(file)
+      assert.equal(push.handle({ method: 'GET', path: '/v1/push', token: '' }).body.publicKey, pair.getPublicKey('base64url'))
+      assert.equal(push.last('x'), 'k')
+      assert.ok(!existsSync(file + '.ruim'))
+    }
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
 
 test('avisa uma vez por estado, mesmo com lote reenviado, PC reiniciado ou intermediador reiniciado', async () => {
   const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
@@ -97,19 +118,19 @@ test('avisa uma vez por estado, mesmo com lote reenviado, PC reiniciado ou inter
     let r = s.open()
     await r.say('a', 1, line('working'), line('question', now + 1))
     await r.say('a', 1, line('working'), line('question', now + 1))
-    await settled()
+    await settled(join(path, 'push.json'))
     assert.deepEqual(s.sent, [{ title: 'Tem pergunta', body: 'Corrige o login em casa', tag: 'session:casa:s1', hash: '#/s/s1?pc=casa' }])
     await r.say('b', 1, line('question', now + 1))
     r = s.open()
     await r.say('b', 1, line('question', now + 1))
-    await settled()
+    await settled(join(path, 'push.json'))
     assert.equal(s.sent.length, 1, 'nem reenvio nem reinício toca de novo')
     await r.say('b', 2, line('working', now + 2), line('done', now + 3))
     await r.say('b', 4, line('working', now + 4), line('interrupted', now + 5, { stoppedBy: 'user' }), line('interrupted', now + 6, { stoppedBy: 'restart' }))
-    await settled()
+    await settled(join(path, 'push.json'))
     assert.deepEqual(s.sent.slice(1).map(item => item.title).length, 1, 'o que mudou antes de tocar conta só o último')
     await r.say('b', 7, line('done', now - 3 * 3_600_000, { id: 'velha' }))
-    await settled()
+    await settled(join(path, 'push.json'))
     assert.equal(s.sent.length, 2, 'conclusão antiga não é novidade')
   } finally { rmSync(path, { recursive: true, force: true }) }
 })
@@ -117,16 +138,21 @@ test('avisa uma vez por estado, mesmo com lote reenviado, PC reiniciado ou inter
 test('conversa de card toca só pelo pedido; o resto quem conta é o card', async () => {
   const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
   try {
-    const now = Date.now(), card = { id: 'c', number: 3, title: 'Tela de login' }
+    const now = Date.now(), card = { id: 'c', number: 3, title: 'Tela de login', titleBy: 'user' }
     const s = station(join(path, 'push.json'), { kanban: {} }), r = s.open()
     await r.say('a', 1, { id: 'x', situation: 'done', situationAt: now, cardRef: card })
     await r.say('a', 2, { id: 'y', situation: 'permission', situationAt: now, cardRef: card })
-    await settled()
+    await settled(join(path, 'push.json'))
     assert.deepEqual(s.sent.map(item => [item.title, item.body]), [['Pede permissão', 'Tela de login em casa']])
     const without = s.open({ kanban: () => { throw new Error('banco fora') } })
     await without.say('b', 1, { id: 'z', situation: 'done', situationAt: now, cardRef: card })
-    await settled()
+    await settled(join(path, 'push.json'))
     assert.equal(s.sent.length, 2, 'sem o quadro, a conversa avisa por ele')
+    // The provisional title of a card is made of the first words of the conversation.
+    await without.say('b', 2, { id: 'w', situation: 'question', situationAt: now, title: 'minha senha é 1234', titleBy: 'auto', cardRef: { id: 'd', number: 4, title: 'Minha senha é 1234', titleBy: 'auto' } })
+    await without.say('b', 3, { id: 'v', situation: 'question', situationAt: now, title: 'minha senha é 1234', titleBy: 'auto', cardRef: { id: 'd', number: 4, title: 'Minha senha é 1234' } })
+    await settled(join(path, 'push.json'))
+    assert.deepEqual(s.sent.slice(2).map(item => item.body), ['Card #4 em casa', 'Card #4 em casa'])
   } finally { rmSync(path, { recursive: true, force: true }) }
 })
 
@@ -151,7 +177,7 @@ test('PC fora do ar responde na hora com desde quando, avisa uma vez e retira o 
     await wait(300)
     assert.equal(s.sent.length, 1, 'o reinício não repete')
     await r.poll({ name: 'PC de Casa' })
-    await settled()
+    await settled(join(path, 'push.json'))
     assert.deepEqual([s.sent.length, s.sent[1].tag, s.sent[1].clear, s.sent[1].silent], [2, 'host:casa', true, true])
   } finally { rmSync(path, { recursive: true, force: true }) }
 })

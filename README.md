@@ -54,7 +54,7 @@ Toda conversa, no OTG ou aberta no terminal do PC, traz uma situação só: trab
 
 Uma conversa que começa a trabalhar sem card ganha um sozinha, com nome dado pela IA, e o card acompanha a conversa: pedidos, plano, testes, imagens e progresso. O ajuste `autoCards` de cada PC define quais: `all` (padrão, inclui as abertas no terminal), `otg` ou `off`.
 
-O PC confere os terminais a cada 12 segundos, mesmo sem nenhuma tela aberta. O Claude Code informa trabalho, espera e fim; com `claudeHooks` ligado, o próprio Claude conta cada mudança na hora. Do Antigravity e do Codex abertos no terminal o OTG lê o que cada um grava no PC: o Antigravity não diz se a espera é pergunta ou permissão, e o Codex não registra a espera.
+O PC confere os terminais a cada 12 segundos, mesmo sem nenhuma tela aberta. O Claude Code informa trabalho, espera e fim; com `claudeHooks` ligado, o próprio Claude conta cada mudança na hora. Do Antigravity e do Codex abertos no terminal o OTG lê o que cada um grava no PC: o Antigravity não diz se a espera é pergunta ou permissão, e o Codex não registra a espera. Tarefas e testes de uma conversa de terminal aparecem só para o Claude Code, lidos do histórico que ele grava.
 
 Os avisos no navegador tocam quando a situação muda para algo que precisa de você, para concluída ou para interrompida por outro motivo que não você. Um lote reenviado ou um reinício não toca de novo. Um PC fora do ar por mais de cinco minutos gera um único aviso.
 
@@ -181,7 +181,24 @@ O repositório contém o host, o intermediador, scripts de implantação e dois 
 
 Para acesso direto na LAN, configure `bind`, `localUrl`, `tls.key` e `tls.cert` no JSON do PC. Use um certificado próprio e persistente. O app confirma sua impressão digital a partir do link de pareamento. Com Avahi instalado, `advertiseLan: true` ajuda a redescobrir o PC quando o IP local muda. O cadastro manual com somente a URL da VPS não inclui o endereço LAN nem a impressão digital. Para usar a LAN, pareie pelo link completo.
 
-Para habilitar respostas para um **Claude Code aberto no terminal**, adicione `"claudeHooks": true` ao JSON do PC e reinicie o host. Gere o arquivo de hook com `node src/main.ts hook-settings /caminho/host.json > /caminho/otg-claude-hook.json`. Inicie uma sessão no terminal com `claude --settings /caminho/otg-claude-hook.json`. Quando o Claude emitir um `PermissionRequest` nessa sessão, o hook publica a pendência localmente e espera a decisão pelo prazo de `pendingHours` (12 horas por padrão); a primeira resposta vale, no terminal ou no OTG. Os outros eventos do hook só anotam o que mudou. Se você já usava o hook, gere o arquivo de novo para receber esses eventos. O teste automatizado valida a troca entre o processo do hook e o OTG. A compatibilidade com cada tipo de pergunta em uma execução real do Claude ainda precisa de validação. O hook não altera configurações existentes sozinho.
+Para responder pelo OTG um **Claude Code aberto no terminal**, há um caminho só. O OTG nunca altera a configuração do Claude sozinho; os passos 2 e 3 são seus:
+
+1. Deixe `"claudeHooks": true` no JSON do PC (o setup já grava assim quando encontra o Claude) e reinicie o host se mudou o valor.
+2. Gere o arquivo do hook: `node src/main.ts hook-settings /caminho/host.json > /caminho/otg-claude-hook.json`. O setup termina mostrando este comando com os caminhos do seu PC.
+3. Abra o Claude com `claude --settings /caminho/otg-claude-hook.json`. Para valer em todo terminal, copie você mesmo o conteúdo de `hooks` desse arquivo para o seu `~/.claude/settings.json`.
+
+Para desligar, abra o Claude sem esse arquivo ou tire os hooks que copiou. Quando o Claude pedir uma permissão nessa sessão, o hook publica a pendência localmente e espera a decisão pelo prazo de `pendingHours` (12 horas por padrão); a primeira resposta vale, no terminal ou no OTG. Os outros eventos do hook só anotam o que mudou. Se você já usava o hook, gere o arquivo de novo para receber esses eventos. O teste automatizado valida a troca entre o processo do hook e o OTG. A compatibilidade com cada tipo de pergunta em uma execução real do Claude ainda precisa de validação.
+
+### O que um aparelho pareado pode fazer
+
+**Trate um aparelho pareado, ou a senha do site, como acesso total aos projetos do PC.** Quem está conectado pede qualquer coisa à IA, que roda comandos e altera arquivos com o seu usuário, e também edita arquivos dos projetos, inicia servidores de desenvolvimento e vê a lista de programas que escutam portas no PC, com a linha de comando (o que parece credencial é escondido). O bloqueio do terminal evita o uso por engano; ele não é uma barreira contra alguém com um aparelho pareado. Perdeu um aparelho? Remova o acesso em Ajustes ou com `node src/main.ts revoke`.
+
+O que ainda pede mais do que o pareamento:
+
+- **Terminal**: confirmar a senha do site, ou liberar o aparelho no PC com `allow-terminal`.
+- **Comandos de teste e de publicação de um projeto** no quadro: a mesma exigência do terminal, porque eles rodam no PC sem passar pela IA.
+- **Túnel SSH**: só abre para o `tunnel.target` escrito no `host.json`. O endereço nunca vem do pedido.
+- **Quadro**: um aparelho vê os projetos e cards dos PCs em que está pareado; quem entra com a senha do site vê todos.
 
 ### Provedor de voz
 
@@ -195,7 +212,8 @@ Uma parte com defeito não derruba o resto:
 | --- | --- |
 | Pasta de um projeto sumiu, ou a entrada no `host.json` é inválida | O projeto aparece fora de uso com o motivo e volta sozinho quando a pasta volta. |
 | Conversa com dados ilegíveis no banco local | A linha aparece com o aviso; as outras continuam. |
-| O serviço reiniciou no meio de um turno | A conversa continua sozinha, com novas tentativas. Se não der, ela mostra por que parou. |
+| O serviço reiniciou no meio de um turno | A conversa continua sozinha, com novas tentativas. Se não der, ela mostra por que parou. Se a resposta final já estava gravada, o turno fecha como concluído e nada é repetido. |
+| O serviço foi morto e o agente ficou rodando | Ao voltar, o OTG encerra o agente que ele mesmo tinha iniciado antes de continuar a conversa (Linux e Termux). Servidores que o agente deixou em segundo plano não são tocados. |
 | Hash inválido em `hosts` no `relay.json` | Só aquele PC fica de fora, com registro no log. |
 | Postgres do Kanban fora do ar | O intermediador sobe, as conversas funcionam e a conexão é tentada de novo. Uma migration que falha, essa sim, impede o início. |
 | Arquivos de estado do intermediador estragados | São ignorados ou recriados, com registro no log. |
@@ -216,4 +234,4 @@ Em **Integrações e aprovações**, escolha o PC, cadastre as chaves e selecion
 
 Abra um projeto com origin no github.com para consultar issues e quadros do proprietário. O kanban web consulta o GitHub a cada oito segundos enquanto está aberto. Cards podem iniciar uma sessão com a mensagem inicial revisada. O inventário externo do Codex lê até 100 sessões locais por projeto usando o índice state_5.sqlite. O modo de aprovação de uma sessão indexada vem do próprio Codex.
 
-O console da VPS aceita uma senha de acesso compartilhada pela instalação. O relay armazena em webPassword um salt aleatório e o hash hexadecimal scrypt de 32 bytes. Após o login, o navegador recebe a lista de PCs cadastrados. A sessão web fica em memória por até oito horas e pode ser encerrada em Sair. O modo de pareamento por navegador continua disponível em instalações sem login central. Android e Wear OS solicitam a credencial de bloqueio do aparelho. O login central nos apps usa a mesma validade do navegador. Quando a sessão expirar, toque em **Entrar novamente**.
+O console da VPS aceita uma senha de acesso compartilhada pela instalação. O relay armazena em webPassword um salt aleatório e o hash hexadecimal scrypt de 32 bytes. Após o login, o navegador recebe a lista de PCs cadastrados. A sessão web vale por até oito horas, também depois de o intermediador reiniciar, e pode ser encerrada em Sair. Em `access.json`, na pasta de estado, ficam só o resumo (hash) de cada sessão e a validade dela; trocar a senha do site encerra todas. O modo de pareamento por navegador continua disponível em instalações sem login central. Android e Wear OS solicitam a credencial de bloqueio do aparelho. O login central nos apps usa a mesma validade do navegador. Quando a sessão expirar, toque em **Entrar novamente**.

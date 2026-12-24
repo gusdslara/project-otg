@@ -105,6 +105,18 @@ test('plano, uso, título, saída, diff e imagem do Codex aparecem na conversa',
   } finally { codex.close() }
 })
 
+test('resposta cortada do Codex fica na conversa, e comando recusado não é falha', async () => {
+  const codex = fakeCodex(onTurn(`
+    const command = { type: 'commandExecution', id: 'c', command: 'npm test', status: 'inProgress' }
+    notice('item/started', { item: command }); notice('item/completed', { item: { ...command, status: 'declined' } })
+    notice('item/agentMessage/delta', { itemId: 'm', delta: 'A soma é ' }); notice('item/agentMessage/delta', { itemId: 'm', delta: 'qua' }); end('interrupted')`))
+  try {
+    const seen = await codex.turn()
+    assert.deepEqual(seen.events.at(-1), ['assistant', 'A soma é qua'])
+    assert.deepEqual([seen.updates[0][1].state, seen.updates[0][1].unfinished], ['error', true])
+  } finally { codex.close() }
+})
+
 test('permissão mostra o comando sem o shell e a da conversa vale só para ele', async () => {
   const codex = fakeCodex(onTurn(`
     const request = command => ask('item/commandExecution/requestApproval', { itemId: 'c', command })

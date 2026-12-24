@@ -20,13 +20,16 @@ export type TestReport = {
   source: 'engine' | 'agent'
 }
 
-export type CardRef = { id: string; number: number; title: string }
+/** "auto" is a provisional title, made of the first words of the conversation: it never goes in a notice. */
+export type CardRef = { id: string; number: number; title: string; titleBy?: 'auto' | 'ai' | 'user' }
 
 /** What the host tells after each change of a session (automation.onSession). "extern" is a session opened on the PC itself. */
 export type SessionChange = {
   session: Data; todos: { text: string; state: 'pending' | 'in_progress' | 'completed' }[]; usage: Data
   /** Last thing the agent said; empty when unknown. */
   lastText: string; tests: TestReport | null; extern: boolean
+  /** First request of a conversation opened on the PC, when it is known. Its title may be only a nickname. */
+  request?: string
 }
 
 /** An image produced by a tool, before it is stored as an attachment. */

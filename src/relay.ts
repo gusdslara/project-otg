@@ -4,6 +4,7 @@ const deriveKey = promisify(scrypt)
 import { EventHub, eventStream, type Item } from './events.ts'
 import type { Kanban } from './kanban/index.ts'
 import { kanbanRequest } from './kanban-routes.ts'
+import { scopeKanban } from './kanban-scope.ts'
 import { SITUATIONS, type Situation } from './contract.ts'
 import type { Push } from './push.ts'
 import { brief } from './situation.ts'
@@ -12,6 +13,8 @@ import { digest, errorReply, HttpError, id, object, reply, secret, tokenMatches,
 type Job = { id: string; request: Request; delivered?: boolean; finish: (result: Reply) => void }
 /** What the relay keeps about a PC between runs, to say since when it is away and to ring only once about it. */
 export type MachineRecord = { name: string; seen: number; away: boolean }
+/** Logins kept between runs, always as hashes: until when each one is valid, and the devices the owner created with the password. */
+export type AccessRecord = { password?: string; sessions?: Record<string, number>; elevated?: Record<string, number>; owners?: string[] }
 type Machine = {
   hash: string
   name: string
@@ -24,6 +27,8 @@ type Machine = {
   waitingInstance?: string
   queued: Job[]
   devices: Set<string>
+  /** The list of devices is known, from the PC or from the last run. */
+  listed: boolean
   terminals: Set<string>
   hub: EventHub
   watchers: number
@@ -42,7 +47,7 @@ export function createRelay(
   webPassword?: { salt: string; hash: string },
   github?: (data: Data) => Promise<Data>,
   onHostHashUpdated?: (hostId: string, hash: string) => boolean | Promise<boolean>,
-  { push, kanban, devices, onDevices, records, onRecords }: {
+  { push, kanban, devices, onDevices, records, onRecords, access, onAccess }: {
     push?: Push
     /** As a function when the database may come later; it throws while the board is out. */
     kanban?: Kanban | (() => Kanban | undefined)
@@ -51,12 +56,36 @@ export function createRelay(
     onDevices?: (devices: Record<string, string[]>) => void
     records?: Record<string, MachineRecord>
     onRecords?: (records: Record<string, MachineRecord>) => void
+    access?: AccessRecord
+    onAccess?: (access: AccessRecord) => void
   } = {},
 ) {
-  const sessions = new Map<string, number>()
+  const HASH = /^[a-f0-9]{64}$/
+  // Another password throws every login away, as a restart did before they were kept.
+  const password = webPassword && digest(webPassword.salt + ':' + webPassword.hash)
+  const kept = password && access?.password === password ? access : undefined
+  const saved = (list: Record<string, number> | undefined) => new Map(Object.entries(list ?? {}).filter(([hash, until]) => HASH.test(hash) && Number.isFinite(until)))
+  const sessions = saved(kept?.sessions)
   // A recent password check opens the terminal and the device list; it slides while in use.
-  const elevated = new Map<string, number>()
+  const elevated = saved(kept?.elevated)
+  // Devices created with the password are the owner's: they see the board of every PC. One paired with a code sees that PC only.
+  const owners = new Set((Array.isArray(access?.owners) ? access.owners : []).filter(hash => HASH.test(String(hash))))
   const ELEVATED_MS = 3_600_000
+  /** How long an expired login is remembered, to say that it expired instead of that it never existed. */
+  const REMEMBER_MS = 7 * 86_400_000
+  function saveAccess() {
+    const now = Date.now()
+    for (const [key, until] of sessions) if (until + REMEMBER_MS < now) sessions.delete(key)
+    for (const [key, until] of elevated) if (until < now) elevated.delete(key)
+    onAccess?.({ password, sessions: Object.fromEntries(sessions), elevated: Object.fromEntries(elevated), owners: [...owners] })
+  }
+  function elevate(hash: string) {
+    const until = Date.now() + ELEVATED_MS, before = elevated.get(hash) ?? 0
+    elevated.set(hash, until)
+    // It slides at every key typed; a file a few minutes behind is enough.
+    if (until - before > 300_000) saveAccess()
+    return until
+  }
   let windowStart = Date.now()
   let attempts = new Map<string, number>()
   let totalAttempts = 0
@@ -80,7 +109,8 @@ export function createRelay(
       away: record?.away === true,
       jobs: new Map(),
       queued: [],
-      devices: new Set((Array.isArray(devices?.[key]) ? devices[key] : []).filter(hash => /^[a-f0-9]{64}$/.test(String(hash)))),
+      devices: new Set((Array.isArray(devices?.[key]) ? devices[key] : []).filter(hash => HASH.test(String(hash)))),
+      listed: Array.isArray(devices?.[key]),
       terminals: new Set(),
       hub: new EventHub(''),
       watchers: 0,
@@ -93,6 +123,9 @@ export function createRelay(
     })
   }
 
+  // Only a complete picture says that a device was removed from every PC.
+  if ([...machines.values()].every(item => item.listed)) for (const hash of owners) if (![...machines.values()].some(item => item.devices.has(hash))) owners.delete(hash)
+
   function deliver(job: Job): Reply {
     job.delivered = true
     return reply({ job: { id: job.id, request: job.request } })
@@ -100,6 +133,10 @@ export function createRelay(
 
   const isOnline = (machine: Machine, now = Date.now()) => now - machine.seen <= timing.online && !(machine.lost && now - machine.lost > grace)
   const offline = (machine: Machine) => new HttpError(503, 'PC offline.', { offline: true, since: machine.seen || null })
+
+  function saveDevices() {
+    onDevices?.(Object.fromEntries([...machines].map(([key, item]) => [key, [...item.devices]])))
+  }
 
   function saveRecords() {
     onRecords?.(Object.fromEntries([...machines].map(([key, { name, seen, away }]) => [key, { name, seen, away }])))
@@ -156,8 +193,9 @@ export function createRelay(
     // Old states come back when a list is refreshed or a PC reconnects; they are not news.
     const old = Date.now() - Number(session.situationAt ?? 0) > (situation.needsYou ? 12 : 1) * 3_600_000
     if (!worth || old) return push.seen(tag, key)
-    // The first words of a conversation are its content, so only a real title goes in the notice.
-    const title = session.cardRef?.title || (session.titleBy && session.titleBy !== 'auto' ? session.title : '')
+    // The first words of a conversation are its content, so only a title given by somebody goes in the notice.
+    const given = [session, session.cardRef].find(item => item?.title && item.titleBy && item.titleBy !== 'auto')
+    const title = given?.title ?? (session.cardRef?.number ? 'Card #' + session.cardRef.number : '')
     push.notify({ title: situation.label, body: [title && brief(title, 80), 'em ' + machine.name].filter(Boolean).join(' '),
       tag, hash: `#/s/${encodeURIComponent(session.id)}?pc=${encodeURIComponent(hostId)}` }, key)
   }
@@ -199,7 +237,21 @@ export function createRelay(
   }
 
   const isSignedIn = (token: string) => Boolean(token && (sessions.get(digest(token)) || 0) > Date.now())
-  const hasAccess = (token: string) => isSignedIn(token) || [...machines.values()].some(item => item.devices.has(digest(token)))
+  const hostsOf = (token: string) => { const hash = digest(token); return [...machines].filter(([, item]) => item.devices.has(hash)).map(([key]) => key) }
+  const hasAccess = (token: string) => Boolean(token) && (isSignedIn(token) || hostsOf(token).length > 0)
+  const isElevated = (token: string) => isSignedIn(token) && (elevated.get(digest(token)) ?? 0) > Date.now()
+  /** The same answer for a wrong credential, a PC that does not exist and a PC that is off: a stranger learns nothing. */
+  const denied = (token: string) => new HttpError(401, sessions.has(digest(token)) ? 'Sessão expirada. Entre de novo.' : 'Dispositivo não pareado.')
+
+  const signIn = (token: string, message = 'Entre com a senha do console.') => sessions.has(digest(token)) ? denied(token) : new HttpError(401, message)
+
+  /** What this credential may do on the board: a device paired with a code stays inside its own PCs. */
+  function scopeOf(token: string) {
+    const hash = digest(token), owner = owners.has(hash)
+    const released = (host: string) => machines.get(host)?.terminals.has(hash) === true
+    if (isSignedIn(token)) return { commands: () => isElevated(token) }
+    return { hosts: owner ? undefined : new Set(hostsOf(token)), commands: (host: string) => owner ? [...machines.keys()].some(released) : released(host) }
+  }
 
   async function checkPassword(password: unknown, ip: string | undefined, now: number) {
     if (now - windowStart >= 60000) { attempts = new Map(); totalAttempts = 0; windowStart = now }
@@ -232,34 +284,35 @@ export function createRelay(
     if (method === 'GET' && path === '/v1/access') return reply({passwordLogin:Boolean(webPassword)})
     if (method === 'POST' && path === '/v1/login' && webPassword) {
       await checkPassword(body?.password, request.ip, now)
-      for (const [key,expiry] of sessions) if (expiry <= now) sessions.delete(key)
       const credential = randomBytes(32).toString('base64url')
       sessions.set(digest(credential),now+8*3600000)
+      saveAccess()
       return reply({token:credential,machines:[...machines].map(([id,m])=>({id,online:isOnline(m,now),...(m.name!==id?{name:m.name}:{}),...(m.seen&&!isOnline(m,now)?{since:m.seen}:{})}))})
     }
     if (method === 'POST' && path === '/v1/logout') {
       sessions.delete(digest(token))
       elevated.delete(digest(token))
+      saveAccess()
       return reply({ok:true})
     }
     if (method === 'POST' && path === '/v1/elevate') {
-      if (!signedIn) throw new HttpError(401, 'Entre com a senha do console.')
+      if (!signedIn) throw signIn(token)
       await checkPassword(body?.password, request.ip, now)
-      elevated.set(digest(token), now + ELEVATED_MS)
-      return reply({ ok: true, expiresAt: now + ELEVATED_MS })
+      return reply({ ok: true, expiresAt: elevate(digest(token)) })
     }
     if (path === '/v1/push') {
-      if (!signedIn) throw new HttpError(401, 'Entre com a senha do console.')
+      if (!signedIn) throw signIn(token)
       if (!push) throw new HttpError(503, 'Avisos no navegador não estão configurados.')
       return push.handle(request)
     }
     if (path.startsWith('/v1/kanban/')) {
-      if (!hasAccess(token)) throw new HttpError(401, 'Entre com a senha do console.')
-      return kanbanRequest(board(), request, () => hasAccess(token))
+      if (!hasAccess(token)) throw signIn(token)
+      const cards = board()
+      return kanbanRequest(cards && scopeKanban(cards, scopeOf(token)), request, () => hasAccess(token))
     }
     const enrollAdmin = /^\/v1\/hosts\/([a-z0-9._-]+)\/enrollment$/i.exec(path)
     if (enrollAdmin) {
-      if (!signedIn) throw new HttpError(401, 'Entre com a senha do console para gerar um código de ativação.')
+      if (!signedIn) throw signIn(token, 'Entre com a senha do console para gerar um código de ativação.')
       const targetId = enrollAdmin[1]
       const target = machines.get(targetId)
       if (!target) throw new HttpError(404, 'Máquina indisponível.')
@@ -286,9 +339,15 @@ export function createRelay(
     }
     const route = /^\/(host|pc)\/([a-z0-9._-]+)\/(.+)$/i.exec(path)
     const found = route && machines.get(route[2])
-    if (!route || !found) throw new HttpError(404, 'Máquina indisponível.')
-    const machine: Machine = found
+    if (!route) throw new HttpError(404, 'Operação desconhecida.')
     const [, surface, hostId, action] = route
+    if (!found) {
+      // Told only to who may see the list of PCs. A stranger gets the answer of a PC that exists.
+      if (surface === 'pc' && hasAccess(token)) throw new HttpError(404, 'Máquina indisponível.')
+      if (surface === 'pc' && action === 'v1/pair') throw new HttpError(503, 'PC offline.', { offline: true })
+      throw surface === 'pc' ? denied(token) : new HttpError(401, action === 'enroll' ? 'Código de ativação inválido ou expirado.' : 'Credencial de máquina inválida.')
+    }
+    const machine: Machine = found
     if (surface === 'host') {
       if (action === 'enroll') {
         if (method !== 'POST') throw new HttpError(404, 'Operação desconhecida.')
@@ -337,8 +396,10 @@ export function createRelay(
           throw new HttpError(400, 'Lista de dispositivos inválida.')
         }
         const changed = devices.length !== machine.devices.size || devices.some((hash: string) => !machine.devices.has(hash))
+        const first = !machine.listed
         machine.devices = new Set(devices)
-        if (changed) onDevices?.(Object.fromEntries([...machines].map(([key, item]) => [key, [...item.devices]])))
+        machine.listed = true
+        if (changed || first) saveDevices()
         machine.terminals = new Set((Array.isArray(body?.terminals) ? body.terminals : []).filter((hash: unknown) => typeof hash === 'string' && machine.devices.has(hash)))
         arrived(hostId, machine, body?.name)
         return poll(machine, object(body), request.signal)
@@ -367,9 +428,16 @@ export function createRelay(
         const job = machine.jobs.get(id(data.id))
         const content = object(result.body)
         if (job && result.status >= 200 && result.status < 300) {
-          if (['/v1/pair', '/v1/devices'].includes(job.request.path) && typeof content.token === 'string') machine.devices.add(digest(content.token))
-          if (job.request.path === '/v1/devices' && job.request.body?.action === 'revoke') machine.devices.delete(String(job.request.body.device))
-          if (job.request.path === '/v1/revoke') machine.devices.delete(digest(job.request.token))
+          const { path, token, webLogin, elevated } = job.request, size = machine.devices.size
+          if (['/v1/pair', '/v1/devices'].includes(path) && typeof content.token === 'string') {
+            const hash = digest(content.token)
+            machine.devices.add(hash)
+            if (path === '/v1/devices' && webLogin && elevated) { owners.add(hash); saveAccess() }
+          }
+          if (path === '/v1/devices' && job.request.body?.action === 'revoke') machine.devices.delete(String(job.request.body.device))
+          if (path === '/v1/revoke') machine.devices.delete(digest(token))
+          // Kept at once: the next poll brings the same list and would not look like news.
+          if (machine.devices.size !== size) saveDevices()
         }
         job?.finish(reply(content, result.status))
         return reply({ ok: true })
@@ -383,10 +451,13 @@ export function createRelay(
     // Boards belong to the GitHub account, so the relay answers them itself, whichever PC is selected and even when it is offline.
     // Issues carry a project and still go to the PC that owns the repository folders.
     if (github && authorized && action === 'v1/github' && body?.project === undefined) return reply(await github(object(body)))
+    if (!authorized) {
+      // Without the list of a PC that never called, nobody can say that this device was removed: the apps would forget the PC.
+      const unknown = action === 'v1/pair' || (token && !sessions.has(digest(token)) && !machine.listed)
+      if (!unknown) throw denied(token)
+      if (!isOnline(machine)) throw new HttpError(503, 'PC offline.', { offline: true })
+    }
     if (!isOnline(machine)) throw offline(machine)
-    if (!authorized && action !== 'v1/pair') throw new HttpError(401, 'Dispositivo não pareado.')
-    const elevatedUntil = signedIn ? elevated.get(digest(token)) ?? 0 : 0
-    const isElevated = () => signedIn && (elevated.get(digest(token)) ?? 0) > Date.now()
     if (action === 'v1/events') {
       const allowed = () => isSignedIn(token) || machine.devices.has(digest(token))
       let counted = false
@@ -396,9 +467,9 @@ export function createRelay(
         // Tell the PC right away that someone is watching, instead of on its next poll.
         if (machine.watchers === 1) machine.waiting?.()
       }
-      return eventStream(machine.hub, request.query, allowed, change, item => !item.type.startsWith('terminal') || isElevated() || machine.terminals.has(digest(token)))
+      return eventStream(machine.hub, request.query, allowed, change, item => !item.type.startsWith('terminal') || isElevated(token) || machine.terminals.has(digest(token)))
     }
-    if (elevatedUntil > Date.now() && action === 'v1/terminal') elevated.set(digest(token), Date.now() + ELEVATED_MS)
+    if (action === 'v1/terminal' && isElevated(token)) elevate(digest(token))
     if (action === 'v1/pair') {
       if (typeof body?.code !== 'string' || !/^[0-9a-f]{12}$/i.test(body.code)) throw new HttpError(400, 'Código de pareamento inválido.')
       const minute = Math.floor(Date.now() / 60_000)
@@ -419,7 +490,7 @@ export function createRelay(
         if (index >= 0) machine.queued.splice(index, 1)
         resolve(response)
       }
-      const job = { id: jobId, request: { method, body, query: request.query, elevated: isElevated(), requestId: request.requestId, path: '/' + action, webLogin:signedIn, token:signedIn ? digest(route[2]+':'+token) : token }, finish }
+      const job = { id: jobId, request: { method, body, query: request.query, elevated: isElevated(token), requestId: request.requestId, path: '/' + action, webLogin:signedIn, token:signedIn ? digest(route[2]+':'+token) : token }, finish }
       machine.jobs.set(jobId, job)
       if (machine.waiting) machine.waiting(job)
       else machine.queued.push(job)

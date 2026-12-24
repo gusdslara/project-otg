@@ -3,7 +3,7 @@ import type { Todo } from '../messages.ts'
 
 /** Relay operations of a PC. Throws only when the relay could not be reached. */
 export type Api = {
-  call: (action: 'register' | 'claim' | 'lease' | 'commands' | 'report' | 'resume' | 'evidence' | 'image' | 'session' | 'messages', body: Data, key?: string, signal?: AbortSignal) => Promise<Reply>
+  call: (action: 'register' | 'claim' | 'lease' | 'commands' | 'report' | 'resume' | 'history' | 'evidence' | 'image' | 'session' | 'messages', body: Data, key?: string, signal?: AbortSignal) => Promise<Reply>
 }
 
 export type Turn = {

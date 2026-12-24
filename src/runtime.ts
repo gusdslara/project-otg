@@ -6,6 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { Project } from './agents.ts'
 import { HttpError, id, object, string, type Data } from './common.ts'
+import { mask } from './kanban/text.ts'
 
 const exec = promisify(execFile)
 
@@ -98,6 +99,9 @@ function findBinary(name: string): string | undefined {
   }
   return undefined
 }
+
+/** The command line of any program of the PC goes to the screen, so what looks like a credential stays out of it. */
+const shown = (command: string) => mask(command).replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api-?key|senha)[\w-]*)[ =]+(?!-)\S+/gi, '$1 [segredo]')
 
 function belongs(directory: string, project: Project): boolean {
   try {
@@ -314,7 +318,7 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
           address,
           pid,
           process: processName,
-          command,
+          command: shown(command),
           cwd: info.cwd,
           projectId: project?.id ?? null,
           projectName: project?.name ?? null,
@@ -600,15 +604,17 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
       }
     }
 
-    const rawTarget = data.target !== undefined && String(data.target).trim()
-      ? data.target
-      : config?.tunnel?.target
-    const target = validateSshTarget(rawTarget)
+    // The PC only opens a way in for the address written in its own configuration. What the request says can only repeat it.
+    const configured = typeof config?.tunnel?.target === 'string' ? config.tunnel.target.trim() : ''
+    const target = validateSshTarget(data.target !== undefined && String(data.target).trim() ? data.target : configured || data.target)
 
     const rawRemote = data.remotePort !== undefined && data.remotePort !== '' && data.remotePort !== null
       ? data.remotePort
       : (config?.tunnel?.defaultRemotePort ?? localPort)
     const remotePort = parsePort(rawRemote, 'Porta remota', 1024, 65_535)
+
+    if (!configured) throw new HttpError(409, 'Este PC não tem destino de túnel. Defina "tunnel.target" no host.json e reinicie o serviço.')
+    if (target !== configured) throw new HttpError(403, 'O túnel só abre para o destino definido no host.json deste PC.')
 
     const rawBind = typeof config?.tunnel?.bindAddr === 'string' && config.tunnel.bindAddr.trim()
       ? config.tunnel.bindAddr.trim()

@@ -1,4 +1,4 @@
-import { Acp, acpUsage, configureAcpMode, configureAcpSession, toolSummary, type Ask, type Event, type Extra } from './agents.ts'
+import { Acp, acpUsage, configureAcpMode, configureAcpSession, toolSummary, usableTitle, type Ask, type Event, type Extra } from './agents.ts'
 import { string, type Data } from './common.ts'
 import { acpImages, acpTool, todosFrom, type Tool } from './messages.ts'
 import { stopOutcome } from './situation.ts'
@@ -52,6 +52,7 @@ export async function antigravityTurn(cwd: string, input: string, attachments: L
     const id = String(update.toolCallId), known = tools.get(id)
     if (known) {
       known.tool = acpTool(update, known.tool)
+      if (acp.refused.has(id) && known.tool.state !== 'running') known.tool.unfinished = true
       show(update, known.tool)
       if (known.tool.todos) extra.todos?.(known.tool.todos)
       if (known.tool.state === 'running') return
@@ -62,15 +63,17 @@ export async function antigravityTurn(cwd: string, input: string, attachments: L
     extra.activity?.('thinking')
   }
 
+  // What still arrives after the end of the turn would stay open for ever in a conversation that is over.
+  let over = false
   const acp = new Acp(cwd, data => { flush(); return ask(data) }, update => {
-    if (replaying) return
+    if (replaying || over) return
     const kind = update.sessionUpdate
     if (kind === 'plan') { const list = todosFrom(update.entries); if (list) extra.todos?.(list) }
     else if ((kind === 'agent_message_chunk' || kind === 'user_message_chunk') && update.content?.type === 'text') say(kind === 'user_message_chunk' ? 'user' : 'assistant', update.content.text)
     else if (kind === 'tool_call') open(update)
     else if (kind === 'tool_call_update') change(update)
     else if (kind === 'agent_thought_chunk') extra.activity?.('thinking')
-    else if (kind === 'session_info_update' && typeof update.title === 'string') extra.onTitle?.(update.title)
+    else if (kind === 'session_info_update' && typeof update.title === 'string') { const title = usableTitle(update.title, input); if (title) extra.onTitle?.(title) }
     else if (kind === 'usage_update') extra.usage?.(acpUsage(update, extra.spent))
   }, extra.grants, extra.env)
 
@@ -102,6 +105,7 @@ export async function antigravityTurn(cwd: string, input: string, attachments: L
   } finally {
     signal.removeEventListener('abort', cancel)
     flush()
+    over = true
     acp.close()
   }
 }

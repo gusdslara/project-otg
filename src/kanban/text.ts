@@ -44,4 +44,18 @@ export function slug(title: string): string {
   return text || 'card'
 }
 
+/** A link to a file of the PC opens nothing outside it, so only its name stays. */
+export const plainLinks = (text: string) => text.replace(/!?\[([^\]\n]*)\]\(<?(?:file:|\/|~\/)[^)\n]*\)/g, '$1').replace(/file:\/\/[^\s)>\]]*?([^/\s)>\]]+)(?=[\s)>\]]|$)/g, '$1')
+
+/** What the agent said, short enough to read at a glance: its last question, or how the answer begins. */
+export function gist(answer: string, max = 200): string {
+  const sentences = answer.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1').split('\n').filter(line => !/^\s*(#|\||[-*_]{3,}\s*$)/.test(line))
+    .flatMap(line => line.replace(/^[\s>*+-]+/, '').replace(/\*\*|`/g, '').trim().split(/(?<=[.!?…:])\s+/)).filter(Boolean)
+  let text = sentences.findLast(item => item.endsWith('?')) ?? sentences[0] ?? ''
+  if (!text.endsWith('?')) for (const next of sentences.slice(1)) { if (text.length + next.length + 1 > max) break; text += ' ' + next }
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1)
+  return (cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut) + '…'
+}
+
 export const clip = (text: string, max: number) => text.length > max ? text.slice(0, max - 1) + '…' : text

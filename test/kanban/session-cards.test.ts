@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { createSessions } from '../../src/automation.ts'
+import { createSessions, ownerWords } from '../../src/automation.ts'
 import type { Data } from '../../src/common.ts'
 import { localApi } from '../../src/engine/api.ts'
+import { agentEnv } from '../../src/engine/guard.ts'
 import type { Api } from '../../src/engine/ports.ts'
 import { activities, provisionalTitle, startSessionCards } from '../../src/session-cards.ts'
 import { hostApp } from '../host-app.ts'
@@ -161,15 +162,23 @@ test('imagem que a IA produziu vira evidência; imagem do dono no card vira anex
 })
 
 test('conversa do terminal: acompanha, ganha nome e recusa mensagem com o motivo', { skip }, async () => {
-  const s = await bridge(async () => 'Arruma o relatório')
+  const asked: string[] = []
+  const s = await bridge(async request => { asked.push(request); return 'Arruma o relatório' })
   try {
     const id = randomUUID()
-    const row = { pid: process.pid, sessionId: id, cwd: s.app.project, kind: 'interactive', status: 'busy', name: 'fix report', startedAt: Date.now(), updatedAt: Date.now() }
+    const row = { pid: process.pid, sessionId: id, cwd: s.app.project, kind: 'interactive', status: 'busy', name: 'projeto-da', startedAt: Date.now(), updatedAt: Date.now() }
     s.app.claude([row])
     await s.app.call('GET', 'inventory')
+    // Until the request is known, the nickname of the terminal is not taken for a name of the work.
     const card = await s.found(item => item.origin === 'session')
-    assert.equal(card.situation, 'working')
-    await s.found(item => item.title === 'Arruma o relatório')
+    assert.deepEqual([card.situation, card.title, card.excerpt, asked], ['working', 'Conversa em projeto', '', []])
+    const folder = join(s.app.path, '.claude', 'projects', s.app.project.replace(/[^a-z0-9]/gi, '-'))
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, id + '.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: 'Arrume o relatório de vendas do mês' } }) + '\n')
+    const named = await s.found(item => item.title === 'Arruma o relatório')
+    assert.deepEqual([named.id, named.excerpt, asked], [card.id, 'Arrume o relatório de vendas do mês', ['Arrume o relatório de vendas do mês']])
+    const events = await s.events(card.id)
+    assert.equal(events.filter(item => item.author === 'user' && item.text === 'Arrume o relatório de vendas do mês').length, 1)
     const refused = await s.comment(card.id, 'oi')
     assert.equal(refused.status, 409)
     assert.match(refused.body.error, /terminal do PC/)
@@ -182,10 +191,50 @@ test('título provisório e atividades saem do que aconteceu', () => {
   assert.equal(provisionalTitle(''), 'Conversa')
   const change = (situation: string) => ({ session: { situation, situationText: 'Qual cor?', situationAt: 9 }, todos: [], usage: {}, lastText: '', tests: null, extern: false }) as any
   const rows = [{ sequence: 1, role: 'user', text: 'faça' }, { sequence: 2, role: 'tool', text: '', tool: { name: 'Edit', kind: 'edit', diff: [{ path: '/a/b.ts' }] } },
-    { sequence: 3, role: 'tool', text: '', tool: { name: 'ExitPlanMode', kind: 'plan', input: '{"plan":"1. fazer"}' } }, { sequence: 4, role: 'assistant', text: 'pronto' }]
-  assert.deepEqual(activities(rows, change('done')).map(item => [item.key, item.kind, item.text]), [['m1', 'comment', 'faça'], ['m3', 'plan', '1. fazer'], ['w4', 'state', 'Mudou 1 arquivo: b.ts.'], ['m4', 'comment', 'pronto']])
+    { sequence: 3, role: 'tool', text: '', tool: { name: 'ExitPlanMode', kind: 'plan', input: '{"plan":"1. fazer"}' } }, { sequence: 4, role: 'assistant', text: 'pronto, veja [b.ts](file:///home/eu/a/b.ts)' }]
+  assert.deepEqual(activities(rows, change('done')).map(item => [item.key, item.kind, item.text]), [['m1', 'comment', 'faça'], ['m3', 'plan', '1. fazer'], ['w4', 'state', 'Mudou 1 arquivo: b.ts.'], ['m4', 'comment', 'pronto, veja b.ts']])
   assert.deepEqual(activities(rows, change('working')).map(item => item.key), ['m1', 'm3'])
   assert.equal(activities(rows, change('question')).at(-1)!.text, 'Qual cor?')
+})
+
+test('só o que o dono escreve na conversa do card vai para o card, com as respostas às perguntas', async () => {
+  const app = hostApp()
+  try {
+    // The pretend agent of these tests has no modes, so the limits of the automation stay out.
+    const { automation } = app.host
+    const plain = { ...automation, start: (options: any, created: any) => automation.start({ ...options, mode: undefined, extras: {} }, created), send: (session: string, text: string) => automation.send(session, text, {}) }
+    const sessions = createSessions({ projectAt: app.host.projectAt, automation: plain }, app.store, async () => app.project)
+    const input = { key: 'k1', card: 'c1', role: 'coder' as const, title: '#1', cwd: app.project, agent: 'antigravity', model: null, effort: null, mode: 'auto' as const, text: 'Você vai implementar', env: {} }
+    const { id } = await sessions.start({ ...input, env: agentEnv() })
+    const idle = () => until(async () => { const turn = await sessions.status(id); if (turn.state === 'error') throw new Error(turn.reason); return turn.state === 'idle' })
+    await idle()
+    assert.deepEqual(ownerWords(app.store, id).said, [])
+    await app.call('POST', 'message', { session: id, text: 'Use azul' })
+    await idle()
+    await sessions.send(id, { ...input, key: 'k2', text: 'Os testes falharam', env: agentEnv() })
+    await idle()
+    const question = app.store.append(id, 'tool', 'Pergunta', Date.now(), { tool: { name: 'AskUserQuestion', state: 'running' } })!
+    app.store.append(id, 'user', 'E borda')
+    const first = ownerWords(app.store, id)
+    assert.deepEqual(first.said.map(item => item.text), ['Use azul'], 'espera a pergunta aberta terminar')
+    assert.deepEqual(ownerWords(app.store, id).said, first.said, 'conta de novo até alguém confirmar')
+    first.done()
+    app.store.updateMessage(id, question, { tool: { name: 'AskUserQuestion', state: 'done', output: 'Your questions have been answered: "Qual fonte?"="Inter". You can now continue.' } })
+    const second = ownerWords(app.store, id)
+    assert.deepEqual(second.said.map(item => item.text), ['Qual fonte? Inter', 'E borda'])
+    second.done()
+    assert.deepEqual(ownerWords(app.store, id).said, [])
+    // The relay may have been away while the agent did a lot.
+    app.store.append(id, 'user', 'Antes de tudo')
+    for (let i = 0; i < 250; i++) app.store.append(id, 'tool', 'Passo ' + i)
+    assert.deepEqual(ownerWords(app.store, id).said.map(item => item.text), ['Antes de tudo'])
+    // A conversation from before these notes begins from now on.
+    const old = app.store.create('otg', 'antigravity', 'antiga')
+    app.store.append(old.id, 'user', 'texto do motor antigo')
+    assert.deepEqual(ownerWords(app.store, old.id).said, [])
+    app.store.append(old.id, 'user', 'novo')
+    assert.deepEqual(ownerWords(app.store, old.id).said.map(item => item.text), ['novo'])
+  } finally { app.close() }
 })
 
 test('o motor enxerga por que a conversa parou, quem parou e a lista de tarefas', async () => {

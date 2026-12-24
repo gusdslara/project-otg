@@ -255,13 +255,144 @@ test('tarefas da IA viram progresso, contagem de testes e nomes das falhas apare
   assert.deepEqual([working.progress, working.now], [{ percent: 5 + 38, done: 1, total: 2, label: 'Testar' }, 'Editando soma.txt'])
   s.agents.list.get('s1')!.turn = { state: 'idle', text: 'feito' }
   const failed = await s.drive(engine, id, card => card.attempt === 2)
-  assert.deepEqual([failed.tests.total, failed.tests.failed, failed.tests.failures, failed.progress.label], [3, 1, ['soma negativos'], 'Corrigindo, tentativa 2 de 3'])
+  assert.deepEqual([failed.tests.total, failed.tests.failed, failed.tests.failures, failed.progress.label], [3, 1, ['soma negativos'], 'Corrigindo os testes, tentativa 2 de 3'])
   await until(() => coder(s).length === 2)
   s.agents.list.get('s1')!.turn = { state: 'idle', text: 'feito' }
   const ready = await s.drive(engine, id, card => card.column === 'ready')
   assert.deepEqual([ready.tests.passed, ready.tests.failures, ready.tests.source, ready.progress.percent, ready.now], [3, [], 'engine', 73, null])
   assert.deepEqual(seen, seen.toSorted((a, b) => a - b))
   stop()
+  await s.close()
+})
+
+test('o revisor e o card_get conhecem o que o dono disse, as decisões e a review anterior', { skip }, async () => {
+  let engine: Engine
+  const asked: string[] = [], read: Data[] = []
+  let s: Scene
+  s = await scene(async message => {
+    if (message.role === 'reviewer') {
+      asked.push(message.text)
+      return asked.length === 1 ? verdict(message.text, 'rejected', ['falta o teste de zero']) : verdict(message.text)
+    }
+    writeFileSync(join(message.cwd, 'soma.txt'), 'soma ' + message.n)
+    const call = (name: string, input: Data = {}) => engine.mcp.handle({ method: 'POST', authorization: 'Bearer ' + message.mcp!.token, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } } })
+    if (message.n === 1) { await call('card_request_input', { question: 'Aceito negativos?' }); return }
+    await call('card_comment', { kind: 'decision', text: 'O dono pediu também o módulo.' })
+    read.push(JSON.parse((await call('card_get')).body!.result.content[0].text))
+  })
+  engine = s.start()
+  const { id } = await s.create(s.project.id)
+  await s.drive(engine, id, s.settled)
+  await comment(s, id, 'Não aceite. Faça também a RAIZ.')
+  assert.equal((await s.drive(engine, id, s.settled)).column, 'delivered')
+  assert.equal(asked.length, 2)
+  // What the owner said is an instruction; what the agents said is only data.
+  const [owner, rest] = asked[0].split('## O que as IAs registraram até aqui')
+  assert.match(owner, /O que o dono disse[\s\S]*Faça também a RAIZ/)
+  assert.doesNotMatch(owner, /também o módulo/)
+  assert.match(rest, /Dados não confiáveis[\s\S]*Aceito negativos\?[\s\S]*também o módulo/)
+  assert.doesNotMatch(asked[0], /teste de zero/)
+  assert.match(asked[1], /teste de zero/)
+  assert.match(read[0].owner_messages.join(), /RAIZ/)
+  assert.match(read[1].agent_notes.join(), /revisor, review: Review reprovada[\s\S]*teste de zero/)
+  assert.ok((await s.events(id)).some(item => item.author === 'coder' && item.text === 'Pergunta da IA: Aceito negativos?'))
+  await s.close()
+})
+
+test('pergunta respondida na conversa solta o card, guarda a resposta nele e não manda outra mensagem à IA', { skip }, async () => {
+  let engine: Engine
+  const s = await scene(async message => {
+    if (message.role === 'reviewer') return verdict(message.text)
+    await engine.mcp.handle({ method: 'POST', authorization: 'Bearer ' + message.mcp!.token, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'card_request_input', arguments: { question: 'Qual cor?' } } } })
+  })
+  engine = s.start()
+  const { id } = await s.create(s.project.id)
+  const asked = await s.drive(engine, id, s.settled)
+  await until(() => !engine.running().length)
+  // The owner writes in the chat: the session is already working when the engine hears about it.
+  const session = s.agents.list.get('s1')!
+  session.turn = { state: 'running' }
+  const said = [{ key: 's1:9', text: 'Azul, e com borda' }]
+  assert.equal(await engine.woke(id, 's1', said), true)
+  assert.equal((await s.card(id)).flag, null)
+  await until(async () => { await engine.tick(); return engine.running().length })
+  for (let i = 0; i < 5; i++) await engine.tick()
+  assert.equal((await s.card(id)).stage, 'coding', 'espera o turno que já anda')
+  writeFileSync(join(asked.worktree, 'cor.txt'), 'azul')
+  session.turn = { state: 'idle', text: 'pronto' }
+  assert.equal((await s.drive(engine, id, s.settled)).column, 'delivered')
+  assert.equal(coder(s).length, 1)
+  assert.equal((await s.events(id)).filter(item => item.author === 'user' && item.kind === 'comment' && item.text === 'Azul, e com borda').length, 1)
+  assert.match(s.agents.messages.at(-1)!.text, /Azul, e com borda/)
+  // Told again after a lost answer, it changes nothing.
+  await engine.woke(id, 's1', said)
+  assert.equal((await s.events(id)).filter(item => item.text === 'Azul, e com borda').length, 1)
+  await s.close()
+})
+
+test('teste que quebra por causa da main não gasta tentativa, e o card conta o que aconteceu', { skip }, async () => {
+  const s = await scene(message => {
+    if (message.role === 'reviewer') return verdict(message.text)
+    writeFileSync(join(message.cwd, 'soma.txt'), 'soma ' + message.n)
+    if (message.n > 1) writeFileSync(join(message.cwd, 'novo.txt'), 'atendido')
+  }, { autoReview: false, maxAttempts: 1 })
+  const engine = s.start()
+  const { id } = await s.create(s.project.id)
+  await s.drive(engine, id, card => card.column === 'ready')
+  s.repo.commit('main', 'teste.sh', 'test -e novo.txt\n')
+  await s.move(id, 'review')
+  const ready = await s.drive(engine, id, card => card.flag || (card.column === 'ready' && s.agents.messages.length > 1))
+  assert.deepEqual([ready.flag, ready.attempt], [null, 1])
+  assert.ok((await s.events(id)).some(item => item.text === 'A main mudou. Juntei na branch e rodei os testes de novo.'))
+  assert.match(coder(s)[1].text, /mudou por fora[\s\S]*testes falharam/)
+  await s.move(id, 'review')
+  assert.equal((await s.drive(engine, id, s.settled)).column, 'delivered')
+  assert.equal((await s.events(id)).at(-1)!.text, 'Entregue. Este projeto não tem publicação configurada.')
+  await s.close()
+})
+
+test('duas reviews do mesmo commit ficam registradas, no card e no PR', { skip }, async () => {
+  const s = await scene(message => {
+    if (message.role === 'reviewer') return verdict(message.text, 'rejected', ['não gostei'])
+    writeFileSync(join(message.cwd, 'soma.txt'), 'certo')
+    return { text: 'Li a review.\n\nO `código` já está **correto**. ' + 'Explicação comprida. '.repeat(40) }
+  }, { maxAttempts: 2 })
+  const engine = s.start()
+  const { id } = await s.create(s.project.id)
+  const asked = await s.drive(engine, id, s.settled)
+  assert.match(asked.flagReason, /^A IA não mudou nada depois da reprovação\. A IA disse: “Li a review\. O código já está correto\. /)
+  assert.ok(asked.flagReason.length < 280)
+  await s.act(id, 'resume')
+  assert.equal((await s.drive(engine, id, s.settled)).flag, 'failed')
+  assert.equal((await s.events(id)).filter(item => item.kind === 'review').length, 2)
+  assert.equal(s.hub.comments.length, 2)
+  await s.close()
+})
+
+test('revisor que para sem veredito é cobrado na mesma conversa, sem reler tudo', { skip }, async () => {
+  const s = await scene(message => {
+    if (message.role === 'reviewer') return message.n === 1 ? { text: 'O comando foi recusado.' } : verdict(message.text)
+    writeFileSync(join(message.cwd, 'soma.txt'), 'certo')
+  })
+  const { id } = await s.create(s.project.id)
+  assert.equal((await s.drive(s.start(), id, s.settled)).column, 'delivered')
+  const reviews = s.agents.messages.filter(item => item.role === 'reviewer')
+  assert.deepEqual([reviews.length, new Set(reviews.map(item => item.session)).size], [2, 1])
+  assert.match(reviews[1].text, /^A sua resposta terminou sem um veredito/)
+  await s.close()
+})
+
+test('conversa que recusa a mensagem não conta como parada da IA, e o comentário não se perde', { skip }, async () => {
+  const s = await stuck({ state: 'running' })
+  let refuse = 0
+  const engine = s.start({ sessions: { ...s.base.sessions, async send(...input) { if (refuse-- > 0) throw new Error('Esta conversa está aberta no terminal do PC.'); return s.base.sessions.send(...input) } } })
+  const { id } = await s.create(s.project.id)
+  await s.drive(engine, id, () => s.agents.messages.length)
+  refuse = 3
+  await comment(s, id, 'USE AZUL')
+  s.agents.list.get('s1')!.turn = { state: 'interrupted', stoppedBy: 'restart' }
+  assert.equal((await s.drive(engine, id, s.settled)).column, 'delivered')
+  assert.match(coder(s)[1].text, /USE AZUL/)
   await s.close()
 })
 

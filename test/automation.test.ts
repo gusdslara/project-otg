@@ -43,6 +43,16 @@ test('política dos cards: programador roda ferramentas, revisor só lê, e nada
   assert.deepEqual(decide('review', { kind: 'question' }), { cancelled: true })
 })
 
+test('Antigravity usa as ferramentas do próprio card sem pedir, e só elas', () => {
+  const ask = (rawInput: object, tool = 'execute') => ({ kind: 'permission', tool, detail: JSON.stringify({ rawInput }), options: [{ id: 'a', kind: 'once' }, { id: 'n', kind: 'deny' }] })
+  for (const policy of ['build', 'review'] as const) assert.equal(decide(policy, ask({ ServerName: 'otg-card', ToolName: 'card_get', Arguments: '{}' }), 'otg-card')?.option, 'a')
+  assert.equal(decide('build', ask({ ServerName: 'hostinger', ToolName: 'card_get' }), 'otg-card'), undefined)
+  assert.equal(decide('build', ask({ ServerName: 'otg-card', ToolName: 'card_get' })), undefined)
+  // Um comando não passa por ferramenta só por citar o nome do servidor.
+  assert.equal(decide('build', ask({ ServerName: 'otg-card', ToolName: 'card_get', CommandLine: 'git push' }), 'otg-card'), undefined)
+  assert.equal(decide('review', ask({ ServerName: 'otg-card', ToolName: 'card_get', CommandLine: 'git push' }), 'otg-card')?.option, 'n')
+})
+
 test('revisor não lê fora da pasta do card', () => {
   const cwd = '/cards/1'
   for (const command of ['cat src/a.ts', 'cat /cards/1/a.ts', 'rg x ./src', 'git diff a...b']) assert.ok(commandAllowed('review', command, cwd), command)
@@ -137,6 +147,13 @@ test('o serviço conta o que cada IA pode fazer, cria o card da conversa e retom
     diary.close()
     await app.call('POST', 'message', { session: stopped.id, text: 'espera, siga assim' })
     assert.deepEqual((await until(() => calls.find(item => item.action === 'resume'))).body, { card: 'c9', session: stopped.id })
+    // What the owner writes there is told once.
+    writeFileSync(join(app.path, 'pode'), '')
+    await app.call('POST', 'message', { session: stopped.id, text: 'mais uma coisa' })
+    const said = await until(() => calls.find(item => item.action === 'resume' && item.body.said))
+    assert.deepEqual(said.body.said.map((item: Data) => item.text), ['mais uma coisa'])
+    await wait(600)
+    assert.equal(calls.filter(item => item.body.said).length, 1)
   } finally { await automation?.stop(); app.close(); await kanban.close() }
 })
 

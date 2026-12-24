@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { agentEnv as toolEnv, detectAgents } from './agents.ts'
-import { id, string, type Data } from './common.ts'
+import { digest, id, string, type Data } from './common.ts'
 import { relayApi } from './engine/api.ts'
 import { Diary } from './engine/diary.ts'
 import { createGit } from './engine/git.ts'
@@ -21,11 +21,39 @@ import type { Store } from './store.ts'
 
 type Host = ReturnType<typeof createHost>
 
+/** What this PC knows about the conversation of a card: the last message already told and the ones the engine itself wrote. */
+type Talk = { sequence: number; mine: string[] }
+const talkName = (session: string) => 'engine:talk:' + session
+function talkOf(store: Store, session: string): Talk | undefined { try { return JSON.parse(store.setting(talkName(session)) ?? 'null') ?? undefined } catch { return undefined } }
+const keepTalk = (store: Store, session: string, talk: Talk) => store.configure(talkName(session), JSON.stringify({ ...talk, mine: talk.mine.slice(-50) }))
+/** Without notes, everything until now is history: it may have come from the engine of an older version. */
+const newTalk = (store: Store, session: string): Talk => ({ sequence: Number(store.page(session, undefined, 1).at(-1)?.sequence ?? 0), mine: [] })
+
+/** What the owner wrote in the conversation of a card since the last time, answers to questions included. "done" takes note that the card has it. */
+export function ownerWords(store: Store, session: string) {
+  const talk = talkOf(store, session)
+  if (!talk) { keepTalk(store, session, newTalk(store, session)); return { said: [], done() {} } }
+  let rows = store.page(session, undefined, 100)
+  // Many steps may have passed while the relay was away.
+  for (let more = rows; more.length === 100 && more[0].sequence > talk.sequence;) rows = [...more = store.page(session, more[0].sequence, 100), ...rows]
+  rows = rows.filter(row => row.sequence > talk.sequence)
+  const open = rows.findIndex(row => row.tool?.name === 'AskUserQuestion' && row.tool.state === 'running')
+  if (open >= 0) rows = rows.slice(0, open)
+  const said = rows.flatMap(row => {
+    const answers = row.tool?.name === 'AskUserQuestion' && row.tool.state === 'done' ? [...String(row.tool.output ?? '').matchAll(/"([^"]+)"="([^"]*)"/g)].map(([, question, answer]) => question + ' ' + answer) : []
+    const text = row.role === 'user' && !talk.mine.includes(digest(String(row.text))) ? String(row.text) : answers.join('\n')
+    return text ? [{ key: session + ':' + row.sequence, text }] : []
+  })
+  return { said: said.slice(-50), done() { if (rows.length) keepTalk(store, session, { ...talkOf(store, session) ?? talk, sequence: Number(rows.at(-1)!.sequence) }) } }
+}
+
 /** Lets the Kanban engine use the same sessions the owner sees, so every card can be followed and taken over in the chat. */
 export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, store: Store, repositoryOf: (cwd: string) => Promise<string>): Sessions {
   const { automation } = host
   const done = (key: string) => store.setting('engine:' + key)
   const mark = (key: string, session: string) => store.configure('engine:' + key, session)
+  // Written before it is sent, so the words of the engine are never taken for the words of the owner.
+  const own = (session: string, text: string) => { const talk = talkOf(store, session) ?? newTalk(store, session); keepTalk(store, session, { ...talk, mine: [...talk.mine, digest(text)] }) }
   const extras = (input: { mode: 'auto' | 'plan'; env: Record<string, string>; mcp?: TurnExtras['mcp'] }): TurnExtras => ({
     env: input.env, mcp: input.mcp, policy: input.mode === 'auto' ? 'build' : 'review',
     // Reading and reporting are enough for the reviewer; the plan mode would stop to ask for approval of a plan.
@@ -38,7 +66,7 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
       const known = done(input.key)
       const saved = known ? find(known) : undefined
       if (saved) {
-        if (!saved.running && !store.hasMessages(saved.id)) await automation.send(saved.id, input.text, extras(input))
+        if (!saved.running && !store.hasMessages(saved.id)) { own(saved.id, input.text); await automation.send(saved.id, input.text, extras(input)) }
         return { id: String(saved.id) }
       }
       const project = host.projectAt(await repositoryOf(input.cwd))
@@ -46,11 +74,12 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
       const session = await automation.start({
         project: project.id, cwd: input.cwd, agent: input.agent, title: input.title, card: input.card, text: input.text,
         model: input.model ?? undefined, effort: input.effort ?? undefined, mode: input.mode === 'auto' ? 'auto' : undefined, extras: extras(input),
-      }, created => mark(input.key, created))
+      }, created => { mark(input.key, created); own(created, input.text) })
       return { id: String(session.id) }
     },
     async send(session, input) {
       if (done(input.key)) return
+      own(session, input.text)
       await automation.send(session, input.text, extras(input))
       mark(input.key, session)
     },
@@ -129,6 +158,22 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
   })
   engine.start()
   const sessionCards = startSessionCards({ host, store, api, onError })
-  const unwatch = host.automation.onSession(({ session }) => { if (session.card && session.situation === 'working') void engine.woke(session.card, session.id) })
-  return { engine, async stop() { unwatch(); await sessionCards.stop(); await engine.stop(); await mcp.close(); diary.close() } }
+  const timers = new Map<string, NodeJS.Timeout>()
+  let closed = false
+  function listen(session: string, card: string, ms: number) {
+    if (closed || timers.has(session)) return
+    timers.set(session, setTimeout(async () => {
+      timers.delete(session)
+      try {
+        const { said, done } = ownerWords(store, session)
+        if (!said.length && store.get(session).situation !== 'working') return done()
+        const told = await engine.woke(card, session, said)
+        if (closed) return
+        if (told) done()
+        else listen(session, card, 5000)
+      } catch (error) { onError(error) }
+    }, ms).unref())
+  }
+  const unwatch = host.automation.onSession(({ session }) => { if (session.card) listen(session.id, session.card, 300) })
+  return { engine, async stop() { closed = true; unwatch(); for (const timer of timers.values()) clearTimeout(timer); await sessionCards.stop(); await engine.stop(); await mcp.close(); diary.close() } }
 }

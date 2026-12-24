@@ -1,17 +1,17 @@
-import { generateTitle, usableTitle } from './agents.ts'
+import { generateTitle } from './agents.ts'
 import { digest, HttpError, type Data, type Reply } from './common.ts'
 import type { CardRef, SessionChange } from './contract.ts'
 import { pack } from './engine/prints.ts'
 import type { Api } from './engine/ports.ts'
 import type { createHost } from './host.ts'
-import { clip, mask } from './kanban/text.ts'
+import { clip, mask, plainLinks } from './kanban/text.ts'
 import type { Store } from './store.ts'
 
 type Host = Pick<ReturnType<typeof createHost>, 'automation' | 'handle' | 'projects'>
 type Options = {
   host: Host; store: Store; api: Api
   /** Writes a title from the first request; null when it cannot. */
-  title?: (request: string, options: { hint?: string; apiKey?: string }) => Promise<string | null>
+  title?: (request: string, options: { apiKey?: string }) => Promise<string | null>
   delayMs?: number; pollMs?: number; retryMs?: number
   onError?: (error: unknown) => void
 }
@@ -24,6 +24,8 @@ type Memory = {
   /** Name written for a conversation of the terminal, which has nowhere else to keep it. */
   title?: string
   named?: boolean
+  /** The card already has the request as its description. */
+  described?: boolean
 }
 
 const ACTIVE = ['working', 'question', 'permission']
@@ -50,6 +52,7 @@ const plural = (count: number, one: string, many: string) => count + ' ' + (coun
 export function activities(rows: Data[], change: SessionChange, mine: string[] = []): Data[] {
   const { session } = change
   const events: Data[] = []
+  if (change.extern && change.request) events.push({ key: 'request', author: 'user', kind: 'comment', text: clip(change.request, MAX_TEXT) })
   const at = rows.findLastIndex(row => row.role === 'user')
   const ended = !ACTIVE.includes(session.situation)
   for (const row of rows) {
@@ -57,7 +60,7 @@ export function activities(rows: Data[], change: SessionChange, mine: string[] =
     if (row.tool?.name === 'ExitPlanMode' && row.tool.input) {
       let plan = String(row.tool.input)
       try { plan = String(JSON.parse(plan).plan ?? plan) } catch { /* Shortened text. */ }
-      events.push({ key: 'm' + row.sequence, author: 'coder', kind: 'plan', text: clip(plan, MAX_TEXT) })
+      events.push({ key: 'm' + row.sequence, author: 'coder', kind: 'plan', text: clip(plainLinks(plan), MAX_TEXT) })
     }
   }
   if (ended) {
@@ -67,8 +70,8 @@ export function activities(rows: Data[], change: SessionChange, mine: string[] =
       commands ? 'rodou ' + plural(commands, 'comando', 'comandos') : ''].filter(Boolean).join('; ')
     if (work) events.push({ key: 'w' + turn.at(-1)!.sequence, author: 'coder', kind: 'state', text: work[0].toUpperCase() + work.slice(1) + '.' })
     const answer = turn.findLast(row => row.role === 'assistant')
-    if (answer) events.push({ key: 'm' + answer.sequence, author: 'coder', kind: 'comment', text: clip(answer.text, MAX_TEXT) })
-    else if (change.extern && change.lastText) events.push({ key: 'x' + digest(change.lastText).slice(0, 16), author: 'coder', kind: 'comment', text: clip(change.lastText, MAX_TEXT) })
+    if (answer) events.push({ key: 'm' + answer.sequence, author: 'coder', kind: 'comment', text: clip(plainLinks(answer.text), MAX_TEXT) })
+    else if (change.extern && change.lastText) events.push({ key: 'x' + digest(change.lastText).slice(0, 16), author: 'coder', kind: 'comment', text: clip(plainLinks(change.lastText), MAX_TEXT) })
   }
   const { tests } = change
   if (tests && tests.state !== 'running') events.push({ key: 't' + tests.at, author: 'system', kind: 'tests', text: [tests.summary, ...tests.failures.map(name => '- ' + name), 'Comando: ' + tests.command].join('\n') })
@@ -146,12 +149,16 @@ export function startSessionCards(options: Options) {
     const known = memory(id)
     const first = known?.sequence ?? Math.max(0, Number(all.findLast(row => row.role === 'user')?.sequence ?? 1) - 1)
     const rows = all.filter(row => row.sequence > first)
-    const request = String(all.find(row => row.role === 'user')?.text ?? session.title ?? '')
-    const own = change.extern ? known?.title ?? usableTitle(session.title) : session.titleBy === 'auto' ? undefined : session.title
+    // The name Claude Code shows for a conversation of the terminal is only a nickname made from the folder.
+    const request = String((change.extern ? change.request ?? (session.agent === 'claude' ? '' : session.title) : all.find(row => row.role === 'user')?.text ?? session.title) ?? '')
+    const own = known?.title ?? (session.titleBy === 'auto' ? undefined : session.title)
+    const path = session.cwd ?? host.projects.get(session.project)?.cwd
+    const described = known?.described || !request.trim()
     const events = activities(rows, change, known?.mine)
     const body = {
-      session: id, card: session.cardRef?.id, path: session.cwd ?? host.projects.get(session.project)?.cwd, extern: change.extern,
-      title: own ? clip(mask(String(own)), TITLE) : provisionalTitle(request), titleBy: own ? 'ai' : 'auto', spec: session.cardRef ? '' : clip(mask(request), MAX_TEXT),
+      session: id, card: session.cardRef?.id, path, extern: change.extern,
+      title: own ? clip(mask(String(own)), TITLE) : request.trim() ? provisionalTitle(request) : clip('Conversa em ' + String(path).split('/').at(-1), TITLE), titleBy: own ? 'ai' : 'auto',
+      spec: described ? '' : clip(mask(request), MAX_TEXT),
       agent: session.agent, model: session.model ?? null, effort: session.effort ?? null,
       situation: session.situation, situationText: mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
       progress: session.progress, tests, now: session.situation === 'working' ? mask(String(session.situationText ?? '')) : null,
@@ -169,9 +176,10 @@ export function startSessionCards(options: Options) {
     wait(id, false)
     // The request itself stays inside the window until its answer is told, so "what was touched" covers the whole turn.
     const ended = !ACTIVE.includes(session.situation)
-    remember(id, { mine: [], ...known, sequence: ended ? Number(rows.at(-1)?.sequence ?? first) : first })
+    // Read again: a name or a message may have been noted while the relay answered.
+    remember(id, { mine: [], ...memory(id), described: known?.described || Boolean(request.trim()), sequence: ended ? Number(rows.at(-1)?.sequence ?? first) : first })
     if (ended && !answer.body.archived) await pictures(card.id, rows).catch(report)
-    if (!own && !answer.body.archived) name(id, request, change.extern ? change.lastText : undefined)
+    if (!own && !answer.body.archived) name(id, request)
   }
 
   /** Screens the agent opened or produced in this turn. */
@@ -201,10 +209,10 @@ export function startSessionCards(options: Options) {
   }
 
   /** Asks once for a title that says what is being done. If nobody can write it, the first words stay and the next turn tries again. */
-  function name(id: string, request: string, hint?: string) {
+  function name(id: string, request: string) {
     if (naming.has(id) || memory(id)?.named || !request.trim()) return
     naming.add(id)
-    void (options.title ?? generateTitle)(mask(request), { hint: hint && mask(hint), apiKey: store.setting('claudeKey') }).then(title => {
+    void (options.title ?? generateTitle)(mask(request), { apiKey: store.setting('claudeKey') }).then(title => {
       const known = memory(id), change = latest.get(id)
       if (closed || !title || !known || !change) return
       remember(id, { ...known, named: true, ...(change.extern ? { title } : {}) })

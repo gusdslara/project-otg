@@ -202,8 +202,9 @@ export async function claudeHook(config: Data, store: Store, input: Data, every 
     return {}
   } finally {
     store.closeHook(id)
-    // One that nobody answered in time is still open in the terminal.
-    if (Date.now() < expiry) note('working', 'Trabalhando no PC.')
+    // One that nobody answered in time is still open in the terminal. One closed by the end of the turn already has another state.
+    const latest = terminalEvents(store).find(event => event.session === input.session_id)
+    if (Date.now() < expiry && latest?.situation === asked.situation && latest.text === asked.text) note('working', 'Trabalhando no PC.')
     for (const name of signals) process.removeListener(name, cancel)
   }
 }

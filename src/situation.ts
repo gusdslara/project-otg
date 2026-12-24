@@ -54,8 +54,14 @@ export function stopOutcome(reason: unknown): Outcome {
   return { situation: 'error', reason: brief('A IA parou por um motivo desconhecido: ' + reason) }
 }
 
-/** First line of the last answer, without the Markdown marks. */
+/** Text for people: a link becomes its label, a local address only the name of the file, and the marks go away. */
+const unmarked = (line: string) => line.replace(/!?\[([^\]]*)\]\((?:<[^>]*>|[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)/g, '$1')
+  .replace(/file:\/\/\S*?([^/\s)]+)\/?(?=[\s)]|$)/g, '$1').replace(/^[\s#>*\-]+|[*`]+/g, '')
+  // An underscore inside a word belongs to a name, such as soma_total.
+  .replace(/(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, '').trim()
+
+/** First line of the last answer, without the Markdown marks. Masked first: without a mark a credential may not look like one. */
 export function doneText(answer: string): string {
-  const line = answer.split('\n').map(item => item.replace(/^[\s#>*\-]+|[*_`]+/g, '').trim()).find(Boolean)
+  const line = mask(answer.slice(0, 20_000)).split('\n').map(line => unmarked(line.slice(0, 2000))).find(Boolean)
   return brief(line ?? 'Terminou.')
 }

@@ -12,7 +12,7 @@ export async function until<T>(check: () => T | undefined | false | Promise<T | 
   throw new Error('Tempo de espera do teste excedido.')
 }
 
-// The words of the prompt choose what this agent does. "espera" keeps the turn open until the file "pode" appears.
+// "autorizar" runs the tests only after the owner allows it. The words of the prompt choose what this agent does. "espera" keeps the turn open until the file "pode" appears.
 const mock = (path: string) => `const readline = require('node:readline'), fs = require('node:fs');
 const send = message => console.log(JSON.stringify({jsonrpc:'2.0',...message}));
 const update = value => send({method:'session/update',params:{sessionId:'s',update:value}});
@@ -27,6 +27,12 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (m.method === 'session/new' || m.method === 'session/resume') send({id:m.id,result:{sessionId:m.params.sessionId || 's-' + process.pid}});
   if (m.method === 'session/cancel' && turn) send({id:turn,result:{stopReason:'cancelled'}});
   if (m.id === 900) { say('Decisão recebida.'); send({id:turn,result:{stopReason:'end_turn'}}); }
+  if (m.id === 901) {
+    const allowed = m.result.outcome.optionId === 'allow_once';
+    update({sessionUpdate:'tool_call_update',toolCallId:'v',status:allowed ? 'completed' : 'failed',content:[{type:'content',content:{type:'text',text:allowed ? ' 3 pass\\n 0 fail\\nRan 3 tests across 1 file. [1s]' : 'Permission denied'}}]});
+    say('Resposta: ' + m.result.outcome.outcome);
+    return send({id:turn,result:{stopReason:'end_turn'}});
+  }
   if (m.method !== 'session/prompt') return;
   turn = m.id;
   const text = m.params.prompt.at(-1).text, has = word => text.includes(word);
@@ -37,6 +43,16 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (has('tokens')) return end('max_tokens');
   if (has('quebra')) process.exit(7);
   if (has('permissão')) return send({id:900,method:'session/request_permission',params:{sessionId:'s',toolCall:{toolCallId:'p',title:'Publicar o site',kind:'execute'},options:[{optionId:'allow_once',kind:'allow_once',name:'Permitir'},{optionId:'reject_once',kind:'reject_once',name:'Negar'}]}});
+  if (has('autorizar')) {
+    const tool = () => update({sessionUpdate:'tool_call',toolCallId:'v',title:'Run bun test',kind:'execute',status:'pending',rawInput:{CommandLine:'bun test'}});
+    if (has('antes')) setTimeout(tool, 40);
+    else tool();
+    return send({id:901,method:'session/request_permission',params:{sessionId:'s',toolCall:{toolCallId:'v',title:'Run bun test',kind:'execute',rawInput:{CommandLine:'bun test'}},options:[{optionId:'allow_once',kind:'allow_once',name:'Permitir'},{optionId:'reject_once',kind:'reject_once',name:'Negar'}]}});
+  }
+  if (has('fundo')) {
+    update({sessionUpdate:'tool_call',toolCallId:'f',title:'Run bun test',kind:'execute',status:'pending',rawInput:{CommandLine:'bun test'}});
+    update({sessionUpdate:'tool_call_update',toolCallId:'f',status:'completed',content:[{type:'content',content:{type:'text',text:'Command running in background with ID: 1'}}]});
+  }
   if (has('etapas')) update({sessionUpdate:'tool_call',toolCallId:'e',name:'update_steps',title:'Run update_steps',kind:'other',status:'completed',rawInput:{steps:[{status:'done',title:'Ler'},{status:'in_progress',title:'Escrever a tela'},{status:'pending',title:'Testar'},{status:'pending',title:'Revisar'}]}});
   if (has('testes')) {
     update({sessionUpdate:'tool_call',toolCallId:'t',title:'Run bun test',kind:'execute',status:'pending',rawInput:{CommandLine:'bun test'}});
@@ -47,9 +63,11 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     update({sessionUpdate:'tool_call',toolCallId:'i',title:'Captura',kind:'other',status:'pending'});
     update({sessionUpdate:'tool_call_update',toolCallId:'i',status:'completed',content:[{type:'content',content:{type:'image',mimeType:'image/png',data:fs.readFileSync(${JSON.stringify(join(path, 'tela.png'))}).toString('base64')}}]});
   }
+  if (has('inglês')) update({sessionUpdate:'session_info_update',title:'Fix the login screen'});
   if (has('título')) update({sessionUpdate:'session_info_update',title:'Corrige o login sem internet'});
   if (has('gasto')) for (const outputTokens of [2, 5]) update({sessionUpdate:'usage_update',used:500,size:1000,_meta:{antigravity:{turnUsage:{inputTokens:10,outputTokens}}}});
   say('Feito: ' + text);
+  if (has('atrasada')) { end(); return setTimeout(() => update({sessionUpdate:'tool_call',toolCallId:'d',title:'Run bun test',kind:'execute',status:'pending',rawInput:{CommandLine:'bun test'}}), 5); }
   if (!has('espera')) return setTimeout(end, 40);
   const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(join(path, 'pode'))})) { clearInterval(timer); end(); } }, 15);
 });`
@@ -60,7 +78,7 @@ type Options = { config?: Data; timing?: Parameters<typeof createHost>[2]; befor
 export function hostApp({ config: more = {}, timing = { observe: 60, resume: 30, retries: [40, 40] }, before }: Options = {}) {
   const path = mkdtempSync(join(tmpdir(), 'otg-host-')), saved = { PATH: process.env.PATH, HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
   writeFileSync(join(path, 'mock.cjs'), mock(path))
-  writeFileSync(join(path, 'agy'), `#!/bin/sh\ncase "$1" in models|--version) echo 1.0.0; exit 0;; esac\nexec "${process.execPath}" "${join(path, 'mock.cjs')}"\n`, { mode: 0o700 })
+  writeFileSync(join(path, 'agy'), `#!/bin/sh\ncase "$1" in models|--version) echo 1.0.0; exit 0;; esac\nexec "${process.execPath}" "${join(path, 'mock.cjs')}" "$@"\n`, { mode: 0o700 })
   writeFileSync(join(path, 'claude'), `#!/bin/sh\n[ "$1" = agents ] && { [ -f "${path}/claude-falha" ] && exit 1; cat "${path}/claude.json"; exit 0; }\necho 2.1.0\n`, { mode: 0o700 })
   writeFileSync(join(path, 'claude.json'), '[]')
   Object.assign(process.env, { PATH: path + ':' + saved.PATH, HOME: path, CLAUDE_CONFIG_DIR: join(path, '.claude') })

@@ -171,7 +171,7 @@ export class Store {
       if (data.tool?.state !== 'running') continue
       const cut = situation === 'interrupted' ? 'Interrompida antes de terminar.' : situation === 'done' ? undefined : 'A IA parou antes do resultado.'
       this.updateMessage(session, Number(row.sequence), { tool: { ...data.tool, state: cut ? 'error' : 'done', endedAt: Date.now(),
-        ...(cut ? { output: [data.tool.output, cut].filter(Boolean).join('\n') } : {}) } })
+        ...(cut ? { unfinished: true, output: [data.tool.output, cut].filter(Boolean).join('\n') } : {}) } })
     }
   }
 

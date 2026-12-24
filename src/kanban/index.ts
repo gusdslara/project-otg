@@ -1,6 +1,6 @@
 import { digest, HttpError, id, object, reply, string, type Data, type Reply, type Request } from '../common.ts'
 import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, live, message, move, observe, observedInput,
-  projectAfter, projectInput, projectView, reportInput, sessionInput, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image,
+  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image,
   type Project } from './domain.ts'
 import { decodePicture, MAX_THUMB, thumbnail, type Picture } from './evidence.ts'
 import { APP_ROLE, bypasses, migrate } from './migrate.ts'
@@ -16,7 +16,7 @@ export type KanbanOptions = {
   /** Single-tenant installation: always this one, never taken from a request. */
   tenantId?: string
   leaseMs?: number
-  /** Without a call for this long, a PC is taken as turned off. */
+  /** Without a call for this long, a PC is taken as turned off. It calls every 5 seconds. */
   awayMs?: number
   names?: NamesPort
   defaults?: { coder: Agent; reviewer: Agent }
@@ -40,7 +40,7 @@ export async function createKanban(options: KanbanOptions) {
   const now = options.now ?? Date.now
   const tenant = uuid(options.tenantId ?? DEFAULT_TENANT, 'Tenant')
   const leaseMs = options.leaseMs ?? 60_000
-  const awayMs = options.awayMs ?? 90_000
+  const awayMs = options.awayMs ?? 30_000
   const defaults = options.defaults ?? DEFAULTS
   // After a restart of the relay every PC gets the full time to call again.
   const booted = now()
@@ -157,7 +157,7 @@ export async function createKanban(options: KanbanOptions) {
   let sweeping: Promise<unknown> = Promise.resolve()
   const tick = () => { sweeping = sweep().catch(error => { options.onError?.(error) }) }
   tick()
-  const sweeper = setInterval(tick, 30_000).unref()
+  const sweeper = setInterval(tick, 10_000).unref()
 
   const failure = (error: unknown): Reply => {
     if (error instanceof Conflict) return reply({ error: error.message, ...error.extra }, 409)
@@ -479,14 +479,24 @@ export async function createKanban(options: KanbanOptions) {
     if (path === '/resume') {
       const cardId = uuid(body.card, 'Card')
       const session = string(body.session, 'Sessão', 128)
+      const said = saidInput(body.said)
       return transaction(async repo => {
         const row = await repo.card(cardId, true)
-        if (row.project.host !== hostId) throw new HttpError(404, 'Card não encontrado.')
-        // Only what the owner stopped by interrupting goes on by writing; every other pause is a decision made in the card.
-        if (row.card.hold !== 'interrupted' || ![row.card.sessionId, row.card.reviewSession].includes(session)) return reply({ resumed: false })
-        const { card, command } = act(row.card, 'resume', row.project, repo.now)
-        await apply(repo, row, { card, command, events: [{ author: 'user', kind: 'state', text: 'Você escreveu na conversa. A IA continua o card.' }] })
-        return reply({ resumed: true })
+        if (row.project.host !== hostId || row.card.origin !== 'board') throw new HttpError(404, 'Card não encontrado.')
+        // What was already told before does not answer a newer question.
+        const known = await repo.known(cardId, said.map(item => item.key))
+        const news = said.filter(item => !known.has(item.key))
+        const change = said.length && !news.length ? undefined : spoke(row.card, session, repo.now)
+        if (news.length || change) await apply(repo, row, { card: change?.card ?? row.card, events: [...news, ...change?.events ?? []] })
+        return reply({ resumed: Boolean(change) })
+      })
+    }
+    if (path === '/history') {
+      const cardId = uuid(body.card, 'Card')
+      return transaction(async repo => {
+        const { project } = await repo.card(cardId)
+        if (project.host !== hostId) throw new HttpError(404, 'Card não encontrado.')
+        return reply({ events: await repo.talk(cardId) })
       })
     }
     if (path === '/session') return conversation(hostId, sessionInput(body))
@@ -525,6 +535,13 @@ export async function createKanban(options: KanbanOptions) {
     throw new HttpError(404, 'Operação inexistente.')
   }
 
+  /** What the owner wrote in the conversation of a card, to be kept in the card too. */
+  function saidInput(value: unknown): (Entry & { key: string })[] {
+    if (value === undefined) return []
+    if (!Array.isArray(value) || value.length > 50) throw new HttpError(400, 'Lista de mensagens inválida.')
+    return value.map(item => ({ key: 'said:' + string(object(item).key, 'Chave', 150), author: 'user', kind: 'comment', text: clip(mask(string(object(item).text, 'Texto', 40_000)), 16_000) }))
+  }
+
   function doneOf(value: unknown): string[] {
     if (value === undefined) return []
     if (!Array.isArray(value) || value.length > 200) throw new HttpError(400, 'Lista de comandos inválida.')
@@ -540,7 +557,7 @@ export async function createKanban(options: KanbanOptions) {
         const old = await repo.card(input.card, true).catch(() => undefined)
         if (old?.card.origin === 'session' && old.card.sessionHost === hostId) row = { ...old, card: await repo.save(old.card, { ...old.card, sessionId: input.session }) }
       }
-      const ref = ({ id, number, title }: Card) => ({ id, number, title })
+      const ref = ({ id, number, title, titleBy }: Card) => ({ id, number, title, titleBy })
       const active = ['working', 'question', 'permission'].includes(input.situation)
       if (row?.card.archivedAt && (row.card.archivedBy === 'user' || !active)) return reply({ card: ref(row.card), archived: true })
       if (!row) {

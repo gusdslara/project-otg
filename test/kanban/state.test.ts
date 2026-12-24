@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { HttpError } from '../../src/common.ts'
 import { SITUATIONS, type Situation } from '../../src/contract.ts'
-import { act, advance, cardInput, cardView, checkDev, claim, claimable, edit, ensureAgent, follow, inEnvironment, message, move, projectInput, sessionInput, settle, situationOf,
+import { act, advance, cardInput, cardView, checkDev, claim, claimable, edit, ensureAgent, follow, inEnvironment, message, move, projectInput, sessionInput, settle, situationOf, spoke,
   type Card, type Context, type SessionReport } from '../../src/kanban/domain.ts'
 import { cardOf, projectOf } from './support.ts'
 
@@ -87,8 +87,47 @@ test('o progresso segue as etapas e junta tarefas da IA com critérios', () => {
   assert.equal(at({ column: 'coding', stage: 'coding', tasks }), 30)
   assert.equal(at({ column: 'coding', stage: 'coding', tasks, acceptance: [{ text: 'a', done: true }] }), 37)
   assert.deepEqual((['testing', 'opening_pr', 'waiting_review', 'reviewing', 'merging', 'waiting_publish', 'publishing', 'checking'] as const).map(stage => at({ column: 'review', stage })), [60, 70, 73, 80, 88, 94, 96, 98])
-  const correcting = cardView(cardOf({ column: 'coding', stage: 'coding', attempt: 2, leaseUntil: 200, tasks, percent: 60 }), project, false, around()).progress
-  assert.deepEqual(correcting, { percent: 60, done: 1, total: 2, label: 'Corrigindo, tentativa 2 de 3' })
+})
+
+test('na correção o card diz o que está sendo corrigido e separa o que é da tentativa anterior', () => {
+  const tests = { state: 'passed' as const, summary: '', sha }, review = { state: 'rejected', summary: '', sha }
+  const tasks = { percent: 50, done: 1, total: 2, label: 'Criar a soma' }
+  const view = (patch: Partial<Card>) => cardView(cardOf({ column: 'coding', stage: 'coding', attempt: 2, leaseUntil: 200, tasks, percent: 80, tests, review, ...patch }), project, false, around())
+  const fixing = view({})
+  assert.deepEqual(fixing.progress, { percent: 80, done: 1, total: 2, label: 'Corrigindo o que a review apontou, tentativa 2 de 3' })
+  assert.deepEqual([fixing.tests.previous, fixing.review.previous], [true, true])
+  assert.equal(view({ tests: { ...tests, state: 'failed' } }).progress.label, 'Corrigindo os testes, tentativa 2 de 3')
+  // The tests broke because of the target branch: nobody spent an attempt.
+  assert.equal(view({ attempt: 1, review: null, tests: { ...tests, state: 'failed' } }).progress.label, 'Corrigindo os testes')
+  const testing = view({ stage: 'testing', tests: { ...tests, state: 'running', sha: 'b'.repeat(40) } })
+  assert.deepEqual([testing.progress.label, testing.tests.previous, testing.review.previous], ['Rodando os testes', undefined, true])
+  const approved = view({ column: 'review', stage: 'merging', review: { ...review, state: 'approved' } })
+  assert.deepEqual([approved.tests.previous, approved.review.previous], [undefined, undefined])
+  assert.equal(view({ column: 'review', stage: 'reviewing', flag: 'failed' }).review.previous, undefined)
+})
+
+test('PC que parou de chamar aparece desligado na hora, sem esperar a reserva vencer', () => {
+  const card = cardOf({ column: 'coding', stage: 'coding', leaseUntil: 200, doing: 'Editando' })
+  assert.equal(situationOf(card, project, around()).situation, 'working')
+  assert.equal(situationOf(card, project, around({ seen: () => false })).situation, 'offline')
+  assert.equal(cardView(card, project, false, around({ seen: () => false })).now, null)
+})
+
+test('escrever na conversa solta a pergunta, mas não aprova nada nem mexe em outra pausa', () => {
+  const asked = cardOf({ column: 'coding', stage: 'coding', flag: 'needs_you', hold: 'question', flagReason: 'Qual cor?', sessionId: 's1' })
+  assert.deepEqual([spoke(asked, 's1', 100)?.card.flag, spoke(asked, 's1', 100)?.card.version], [null, 2])
+  assert.equal(spoke({ ...asked, flag: 'paused', hold: 'interrupted' }, 's1', 100)?.card.flag, null)
+  for (const patch of [{ hold: 'paused', flag: 'paused' }, { hold: 'limit' }, { hold: 'other', holdKey: 'git:1' }, { hold: 'sensitive', stage: 'reviewing' }, { hold: 'other', stage: 'testing' }, { sessionId: 's2' }, { flag: null, hold: null }] as Partial<Card>[]) {
+    assert.equal(spoke({ ...asked, ...patch }, 's1', 100), undefined, JSON.stringify(patch))
+  }
+})
+
+test('a pergunta entra no card em nome da IA; o que o motor diz, em nome do sistema', () => {
+  const card = cardOf({ column: 'coding', stage: 'coding', leaseUntil: 50 })
+  const last = (report: object) => advance(card, { flag: 'needs_you', ...report }, project, { leaseUntil: 100, stopped: false }).events.at(-1)!
+  const asked = last({ hold: 'question', waiting: 'question', flagReason: 'Qual cor?' })
+  assert.deepEqual([asked.author, asked.text], ['coder', 'Pergunta da IA: Qual cor?'])
+  assert.equal(last({ hold: 'question', flagReason: 'A IA terminou sem mudar nada.' }).author, 'system')
 })
 
 test('recomeçar zera o progresso e as marcas; teste rodando some quando ninguém mais roda', () => {
@@ -116,6 +155,11 @@ test('mensagem para a IA é entregue, reabre o card ou é recusada; nunca se per
   assert.equal(to({ column: 'coding', stage: 'coding', flag: 'paused', hold: 'interrupted' }).card.flag, null)
   const paused = to({ column: 'coding', stage: 'coding', flag: 'paused', hold: 'paused' })
   assert.deepEqual([paused.delivered, paused.card.flag], ['next_round', 'paused'])
+  // With an open request nobody reads anything until it is answered.
+  const waiting = to({ column: 'coding', stage: 'coding', flag: 'needs_you', hold: 'pending', leaseUntil: 200 })
+  assert.deepEqual([waiting.delivered, waiting.card.flag], ['next_round', 'needs_you'])
+  const talk = { origin: 'session', sessionHost: 'casa', sessionId: 's1', column: 'coding', stage: 'coding' } as const
+  assert.deepEqual((['working', 'permission', 'question'] as const).map(situation => to({ ...talk, signal: { situation, text: '' } }).delivered), ['now', 'next_round', 'next_round'])
   assert.equal(to({ column: 'todo' }).delivered, 'next_round')
   assert.equal(to({ column: 'coding', stage: 'coding', leaseUntil: 200 }, { seen: () => false }).delivered, 'next_round')
   for (const stage of ['waiting_review', 'reviewing'] as const) {
@@ -143,7 +187,7 @@ test('card de conversa: acompanha, espera o dono concluir e volta quando a conve
   const tell = (patch: Partial<SessionReport>) => { card = settle(follow(card, told(patch)).card); return situationOf(card, project, around()).situation }
   const percent = () => cardView(card, project, false, around()).progress.percent
   assert.equal(tell({}), 'working')
-  assert.equal(percent(), null)
+  assert.deepEqual([percent(), cardView(card, project, false, around()).progress.label], [null, 'Em andamento'])
   tell({ progress: list(1, 2) })
   tell({ progress: list(0, 3) })
   assert.equal(percent(), 50)
@@ -175,6 +219,9 @@ test('card de conversa: só acompanha, nunca é assumido, e o título do dono va
   const smart = follow(card, told({ title: 'Criar a tela de login', titleBy: 'ai' })).card
   assert.deepEqual([smart.title, smart.titleBy], ['Criar a tela de login', 'ai'])
   assert.equal(follow(smart, told()).card.title, 'Criar a tela de login')
+  assert.equal(follow(smart, told({ title: 'Tela', titleBy: 'ai' })).card.title, 'Criar a tela de login', 'o nome que o dono já viu não muda sozinho')
+  assert.equal(follow({ ...card, spec: '' }, told({ spec: 'O pedido' })).card.spec, 'O pedido')
+  assert.equal(follow(card, told({ spec: 'Outro' })).card.spec, 's')
   const mine = edit(smart, { title: 'Meu nome' }).card
   assert.equal(follow(mine, told({ title: 'Outro', titleBy: 'ai' })).card.title, 'Meu nome')
   conflict(() => message({ ...card, signal: { situation: 'working', text: '', extern: true } }, project, around()))

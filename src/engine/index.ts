@@ -9,7 +9,7 @@ import type { Progress } from '../contract.ts'
 import type { Todo } from '../messages.ts'
 import { progressOf } from '../situation.ts'
 import { countJUnit, countTests, parseTests } from '../tests-report.ts'
-import { clip, hasCredential, mask, slug, untrusted } from '../kanban/text.ts'
+import { clip, gist, hasCredential, mask, plainLinks, slug, untrusted } from '../kanban/text.ts'
 import type { Diary } from './diary.ts'
 import { describe, detectTest } from './discover.ts'
 import { halted, outgrown } from './ends.ts'
@@ -20,7 +20,7 @@ import type { AgentAbility, Api, Clock, Deployer, GitHub, LocalProject, PullRequ
 import { keepPrint, MAX_PRINTS, printFrom, sharePrints } from './prints.ts'
 import { runSteps, type Runner } from './process.ts'
 import { junitFiles } from './reports.ts'
-import { checksFailed, coderPrompt, conflictPrompt, keepGoing, nothingChanged, readVerdict, reviewerPrompt, reviewRejected, sameCode, testsFailed, type Verdict } from './prompts.ts'
+import { checksFailed, coderPrompt, conflictPrompt, keepGoing, nothingChanged, readVerdict, reviewerPrompt, reviewRejected, sameCode, testsFailed, told, verdictMissing, type Verdict } from './prompts.ts'
 
 export type EngineOptions = {
   api: Api
@@ -64,13 +64,16 @@ class Wait extends Error {
   flag: 'needs_you' | 'failed' | 'paused'
   patch: Data
   retryAt?: number
-  constructor(hold: string, reason: string, key: string | null = null, extra: { flag?: 'failed' | 'paused'; patch?: Data; retryAt?: number } = {}) {
+  /** Set when it is the agent that asks. */
+  waiting?: 'question'
+  constructor(hold: string, reason: string, key: string | null = null, extra: { flag?: 'failed' | 'paused'; patch?: Data; retryAt?: number; waiting?: 'question' } = {}) {
     super(reason)
     this.hold = hold
     this.key = key
     this.flag = extra.flag ?? 'needs_you'
     this.patch = extra.patch ?? {}
     this.retryAt = extra.retryAt
+    this.waiting = extra.waiting
   }
 }
 
@@ -248,7 +251,7 @@ export function createEngine(options: EngineOptions) {
     }
     const words = (value: unknown, max: number) => {
       if (typeof value !== 'string' || !value.trim()) throw new Error('Texto obrigatório.')
-      return clip(value.trim(), max)
+      return clip(plainLinks(value.trim()), max)
     }
     const token = mcp.open([run.id, run.card.round, role].join(':'), {
       tools: role === 'coder' ? coderTools : reviewerTools,
@@ -257,7 +260,7 @@ export function createEngine(options: EngineOptions) {
         if (name === 'card_get') {
           const { title, spec, acceptance } = run.card.snapshot
           return JSON.stringify({ number: run.card.number, title, spec, acceptance: acceptance.map((text: string, i: number) =>
-            ({ index: i + 1, text, done: run.card.acceptance.some((item: Data) => item.text === text && item.done) })) })
+            ({ index: i + 1, text, done: run.card.acceptance.some((item: Data) => item.text === text && item.done) })), ...told(await history(run).catch(error => { report(error); return [] })) })
         }
         if (name === 'card_comment') {
           if (!['comment', 'plan', 'decision', 'blocker'].includes(input.kind)) throw new Error('Tipo inválido.')
@@ -328,6 +331,13 @@ export function createEngine(options: EngineOptions) {
     run.live.progress = { ...progress, label: clean(progress.label) }
   }
 
+  /** What was said about this card until now. A relay of an older version does not have it. */
+  async function history(run: Run): Promise<Data[]> {
+    const answer = await api.call('history', { card: run.id }, undefined, run.cancel.signal)
+    if (answer.status >= 300 && answer.status !== 404) throw new Error('O Kanban não informou o histórico do card: ' + answer.body.error)
+    return answer.body.events ?? []
+  }
+
   /** What the owner wrote, with the pictures saved where the agent can open them. */
   async function words(cwd: string, comments: Data[]): Promise<string[]> {
     return Promise.all(comments.map(async item => {
@@ -384,7 +394,7 @@ export function createEngine(options: EngineOptions) {
       const pending = status.state === 'waiting' ? status.pending ?? 'permissão' : ''
       if (pending !== asked) {
         asked = pending
-        await tell(run, pending ? { flag: 'needs_you', hold: 'pending', waiting: status.pendingKind ?? 'permission', flagReason: clean('A sessão espera sua resposta: ' + pending) } : { flag: null })
+        await tell(run, pending ? { flag: 'needs_you', hold: 'pending', waiting: status.pendingKind ?? 'permission', flagReason: clean(status.pendingKind === 'question' ? pending : 'A IA pede permissão: ' + pending) } : { flag: null })
       }
       if (status.state === 'idle') {
         d[slot] = null
@@ -408,7 +418,7 @@ export function createEngine(options: EngineOptions) {
         else if (++turn.resumes > 3) {
           d[slot] = null
           save(run)
-          throw new Wait('other', 'A sessão da IA parou várias vezes sem terminar.' + (status.reason ? ' Último motivo: ' + status.reason : '') + ' Veja a conversa e retome.')
+          throw new Wait('other', 'A IA parou várias vezes seguidas sem terminar.' + (status.reason ? ' Último motivo: ' + status.reason : '') + ' Veja a conversa e retome.')
         // A provider that is failing needs more time than a conversation that was only cut.
         } else await clock.sleep(status.state === 'error' ? retryMs * 5 ** turn.resumes : retryMs * turn.resumes, signal)
         // The folder keeps what was done; only the conversation has to go on.
@@ -416,8 +426,13 @@ export function createEngine(options: EngineOptions) {
         if (outgrown(status)) { Object.assign(turn, { session: null, text: input.whole() }); save(run); return converse(run, slot, { ...input, known: undefined }) }
         const comments = input.role === 'coder' ? fresh(run) : []
         const text = input.role === 'coder' ? keepGoing(await words(input.cwd, comments)) : 'A execução foi interrompida. Continue a review do commit ' + d.reviewing + ' e entregue o veredito.'
-        acknowledge(run, comments)
-        await sessions.send(turn.session, { ...common, key: turn.key, text })
+        await handOver(run, comments, () => sessions.send(turn.session, { ...common, key: turn.key, text })).catch(error => {
+          // Nothing reached the agent, so this was not another stop of its own.
+          if (!freed) turn.resumes--
+          turn.stopped = freed
+          save(run)
+          throw error
+        })
       } else {
         if (status.state === 'running') {
           turn.stopped = false
@@ -425,8 +440,7 @@ export function createEngine(options: EngineOptions) {
           if (input.role === 'coder') {
             for (const comment of fresh(run)) {
               const [text] = await words(input.cwd, [comment])
-              acknowledge(run, [comment])
-              await sessions.send(turn.session, { ...common, key: comment.id, text: 'Mensagem do dono:\n\n' + text })
+              await handOver(run, [comment], () => sessions.send(turn.session, { ...common, key: comment.id, text: 'Mensagem do dono:\n\n' + text }))
             }
           }
         }
@@ -441,6 +455,16 @@ export function createEngine(options: EngineOptions) {
     if (!comments.length) return
     run.diary.read = [...run.diary.read, ...comments.map(item => item.id)].slice(-200)
     save(run)
+  }
+
+  /** A refused message was not read: it stays for the next try. */
+  async function handOver(run: Run, comments: Data[], send: () => Promise<void>) {
+    acknowledge(run, comments)
+    try { await send() } catch (error) {
+      run.diary.read = run.diary.read.filter((id: string) => !comments.some(item => item.id === id))
+      save(run)
+      throw error
+    }
   }
 
   // ---- Steps
@@ -463,28 +487,30 @@ export function createEngine(options: EngineOptions) {
       d.turn = { key: ['c', run.id, run.card.round, d.turns++].join(':'), message, text: d.briefed ? message : whole(message), session: null, resumes: 0 }
       d.briefed = true
       d.next = null
+      d.outside = null
       acknowledge(run, comments)
       save(run)
     }
     if (d.turn) {
       const answer = await converse(run, 'turn', { role: 'coder', cwd: dir, text: d.turn.text, whole: () => whole(d.turn.message), sessionKey: ['c', run.id, run.card.round].join(':'), known: d.session })
-      d.answer = answer.trim().slice(-600)
+      d.answer = gist(clean(answer))
       save(run)
     }
     if (d.question) {
       const question = d.question
       d.question = null
-      throw new Wait('question', question)
+      throw new Wait('question', question, null, { waiting: 'question' })
     }
     // A message that arrived at the last moment is read before the tests.
     if (fresh(run).length) return
     await tell(run, { stage: 'testing' })
   }
 
-  /** Sends the card back to the coder, or stops it when the attempts are over. */
-  async function rework(run: Run, reason: string, instructions: string, patch: Data = {}, events: Data[] = []) {
+  /** Sends the card back to the coder, or stops it when the attempts are over. What came from outside does not spend an attempt. */
+  async function rework(run: Run, reason: string, instructions: string, patch: Data = {}, events: Data[] = [], outside = false) {
     Object.assign(run.diary, { next: instructions, rejected: await git.head(run.diary.worktree) })
     save(run)
+    if (outside) return void await tell(run, { patch, events, stage: 'coding' })
     if (run.card.attempt >= run.project.maxAttempts) {
       await tell(run, { patch, events, flag: 'failed', flagReason: reason + ' Limite de ' + run.project.maxAttempts + ' tentativas atingido.' })
       return
@@ -533,8 +559,9 @@ export function createEngine(options: EngineOptions) {
     const head = await commit(run, dir)
     const target = git.target(run.project.targetBranch)
     const changed = (await git.changes(dir, target, head)).length > 0
-    if (!changed || d.rejected === head) {
-      const said = d.answer ? '\n\nA IA disse: “' + d.answer + '”' : ''
+    // With instructions still to be given, the agent has not had its chance yet.
+    if (!changed || (d.rejected === head && !d.next)) {
+      const said = d.answer ? ' A IA disse: “' + d.answer + '”' : ''
       const reason = changed ? 'A IA não mudou nada depois da reprovação.' : 'A IA terminou sem mudar nada.'
       // It may have asked something in plain text, so the owner reads the answer before this counts as a failure.
       if (d.asked !== head) {
@@ -542,7 +569,7 @@ export function createEngine(options: EngineOptions) {
         if (run.card.flag) { Object.assign(d, { asked: head, next: changed ? sameCode : nothingChanged }); save(run) }
         return
       }
-      if (!changed) return rework(run, clean(reason + said + '\n\n'), nothingChanged)
+      if (!changed) return rework(run, clean(reason + said), nothingChanged)
       // The owner has answered and the code stays: this same commit is judged once more.
       Object.assign(d, { rejected: null, tests: null, verdict: null })
       save(run)
@@ -571,7 +598,10 @@ export function createEngine(options: EngineOptions) {
     const tests = { ...result, sha: head }
     const failed = result.state === 'failed'
     const events = [note(run, 'tests:' + run.card.attempt + ':' + head, 'system', 'tests', result.summary + '\nComando: ' + command + '\nCommit: ' + head + '\n\n' + output.slice(failed ? -6000 : -1500))]
-    if (failed) return rework(run, result.summary, testsFailed(command, output, timedOut), { tests }, events)
+    const outside = typeof d.outside === 'string'
+    if (failed) return rework(run, result.summary, (outside ? 'O código mudou por fora do seu trabalho. ' + d.outside + '\n\n' : '') + testsFailed(command, output, timedOut), { tests }, events, outside)
+    d.outside = null
+    save(run)
     await tell(run, { stage: run.card.column === 'review' ? 'reviewing' : 'opening_pr', patch: { tests }, events })
   }
 
@@ -617,6 +647,8 @@ export function createEngine(options: EngineOptions) {
     const dir = await workspace(run)
     await verify(run, dir)
     if (await strayed(run, dir)) {
+      d.outside = 'Havia mudanças na pasta feitas depois dos testes.'
+      save(run)
       return void await tell(run, { stage: 'testing', events: [note(run, 'strayed:' + await git.snapshot(dir), 'system', 'state', 'Mudanças feitas na pasta depois dos testes entraram no card. Elas passam por testes e review.', { important: true })] })
     }
     await git.fetch(dir, targetBranch)
@@ -625,11 +657,18 @@ export function createEngine(options: EngineOptions) {
     if (remote && remote !== head) {
       await git.fetch(dir, d.branch)
       // Somebody added commits to the PR. They are welcome, but go through tests and review like any other.
-      if (await git.isAncestor(dir, head, remote)) { await git.fastForward(dir, remote); head = remote }
+      if (await git.isAncestor(dir, head, remote)) {
+        d.outside = 'Commits feitos por fora entraram no PR. Rodei os testes de novo.'
+        save(run)
+        await git.fastForward(dir, remote)
+        head = remote
+      }
     }
     if (!await git.isAncestor(dir, target, head)) {
       if (++d.syncs > 5) throw new Wait('other', 'A branch ' + targetBranch + ' muda mais rápido do que este card consegue acompanhar. Retome quando ela estabilizar.')
       await commit(run, dir)
+      d.outside = 'A ' + targetBranch + ' mudou. Juntei na branch e rodei os testes de novo.'
+      save(run)
       const { conflicts } = await git.merge(dir, target, 'chore: atualiza com ' + targetBranch)
       if (conflicts.length) {
         d.conflicts = conflicts
@@ -641,14 +680,16 @@ export function createEngine(options: EngineOptions) {
       head = await git.head(dir)
       save(run)
     }
-    if (run.card.tests?.state !== 'passed' || run.card.tests.sha !== head) return void await tell(run, { stage: 'testing' })
+    if (run.card.tests?.state !== 'passed' || run.card.tests.sha !== head) {
+      return void await tell(run, { stage: 'testing', events: d.outside ? [note(run, 'outside:' + head, 'system', 'state', d.outside)] : [] })
+    }
     await push(run, dir)
     if (d.verdict?.sha !== head || d.verdict.round !== run.card.round) await review(run, head)
-    const { state, summary, findings } = d.verdict as Verdict
+    const { state, summary, findings, at = '' } = d.verdict as Verdict & { at?: number }
     const written = [state === 'approved' ? 'Review aprovada.' : 'Review reprovada.', summary, ...findings.map((item, i) => (i + 1) + '. ' + item)].join('\n\n')
-    await github.comment(repo, pr.number, ['review', run.id, run.card.round, head].join(':'), quiet(written) + '\n\nCommit revisado: ' + head)
+    await github.comment(repo, pr.number, ['review', run.id, run.card.round, head, at].join(':'), quiet(written) + '\n\nCommit revisado: ' + head)
     const patch = { review: { state, sha: head, at: clock.now(), summary: [summary, ...findings].join('\n') } }
-    const events = [note(run, 'review:' + head, 'reviewer', 'review', written, { url: pr.url, important: state === 'rejected' })]
+    const events = [note(run, 'review:' + head + ':' + at, 'reviewer', 'review', written, { url: pr.url, important: state === 'rejected' })]
     if (state === 'rejected') return rework(run, 'A review reprovou a mudança.', reviewRejected(summary, findings), patch, events)
     await tell(run, { patch, events })
     const changes = await git.changes(dir, target, head)
@@ -674,16 +715,19 @@ export function createEngine(options: EngineOptions) {
     sharePrints(d.worktree, dir)
     if (d.reviewing !== head) Object.assign(d, { reviewing: head, submitted: null, reviewTurn: null })
     let verdict: Verdict | null = d.submitted
-    const prompt = reviewerPrompt(run.card.number, run.card.snapshot, run.project.targetBranch, head, run.card.tests.summary.split('\n')[0])
+    const prompt = reviewerPrompt(run.card.number, run.card.snapshot, run.project.targetBranch, head, run.card.tests.summary.split('\n')[0], await history(run))
+    let known: string | undefined
     for (let attempt = 0; attempt < 2 && !verdict; attempt++) {
+      // The one who stopped halfway has already read the change: only the verdict is missing.
       const answer = await converse(run, 'reviewTurn', { role: 'reviewer', cwd: dir, sessionKey: ['r', run.id, run.card.round, head].join(':'),
-        text: prompt, whole: () => prompt })
+        text: known ? verdictMissing(head) : prompt, whole: () => prompt, known })
       verdict = d.submitted ?? readVerdict(answer, head)
+      known = run.card.reviewSession?.id
     }
     if (!verdict) throw new Wait('other', 'O revisor não entregou um veredito válido para o commit ' + head.slice(0, 12) + '. Veja a sessão de review e retome.')
     if (await git.head(dir) !== head || !await git.clean(dir)) throw new Wait('other', 'O revisor alterou arquivos, e o veredito foi descartado. Confira ' + dir + '.')
     // Saved before the folder goes away: a crash here must not cost a second review.
-    d.verdict = { ...verdict, round: run.card.round }
+    d.verdict = { ...verdict, round: run.card.round, at: clock.now() }
     d.submitted = null
     save(run)
     await git.removeWorktree(base, dir)
@@ -732,6 +776,7 @@ export function createEngine(options: EngineOptions) {
     run.diary.merged = sha
     save(run)
     const stage = !project.deployCommand ? 'done' : card.automation.publish && same ? 'publishing' : 'waiting_publish'
+    if (stage === 'done') events.push(note(run, 'delivered:' + pr.number, 'system', 'state', 'Entregue. Este projeto não tem publicação configurada.', { important: true }))
     await tell(run, { stage, patch: { pr: { number: pr.number, url: pr.url, state: 'merged' } }, events })
     if (run.card.stage === 'done') await finish(run)
   }
@@ -844,7 +889,7 @@ export function createEngine(options: EngineOptions) {
           run.cancel.signal.throwIfAborted()
           if (error instanceof Wait) {
             save(run)
-            await tell(run, { flag: error.flag, hold: error.hold, holdKey: error.key, flagReason: clean(error.message), patch: error.patch, retryAt: error.retryAt })
+            await tell(run, { flag: error.flag, hold: error.hold, holdKey: error.key, flagReason: clean(error.message), patch: error.patch, retryAt: error.retryAt, waiting: error.waiting })
             return
           }
           report(error)
@@ -860,6 +905,7 @@ export function createEngine(options: EngineOptions) {
       await interrupt(run)
       if (reason !== 'stale') await tell(run, { release: true }, true).catch(report)
     } finally {
+      run.diary.halted = Boolean(run.card.flag) && run.card.stage === 'coding'
       for (const token of run.tokens) mcp.close(token)
       if (run.cancel.signal.reason?.reason !== 'shutdown') { run.leased = false; save(run) }
     }
@@ -873,7 +919,7 @@ export function createEngine(options: EngineOptions) {
     run.done = (async () => {
       // The same card may come back while its last run is still putting things away.
       if (previous) { abort(previous, 'stale'); await previous.done }
-      run.diary = diaryFor(card)
+      run.diary = { ...diaryFor(card), halted: false }
       save(run)
       await work(run)
     })().catch(report).finally(() => { if (active.get(card.id) === run) active.delete(card.id) })
@@ -924,12 +970,22 @@ export function createEngine(options: EngineOptions) {
   return {
     tick,
     mcp,
-    /** The owner wrote in a conversation they had interrupted, so its card goes on. */
-    async woke(card: string, session: string) {
-      const d = diary.run(card)
-      if (closed || active.has(card) || waking.has(card) || ![d?.turn, d?.reviewTurn].some(turn => turn?.stopped && turn.session === session)) return
+    /** The owner wrote in the conversation of a card: the words go to the card, and what waited for them goes on. False when it has to be told again. */
+    async woke(card: string, session: string, said: { key: string; text: string }[] = []): Promise<boolean> {
+      if (closed || waking.has(card)) return false
+      const d = active.has(card) ? undefined : diary.run(card)
+      if (!said.length && ![d?.turn, d?.reviewTurn].some(turn => turn?.stopped && turn.session === session)) return true
       waking.add(card)
-      try { await api.call('resume', { card, session }) } catch (error) { report(error) } finally { waking.delete(card) }
+      // The agent is already working on the answer, so the card waits for the end of that turn instead of sending another message.
+      const following = said.length > 0 && d?.halted === true && d.session === session && !d.turn
+      if (following) {
+        const text = said.map(item => item.text).join('\n\n')
+        diary.saveRun(card, { ...d, next: null, outside: null, turn: { key: ['c', card, d.round, 'said', said.at(-1)!.key].join(':'), message: 'Mensagem do dono:\n\n' + text, text, session, resumes: 0 } })
+      }
+      let answer: Reply | undefined
+      try { answer = await api.call('resume', { card, session, ...(said.length ? { said } : {}) }) } catch (error) { report(error) } finally { waking.delete(card) }
+      if (following && !answer?.body.resumed && !active.has(card)) diary.saveRun(card, d)
+      return answer !== undefined && answer.status < 500 && answer.status !== 429
     },
     running: () => [...active.values()].map(run => ({ card: run.id, number: run.card.number as number, stage: run.card.stage as string })),
     start() {

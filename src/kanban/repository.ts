@@ -236,6 +236,16 @@ export class Repository {
     return (await this.query('select * from (select * from kanban.events where tenant_id = $1 and card_id = $2 order by seq desc limit 1000) e order by seq', [card])).map(event)
   }
 
+  async known(card: string, keys: string[]): Promise<Set<string>> {
+    return new Set((await this.query('select key from kanban.events where tenant_id = $1 and card_id = $2 and key = any($3::text[])', [card, keys])).map(row => row.key as string))
+  }
+
+  /** What was said about the work: the words of the owner, and the plans, decisions, questions and reviews of the agents. */
+  async talk(card: string): Promise<Data[]> {
+    return (await this.query(`select * from (select * from kanban.events where tenant_id = $1 and card_id = $2 and ((author = 'user' and kind = 'comment')
+      or (author in ('coder', 'reviewer') and kind in ('comment', 'plan', 'decision', 'blocker', 'review'))) order by seq desc limit 80) e order by seq`, [card])).map(event)
+  }
+
   async candidates(host: string, held: { card: string; fence: number }[]): Promise<Row[]> {
     const rows = await this.query(`select ${list(CARD, 'c')}, to_jsonb(p) as project from kanban.cards c
       join kanban.projects p on p.tenant_id = c.tenant_id and p.id = c.project_id

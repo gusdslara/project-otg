@@ -118,7 +118,7 @@ async function boot() {
   if (mode === 'host-token') return registerHostToken()
   if (mode === 'setup') return runSetup(process.argv.slice(3))
   if (!['host', 'relay', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: node src/main.ts host|relay|setup|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
+    console.log('Uso: node src/main.ts host|relay|setup|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
     return
   }
   const data = config()
@@ -176,7 +176,7 @@ async function boot() {
       if (!ready) throw new HttpError(503, 'O banco do Kanban está fora do ar. As conversas continuam funcionando.')
       return ready
     })
-    const devicesFile = stateFile('devices.json'), machinesFile = stateFile('machines.json')
+    const devicesFile = stateFile('devices.json'), machinesFile = stateFile('machines.json'), accessFile = stateFile('access.json')
     const relay = createRelay(
       hosts,
       undefined,
@@ -187,6 +187,7 @@ async function boot() {
         push, kanban,
         devices: readSaved(devicesFile), onDevices: list => keep(devicesFile, list, 'a lista de aparelhos'),
         records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado dos PCs'),
+        access: readSaved(accessFile), onAccess: list => keep(accessFile, list, 'os acessos'),
       },
     )
     const options = bindOptions(data), server = serve(options, relay, relay.bodyLimit)
@@ -234,11 +235,13 @@ async function boot() {
   const options = bindOptions(data)
   if (data.localUrl && !options.tls) throw new Error('O endereço LAN exige TLS.')
   // The port comes first: a second copy stops here, before it takes the running turns of the first one as interrupted.
+  let bodyLimit: ReturnType<typeof createHost>['bodyLimit'] = () => undefined
   let handle: (request: Request) => Promise<Reply> = async () => reply({ error: 'O serviço OTG está iniciando.' }, 503)
-  const server = serve(options, request => handle(request))
+  const server = serve(options, request => handle(request), (method, path, token) => bodyLimit(method, path, token))
   await listening(server, options.port)
   const host = createHost(data, store)
   handle = host.handle
+  bodyLimit = host.bodyLimit
   console.log('Serviço OTG disponível.')
   const cancel = new AbortController()
   let announce: ReturnType<typeof spawn> | undefined

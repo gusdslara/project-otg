@@ -49,6 +49,8 @@ export function decide(policy: Policy, data: Data, mcp?: string, cwd = '/'): Dat
   try { input = JSON.parse(data.detail) } catch { /* Shortened text. */ }
   // Claude and Codex send the command itself; Antigravity puts it in "rawInput", under a name of its own.
   const command = input.command ?? input.rawInput?.command ?? input.rawInput?.CommandLine
+  // Antigravity names the server of the tool here. The tools of the card already limit themselves by role.
+  if (mcp && tool === 'execute' && command === undefined && input.rawInput?.ServerName === mcp && typeof input.rawInput.ToolName === 'string') return pick('once')
   if (command !== undefined && ['Bash', 'execute', 'Comando'].includes(tool) && [input.cwd, input.rawInput?.Cwd].every(folder => folder == null || inside(cwd, String(folder)))
     && commandAllowed(policy, typeof command === 'string' ? plainCommand(command) : command, cwd)) return pick('once')
   // Codex asks before writing when its isolation did not allow it; inside the folder of the card that is the job.

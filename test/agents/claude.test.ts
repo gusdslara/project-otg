@@ -138,3 +138,39 @@ test('"Permitir nesta conversa" libera só a regra pedida', async () => {
   assert.deepEqual(options.map(option => option.kind), ['once', 'deny'], 'aprovar um plano não aprova os próximos')
   assert.equal(kept.size, 3)
 })
+
+test('resposta cortada no meio fica na conversa; a final é marcada quando o Claude Code diz que acabou', async () => {
+  const delta = (text: string): Data => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } })
+  const stop: Data = { type: 'stream_event', event: { type: 'message_delta', delta: { stop_reason: 'end_turn' } } }
+  const spoken = (text: string): Data => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+  const kept: Data[] = [], finals: number[] = []
+  const extra: Extra = { draft: () => {}, onFinal: at => finals.push(at) }
+  const run = async (body: (options: Data) => AsyncGenerator<Data>, signal = new AbortController()) => {
+    fake.run = body
+    kept.length = 0
+    await claudeTurn('/tmp', 'oi', null, signal, async () => ({ option: 'allow' }), (role, text, data) => kept.push({ role, text, ...data }), () => {}, undefined, { ...extra, outcome: () => {} })
+    return kept
+  }
+  const signal = new AbortController()
+  assert.deepEqual(await run(async function* () { yield spoken('Vou somar.'); yield delta('A soma é '); yield delta('qua'); signal.abort(); throw new Error('aborted') }, signal),
+    [{ role: 'assistant', text: 'Vou somar.' }, { role: 'assistant', text: 'A soma é qua', interrupted: true }])
+  assert.deepEqual(finals, [])
+  assert.deepEqual(await run(async function* () { yield delta('Pronto.'); yield spoken('Pronto.'); yield stop; yield success }), [{ role: 'assistant', text: 'Pronto.' }], 'o que terminou não se repete')
+  assert.deepEqual(finals, [1])
+  await run(async function* () { yield spoken('Vou ler.'); yield use('r', 'Read', { file_path: '/a' }); yield stop; yield success })
+  assert.deepEqual(finals, [1], 'o que veio antes de uma ferramenta não é a resposta final')
+})
+
+test('comando negado não conta como comando que falhou', async () => {
+  const states: Data[] = []
+  const result = (id: string, content: string): Data => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error: true }] } })
+  let asked: Data = {}
+  await turn(async function* ({ canUseTool }) {
+    yield use('a', 'Bash', { command: 'npm test' }); await canUseTool('Bash', { command: 'npm test' }, { toolUseID: 'a' }); yield result('a', 'qualquer texto')
+    yield use('b', 'Bash', { command: 'npm test' }); yield result('b', "The user doesn't want to proceed with this tool use. The tool use was rejected")
+    yield use('c', 'Bash', { command: 'npm test' }); yield result('c', 'Exit code 1\n1 falhou')
+    yield success
+  }, { onToolUpdate: (_at, tool) => states.push(tool) }, null, undefined, async data => { asked = data; return { option: 'deny' } })
+  assert.equal(asked.toolUse, 'a')
+  assert.deepEqual(states.map(tool => [tool.state, Boolean(tool.unfinished)]), [['error', true], ['error', true], ['error', false]])
+})

@@ -157,7 +157,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
 test('HTTP local encaminha um pareamento e reutiliza a mesma máquina', { skip: process.env.OTG_TEST_LOOPBACK !== '1' }, async () => {
   const app = workspace()
   const hostKey = secret()
-  const server = serve({ bind: '127.0.0.1', port: 0, web: true }, createRelay({ casa: digest(hostKey) }, { poll: 40, job: 500, online: 1200 }))
+  const server = serve({ bind: '127.0.0.1', port: 0, web: true }, createRelay({ casa: digest(hostKey) }, { poll: 40, job: 10_000, online: 1200 }))
   const abort = new AbortController()
   let connector: Promise<void> | undefined
   try {

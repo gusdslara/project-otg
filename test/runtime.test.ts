@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -348,4 +348,39 @@ echo "Exposed at https://dev.exemplo.com/p/5173/"
     process.env.PATH = prevPath
     app.close()
   }
+})
+
+test('túnel só abre para o destino do host.json, e o mesmo pedido repetido não age duas vezes', async () => {
+  const app = workspace({ tunnel: { target: 'ubuntu@vps.exemplo.com' } }), without = workspace()
+  const path = process.env.PATH, bin = join(app.path, 'bin'), calls = join(app.path, 'chamadas')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'ssh'), `#!/bin/sh\necho "$@" >> ${calls}\nexec sleep 30\n`, { mode: 0o755 })
+  process.env.PATH = bin + ':' + path
+  try {
+    const token = app.store.pair(app.store.issuePairing(), 'Admin')
+    const open = (body: Data, requestId: string = randomUUID()) => app.host.handle({ ...post('/v1/runtime', { action: 'tunnel-open', localPort: 5173, ...body }, token), requestId })
+    const other = await open({ target: 'alguem@outro.exemplo.com' })
+    assert.equal(other.status, 403)
+    assert.ok(!existsSync(calls), 'nenhum ssh saiu para o outro endereço')
+    const none = await without.host.handle(post('/v1/runtime', { action: 'tunnel-open', localPort: 5173, target: 'ubuntu@vps' }, without.store.pair(without.store.issuePairing(), 'Admin')))
+    assert.equal(none.status, 409)
+    assert.match(none.body.error, /tunnel\.target/)
+    const requestId = randomUUID()
+    const [first, second] = await Promise.all([open({ target: 'ubuntu@vps.exemplo.com' }, requestId), open({ target: 'ubuntu@vps.exemplo.com' }, requestId)])
+    const third = await open({ target: 'ubuntu@vps.exemplo.com' }, requestId)
+    assert.deepEqual([first.status, second.body.id, third.body.id], [200, first.body.id, first.body.id])
+    assert.equal(readFileSync(calls, 'utf8').trim().split('\n').length, 1)
+  } finally { process.env.PATH = path; app.close(); without.close() }
+})
+
+test('lista de servidores não mostra credencial da linha de comando', async () => {
+  const app = workspace()
+  const child = spawn(process.execPath, ['-e', "require('node:http').createServer().listen(0, '127.0.0.1', () => console.log('pronto'))", 'x', '--api-key', 'valor-muito-secreto', 'SENHA=outra-coisa-secreta'], { cwd: app.path, stdio: ['ignore', 'pipe', 'ignore'] })
+  try {
+    await once(child.stdout!, 'data')
+    const { body } = await app.host.handle({ ...post('/v1/runtime', {}, app.store.pair(app.store.issuePairing(), 'Admin')), method: 'GET' })
+    const found = body.servers.find((item: Data) => item.pid === child.pid)
+    assert.ok(found.command.includes('--api-key [segredo]'))
+    assert.ok(!/secret[ao]/.test(found.command))
+  } finally { child.kill(); app.close() }
 })

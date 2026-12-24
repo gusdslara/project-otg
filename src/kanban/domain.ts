@@ -312,7 +312,8 @@ export function situationOf(card: Card, project: Project, context: Context): { s
   }
   if (card.flag === 'failed') return is('error', card.flagReason)
   if (card.flag === 'paused') return is(card.hold === 'interrupted' ? 'interrupted' : 'paused', card.flagReason)
-  const lost = card.leaseUntil !== null && card.leaseUntil <= context.now
+  // A PC that stopped calling is off, even before its reservation ends.
+  const lost = card.leaseUntil !== null && (card.leaseUntil <= context.now || !context.seen(project.host))
   if (card.flag && lost) return is('offline', away)
   if (card.flag) {
     if (card.hold === 'question') return is('question', card.flagReason)
@@ -324,19 +325,27 @@ export function situationOf(card: Card, project: Project, context: Context): { s
   if (card.column === 'todo') return card.released || (project.autoStart && project.enabled) ? queued('Na fila para programar.') : is('idle', 'Espera você liberar.')
   if (card.stage === 'waiting_review') return autoReview(card, project) || card.column === 'review' ? queued('Na fila para a review.') : is('review', 'Pronto para sua review.')
   if (card.stage === 'waiting_publish') return card.publishRequested || autoPublish(card, project) ? queued('Na fila para publicar.') : is('publish', 'Mesclado. Falta publicar.')
-  if (live(card, context.now)) return is('working', doing(card))
+  if (live(card, context.now) && !lost) return is('working', doing(card))
   if (lost || (!stopped && !context.seen(project.host))) return is('offline', away)
   return queued('Esperando vaga para continuar.')
 }
 
 const LABEL: Partial<Record<Stage, string>> = { ...DOING, waiting_review: 'Esperando review', waiting_publish: 'Esperando publicação', done: 'Entregue' }
 
+/** What the agent is fixing, with the attempt when the failure was its own. */
+function correcting(card: Card, project: Project): string | undefined {
+  if (card.origin !== 'board' || card.stage !== 'coding') return
+  const what = card.tests?.state === 'failed' ? 'os testes' : card.review?.state === 'rejected' ? 'o que a review apontou' : card.attempt > 1 ? 'a mudança' : undefined
+  return what && 'Corrigindo ' + what + (card.attempt > 1 ? ', tentativa ' + card.attempt + ' de ' + project.maxAttempts : '')
+}
+
 function progressView(card: Card, project: Project): Progress {
   const criteria = { done: card.acceptance.filter(item => item.done).length, total: card.acceptance.length }
   const { done, total } = card.tasks?.total ? card.tasks : criteria
-  const correcting = card.origin === 'board' && card.attempt > 1 && ['coding', 'testing'].includes(card.stage)
-  const label = card.column === 'delivered' ? 'Entregue' : correcting ? 'Corrigindo, tentativa ' + card.attempt + ' de ' + project.maxAttempts
-    : card.column === 'ready' && card.origin === 'session' ? 'Falta você concluir' : (card.stage === 'coding' && card.tasks?.label) || LABEL[card.stage] || ''
+  const label = card.column === 'delivered' ? 'Entregue' : correcting(card, project)
+    ?? (card.column === 'ready' && card.origin === 'session' ? 'Falta você concluir' : (card.stage === 'coding' && card.tasks?.label)
+      // Without a task list there is no percentage to show, and the label says so.
+      || (card.origin === 'session' ? 'Em andamento' : LABEL[card.stage]) || '')
   return { percent: card.percent, done, total, label }
 }
 
@@ -534,7 +543,9 @@ export function message(before: Card, project: Project, context: Context): { car
   const keep = (delivered: Delivered) => ({ card, delivered })
   if (card.origin === 'session') {
     if (card.signal?.extern) throw new Conflict('Esta conversa está aberta no terminal do PC. Responda por lá ou continue em cópia pelo OTG.')
-    return keep(!context.seen(card.sessionHost!) ? 'next_round' : card.column === 'delivered' ? 'reopened' : 'now')
+    // While the conversation waits for an answer to its own request, the message stays in its queue.
+    const waits = card.signal !== null && ['question', 'permission'].includes(card.signal.situation)
+    return keep(!context.seen(card.sessionHost!) || waits ? 'next_round' : card.column === 'delivered' ? 'reopened' : 'now')
   }
   if (card.column === 'delivered' || merged(card)) throw new Conflict('O PR deste card já foi mesclado. Crie outro card com o pedido.')
   if (['ideas', 'todo'].includes(card.column)) return keep('next_round')
@@ -544,8 +555,9 @@ export function message(before: Card, project: Project, context: Context): { car
   const running = live(card, context.now)
   if (card.flag !== 'failed' && ['preparing', 'coding'].includes(card.stage)) {
     // Answering is what the session was waiting for. An open request is answered in the session itself.
-    if (card.flag && !(card.hold === 'pending' && running)) { unflag(card); card.version++ }
-    return keep(!context.paused && project.enabled && context.seen(project.host) ? 'now' : 'next_round')
+    const waits = card.hold === 'pending' && running
+    if (card.flag && !waits) { unflag(card); card.version++ }
+    return keep(!waits && !context.paused && project.enabled && context.seen(project.host) ? 'now' : 'next_round')
   }
   if (card.stage === 'merging' && running) throw new Conflict('O merge está em andamento. Pause o card antes.')
   halt(card)
@@ -689,7 +701,11 @@ export function advance(before: Card, report: Report, project: Project, ctx: { l
   }
   if (report.flag) wait(report.flag, report.hold ?? 'other', report.flagReason || 'A IA precisa de você.', report.holdKey ?? null)
   else if (report.flag === null && card.flag === 'needs_you' && card.hold === 'pending') { unflag(card); card.version++ }
-  if (card.flag && card.flag !== before.flag) events.push({ author: 'system', kind: card.flag === 'paused' ? 'state' : 'blocker', text: card.flagReason!, important: true })
+  if (card.flag && card.flag !== before.flag) {
+    // A question of the agent is told in its own name; everything else that stops a card comes from the engine.
+    const asked = report.flag === card.flag && report.waiting === 'question'
+    events.push({ author: asked ? 'coder' : 'system', kind: card.flag === 'paused' ? 'state' : 'blocker', text: (asked ? 'Pergunta da IA: ' : '') + card.flagReason!, important: true })
+  }
   if (report.release) {
     card.leaseUntil = null
     // The session was interrupted with the run, so there is no request left to answer.
@@ -713,6 +729,16 @@ export type SessionReport = {
   stoppedBy?: 'user' | 'other'
 }
 
+/** Lets go a card that waited for the owner to say something, when the owner said it in the conversation. An approval is only given in the card. */
+export function spoke(before: Card, session: string, now: number): Change | undefined {
+  const waits = before.hold === 'interrupted' || (before.stage === 'coding' && before.flag === 'needs_you' && !before.holdKey && ['question', 'other'].includes(before.hold!))
+  if (before.origin !== 'board' || !waits || live(before, now) || ![before.sessionId, before.reviewSession].includes(session)) return
+  const card = copy(before)
+  unflag(card)
+  card.version++
+  return { card, events: [{ author: 'user', kind: 'state', text: 'Você escreveu na conversa. A IA continua o card.' }] }
+}
+
 /** Shows in the card what happened in the conversation. The conversation leads; the card never starts or stops anything. */
 export function follow(before: Card, report: SessionReport): Change {
   if (before.origin !== 'session') throw new Conflict('Este card é do quadro, não de uma conversa.')
@@ -722,7 +748,9 @@ export function follow(before: Card, report: SessionReport): Change {
   const rested = card.column !== 'coding'
   // The same state told again, for example after the PC restarts, is not new work.
   const repeated = report.situation !== 'working' && card.signal?.situation === signal.situation && card.signal.text === signal.text
-  if (report.titleBy === 'ai' ? card.titleBy !== 'user' : card.titleBy === 'auto') Object.assign(card, { title: report.title, titleBy: report.titleBy })
+  // The first real name stays: the owner looks for the card by the name they saw.
+  if (card.titleBy === 'auto') Object.assign(card, { title: report.title, titleBy: report.titleBy })
+  if (!card.spec && report.spec) card.spec = report.spec
   if (report.situation === 'idle' || (repeated && card.column === 'delivered')) return { card, events }
   if (report.situation === 'done') {
     if (card.column !== 'ready') events.push({ author: 'system', kind: 'state', text: 'A IA terminou. Falta você concluir.' })
@@ -877,10 +905,14 @@ export function reportInput(data: Data): Report {
   return out
 }
 
+/** Marks a result that belongs to the attempt before the one going on. */
+const earlier = <T extends object>(result: T | null, before: boolean) => result && before ? { ...result, previous: true } : result
+
 export function cardView(card: Card, base: Project, full: boolean, context: Context): Data {
   const project = inEnvironment(card, base)
   const state = situationOf(card, base, context)
-  const running = card.origin === 'session' ? state.situation === 'working' : live(card, context.now)
+  const running = card.origin === 'session' ? state.situation === 'working' : live(card, context.now) && context.seen(base.host)
+  const again = card.origin === 'board' && ['preparing', 'coding'].includes(card.stage)
   const queued = card.column === 'todo' && !card.flag && project.enabled && (card.released || project.autoStart)
   return {
     id: card.id, number: card.number, version: card.version, title: card.title,
@@ -899,7 +931,7 @@ export function cardView(card: Card, base: Project, full: boolean, context: Cont
     situation: state.situation, situationText: state.text, situationAt: card.situation === state.situation ? card.situationAt : context.now,
     stoppedBy: state.situation !== 'interrupted' ? null : card.origin === 'session' ? card.signal?.stoppedBy ?? 'other' : 'user',
     progress: progressView(card, project), now: running ? line(state.text) : null, retryAt: card.retryAt,
-    branch: card.branch, worktree: card.worktree, pr: card.pr, tests: card.tests?.state === 'running' && !running ? null : card.tests, review: card.review, deployment: card.deployment,
+    branch: card.branch, worktree: card.worktree, pr: card.pr, tests: earlier(card.tests?.state === 'running' && !running ? null : card.tests, again), review: earlier(card.review, again || card.review?.sha !== card.tests?.sha || (card.review?.state === 'rejected' && !card.flag)), deployment: card.deployment,
     edited: card.origin === 'board' && ['coding', 'ready', 'review'].includes(card.column) && card.contentVersion !== card.runVersion,
     url: card.deployment?.url ?? card.url ?? project.url ?? project.detectedUrl, costUsd: card.costUsd, createdAt: card.createdAt, updatedAt: card.updatedAt,
   }

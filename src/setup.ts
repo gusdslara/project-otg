@@ -433,7 +433,23 @@ Opções:
   --database <arq>   Caminho do banco SQLite
   --prune            Tira da lista os projetos cuja pasta não existe mais (sem isso, eles são mantidos)
   --rotate-token     Gera um novo token mesmo se já existir configuração
-  --no-service       Apenas grava o host.json sem instalar/iniciar o serviço`)
+  --no-service       Apenas grava o host.json sem instalar/iniciar o serviço
+
+O setup não altera a configuração do Claude Code. No fim ele mostra os dois comandos que
+ligam o OTG a um Claude aberto no terminal (hook-settings).`)
+}
+
+const quoted = (path: string) => /^[\w./-]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'"
+
+/** The one step the setup never takes alone: the configuration of Claude Code belongs to the owner. */
+export function hookSteps(repoDir: string, configPath: string): string[] {
+  const file = quoted(join(dirname(configPath), 'otg-claude-hook.json'))
+  return [
+    'Para responder pelo OTG as permissões de um Claude Code aberto no terminal (opcional):',
+    `  1. node ${quoted(join(repoDir, 'src', 'main.ts'))} hook-settings ${quoted(configPath)} > ${file}`,
+    `  2. claude --settings ${file}`,
+    'O OTG não altera a sua configuração do Claude. Para valer em todo terminal, copie você o conteúdo de "hooks" para ~/.claude/settings.json.',
+  ]
 }
 
 export async function redeemEnrollmentCode(
@@ -589,6 +605,10 @@ export async function runSetup(argv: string[]) {
     })
     console.log('')
     console.log(`  Serviço:  ${service.detail}`)
+  }
+  if (config.claudeHooks) {
+    console.log('')
+    for (const line of hookSteps(repoDir, configPath)) console.log('  ' + line)
   }
   console.log('')
 }

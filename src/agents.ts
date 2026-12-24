@@ -17,6 +17,7 @@ export const claudeSdk = () => import(sdkName).catch(() => {
 })
 
 export type Project = { id: string; name: string; cwd: string }
+/** "toolUse" in the request is the id of the tool that waits for it. */
 export type Ask = (data: Data) => Promise<Data>
 export type Event = (role: string, text: string, data?: Data) => void | number
 export type Draft = (text: string | null) => void
@@ -45,6 +46,8 @@ export type Extra = {
   /** A name in Portuguese for what is being done, given by the agent itself. */
   onTitle?: (title: string) => void
   onImages?: (toolUseId: string, images: ToolImage[]) => void
+  /** The answer that ends the turn was written, although the process still has to close. */
+  onFinal?: (sequence: number) => void
   /** Set when the turn belongs to a card. */
   policy?: Policy
   mcpServers?: Record<string, Data>
@@ -554,6 +557,7 @@ export async function claudeTurn(
   const allow = granted.filter(key => key.startsWith('rule:')).map(key => key.slice(5))
   const startedAt = Date.now()
   extra.activity?.('starting')
+  const refused = new Set<string>()
   const query = sdk.query({
     prompt: messages(),
     options: {
@@ -578,11 +582,14 @@ export async function claudeTurn(
           return { behavior: 'allow', updatedInput: { ...args, answers: result.answers } }
         }
         const decision = await ask({
-          kind: 'permission', title: 'Claude quer usar ' + name,
+          kind: 'permission', title: 'Claude quer usar ' + name, toolUse: context.toolUseID,
           tool: name, summary: toolSummary(name, args), detail: JSON.stringify(args, null, 2),
           options: claudeOptions(persistent),
         })
-        if (!String(decision.option ?? '').startsWith('allow')) return { behavior: 'deny', message: decision.message ?? 'Permissão negada pelo usuário.' }
+        if (!String(decision.option ?? '').startsWith('allow')) {
+          refused.add(String(context.toolUseID))
+          return { behavior: 'deny', message: decision.message ?? 'Permissão negada pelo usuário.' }
+        }
         const updatedPermissions = persistent ? claudeUpdates(name, args, context.suggestions, decision.option) : []
         if (name === 'ExitPlanMode') extra.onMode?.('default')
         if (decision.option === 'allow_session') remember(extra.grants, updatedPermissions)
@@ -594,6 +601,8 @@ export async function claudeTurn(
   let contextTokens = 0
   let session = resume
   let result: Data | undefined
+  /** Last text of the agent, while nothing came after it. */
+  let answer: number | undefined
   let crash: unknown
   const seen: { error?: string; resetsAt?: unknown; refused?: boolean } = {}
   const tools = new Map<string, { sequence: number | undefined; tool: Tool }>()
@@ -622,6 +631,7 @@ export async function claudeTurn(
         else if (message.event?.type === 'content_block_start' && block?.type === 'thinking') extra.activity?.('thinking')
         else if (message.event?.type === 'content_block_start' && block?.type === 'text') extra.activity?.('writing')
         else if (message.event?.type === 'content_block_start' && block?.type === 'tool_use') extra.activity?.('tool', String(block.name))
+        else if (message.event?.type === 'message_delta' && delta?.stop_reason === 'end_turn' && answer !== undefined) extra.onFinal?.(answer)
       }
       if (message.type === 'assistant' && !message.parent_tool_use_id) {
         draft = ''
@@ -635,8 +645,9 @@ export async function claudeTurn(
         }
         for (const block of message.message.content) {
           // The text of a failure is the raw message of the service; the reason of the outcome replaces it.
-          if (block.type === 'text') { if (!seen.error) event('assistant', block.text) }
+          if (block.type === 'text') { if (!seen.error) answer = event('assistant', block.text) ?? undefined }
           else if (block.type === 'tool_use') {
+            answer = undefined
             const summary = toolSummary(block.name, block.input)
             const tool = claudeTool(block, summary)
             const todos = block.name === 'TodoWrite' ? tool.todos : isTaskTool(block.name) ? (await tasks()).use(block.name, block.input, block.id) : undefined
@@ -656,7 +667,7 @@ export async function claudeTurn(
               const open = tools.get(block.tool_use_id)
               if (open) {
                 tools.delete(block.tool_use_id)
-                const tool = finishTool(open.tool, block, message.tool_use_result)
+                const tool = { ...finishTool(open.tool, block, message.tool_use_result), ...(refused.has(block.tool_use_id) ? { unfinished: true } : {}) }
                 const todos = isTaskTool(tool.name) ? (await tasks()).result(tool.id, tool.name, message.tool_use_result, block.is_error) : undefined
                 if (todos) { tool.todos = todos; extra.todos?.(todos) }
                 if (open.sequence !== undefined) extra.onToolUpdate?.(open.sequence, tool)
@@ -686,6 +697,8 @@ export async function claudeTurn(
     if (error instanceof HttpError) throw error
     crash = error
   } finally {
+    // What was written before the cut belongs to the conversation.
+    if (draft.trim()) event('assistant', draft, { interrupted: true })
     extra.draft?.(null)
     query.close()
   }
@@ -759,6 +772,8 @@ export class Acp {
   private ask: Ask
   private onUpdate: (message: Data) => void
   capabilities: Data = {}
+  /** Tools the owner did not allow. */
+  refused = new Set<string>()
   private grants?: Grants
 
   constructor(cwd: string, ask: Ask, onUpdate: (message: Data) => void, grants?: Grants, env: NodeJS.ProcessEnv = agentEnv()) {
@@ -874,14 +889,15 @@ export class Acp {
       const order = ['once', 'session', 'always', 'deny']
       options.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
       const result = await this.ask({
-        kind: 'permission', title: 'Antigravity pede permissão', tool: String(params.toolCall?.kind ?? ''),
-        summary: typeof command === 'string' ? command.slice(0, 400) : title,
+        kind: 'permission', title: 'Antigravity pede permissão', toolUse: params.toolCall?.toolCallId, tool: String(params.toolCall?.kind ?? ''),
+        summary: typeof command === 'string' ? command.slice(0, 400) : raw?.ServerName && raw?.ToolName ? 'Usar a ferramenta ' + raw.ToolName + ' de ' + raw.ServerName : title,
         detail: JSON.stringify(params.toolCall ?? {}, null, 2), options,
       })
       if (result.option === 'otg_session' && once) {
         this.grants?.add(signature)
         result.option = once.id
       }
+      if (!result.option || options.find(item => item.id === result.option)?.kind === 'deny') this.refused.add(String(params.toolCall?.toolCallId))
       this.write({ id, result: { outcome: result.option
         ? { outcome: 'selected', optionId: result.option }
         : { outcome: 'cancelled' } } })

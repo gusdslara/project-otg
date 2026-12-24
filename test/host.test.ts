@@ -141,6 +141,8 @@ test('tarefas, testes, uso e título da IA chegam em toda linha; o nome dado pel
   try {
     const changes: SessionChange[] = []
     a.host.automation.onSession(change => { changes.push(change) })
+    const english = await a.start('inglês')
+    assert.equal((await a.line(english.id, 'done')).titleBy, 'auto', 'título em inglês não é usado')
     const { id } = await a.start('etapas testes título gasto')
     const line = await a.line(id, 'done')
     assert.deepEqual(line.progress, { percent: 38, done: 1, total: 4, label: 'Escrever a tela' })

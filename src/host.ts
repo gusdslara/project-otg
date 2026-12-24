@@ -2,20 +2,21 @@ import { codexMessages, codexTurn } from './codex.ts'
 import { github, repositories } from './integrations.ts'
 import { homedir, tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join, sep } from 'node:path'
 import {
   activeClaude, agentEnv, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn,
-  detectAgents, extractSubagents, type Grants, type Project, type SubagentInfo,
+  detectAgents, extractSubagents, usableTitle, type Grants, type Project, type SubagentInfo,
 } from './agents.ts'
 import { antigravityTurn } from './antigravity.ts'
 import { terminalEvents } from './claude-hook.ts'
 import { digest, errorReply, HttpError, id, object, reply, string, type Data, type Request, type Reply } from './common.ts'
 import { SITUATIONS, type CardRef, type Outcome, type SessionChange, type Situation, type TestReport, type ToolImage } from './contract.ts'
 import { readPicture, thumbnail } from './kanban/evidence.ts'
+import { endOrphans, HOST_MARK } from './orphans.ts'
 import { askState, brief, doneText, failure, progressOf, workingText } from './situation.ts'
 import { Store } from './store.ts'
-import { antigravitySeen, codexSeen, type Seen } from './terminal-agents.ts'
+import { antigravitySeen, codexSeen, createTalks, type Seen, type Talk } from './terminal-agents.ts'
 import { parseTests } from './tests-report.ts'
 import { createRuntime } from './runtime.ts'
 import { createDns } from './dns.ts'
@@ -95,6 +96,13 @@ function folderProblem(cwd: string): string | undefined {
 
 const statusOf = (outcome: Outcome) => outcome.situation === 'done' ? 'pronta' : outcome.situation === 'interrupted' ? 'interrompida' : 'erro'
 const situationFrom = (status: string): Situation => status === 'erro' ? 'error' : status === 'interrompida' ? 'interrupted' : status === 'pronta' ? 'done' : status === 'em execução' ? 'working' : 'idle'
+
+/** The fields of before the contract, for the apps already installed. They say the same as the situation, never something else. */
+const LEGACY: Partial<Record<Situation, { status: string; state: string }>> = {
+  working: { status: 'em execução', state: 'running' }, question: { status: 'aguardando', state: 'waiting_input' }, permission: { status: 'aguardando', state: 'waiting_input' },
+  blocked: { status: 'erro', state: 'error' }, error: { status: 'erro', state: 'error' }, interrupted: { status: 'interrompida', state: 'interrupted' },
+  done: { status: 'pronta', state: 'completed' }, idle: { status: 'pronta', state: 'completed' },
+}
 
 function sessionState(status: string, isRunning: boolean): string {
   if (status === 'aguardando') return 'waiting_input'
@@ -186,7 +194,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   const watched = () => remoteWatchers || localWatchers > 0
   const extras = new Map<string, TurnExtras>()
   const sendNext = new Set<string>()
-  const stateFolder = config.database && config.database !== ':memory:' ? join(String(config.database) + '.anexos') : join(tmpdir(), 'otg-anexos-' + process.pid)
+  const temporary = !config.database || config.database === ':memory:'
+  const stateFolder = temporary ? mkdtempSync(join(tmpdir(), 'otg-anexos-')) : join(String(config.database) + '.anexos')
   const uploads = createUploads(store, stateFolder, row => hub.publish('upload', row))
   const terminals = createTerminals((type, data) => { if (watched()) hub.publish(type, data) })
   const finished = new Set<(session: Data) => void>()
@@ -212,6 +221,9 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   let discovery: Promise<void> | undefined
 
   const interrupted = store.recover()
+  // A host that was killed leaves its agents behind. They stop before anything of the same conversations goes on.
+  const mark = config.database && config.database !== ':memory:' ? digest(String(config.database)).slice(0, 16) : undefined
+  const cleared = mark && interrupted.length ? endOrphans(mark).then(count => { if (count) console.error('Agentes de uma execução anterior encerrados: ' + count + '.') }, () => {}) : Promise.resolve()
   const touched = new Set<string>()
   let touching: NodeJS.Timeout | undefined
   store.onSession = id => {
@@ -227,10 +239,21 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   const list = (value: unknown): Todo[] => { try { const items = JSON.parse(String(value ?? '[]')); return Array.isArray(items) ? items : [] } catch { return [] } }
   const report = (value: unknown): TestReport | null => { try { return JSON.parse(String(value ?? 'null')) } catch { return null } }
 
+  /** What was last told about each conversation: the same thing again is not an event. */
+  const said = new Map<string, string>()
+  function publishSession(session: Data) {
+    const { activity: _activity, ...line } = session, key = digest(JSON.stringify(line))
+    if (said.get(session.id) === key) return
+    said.delete(session.id)
+    said.set(session.id, key)
+    for (const old of said.keys()) { if (said.size <= 2000) break; said.delete(old) }
+    hub.publish('session', { session })
+  }
+
   /** Tells everyone about the current state of a conversation of the OTG. */
   function announce(row: Data) {
     const session = decorate(row)
-    hub.publish('session', { session })
+    publishSession(session)
     tell({ session, todos: list(row.todos), usage: store.usageOf(row.id), lastText: store.lastText(row.id), tests: session.tests, extern: false })
   }
   function tell(change: SessionChange) {
@@ -302,8 +325,10 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (previous && !row.live) return
     const cwd = realDirectory(row.cwd) ?? previous?.cwd ?? project.cwd
     const title = previous?.title ?? (row.title || row.name || row.summary || row.customTitle)
+    const named = row.customTitle ? 'user' : (row.firstPrompt || agent === 'antigravity') && usableTitle(title, row.firstPrompt) ? 'ai' : 'auto'
     target.set(entryId, {
       id: entryId, project: project.id, agent, providerId, title: typeof title === 'string' ? title.slice(0, 240) : 'Sessão local',
+      titleBy: previous?.titleBy ?? named, request: previous?.request ?? (typeof row.firstPrompt === 'string' ? row.firstPrompt.slice(0, 2000) : undefined),
       approval: row.approval ?? previous?.approval, status, external: true, cwd,
       updated: Math.max(previous?.updated ?? 0, new Date(row.updatedAt || row.lastModified || row.startedAt || 0).getTime() || 0),
       ...(row.live ? { live: row.live } : {}),
@@ -389,7 +414,21 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
 
   const watchKey = (row: { agent?: string; providerId?: string }) => row.agent + ':' + row.providerId
   const terminal = new Map<string, Watched>()
-  try { for (const [key, state] of JSON.parse(store.setting('terminal') ?? '[]')) if (state?.situation in SITUATIONS) terminal.set(key, state) } catch { /* Starts empty. */ }
+  /** Tasks and tests of the conversations of Claude Code in terminals, read from what it saves. */
+  const talks = new Map<string, Talk>(), readTalks = createTalks()
+  try {
+    for (const [key, state, talk] of JSON.parse(store.setting('terminal') ?? '[]')) if (state?.situation in SITUATIONS) {
+      terminal.set(key, state)
+      if (Array.isArray(talk?.todos)) talks.set(key, talk)
+    }
+  } catch { /* Starts empty. */ }
+  function readTalk(row: Data) {
+    if (row.agent !== 'claude') return
+    const key = watchKey(row), talk = readTalks.read(String(row.cwd), String(row.providerId))
+    if (!talk || JSON.stringify(talk) === JSON.stringify(talks.get(key))) return
+    talks.set(key, talk)
+    changedKeys.add(key)
+  }
   const closing = new Set<string>()
   let changedKeys = new Set<string>()
   let watchedOnce = false
@@ -477,17 +516,26 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
 
   function tellTerminal(owned: Map<string, Data>) {
     if (!changedKeys.size) return
+    // The end of a turn is told together with the last thing it did.
+    for (const row of external.values()) if (changedKeys.has(watchKey(row)) && terminal.has(watchKey(row))) readTalk(row)
     const keys = changedKeys
     changedKeys = new Set()
     for (const row of external.values()) if (keys.has(watchKey(row))) tellExternal(row)
     for (const key of keys) { const own = owned.get(key); if (own) store.onSession(String(own.id)) }
-    store.configure('terminal', JSON.stringify([...terminal].filter(([, state]) => state.live || state.situation !== 'idle').slice(-300)))
+    store.configure('terminal', JSON.stringify([...terminal].filter(([, state]) => state.live || state.situation !== 'idle').slice(-300).map(([key, state]) => [key, state, talks.get(key)])))
   }
 
+  const toldExternal = new Map<string, string>()
+
   function tellExternal(row: Data) {
-    const session = externalView(row)
-    hub.publish('session', { session })
-    tell({ session, todos: [], usage: {}, lastText: terminal.get(watchKey(row))?.said ?? '', tests: null, extern: true })
+    const session = externalView(row), talk = talks.get(watchKey(row))
+    publishSession(session)
+    const change: SessionChange = { session, todos: talk?.todos ?? [], usage: {}, lastText: terminal.get(watchKey(row))?.said ?? '', tests: session.tests, extern: true, request: talk?.request || row.request || undefined }
+    const key = digest(JSON.stringify(change))
+    if (toldExternal.get(row.id) === key) return
+    if (toldExternal.size > 2000) toldExternal.clear()
+    toldExternal.set(row.id, key)
+    tell(change)
   }
 
   function publish(rows: Data[] | null) {
@@ -513,21 +561,32 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     external = new Map([...next].filter(([, row]) => !owned.has(watchKey(row))))
     follow(sight, owned, new Map([...before.values()].map(row => [watchKey(row), String(row.cwd)])))
     watchedOnce ||= rows !== null
+    for (const row of external.values()) if (row.live && terminal.has(watchKey(row))) readTalk(row)
+    readTalks.keep(new Set([...external.values()].filter(row => row.live).map(row => String(row.providerId))))
+    for (const key of talks.keys()) if (!terminal.has(key)) talks.delete(key)
     for (const [key, row] of external) {
       const old = before.get(key)
       if ((row.live || old?.live) && (old?.live !== row.live || old?.status !== row.status || old?.title !== row.title)) changedKeys.add(watchKey(row))
     }
-    for (const [key, row] of before) if (!external.has(key) && (row.live || terminal.has(watchKey(row)))) hub.publish('session.removed', { id: key })
+    for (const [key, row] of before) if (!external.has(key) && (row.live || terminal.has(watchKey(row)))) { said.delete(key); toldExternal.delete(key); hub.publish('session.removed', { id: key }) }
     tellTerminal(owned)
   }
 
-  function externalView(row: Data) {
-    const state = terminal.get(watchKey(row))
+  function externalView({ request: first, hook: asking, ...row }: Data) {
+    const state = terminal.get(watchKey(row)), talk = talks.get(watchKey(row))
+    const situation = state?.situation ?? 'idle', request = talk?.request || first
+    // A name without spaces is the nickname of a terminal, which says nothing about the work.
+    const nickname = Boolean(request) && !/\s/.test(row.title)
+    // An open request makes the conversation wait, whoever asks for its line, until something newer is known about it.
+    const hook = ['question', 'permission'].includes(situation) && (asking === true || [...seenHooks.values()].some(item => item.session === row.id))
     return {
       ...row, model: row.model ?? null, effort: row.effort ?? null, archived: false, pinned: false, mode: null,
-      state: row.live === 'waiting' || row.hook ? 'waiting_input' : sessionState(String(row.status), row.live === 'busy'), subagentsCount: 0,
-      situation: state?.situation ?? 'idle', situationText: state?.text ?? SITUATIONS.idle.label, situationAt: state?.at ?? row.updated, stoppedBy: state?.by ?? null,
-      progress: progressOf([]), tests: null, cardRef: cardRefs.get(row.id) ?? null,
+      ...(nickname ? { title: brief(request, 100), titleBy: 'auto' } : { titleBy: row.titleBy ?? 'auto' }),
+      // These rows tell by the status whether the terminal still holds the conversation, so only the request changes it.
+      status: hook ? 'aguardando' : asking ? 'ativa fora do OTG' : row.status, ...(hook ? { hook: true } : {}),
+      state: hook || row.live === 'waiting' ? 'waiting_input' : !state ? sessionState(String(row.status), row.live === 'busy') : situation === 'done' || situation === 'idle' ? 'idle' : LEGACY[situation]?.state ?? 'idle', subagentsCount: 0,
+      situation, situationText: state?.text ?? SITUATIONS.idle.label, situationAt: state?.at ?? row.updated, stoppedBy: state?.by ?? null,
+      progress: progressOf(talk?.todos ?? []), tests: talk?.tests?.state === 'running' && situation !== 'working' ? null : talk?.tests ?? null, cardRef: cardRefs.get(row.id) ?? null,
     }
   }
 
@@ -535,6 +594,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (discovery) return discovery
     if (!force && Date.now() - discoveryAt < 15_000) return Promise.resolve()
     discovery = (async () => {
+      await cleared
       if (force || Date.now() - historyAt > 60_000) {
         history = await loadHistory()
         historyAt = Date.now()
@@ -549,6 +609,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   /** Runs by itself, so the owner is told about a terminal even when no screen is open. */
   async function observe() {
     if (closed || discovery) return
+    await cleared
     const rows = await liveClaude(0)
     if (!closed) publish(rows)
   }
@@ -727,6 +788,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const active: Active = { cancel: new AbortController() }
     starting.set(session.id, active)
     try {
+      await cleared
       if (session.agent === 'claude') {
         await claudeSdk()
         // Between two items of the queue the conversation never left the OTG.
@@ -760,12 +822,24 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const grants = grantsFor(session.id)
     let outcome: Outcome | undefined
     let spoke = false
+    /** The run of tests going on, and the report it took the place of. */
+    let testing: { id: string; tool: Tool; before: string | null; startedAt: number } | undefined
+    /** Tools that wait for the owner did not start yet, whichever came first: the request or the tool itself. */
+    const held = new Map<string, Tool | undefined>()
+    /** The run that did not happen, or did not end, says nothing: the report of the last one that did stays. */
+    const forgetTests = () => { if (testing) store.patch(session.id, { tests: testing.before }); testing = undefined }
     /** Test runs seen in the conversation. A command left in background says nothing about the result. */
     const watchTests = (tool: Tool | undefined) => {
       if (tool?.kind !== 'command' || !tool.input) return
+      if (tool.state === 'running' && held.has(tool.id)) return void held.set(tool.id, tool)
+      const own = testing?.id === tool.id ? testing : undefined
+      if (tool.unfinished) { if (own) forgetTests(); return }
       const going = tool.state === 'running' || /running in (the )?background/i.test(tool.output ?? '')
-      const tests = parseTests(tool.input, tool.output ?? '', going ? null : tool.state === 'error' ? 1 : 0, { startedAt: tool.startedAt, at: tool.endedAt })
-      if (tests) store.patch(session.id, { tests: JSON.stringify(tests) })
+      const tests = parseTests(tool.input, tool.output ?? '', going ? null : tool.state === 'error' ? 1 : 0, { startedAt: own?.startedAt ?? tool.startedAt, at: tool.endedAt })
+      if (!tests) return
+      if (going) testing = { id: tool.id, tool, before: testing ? testing.before : store.get(session.id).tests ?? null, startedAt: tests.startedAt ?? Date.now() }
+      else if (own) testing = undefined
+      store.patch(session.id, { tests: JSON.stringify(tests) })
     }
     const event = (role: string, text: string, data?: Data): number | undefined => {
       if (role === 'assistant') setDraft(session.id, null)
@@ -779,7 +853,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       return seq
     }
     const draft = (text: string | null) => setDraft(session.id, text)
-    const env = extra.env
+    const env = { ...(extra.env ?? agentEnv()), ...(mark ? { [HOST_MARK]: mark } : {}) }
     // Antigravity has no automatic mode; for cards the policy answers what is left to ask.
     const chosenMode = extra.policy && session.agent === 'antigravity' ? (extra.policy === 'build' ? 'acceptEdits' : 'plan') : typeof session.mode === 'string' ? session.mode : undefined
     // The agents report the total of the whole conversation, so the newest value replaces the previous one.
@@ -788,7 +862,20 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       store.patch(session.id, { usage: JSON.stringify(merged) })
       hub.publish('usage', { session: session.id, usage: merged })
     }
-    const prompt: Parameters<typeof claudeTurn>[4] = async data => (extra.policy && decide(extra.policy, data, extra.mcp?.name, cwd)) || ask(session.id, signal, data)
+    const prompt: Parameters<typeof claudeTurn>[4] = async ({ toolUse, ...data }) => {
+      const decided = extra.policy && decide(extra.policy, data, extra.mcp?.name, cwd)
+      if (decided) return decided
+      if (typeof toolUse !== 'string') return ask(session.id, signal, data)
+      const started = testing?.id === toolUse ? testing.tool : undefined
+      held.set(toolUse, started)
+      if (started) forgetTests()
+      const answer = await ask(session.id, signal, data)
+      const tool = held.get(toolUse)
+      held.delete(toolUse)
+      const denied = !answer.option || data.options?.find((option: Data) => option.id === answer.option)?.kind === 'deny'
+      if (tool && !denied && !closed) watchTests({ ...tool, startedAt: Date.now() })
+      return answer
+    }
     const provider = (providerId: string) => {
       if (store.get(session.id).providerId !== providerId) store.update(session.id, store.get(session.id).status, providerId)
     }
@@ -820,6 +907,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       onToolUse: (toolUseId: string, sequence: number | undefined) => { if (sequence) toolSequences.set(toolUseId, sequence) },
       onToolUpdate: (sequence: number, tool: Tool) => { store.updateMessage(session.id, sequence, { tool }); watchTests(tool) },
       onToolDone: markToolDone,
+      onFinal: (sequence: number) => { if (!closed) store.updateMessage(session.id, sequence, { final: true }) },
     }
 
     void (async () => {
@@ -849,6 +937,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
         if (!outcome || outcome.situation === 'done') outcome = failure(message)
         if (!signal.aborted) await persist(() => { event('system', message) })
       }
+      if (!closed) forgetTests()
       await finish(session.id, active, outcome, Boolean(input))
     })().catch(error => {
       running.delete(session.id)
@@ -966,6 +1055,12 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (row.asked) store.append(row.id, 'system', 'O serviço do OTG reiniciou antes da sua resposta, e o pedido se perdeu. ' + row.asked)
     // The engine continues the sessions of its own cards.
     if (row.card) return
+    // The answer was complete and only the end of the process was missing: asking again would repeat the work.
+    const last = store.page(row.id, undefined, 10).findLast(message => message.role !== 'system')
+    if (last?.role === 'assistant' && last.final) {
+      store.settle(row.id, 'pronta', { situation: 'done' }, doneText(last.text))
+      return later(timing.resume, () => { void pumpIfIdle(row.id) })
+    }
     const reason = store.setting('autoResume') === 'off' ? 'a retomada automática está desligada' : !row.providerId ? 'a IA ainda não tinha começado'
       : !projects.has(row.project) ? 'o projeto não está mais cadastrado neste PC'
       : Date.now() - resumedAt(row) < 600_000 ? 'o serviço já tinha reiniciado há menos de dez minutos' : undefined
@@ -1061,13 +1156,13 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const { usage: _usage, todos: _todos, ...visible } = row
     return {
       ...visible,
+      ...LEGACY[current.situation],
       archived: Boolean(row.archived),
       pinned: Boolean(row.pinned),
       card: row.card ?? null,
       queued: store.queue(row.id).length,
       model: row.model ?? null,
       effort: row.effort ?? null,
-      state: current.live === 'waiting' ? 'waiting_input' : current.live === 'busy' ? 'running' : sessionState(String(row.status), isRunning),
       ...(current.live ? { live: current.live } : {}),
       situation: current.situation, situationText: current.text, situationAt: current.at, stoppedBy: current.by ?? null,
       progress: progressOf(list(row.todos)), tests: report(row.tests), cardRef: cardRefs.get(row.id) ?? null,
@@ -1292,7 +1387,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       session: isExternal ? externalView(row) : decorate(row, true),
       messages, before: older ? messages[0].sequence : null, running: busy(row.id), draft: drafts.get(row.id) ?? null, now: Date.now(),
       epoch: hub.epoch, seq: hub.seq, activity: activity.get(row.id) ?? null, queue: isExternal ? [] : queueView(row.id),
-      usage: isExternal ? {} : store.usageOf(row.id), todos: list(row.todos), mode: row.mode ?? 'default',
+      usage: isExternal ? {} : store.usageOf(row.id), todos: isExternal ? talks.get(watchKey(row))?.todos ?? [] : list(row.todos), mode: row.mode ?? 'default',
       cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null,
       pending: allPending().filter(item => item.data.session === row.id).map(item => pendingView(item.data, false)),
     }
@@ -1334,6 +1429,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
         return reply(!content ? uploads.status(uploadId) : request.query?.size === 'thumb' ? await miniature(uploadId) : uploads.content(uploadId, request.query?.part))
       }
       if (request.method === 'GET' && request.path === '/v1/inventory') {
+        if (config.claudeHooks) syncHooks()
         const refreshing = discover()
         const [agents] = await Promise.all([
           detectAgents(),
@@ -1358,6 +1454,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       const detailRoute=/^\/v1\/sessions\/([a-z0-9._-]+)(?:\/before\/(\d{1,10}))?$/i.exec(request.path)
       if(request.method==='GET' && detailRoute){
         const [,sessionId,cursor]=detailRoute
+        if (config.claudeHooks) syncHooks()
         const externalSession = hooks().sessions.get(sessionId) ?? external.get(sessionId)
         const rawSession = externalSession ?? store.get(sessionId)
         if (!rawSession.card) projectFor(rawSession.project)
@@ -1390,7 +1487,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       const data = object(request.body)
       if (request.path === '/v1/runtime') {
         if (data.action === 'start-dev') usable(projectFor(data.project))
-        return reply(await runtime.action(data))
+        // Starting a server or opening a tunnel twice is not the same as once; reading the log is.
+        return data.action === 'logs' || !request.requestId ? reply(await runtime.action(data)) : await once(request, data, async () => reply(await runtime.action(data)))
       }
       if (request.path === '/v1/uploads') return reply(uploads.open(data), 201)
       const uploadWrite = /^\/v1\/uploads\/([a-f0-9-]{36})\/(part|complete|cancel)$/.exec(request.path)
@@ -1419,26 +1517,36 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
         store.revoke(request.token)
         return reply({ ok: true })
       }
-      const key = digest(request.token + ':' + id(request.requestId, 'ID da operação'))
-      const fingerprint = serialized(data, request)
-      // A client that lost the answer repeats the same ID while the first attempt may still be running.
-      const repeated = inFlight.get(key)
-      if (repeated?.fingerprint === fingerprint) return await repeated.result
-      const previous = store.reserve(key, fingerprint)
-      if (previous) return previous
-      const result = mutate(request).catch(errorReply).then(answer => { store.complete(key, answer); return answer })
-      inFlight.set(key, { fingerprint, result })
-      try { return await result } finally { inFlight.delete(key) }
+      return await once(request, data, () => mutate(request))
     } catch (error) {
       return errorReply(error)
     }
   }
 
+  /** The same request sent again gets the first answer, and the work is not repeated. */
+  async function once(request: Request, data: Data, work: () => Promise<Reply>): Promise<Reply> {
+    const key = digest(request.token + ':' + id(request.requestId, 'ID da operação'))
+    const fingerprint = serialized(data, request)
+    // A client that lost the answer repeats the same ID while the first attempt may still be running.
+    const repeated = inFlight.get(key)
+    if (repeated?.fingerprint === fingerprint) return await repeated.result
+    const previous = store.reserve(key, fingerprint)
+    if (previous) return previous
+    const result = work().catch(errorReply).then(answer => { store.complete(key, answer); return answer })
+    inFlight.set(key, { fingerprint, result })
+    try { return await result } finally { inFlight.delete(key) }
+  }
+
+  /** A part of an attachment is larger than any other request, and only a paired device sends one. */
+  const bodyLimit = (method: string, path: string, token: string) =>
+    method === 'POST' && /^\/v1\/uploads\/[a-f0-9-]{36}\/part$/.test(path) && store.authorized(token) ? 2 * 1024 * 1024 : undefined
+
   /** After a gap the relay may have lost events, so it hears again how each recent conversation is. */
   function resync() {
     const recent = Date.now() - 86_400_000
-    for (const row of store.list()) if (row.updated > recent) hub.publish('session', { session: line(row) })
-    for (const row of external.values()) if (terminal.has(watchKey(row))) hub.publish('session', { session: externalView(row) })
+    said.clear()
+    for (const row of store.list()) if (row.updated > recent) publishSession(line(row))
+    for (const row of external.values()) if (terminal.has(watchKey(row))) publishSession(externalView(row))
   }
 
   /** The card of a conversation. Saying the same thing again changes nothing, so a listener may call it freely. */
@@ -1448,7 +1556,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (card) cardRefs.set(sessionId, card)
     else cardRefs.delete(sessionId)
     const outside = external.get(sessionId)
-    if (outside) hub.publish('session', { session: externalView(outside) })
+    if (outside) publishSession(externalView(outside))
     else store.onSession(sessionId)
   }
 
@@ -1506,7 +1614,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   }
 
   return {
-    handle, projectAt, hub, automation, dns, projects, resync,
+    handle, bodyLimit, projectAt, hub, automation, dns, projects, resync,
     setRemoteWatch: (value: boolean) => { remoteWatchers = value },
     close: () => {
       closed = true
@@ -1517,6 +1625,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       store.onMessage = () => {}
       for (const active of [...running.values(), ...starting.values()]) active.cancel.abort()
       terminals.close(); runtime.close(); dns.close()
+      if (temporary) rmSync(stateFolder, { recursive: true, force: true })
     },
   }
 }

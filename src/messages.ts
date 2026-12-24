@@ -10,6 +10,8 @@ export type Tool = {
   id: string; name: string; kind: ToolKind; title: string; input?: string; output?: string
   state: 'running' | 'done' | 'error'; startedAt: number; endedAt?: number; truncated?: boolean
   diff?: FileDiff[]; todos?: Todo[]; parent?: string
+  /** Refused by the owner or cut before the end: the command may never have run, so its result says nothing. */
+  unfinished?: boolean
 }
 
 const MAX_TEXT = 20_000
@@ -130,6 +132,9 @@ export function imageFile(path: string): ToolImage | undefined {
   } catch { return undefined }
 }
 
+/** What Claude Code writes as the result of a call that never ran. A command that ran and failed begins with "Exit code". */
+const NOT_RUN = /^\s*(?:The user doesn't want to|Permission (?:for|to|denied)\b|\[Request interrupted|<tool_use_error>|Permissão negada|Pergunta cancelada)/
+
 /** Completes a tool with its result. `detail` is the structured result Claude Code sends beside the text. */
 export function finishTool(tool: Tool, block: Data, detail?: unknown): Tool {
   const output = clip(resultText(block.content))
@@ -138,7 +143,7 @@ export function finishTool(tool: Tool, block: Data, detail?: unknown): Tool {
     ? [hunks(String(extra.filePath ?? tool.diff?.[0]?.path ?? ''), extra.structuredPatch)] : undefined
   return {
     ...tool, output: output.text, state: block.is_error ? 'error' : 'done', endedAt: Date.now(),
-    ...(output.truncated ? { truncated: true } : {}), ...(patch ? { diff: patch } : {}),
+    ...(block.is_error && NOT_RUN.test(output.text) ? { unfinished: true } : {}), ...(output.truncated ? { truncated: true } : {}), ...(patch ? { diff: patch } : {}),
   }
 }
 
@@ -209,7 +214,7 @@ export function codexTool(item: Data, title: string, ended: boolean, previous?: 
   const state = !ended ? 'running' : ['failed', 'declined'].includes(item.status) || item.error || item.exitCode ? 'error' : 'done'
   return {
     id: String(item.id ?? ''), name, kind, title, input: shown.text, state, startedAt: previous?.startedAt ?? Date.now(),
-    ...(told.text ? { output: told.text } : item.status === 'declined' ? { output: 'Recusado.' } : {}), ...(shown.truncated || told.truncated ? { truncated: true } : {}),
+    ...(told.text ? { output: told.text } : item.status === 'declined' ? { output: 'Recusado.' } : {}), ...(item.status === 'declined' ? { unfinished: true } : {}), ...(shown.truncated || told.truncated ? { truncated: true } : {}),
     ...(diff.length ? { diff } : {}), ...(state !== 'running' ? { endedAt: Date.now() } : {}),
   }
 }
@@ -223,7 +228,7 @@ export function codexImages(item: Data): ToolImage[] {
 
 /** What the reader sees when the turn ends with a tool still open: it must not look as if it kept running. */
 export function closeTool(tool: Tool): Tool {
-  return { ...tool, state: 'error', output: tool.output || 'Interrompida antes de terminar.', endedAt: Date.now() }
+  return { ...tool, state: 'error', output: tool.output || 'Interrompida antes de terminar.', endedAt: Date.now(), unfinished: true }
 }
 
 export const isTaskTool = (name: string) => /^Task(Create|Update|List|Get)$/.test(name)
