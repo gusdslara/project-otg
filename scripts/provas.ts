@@ -58,10 +58,14 @@ function run({ cwd, line, build }: Command): { ok: boolean; broken: boolean; out
   return { ok: ok && !none, broken: none || /SyntaxError|Transform failed|Compilation error|compileDebug\w*Kotlin|Kotlin FAILED|ERR_MODULE_NOT_FOUND/.test(output), output }
 }
 
+/** Testes que já passaram com o código inteiro nesta rodada: outra prova do mesmo teste não precisa repetir. */
+const sound = new Set<string>()
+
 function prove(proof: Proof): string | null {
-  const path = join(root, proof.file), before = readFileSync(path, 'utf8'), how = command(proof)
-  const whole = run(how)
-  if (!whole.ok) return 'o teste já falha (ou não existe) com o código inteiro:\n' + whole.output.slice(-1500)
+  const path = join(root, proof.file), before = readFileSync(path, 'utf8'), how = command(proof), key = how.line.join(' ')
+  const whole = sound.has(key) ? null : run(how)
+  if (whole && !whole.ok) return 'o teste já falha (ou não existe) com o código inteiro:\n' + whole.output.slice(-1500)
+  sound.add(key)
   try {
     writeFileSync(path, before.replace(proof.remove, () => proof.put))
     const without = run(how)
