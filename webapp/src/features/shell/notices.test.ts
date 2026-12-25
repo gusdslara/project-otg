@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { cardNews, onScreen, sessionNews } from './notices'
+import { renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cardNews, onScreen, sessionNews, usePush } from './notices'
 
 describe('avisos por situação', () => {
   it('avisa quando a conversa passa a precisar do dono, termina, falha ou para sozinha', () => {
@@ -40,5 +41,29 @@ describe('avisos por situação', () => {
     expect(cardNews('working', 'interrupted', { stoppedBy: 'user' })).toBe(false)
     expect(cardNews(undefined, 'review', {})).toBe(true)
     expect(cardNews(undefined, 'delivered', {})).toBe(false)
+  })
+})
+
+describe('pergunta do service worker antes de mostrar o aviso de um push', () => {
+  const worker = new EventTarget()
+  const ask = (tag: string) => {
+    const postMessage = vi.fn<(answer: boolean) => void>()
+    worker.dispatchEvent(Object.assign(new Event('message'), { data: { type: 'notice', tag }, ports: [{ postMessage }] }))
+    return postMessage.mock.calls.map(([answer]) => answer)
+  }
+  afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'serviceWorker') })
+
+  it('com o console à vista, responde que avisa de conversa e de card; do resto, não', () => {
+    Object.defineProperty(navigator, 'serviceWorker', { value: worker, configurable: true })
+    const { unmount } = renderHook(() => usePush())
+    expect(ask('session:casa:s1')).toEqual([true])
+    expect(ask('card:c1')).toEqual([true])
+    expect(ask('host:casa')).toEqual([false])
+    expect(ask('project:p1')).toEqual([false])
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    expect(ask('session:casa:s1')).toEqual([false])
+    // Fora do console (tela de senha) ninguém responde: o service worker mostra o aviso dele.
+    unmount()
+    expect(ask('session:casa:s1')).toEqual([])
   })
 })

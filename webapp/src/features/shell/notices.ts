@@ -66,6 +66,17 @@ export function usePush() {
   const device = passwordLogin ? devices[0] : undefined
   const on = useStore(notifyOn)
   useEffect(() => { if (on && device) void subscribePush(device).catch(() => {}) }, [on, device])
+  // Antes de mostrar o aviso de um push, o service worker pergunta se esta tela, à vista, já avisa daquilo (announce):
+  // conversa e card, sim; o resto (PC fora do ar, projeto pausado) só o aviso do sistema conta.
+  useEffect(() => {
+    const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined
+    if (!worker) return
+    const answer = (event: MessageEvent<{ type?: string; tag?: string }>) => {
+      if (event.data?.type === 'notice') event.ports[0]?.postMessage(!document.hidden && /^(session|card):/.test(event.data.tag ?? ''))
+    }
+    worker.addEventListener('message', answer)
+    return () => worker.removeEventListener('message', answer)
+  }, [])
 }
 
 /** Avisa quando uma conversa de qualquer PC muda para um estado que interessa ao dono. */
