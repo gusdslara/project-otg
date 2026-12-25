@@ -345,7 +345,7 @@
       "name": "pull vai direto; push só depois de confirmar",
       "file": "webapp/src/features/chat/GitPanel.tsx",
       "remove": "await act('push', { confirm: true }, 'Push feito.')",
-      "put": ""
+      "put": "{}"
     },
     {
       "req": "R10",
