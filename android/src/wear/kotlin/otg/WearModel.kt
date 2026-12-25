@@ -436,27 +436,46 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     /** Uma fala gravada e, depois do primeiro envio, o anexo dela no PC. */
     class Recording(val machine: Machine, val audio: File) {
-        var upload = ""
+        @Volatile var upload = ""
+
+        /** O anexo chegou inteiro ao PC. */
+        @Volatile var ready = false
+
+        /** O dono desistiu: o que ainda chegar ao PC sai de lá. */
+        @Volatile var dropped = false
     }
 
     /** Manda a gravação e devolve o que foi dito. Bloqueia; repetir com a mesma gravação aproveita o que já chegou. */
-    fun transcribe(recording: Recording): String {
+    fun transcribe(recording: Recording): String = try {
         val machine = recording.machine
-        if (recording.upload.isEmpty()) {
+        if (!recording.ready) {
             val bytes = recording.audio.readBytes()
-            val id = api.post(machine, "/v1/uploads", json("name" to recording.audio.name, "size" to bytes.size, "mime" to if (recording.audio.extension == "ogg") "audio/ogg" else "audio/mp4")).text("id")
-            if (!ID.matches(id)) throw Failure(502, "O PC não aceitou a gravação.")
-            api.post(machine, "/v1/uploads/$id/part", json("index" to 0, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP)))
-            api.post(machine, "/v1/uploads/$id/complete", json())
-            recording.upload = id
+            if (recording.upload.isEmpty()) {
+                val id = api.post(machine, "/v1/uploads", json("name" to recording.audio.name, "size" to bytes.size, "mime" to if (recording.audio.extension == "ogg") "audio/ogg" else "audio/mp4")).text("id")
+                if (!ID.matches(id)) throw Failure(502, "O PC não aceitou a gravação.")
+                recording.upload = id
+            }
+            // Repetir uma parte é seguro: o envio que parou no meio continua no mesmo anexo.
+            api.post(machine, "/v1/uploads/${recording.upload}/part", json("index" to 0, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            api.post(machine, "/v1/uploads/${recording.upload}/complete", json())
+            recording.ready = true
         }
-        return api.post(machine, "/v1/transcribe", json("upload" to recording.upload)).text("text").trim()
+        api.post(machine, "/v1/transcribe", json("upload" to recording.upload)).text("text").trim()
+    } finally {
+        // A desistência chegou com o envio no meio: a fala que entrou no PC depois dela ficaria lá por semanas.
+        if (recording.dropped) forget(recording)
     }
 
     /** Só o texto interessa: a gravação sai daqui e do PC. */
     fun discard(recording: Recording) {
+        recording.dropped = true
         recording.audio.delete()
-        if (recording.upload.isNotEmpty()) scope.launch { runCatching { api.post(recording.machine, "/v1/uploads/${recording.upload}/cancel", json()) } }
+        forget(recording)
+    }
+
+    private fun forget(recording: Recording) {
+        val id = recording.upload.ifEmpty { return }
+        scope.launch { runCatching { api.post(recording.machine, "/v1/uploads/$id/cancel", json()) } }
     }
 
     fun speechByPc(on: Boolean) {

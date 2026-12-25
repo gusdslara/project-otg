@@ -26,6 +26,8 @@ import org.robolectric.shadows.ShadowMediaRecorder
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Falar no relógio: o reconhecedor dele primeiro e, quando ele não resolve, a gravação que o PC transcreve. */
 @RunWith(RobolectricTestRunner::class)
@@ -196,6 +198,31 @@ class VoiceTest {
         stage.tap("Falar de novo")
         shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
         stage.until("gravar aqui") { stage.texts().any { "de 1:00" in it } }
+    }
+
+    @Test
+    fun `desistir com o envio no meio tira do PC a gravação que ainda chegou`() {
+        val asked = CountDownLatch(1)
+        val gone = CountDownLatch(1)
+        desk.reply = { call ->
+            // O PC já abriu o anexo, mas o relógio ainda não sabe o nome dele.
+            if (call.path.endsWith("/v1/uploads")) {
+                asked.countDown()
+                gone.await(8, TimeUnit.SECONDS)
+            }
+            pc(call)
+        }
+        try {
+            recorded()
+            stage.tap("Parar")
+            assertTrue(asked.await(8, TimeUnit.SECONDS))
+            stage.back()
+            stage.until("a tela fechar") { !stage.shows("Transcrevendo") }
+        } finally {
+            gone.countDown()
+        }
+        stage.until("a gravação sair do PC") { server.posts("/v1/uploads/u1/cancel").isNotEmpty() }
+        assertTrue(server.posts("/v1/message").isEmpty())
     }
 
     @Test
