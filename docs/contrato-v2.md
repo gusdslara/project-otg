@@ -180,6 +180,10 @@ branch de dev, faz merge nela e publica com o comando de dev; levar para a main 
 ### Codex em cards
 Aceito em `coder` e `reviewer` quando `capabilities.cards` do PC permitir. Ambiente limpo, revisor em `read-only`, MCP do card. O sandbox é provado antes; se falhar, a tela explica.
 
+## Codex: sair do isolamento
+Pedido do Codex com `reason`, ou repetido depois de falhar no isolamento (`approvalId` de `sandbox-retry`), é outra permissão: título próprio (“fora do isolamento”) e “permitir nesta conversa” que não se
+mistura com a do mesmo comando dentro do isolamento. “Permitir sempre” grava a regra do próprio Codex, que roda o comando fora do isolamento, e o rótulo diz isso.
+
 ## Voz
 - `POST /v1/transcribe {upload}` → `{text}`; sem provedor, 503 com `setup: true`.
 - `settings.voiceKind`: `gemini | openai | claude`. `claude` usa sempre o Claude do PC. Gemini e OpenAI só valem com chave e modelo; sem um dos dois, responde o Claude.

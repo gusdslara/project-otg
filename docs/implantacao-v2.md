@@ -80,7 +80,13 @@ Fique um tempo assim antes de mexer nos PCs. O relay novo atende PCs antigos.
 
 ## 5. Os PCs, um de cada vez
 
-Comece por um. Com o serviço **parado**, copie o banco e os arquivos ao lado dele (`-wal`, `-shm`, `.kanban`, `.anexos`):
+Um comando por PC faz tudo isto: cópia, atualização, conferência da conexão, e volta sozinho para a versão anterior se não ligar.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gusdslara/project-otg/main/scripts/atualizar-pc.sh | bash
+```
+
+À mão, comece por um. Com o serviço **parado**, copie o banco e os arquivos ao lado dele (`-wal`, `-shm`, `.kanban`, `.anexos`):
 
 ```bash
 systemctl --user cat otg-host                                # pasta do código e do host.json
@@ -101,6 +107,11 @@ Conferir em cada PC:
 4. Mudar comando de testes ou de publicação pede a senha.
 
 Os cards usam `~/dev/worktrees/otg-cards` (ou `kanban.worktrees` no `host.json`). `"kanban": false` desliga os cards nesse PC.
+
+### Codex
+
+`npm i -g @openai/codex` e `bash scripts/codex-ubuntu.sh`. O script libera o isolamento do Codex no AppArmor do Ubuntu 24.04 (só para o `bwrap`, com o perfil da Canonical) e faz o login.
+Sem o isolamento, o Codex conversa e pede permissão, mas não trabalha sozinho em cards: a tela mostra o motivo. O OTG nunca liga o acesso total no lugar dele.
 
 Só depois publique os apps Android e Wear OS novos. Os antigos leem os campos antigos, que continuam na resposta.
 
