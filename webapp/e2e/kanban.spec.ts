@@ -45,6 +45,19 @@ test('cria um card com o projeto escolhido e move pelo menu', async ({ page, isM
   expect(items!.find(i => i.path.endsWith('/kanban/cards'))!.body).toMatchObject({ title: 'Filtro por bairro', column: 'ideas', acceptance: [{ text: 'Filtra na hora', done: false }], coder: null })
 })
 
+test('tocar em "Novo card" logo depois de escolher o projeto mantém a escolha', async ({ page }) => {
+  await login(page, '#/kanban')
+  await expect(page.getByRole('article').first()).toBeVisible()
+  // Os dois toques antes de a tela se redesenhar, como num celular ocupado.
+  await page.evaluate(() => {
+    const select = document.querySelector<HTMLSelectElement>('select[aria-label=Projeto]')!
+    select.value = [...select.options].find(option => option.text === 'PratoFeito')!.value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    ;[...document.querySelectorAll<HTMLButtonElement>('header button')].find(button => (button.getAttribute('aria-label') ?? button.textContent) === 'Novo card' && button.checkVisibility())!.click()
+  })
+  await expect(page.getByRole('dialog', { name: 'Novo card' }).getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('PratoFeito')
+})
+
 test('arrasta com o mouse e com o teclado', async ({ page, isMobile }) => {
   test.skip(isMobile, 'No celular a mudança é pelo menu Mover para.')
   await login(page, '#/kanban')

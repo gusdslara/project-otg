@@ -1,9 +1,9 @@
 import { ChevronRight, MessagesSquare, Plus, Search } from 'lucide-react'
 import { useDeferredValue, useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { Badge, Empty, Hint, Input, Mono, PageHead, Select, Skeletons, Tabs } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
-import { chatPath } from '@/features/shell/nav'
+import { chatPath, useAddressParams } from '@/features/shell/nav'
 import { useSessionSearch } from '@/features/shell/Palette'
 import { Page, PcFilter } from '@/features/shell/Shell'
 import { agentNames } from '@/lib/agents'
@@ -21,11 +21,10 @@ const groupLimit = createStore(new Map<string, number>())
 
 export function SessionsPage() {
   const fleet = useFleet()
-  const [params, setParams] = useSearchParams()
+  const [params, set] = useAddressParams()
   const term = params.get('busca') ?? ''
   const agent = params.get('agente') ?? 'all'
   const show = params.get('ver') ?? 'ativas'
-  const set = (key: string, value: string) => setParams(current => { const next = new URLSearchParams(current); if (value) next.set(key, value); else next.delete(key); return next }, { replace: true })
   const deferred = useDeferredValue(term.trim())
   const search = useSessionSearch(deferred)
   const opened = useStore(groupOpen)
