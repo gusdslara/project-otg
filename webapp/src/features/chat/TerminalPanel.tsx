@@ -84,6 +84,7 @@ function Screen({ id, pc, device, onClosed }: { id: string; pc: string; device: 
       }
       // As 16 cores do terminal vêm dos tokens, que dão leitura AA sobre o fundo nos dois temas: o verde e o azul padrão
       // do xterm ficavam em 3,3:1 no tema claro. "Preto" e "branco" viram o texto secundário e o principal.
+      // Sobre um fundo colorido (a barra de um programa, preto no verde) quem garante a leitura é o minimumContrastRatio.
       const ansi = { black: color('--muted'), red: color('--danger'), green: color('--tok-str'), yellow: color('--warn'), blue: color('--busy'), magenta: color('--tok-key'), cyan: color('--accent'), white: color('--text') }
       const theme = { background: color('--bg'), foreground: color('--text'), cursor: color('--accent'), cursorAccent: color('--bg'), selectionBackground: color('--border-strong'),
         ...ansi, brightBlack: ansi.black, brightRed: ansi.red, brightGreen: ansi.green, brightYellow: ansi.yellow, brightBlue: ansi.blue, brightMagenta: ansi.magenta, brightCyan: ansi.cyan, brightWhite: ansi.white }
@@ -92,7 +93,7 @@ function Screen({ id, pc, device, onClosed }: { id: string; pc: string; device: 
     }
     const fit = new FitAddon()
     const terminal = withAdoptedStyles(() => {
-      const created = new Terminal({ fontFamily: css.getPropertyValue('--font-mono') || 'monospace', fontSize: 13, lineHeight: 1.2, theme: palette(), scrollback: 5000, cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, screenReaderMode: false })
+      const created = new Terminal({ fontFamily: css.getPropertyValue('--font-mono') || 'monospace', fontSize: 13, lineHeight: 1.2, theme: palette(), minimumContrastRatio: 4.5, scrollback: 5000, cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, screenReaderMode: false })
       created.loadAddon(fit)
       created.open(element)
       return created
