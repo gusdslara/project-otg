@@ -209,8 +209,12 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     fun enabled(text: String): Boolean = generateSequence(see(text)) { it.parent }.none { it.config.getOrNull(SemanticsProperties.Disabled) != null }
 
     /** A área de toque do que tem o texto, em dp. */
-    fun target(text: String): Rect {
-        val node = generateSequence(see(text)) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null }
+    fun target(text: String): Rect = area(generateSequence(see(text)) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null })
+
+    /** Onde o texto está na tela, em dp, sem rolar até ele. */
+    fun place(text: String): Rect = area(checkNotNull(find(text, false)) { "não está à vista: $text em " + texts() })
+
+    private fun area(node: SemanticsNode): Rect {
         return node.boundsInRoot.let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }
     }
 

@@ -160,7 +160,7 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
         else -> null
     }
     Screen(edge) {
-        plain("head") { modifier -> CardHead(card, modifier) }
+        plain("head") { modifier -> CardHead(card, tight, modifier) }
         page.error?.let { note(it, "error") { MaterialTheme.colorScheme.error } }
         card.tests?.let { tests -> plain("tests") { modifier -> TestsLine(tests, modifier) } }
         button(if (situation == Situation.QUESTION) "Responder por voz" else "Comentar por voz", R.drawable.otg_mic, "A IA do card recebe", enabled, click = comment.speak)
@@ -206,7 +206,7 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
 
 /** Anel com a porcentagem no centro, o nome do card, o estado com ícone e cor, e o que a IA faz agora. */
 @Composable
-private fun CardHead(card: Card, modifier: Modifier) {
+private fun CardHead(card: Card, tight: Boolean, modifier: Modifier) {
     val compact = LocalCompact.current
     val percent = card.progress?.percent
     // Na tela pequena o anel menor deixa o nome e o estado aparecerem junto com ele, acima do botão. Abaixo do anel a tela já é larga.
@@ -220,8 +220,10 @@ private fun CardHead(card: Card, modifier: Modifier) {
                 Text("$percent%", style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleMedium)
             }
         }
+        // Na menor tela com a letra grande o estado vem antes: o nome de duas linhas o empurrava para trás do botão.
+        if (tight) Tag(situation.icon, situation.label, situation.tone.color())
         Text(card.name, textAlign = TextAlign.Center, maxLines = if (small) 2 else 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        Tag(situation.icon, situation.label, situation.tone.color())
+        if (!tight) Tag(situation.icon, situation.label, situation.tone.color())
         if (card.headline != situation.label) Text(card.headline, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
         val about = listOfNotNull(card.project.ifEmpty { null }, if (card.ofSession) "Card da conversa" else Card.column(card.column), card.progress?.takeIf { it.total > 0 }?.let { "${it.done} de ${it.total} tarefas" })
         Text(about.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)

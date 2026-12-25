@@ -113,6 +113,7 @@ class VoiceTest {
     fun `sem texto do relógio, grava aqui, o PC transcreve e nada vai antes de conferir`() {
         recorded()
         assertTrue("o limite de tempo aparece: " + stage.texts(), stage.texts().any { "de 1:00" in it })
+        assertTrue("e inteiro, acima do botão", stage.place("de 1:00").bottom <= stage.target("Parar").top)
         stage.tap("Parar")
         stage.until("a transcrição") { stage.shows("“rode o lint”") }
         assertArrayEquals(SOUND, Base64.getDecoder().decode(server.posts("/v1/uploads/u1/part").single().body.getString("data")))

@@ -272,9 +272,9 @@ private fun clock(seconds: Int) = "%d:%02d".format(seconds / 60, seconds % 60)
 
 /** O microfone com um halo que cresce com a voz, para o dono ver que está sendo ouvido, e o anel do tempo em volta. */
 @Composable
-private fun Microphone(now: Heard.Listening) = Box(Modifier.size(56.dp), Alignment.Center) {
+private fun Microphone(now: Heard.Listening) = Box(Modifier.size(if (LocalCompact.current) 46.dp else 56.dp), Alignment.Center) {
     val tone = Tone.BUSY.color()
-    Box(Modifier.size(30.dp + 18.dp * now.level).clip(CircleShape).background(tone.copy(alpha = 0.3f)))
+    Box(Modifier.size(28.dp + (if (LocalCompact.current) 10.dp else 20.dp) * now.level).clip(CircleShape).background(tone.copy(alpha = 0.3f)))
     Ring(if (now.limit > 0) now.seconds * 100 / now.limit else null, Tone.BUSY, Modifier.fillMaxSize())
     Icon(painterResource(R.drawable.otg_mic), null, Modifier.size(24.dp), tone)
 }

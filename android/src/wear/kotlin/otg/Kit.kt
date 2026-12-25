@@ -138,7 +138,8 @@ internal class Rows(private val scope: TransformingLazyColumnScope, private val 
 
     /** Na tela pequena o cabeçalho comum ocupava um terço dela e empurrava o primeiro item para trás do botão principal. */
     fun title(text: String) = if (compact) {
-        plain { modifier -> Text(text, modifier.padding(horizontal = 10.dp).padding(top = 2.dp).semantics { heading() }, textAlign = TextAlign.Center, maxLines = 2, style = MaterialTheme.typography.titleSmall) }
+        // A lista corta o item em cápsula: com menos margem, a primeira letra de um título largo perdia a ponta.
+        plain { modifier -> Text(text, modifier.padding(horizontal = 18.dp).padding(top = 2.dp).semantics { heading() }, textAlign = TextAlign.Center, maxLines = 2, style = MaterialTheme.typography.titleSmall) }
     } else {
         row { modifier, shape -> ListHeader(modifier, transformation = shape) { Text(text, textAlign = TextAlign.Center, maxLines = 2) } }
     }

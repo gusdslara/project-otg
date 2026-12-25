@@ -322,6 +322,32 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `com a letra grande, o estado do card fica inteiro acima do botão`() {
+        // A letra do teste é bem mais estreita que a do relógio: só um nome comprido ocupa as duas linhas.
+        desk.cards = listOf(card("c1", "working", 5, "title" to "Fila de mensagens editável ".repeat(16), "progress" to json("percent" to 60, "done" to 2, "total" to 4)))
+        val stage = stage()
+        stage.tap("Kanban")
+        stage.tap("#5 Fila de")
+        stage.until("o card abrir") { stage.shows("60%") && stage.shows("Pausar") }
+        val state = stage.place(Situation.WORKING.label)
+        // Os 6 dp logo acima do botão são a sombra que apaga a lista.
+        assertTrue("o estado termina em ${state.bottom} e o botão começa em ${stage.place("Pausar").top}", state.bottom + 6f <= stage.target("Pausar").top)
+    }
+
+    @Test
+    fun `o título largo fica longe das pontas arredondadas`() {
+        val stage = stage()
+        vault().save(vault().machines().single().copy(name = "DesktopDaCasaDaPraiaDoSulDeMinas"))
+        stage.refresh()
+        stage.tap("Ajustes")
+        stage.tap("DesktopDaCasaDaPraiaDoSulDeMinas")
+        stage.see("Remover")
+        repeat(3) { stage.drag(-400f) }
+        val title = stage.place("DesktopDaCasaDaPraiaDoSulDeMinas")
+        assertTrue("$title em $dp", title.left >= 26f && title.right <= dp - 26f)
+    }
+
+    @Test
     fun `permitir sempre diz que vale para outras conversas e só vai depois da confirmação`() {
         desk.sessions = listOf(row("s1", "permission", 5))
         desk.pending = listOf(allow("bun test").apply { getJSONArray("options").put(json("id" to "allow_always", "kind" to "always", "label" to "Permitir sempre")) })
