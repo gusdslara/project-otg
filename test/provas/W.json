@@ -180,6 +180,14 @@
       "put": "{false ?"
     },
     {
+      "req": "R05",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "troca a fila inteira",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "{ ...detail, queue: event.queue }",
+      "put": "detail"
+    },
+    {
       "req": "R06",
       "test": "webapp/src/components/MicButton.test.tsx",
       "name": "dita no cursor sem apagar o que estava escrito, mostra o parcial e deixa o cursor depois do texto",
