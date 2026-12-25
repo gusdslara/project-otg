@@ -154,8 +154,8 @@ export function ImageViewer({ images, index, onIndex, onClose }: { images: Remot
               </div>
             ) : url ? null : <span aria-hidden className="absolute inset-0 m-auto grid size-11 place-items-center rounded-full bg-surface text-ink"><LoaderCircle className="size-5 animate-spin" /></span>}
             {many ? <>
-              <IconButton icon={ChevronLeft} label="Imagem anterior" variant="outline" aria-disabled={index <= 0 || undefined} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0" />
-              <IconButton icon={ChevronRight} label="Próxima imagem" variant="outline" aria-disabled={index >= images.length - 1 || undefined} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0" />
+              <IconButton icon={ChevronLeft} label="Imagem anterior" variant="outline" aria-disabled={index <= 0 || undefined} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0 aria-disabled:focus-visible:opacity-60" />
+              <IconButton icon={ChevronRight} label="Próxima imagem" variant="outline" aria-disabled={index >= images.length - 1 || undefined} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0 aria-disabled:focus-visible:opacity-60" />
             </> : null}
           </div>
           {image.caption && image.caption !== image.name ? <p className="border-t bg-surface px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 text-sm text-ink">{image.caption}</p> : null}

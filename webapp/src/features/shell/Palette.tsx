@@ -5,7 +5,7 @@ import { Dialog as Radix } from 'radix-ui'
 import { useDeferredValue, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Badge, Mono } from '@/components/ui/basics'
-import { useTopLayer } from '@/components/ui/dialog'
+import { useReturnFocus, useTopLayer } from '@/components/ui/dialog'
 import { agentNames } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { createStore, useStore } from '@/lib/store'
@@ -47,6 +47,7 @@ function Item({ icon: Icon, children, onSelect, value, extra }: { icon?: LucideI
 export function Palette() {
   const open = useStore(paletteOpen)
   const top = useTopLayer(open, () => paletteOpen.set(false))
+  const returnFocus = useReturnFocus(open)
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); paletteOpen.set(value => !value) }
@@ -58,7 +59,7 @@ export function Palette() {
     <Radix.Root open={open} onOpenChange={next => paletteOpen.set(next)}>
       <Radix.Portal>
         <div aria-hidden className="fixed inset-0 z-40 bg-black/45" />
-        <Radix.Content aria-describedby={undefined} {...top} className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-xl animate-pop overflow-hidden rounded-2xl border bg-surface shadow-lift outline-none sm:top-[12vh]">
+        <Radix.Content aria-describedby={undefined} {...top} onCloseAutoFocus={returnFocus} className="fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-50 mx-auto max-w-xl animate-pop overflow-hidden rounded-2xl border bg-surface shadow-lift outline-none sm:top-[12vh]">
           <Radix.Title className="sr-only">Buscar e executar</Radix.Title>
           <PaletteBody />
         </Radix.Content>
@@ -79,7 +80,7 @@ function PaletteBody() {
   const projectName = (pc: string, id: string) => fleet.projects.find(p => p.pc === pc && p.id === id)?.name ?? id
   return (
     <Command label="Buscar e executar" loop>
-      <Command.Input value={term} onValueChange={setTerm} autoFocus placeholder="Buscar sessões, projetos, cards e ações" className="h-13 w-full border-b bg-transparent px-4 text-base outline-none" />
+      <Command.Input value={term} onValueChange={setTerm} autoFocus placeholder="Buscar sessões, projetos, cards e ações" className="h-13 w-full rounded-t-2xl border-b border-control bg-transparent px-4 text-base -outline-offset-2" />
       <Command.List className="max-h-[min(60dvh,28rem)] overflow-y-auto overscroll-contain p-1.5">
         <Command.Empty className="px-3 py-8 text-center text-sm text-muted">{search.isFetching ? 'Procurando nas conversas…' : 'Nada encontrado.'}</Command.Empty>
         <Command.Group heading="Ações" className={group}>
