@@ -142,6 +142,7 @@ Lote reenviado ou reinício não toca de novo. PC fora do ar por mais de 5 minut
 Cada item de `inventory.agents` ganha `capabilities`: `{ready, reason, modes: [], attachments: [], questions, plan, cards: {coder, reviewer, reason}}`.
 O inventário ganha `capabilities`: `{command, transcription, terminal, images}`, cada um `{ready, reason}`. As telas mostram desabilitado com o motivo.
 `inventory.projects[]` ganha `available` e `reason`: uma pasta ruim nunca derruba o host.
+Conversas abertas na própria pasta pessoal do PC (`~`), fora de qualquer projeto, vêm com `project: "pasta-pessoal"`, um projeto com `available: false`: dá para ler, ver o card e responder pedidos do hook; arquivos, git e terminal dessa pasta respondem 403, e continuar a conversa, 409. Quem quiser trabalhar nela inclui a pasta em `projects` no `host.json`.
 
 ## Imagens
 - Imagens que a IA abre ou produz em ferramentas viram `attachments` da mensagem da ferramenta.

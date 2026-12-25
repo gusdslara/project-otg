@@ -164,6 +164,14 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     }
     return reason
   }
+  /**
+   * Conversations opened in the home folder itself, which no project covers. They are shown and followed like the others, but the
+   * folder is too wide to hand to a paired device: its files, git and terminal stay closed until the owner registers it.
+   */
+  const HOME: Project = { id: 'pasta-pessoal', name: 'Pasta pessoal', cwd: homedir() }
+  const HOME_ONLY = 'O OTG só mostra as conversas da pasta pessoal. Para trabalhar nela daqui, inclua a pasta nos projetos deste PC.'
+  try { HOME.cwd = realpathSync(HOME.cwd) } catch { /* Without a home folder nothing matches it. */ }
+  const listed = (projectId: unknown) => projectId === HOME.id || projects.has(String(projectId))
   const checkProjects = () => { for (const project of projects.values()) checkProject(project) }
   checkProjects()
   // Every repository below the configured folders is a project too, so a session or a card can start in any of them.
@@ -359,6 +367,9 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     return best
   }
 
+  /** Where a conversation found on the PC is listed. */
+  const placeOf = (cwd: unknown): Project | undefined => projectAt(cwd) ?? (realDirectory(cwd) === HOME.cwd ? HOME : undefined)
+
   // Live Claude processes: one global `claude agents --json` call, cached briefly.
   let live: { at: number; rows: Data[] | null; pending?: Promise<Data[] | null> } = { at: 0, rows: null }
   function liveClaude(maxAge = 15_000): Promise<Data[] | null> {
@@ -384,7 +395,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const next = new Map<string, Data>()
     const place = (agent: string, rows: Data[]) => {
       for (const row of rows) {
-        const project = projectAt(row.cwd)
+        const project = placeOf(row.cwd)
         if (project) record(next, project, agent, { ...row, live: undefined }, 'atividade desconhecida')
       }
     }
@@ -401,7 +412,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     void (async () => {
       const next = new Map<string, Data>()
       for (const row of await antigravityHistory()) {
-        const project = projectAt(row.cwd)
+        const project = placeOf(row.cwd)
         if (project) record(next, project, 'antigravity', row, 'atividade desconhecida')
       }
       agy = next
@@ -546,7 +557,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     for (const [key, row] of agy) if (!next.has(key)) next.set(key, row)
     const sight = look(rows)
     for (const item of sight.seen) {
-      const project = projectAt(item.cwd)
+      const project = placeOf(item.cwd)
       const active = item.live !== 'idle' || (item.agent === 'claude' && !item.ended)
       if (project) record(next, project, item.agent, { ...item, live: active ? item.live : undefined }, active ? 'ativa fora do OTG' : 'atividade desconhecida')
     }
@@ -637,8 +648,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       // The same conversation may already be in the list, under the project that contains its folder.
       const own = store.byProvider('claude', row.providerId)
       const known = own ?? [...external.values()].find(item => watchKey(item) === key)
-      const project = known?.project ?? projectAt(cwd)?.id ?? row.project
-      if (!projects.has(project)) continue
+      const project = known?.project ?? placeOf(cwd)?.id ?? row.project
+      if (!listed(project)) continue
       const session = known?.id ?? externalId(project, 'claude', row.providerId)
       if (!own) sessions.set(session, { ...known, id: session, project, agent: 'claude', providerId: row.providerId,
         title: known?.title ?? 'Claude Code no terminal', status: 'aguardando', external: true, hook: true, updated: known?.updated ?? Date.now() })
@@ -1111,6 +1122,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (data.session === undefined) return usable(projectFor(data.project)).cwd
     const sessionId = id(data.session, 'Sessão')
     const row = external.get(sessionId) ?? hooks().sessions.get(sessionId) ?? store.get(sessionId)
+    if (row.project === HOME.id) throw new HttpError(403, HOME_ONLY)
     const cwd = row.cwd ? realDirectory(row.cwd) : usable(projectFor(row.project)).cwd
     if (!cwd) throw new HttpError(409, 'A pasta desta sessão não existe mais no PC.')
     return cwd
@@ -1264,6 +1276,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       const own = original ? undefined : store.list().find(row => row.id === sessionId && row.providerId)
       if (own) original = { ...own, external: true, status: terminal.get(watchKey(own))?.live ? 'ativa fora do OTG' : 'histórico local' }
       if (!original) throw new HttpError(404, 'Histórico local não encontrado.')
+      if (original.project === HOME.id) throw new HttpError(409, HOME_ONLY)
       const fork = data.fork === true && original.agent === 'claude'
       const liveHere = hooks().sessions.has(original.id) || original.status === 'ativa fora do OTG'
       if (liveHere && !fork) {
@@ -1451,7 +1464,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
           detectAgents(),
           discoveryAt ? Promise.resolve() : refreshing,
         ])
-        const externalSessions = [...new Map([...external, ...hooks().sessions]).values()].filter(row => projects.has(row.project)).map(externalView)
+        const externalSessions = [...new Map([...external, ...hooks().sessions]).values()].filter(row => listed(row.project)).map(externalView)
         const known = [...store.list().filter(row => projects.has(row.project)), ...externalSessions] as Data[]
         const waitingIds = new Set(allPending().map(({ data }) => data.session))
         const rank = (row: Data) => waitingIds.has(row.id) ? 2 : busy(row.id) || row.live ? 1 : 0
@@ -1462,7 +1475,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
           machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
             configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), now: Date.now(),
           agents, capabilities: abilities(),
-          projects: [...[...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null })), ...rejected],
+          projects: [...[...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null })),
+            ...(sessions.some(row => row.project === HOME.id) ? [{ id: HOME.id, name: HOME.name, repos: [], available: false, reason: HOME_ONLY }] : []), ...rejected],
           sessions,
           pending: allPending().map(({ data }) => pendingView(data, true)),
         })
@@ -1473,7 +1487,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
         if (config.claudeHooks) syncHooks()
         const externalSession = hooks().sessions.get(sessionId) ?? external.get(sessionId)
         const rawSession = externalSession ?? store.get(sessionId)
-        if (!rawSession.card) projectFor(rawSession.project)
+        if (!rawSession.card && !listed(rawSession.project)) projectFor(rawSession.project)
         if (request.query?.full === '1') return reply(await fullDetail(rawSession, Boolean(externalSession), request.query.before))
         const transcriptRows = await transcript(rawSession)
         const extSubagents = externalSession ? extractSubagents(transcriptRows as { role: string; text: string }[], false) : undefined

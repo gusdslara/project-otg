@@ -88,6 +88,9 @@ test('5.000 sessões chegam pelo intermediador, limitadas às mais recentes', { 
   }
   raw.exec('COMMIT')
   raw.close()
+  // The conversations of who runs the tests are not part of the count.
+  const home = process.env.HOME
+  process.env.HOME = path
   const host = createHost({ id: 'casa', name: 'Casa', projects: [{ id: 'otg', name: 'OTG', cwd: path }] }, store)
   const key = secret()
   const relay = createRelay({ casa: digest(key) })
@@ -110,6 +113,7 @@ test('5.000 sessões chegam pelo intermediador, limitadas às mais recentes', { 
     assert.ok(Date.now() - started < 1500, 'inventário levou ' + (Date.now() - started) + ' ms')
   } finally {
     cancel.abort(); server.closeAllConnections(); server.close(); host.close(); store.close()
+    if (home === undefined) delete process.env.HOME; else process.env.HOME = home
     rmSync(path, { recursive: true, force: true })
   }
 })

@@ -242,3 +242,32 @@ test('sem banco em arquivo, a pasta temporária de anexos some ao fechar', () =>
     rmSync(own, { recursive: true, force: true })
   }
 })
+
+test('conversa aberta na pasta pessoal aparece e é acompanhada, sem abrir a pasta para os aparelhos', async () => {
+  const a = hostApp()
+  try {
+    mkdirSync(join(a.path, 'outra'))
+    const [home, elsewhere] = [randomUUID(), randomUUID()]
+    const told: Data[] = []
+    a.host.automation.onSession(change => { if (change.extern) told.push(change) })
+    a.claude([home, elsewhere].map((id, index) => ({ pid: process.pid, sessionId: id, cwd: index ? join(a.path, 'outra') : a.path, status: 'busy', name: 'Cuidar do servidor', startedAt: Date.now() })))
+    const line = await until(async () => (await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.providerId === home))
+    assert.deepEqual([line.project, line.situation, line.title], ['pasta-pessoal', 'working', 'Cuidar do servidor'])
+    // This is what gives the conversation a card.
+    assert.ok(await until(() => told.some(change => change.session.id === line.id)))
+    const { sessions, projects } = (await a.call('GET', 'inventory')).body
+    assert.ok(!sessions.some((item: Data) => item.providerId === elsewhere), 'só a própria pasta, não o que está dentro dela')
+    const place = projects.find((item: Data) => item.id === 'pasta-pessoal')
+    assert.deepEqual([place.available, /inclua a pasta nos projetos/.test(place.reason)], [false, true])
+    assert.equal((await a.call('GET', 'sessions/' + line.id)).status, 200)
+    for (const [route, body, status] of [['files', { target: { session: line.id }, action: 'list', path: '' }, 403], ['git', { target: { session: line.id }, action: 'status' }, 403],
+      ['files', { target: { project: 'pasta-pessoal' }, action: 'list', path: '' }, 404], ['start', { project: 'pasta-pessoal', agent: 'antigravity', text: 'oi' }, 404]] as const) {
+      const answer = await a.call('POST', route, body)
+      assert.equal(answer.status, status, route + ' ' + JSON.stringify(body.target ?? '') + ' ' + JSON.stringify(answer.body))
+    }
+    a.claude([])
+    await until(async () => (await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.providerId === home)?.live === undefined)
+    const refused = await a.call('POST', 'resume', { session: line.id, text: 'continue' })
+    assert.deepEqual([refused.status, /pasta pessoal/.test(refused.body.error)], [409, true])
+  } finally { a.close() }
+})
