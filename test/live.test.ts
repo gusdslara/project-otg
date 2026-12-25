@@ -15,7 +15,7 @@ import { acpTool, claudeTool, finishTool, TodoTracker, unifiedDiff } from '../sr
 import { connectRelay, createRelay } from '../src/relay.ts'
 import { Store } from '../src/store.ts'
 import { unescapeOutput } from '../src/terminal.ts'
-import { acpContent, claudeContent, CHUNK } from '../src/uploads.ts'
+import { acpContent, claudeContent, CHUNK, codexContent, hear } from '../src/uploads.ts'
 
 const skip = process.env.OTG_TEST_LOOPBACK !== '1'
 const get = (path: string, token = '', query?: Record<string, string>): Request => ({ path, token, method: 'GET', query })
@@ -208,13 +208,19 @@ test('cada agente recebe o anexo no formato que entende', async () => {
   try {
     const item = (name: string, kind: any, mime: string) => { writeFileSync(join(path, name), 'x'); return { id: name, name, kind, mime, size: 1, path: join(path, name) } }
     const image = item('a.png', 'image', 'image/png'), pdf = item('b.pdf', 'pdf', 'application/pdf'), audio = item('c.mp3', 'audio', 'audio/mpeg')
-    const claude = await claudeContent('oi', [image, pdf, audio], async () => 'fala transcrita') as Data[]
+    const claude = claudeContent('oi', [image, pdf, audio], await hear([image, pdf, audio], async () => 'fala transcrita')) as Data[]
     assert.deepEqual(claude.map(block => block.type), ['image', 'document', 'text'])
     assert.match(claude[2].text, /fala transcrita/)
-    assert.match((await claudeContent('oi', [audio]) as Data[])[0].text, /não foi transcrito/)
+    assert.match((claudeContent('oi', [audio], await hear([audio])) as Data[])[0].text, /não foi transcrito/)
+    // O que foi dito e os quadros do vídeo chegam aos três agentes, não só ao Claude.
+    const video = item('d.mp4', 'video', 'video/mp4'), heard = { ...await hear([audio, video], async file => 'fala de ' + file.name), frames: new Map([['d.mp4', [Buffer.from('q1'), Buffer.from('q2')]]]) }
+    const three = [claudeContent('oi', [audio, video], heard) as Data[], codexContent('oi', [audio, video], heard), acpContent('oi', [audio, video], { image: true }, heard)]
+    for (const blocks of three) { assert.equal(blocks.filter(block => block.type === 'image').length, 2); assert.match(blocks.at(-1)!.text, /fala de c\.mp3[^]*fala de d\.mp4/) }
+    assert.equal(three[1][0].url, 'data:image/jpeg;base64,' + Buffer.from('q1').toString('base64'))
+    assert.deepEqual(acpContent('oi', [video], {}, heard).map(block => block.type), ['resource_link', 'text'])
     assert.deepEqual(acpContent('oi', [image, audio, pdf], { image: true, audio: true, embeddedContext: true }).map(block => block.type), ['image', 'audio', 'resource', 'text'])
     assert.deepEqual(acpContent('oi', [image], {}).map(block => block.type), ['resource_link', 'text'])
-    assert.equal(await claudeContent('oi', []), 'oi')
+    assert.equal(claudeContent('oi', []), 'oi')
   } finally { rmSync(path, { recursive: true, force: true }) }
 })
 

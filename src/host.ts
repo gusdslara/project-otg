@@ -22,7 +22,7 @@ import { createRuntime } from './runtime.ts'
 import { createDns } from './dns.ts'
 import { EventHub, eventStream } from './events.ts'
 import type { Todo, Tool } from './messages.ts'
-import { claudeContent, codexContent, createUploads, type Attachment, type LocalAttachment } from './uploads.ts'
+import { claudeContent, codexContent, createUploads, hear, type Attachment, type LocalAttachment } from './uploads.ts'
 import { branchOf, files, gitAction } from './workspace.ts'
 import { createTerminals } from './terminal.ts'
 import { interpret, localVoice, transcribe, transcribeHere } from './voice.ts'
@@ -925,22 +925,23 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
 
     void (async () => {
       try {
+        const heard = input && attachments.length ? await hear(attachments, transcriber()) : undefined
         // Without a text there is no turn: the conversation is only opened.
         if (session.agent === 'codex') {
           store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
-          if (input) await codexTurn(cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { ...common, content: codexContent(input, attachments) })
+          if (input) await codexTurn(cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { ...common, content: codexContent(input, attachments, heard) })
         } else if (session.agent === 'claude') {
           store.setApproval(session.id, 'default')
           if (input) await claudeTurn(cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
             ...common,
-            content: await claudeContent(input, attachments, transcriber()),
+            content: claudeContent(input, attachments, heard),
             onMode: next => store.patch(session.id, { mode: next }),
             disallowedTools: extra.disallowedTools,
             isolated: extra.policy !== undefined,
             fork: mode === 'fork',
           })
         } else await antigravityTurn(cwd, input, attachments, session.providerId, signal, prompt, event, provider, {
-          ...common, mcp: extra.mcp, spent: store.usageOf(session.id), load: mode === 'resume', known: store.hasMessages(session.id), approval: value => store.setApproval(session.id, value),
+          ...common, heard, mcp: extra.mcp, spent: store.usageOf(session.id), load: mode === 'resume', known: store.hasMessages(session.id), approval: value => store.setApproval(session.id, value),
         })
         // A turn that ends well but with nothing said or done is not a conclusion.
         if (!outcome || outcome.situation === 'done') outcome = spoke || !input ? { situation: 'done' } : { situation: 'error', reason: 'A IA terminou sem responder.' }

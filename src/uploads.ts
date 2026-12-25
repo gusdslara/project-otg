@@ -160,34 +160,46 @@ export function withPaths(text: string, items: LocalAttachment[], note = ''): st
   return [text, 'Anexos salvos neste PC:\n' + list, note].filter(Boolean).join('\n\n')
 }
 
-/** Claude reads images and PDFs directly; video goes as frames, and audio only as a file path or transcript. */
-export async function claudeContent(text: string, items: LocalAttachment[], transcribe?: (item: LocalAttachment) => Promise<string>): Promise<string | Data[]> {
-  if (!items.length) return text
-  const blocks: Data[] = [], notes: string[] = []
-  const base64 = (type: string, media_type: string, bytes: Buffer) => ({ type, source: { type: 'base64', media_type, data: bytes.toString('base64') } })
+/** What an agent that reads only text and pictures can use from sound and video: the frames of each video, and what was said. */
+export type Heard = { frames: Map<string, Buffer[]>; note: string }
+export async function hear(items: LocalAttachment[], transcribe?: (item: LocalAttachment) => Promise<string>): Promise<Heard> {
+  const frames = new Map<string, Buffer[]>(), notes: string[] = []
   for (const item of items) {
-    if (item.kind === 'image' && item.size <= 5 * CHUNK) blocks.push(base64('image', item.mime, readFileSync(item.path)))
-    else if (item.kind === 'pdf' && item.size <= 20 * CHUNK) blocks.push(base64('document', item.mime, readFileSync(item.path)))
     if (item.kind === 'video') {
-      const frames = await videoFrames(item.path).catch(() => [])
-      for (const frame of frames) blocks.push(base64('image', 'image/jpeg', frame))
-      notes.push(frames.length ? `${frames.length} quadros de “${item.name}” seguem como imagens, em ordem.` : `Não foi possível extrair quadros de “${item.name}”.`)
+      const found = await videoFrames(item.path).catch(() => [])
+      frames.set(item.id, found)
+      notes.push(found.length ? `${found.length} quadros de “${item.name}” seguem como imagens, em ordem.` : `Não foi possível extrair quadros de “${item.name}”.`)
     }
     if (item.kind === 'audio' || item.kind === 'video') {
       const transcript = await transcribe?.(item).catch(() => undefined)
       notes.push(transcript ? `Transcrição de “${item.name}”:\n${transcript}` : transcript === '' ? `Nenhuma fala foi ouvida em “${item.name}”.` : `O áudio de “${item.name}” não foi transcrito.`)
     }
   }
-  return [...blocks, { type: 'text', text: withPaths(text, items, notes.join('\n\n')) }]
+  return { frames, note: notes.join('\n\n') }
+}
+
+/** Claude reads images and PDFs directly. */
+export function claudeContent(text: string, items: LocalAttachment[], heard?: Heard): string | Data[] {
+  if (!items.length) return text
+  const blocks: Data[] = []
+  const base64 = (type: string, media_type: string, bytes: Buffer) => ({ type, source: { type: 'base64', media_type, data: bytes.toString('base64') } })
+  for (const item of items) {
+    if (item.kind === 'image' && item.size <= 5 * CHUNK) blocks.push(base64('image', item.mime, readFileSync(item.path)))
+    else if (item.kind === 'pdf' && item.size <= 20 * CHUNK) blocks.push(base64('document', item.mime, readFileSync(item.path)))
+    for (const frame of heard?.frames.get(item.id) ?? []) blocks.push(base64('image', 'image/jpeg', frame))
+  }
+  return [...blocks, { type: 'text', text: withPaths(text, items, heard?.note) }]
 }
 
 /** Codex opens images by path; the other files are only named, for it to read with its own tools. */
-export function codexContent(text: string, items: LocalAttachment[]): Data[] {
-  return [...items.filter(item => item.kind === 'image').map(item => ({ type: 'localImage', path: item.path })), { type: 'text', text: withPaths(text, items), text_elements: [] }]
+export function codexContent(text: string, items: LocalAttachment[], heard?: Heard): Data[] {
+  const pictures = items.flatMap((item): Data[] => item.kind === 'image' ? [{ type: 'localImage', path: item.path }]
+    : (heard?.frames.get(item.id) ?? []).map(frame => ({ type: 'image', url: 'data:image/jpeg;base64,' + frame.toString('base64') })))
+  return [...pictures, { type: 'text', text: withPaths(text, items, heard?.note), text_elements: [] }]
 }
 
 /** ACP blocks, limited to what the agent announced in `promptCapabilities`. */
-export function acpContent(text: string, items: LocalAttachment[], capabilities: Data = {}): Data[] {
+export function acpContent(text: string, items: LocalAttachment[], capabilities: Data = {}, heard?: Heard): Data[] {
   const blocks: Data[] = []
   let budget = 28 * CHUNK
   for (const item of items) {
@@ -199,6 +211,7 @@ export function acpContent(text: string, items: LocalAttachment[], capabilities:
     else if (fits && item.kind === 'audio' && capabilities.audio) blocks.push({ type: 'audio', mimeType: item.mime, data: data() })
     else if (fits && ['video', 'pdf'].includes(item.kind) && capabilities.embeddedContext) blocks.push({ type: 'resource', resource: { uri, mimeType: item.mime, blob: data() } })
     else blocks.push({ type: 'resource_link', uri, name: item.name, mimeType: item.mime, size: item.size })
+    if (capabilities.image) for (const frame of heard?.frames.get(item.id) ?? []) blocks.push({ type: 'image', mimeType: 'image/jpeg', data: frame.toString('base64') })
   }
-  return [...blocks, { type: 'text', text: withPaths(text, items) }]
+  return [...blocks, { type: 'text', text: withPaths(text, items, heard?.note) }]
 }

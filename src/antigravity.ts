@@ -2,9 +2,10 @@ import { Acp, acpUsage, configureAcpMode, configureAcpSession, toolSummary, usab
 import { string, type Data } from './common.ts'
 import { acpImages, acpTool, todosFrom, type Tool } from './messages.ts'
 import { stopOutcome } from './situation.ts'
-import { acpContent, type LocalAttachment } from './uploads.ts'
+import { acpContent, type Heard, type LocalAttachment } from './uploads.ts'
 
 export type AntigravityExtra = Extra & {
+  heard?: Heard
   mcp?: { name: string; url: string; token: string }
   /** Ask for the saved conversation to be loaded, and whether this OTG already has its messages. */
   load?: boolean
@@ -99,7 +100,7 @@ export async function antigravityTurn(cwd: string, input: string, attachments: L
     await configureAcpMode(acp, session, info, extra.mode, setup)
     extra.activity?.('thinking')
     if (input) {
-      const result = await acp.call('session/prompt', { sessionId: session, prompt: acpContent(input, attachments, acp.capabilities.promptCapabilities) }, signal)
+      const result = await acp.call('session/prompt', { sessionId: session, prompt: acpContent(input, attachments, acp.capabilities.promptCapabilities, extra.heard) }, signal)
       extra.outcome?.(stopOutcome(result.stopReason))
     }
   } finally {

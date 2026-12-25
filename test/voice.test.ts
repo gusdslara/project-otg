@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Data } from '../src/common.ts'
-import { claudeContent } from '../src/uploads.ts'
+import { hear } from '../src/uploads.ts'
 import { transcribeHere } from '../src/voice.ts'
 import { hostApp } from './host-app.ts'
 
@@ -172,12 +172,11 @@ test('vídeo sem trilha de som é silêncio, não falha: o motor nem abre', asyn
   }
 })
 
-test('o Claude recebe a transcrição do áudio e do vídeo, e sabe quando ninguém falou', async () => {
+test('a IA recebe a transcrição do áudio e do vídeo, e sabe quando ninguém falou', async () => {
   const path = mkdtempSync(join(tmpdir(), 'otg-midia-'))
   try {
     const item = (name: string, kind: any) => { writeFileSync(join(path, name), 'x'); return { id: name, name, kind, mime: kind + '/x', size: 1, path: join(path, name) } }
-    const blocks = await claudeContent('veja', [item('nota.mp3', 'audio'), item('vazio.mp3', 'audio'), item('tela.mp4', 'video')], async ({ name }) => name === 'vazio.mp3' ? '' : 'fala de ' + name) as Data[]
-    const text = blocks.at(-1)!.text
+    const { note: text } = await hear([item('nota.mp3', 'audio'), item('vazio.mp3', 'audio'), item('tela.mp4', 'video')], async ({ name }) => name === 'vazio.mp3' ? '' : 'fala de ' + name)
     assert.match(text, /Transcrição de “nota.mp3”:\nfala de nota.mp3/)
     assert.match(text, /Nenhuma fala foi ouvida em “vazio.mp3”/)
     assert.match(text, /Transcrição de “tela.mp4”:\nfala de tela.mp4/)
