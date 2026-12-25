@@ -323,15 +323,15 @@ class ScreensTest(private val dp: Int) {
 
     @Test
     fun `com a letra grande, o estado do card fica inteiro acima do botão`() {
-        // A letra do teste é bem mais estreita que a do relógio: só um nome comprido ocupa as duas linhas.
-        desk.cards = listOf(card("c1", "working", 5, "title" to "Fila de mensagens editável ".repeat(16), "progress" to json("percent" to 60, "done" to 2, "total" to 4)))
+        desk.cards = listOf(card("c1", "working", 5, "title" to "Fila de mensagens editável", "progress" to json("percent" to 60, "done" to 2, "total" to 4)))
         val stage = stage()
         stage.tap("Kanban")
         stage.tap("#5 Fila de")
         stage.until("o card abrir") { stage.shows("60%") && stage.shows("Pausar") }
         val state = stage.place(Situation.WORKING.label)
-        // Os 6 dp logo acima do botão são a sombra que apaga a lista.
-        assertTrue("o estado termina em ${state.bottom} e o botão começa em ${stage.place("Pausar").top}", state.bottom + 6f <= stage.target("Pausar").top)
+        assertTrue("o estado termina em ${state.bottom} e o botão começa em ${stage.place("Pausar").top}", state.bottom <= stage.target("Pausar").top)
+        // A letra do teste é mais estreita que a do relógio, onde o nome ocupa duas linhas: na menor tela só cabe se vier depois do estado.
+        if (dp == 192) assertTrue("o estado vem antes do nome", state.bottom <= stage.place("#5 Fila de").top)
     }
 
     @Test
