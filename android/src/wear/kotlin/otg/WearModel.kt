@@ -421,9 +421,9 @@ class WearModel(private val context: Context, private val api: Api, private val 
     /** Frase dita no botão Falar. O PC interpreta e a tela certa abre já preenchida; nada é enviado sem o dono confirmar lá. */
     fun command(text: String, go: (Destination) -> Unit) {
         val current = state.value
-        val machine = current.machines.firstOrNull { it.name !in current.errors } ?: return say("Nenhum PC conectado.")
+        val machine = Command.reader(current) ?: return say("Nenhum PC conectado.")
         act(null) {
-            val destination = Command.resolve(api.post(machine, "/v1/command", json("text" to text)), state.value)
+            val destination = Command.resolve(api.post(machine, "/v1/command", json("text" to text, "names" to Command.names(current))), state.value)
             if (destination is Destination.Unknown) say(destination.reason) else scope.launch(Dispatchers.Main) { go(destination) }
         }
     }

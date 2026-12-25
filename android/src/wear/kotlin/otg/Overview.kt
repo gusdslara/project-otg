@@ -1,5 +1,6 @@
 package otg
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 
@@ -115,16 +116,29 @@ sealed interface Destination {
 
 /** Traduz o que o interpretador do PC entendeu para uma tela do relógio, já preenchida. Quem confirma é o dono, nela. */
 object Command {
+    /** Os nomes que o relógio conhece: sem eles, quem interpreta não sabe de quem é um nome dito pela metade ou mal ouvido. */
+    fun names(state: WearState): JSONObject {
+        fun list(all: List<String>) = JSONArray(all.filter { it.isNotBlank() }.distinct().take(40))
+        return json(
+            "projects" to list(Overview.folders(state).map { it.project.name } + state.repos.map { it.name }),
+            "sessions" to list(state.sessions.sortedByDescending { it.session.updated }.map { it.session.title }),
+            "cards" to list(state.cards.filter { it.column != "delivered" }.sortedByDescending { it.situationAt }.map { it.name }),
+        )
+    }
+
+    /** O PC que interpreta: um ligado que saiba fazer isso. */
+    fun reader(state: WearState): Machine? = state.machines.filter { it.name !in state.errors }.let { on -> on.firstOrNull { state.pcs[it.id]?.command?.ready == true } ?: on.firstOrNull() }
+
     fun resolve(result: JSONObject, state: WearState): Destination {
         val text = result.text("text")
         return when (result.text("action")) {
             "list_pending", "decision" -> Destination.Needs
             "open_project" -> Destination.Talks
             "start" -> {
-                val folder = Overview.folders(state).firstOrNull { matches(it.machine.name + " " + it.machine.id, result.text("machine")) && wanted(it.project.name + " " + it.project.id, result.text("project")) }
+                val folder = named(Overview.folders(state).filter { matches(it.machine.name + " " + it.machine.id, result.text("machine")) }, result.text("project")) { listOf(it.project.name, it.project.id) }.firstOrNull()
                 Destination.NewSession(Overview.session(state, Draft(folder?.machine?.id.orEmpty(), folder?.project?.id.orEmpty(), result.text("agent"), text = text)))
             }
-            "card_create" -> Destination.NewCard(Overview.card(state, Draft(repo = state.repos.firstOrNull { wanted(it.name, result.text("project")) }?.id.orEmpty(), text = text)))
+            "card_create" -> Destination.NewCard(Overview.card(state, Draft(repo = named(state.repos, result.text("project")) { listOf(it.name) }.firstOrNull()?.id.orEmpty(), text = text)))
             "card_start", "card_move" -> state.cards.filter { matches(it.name, result.text("session")) && matches(it.project, result.text("project")) }
                 .minByOrNull { it.situation.rank }?.let { Destination.OfCard(it.id) } ?: Destination.Unknown("Card não encontrado.")
             "open_session", "message", "interrupt", "resume" -> {
@@ -132,7 +146,8 @@ object Command {
                     matches(row.machine.name + " " + row.machine.id, result.text("machine")) && matches(row.project + " " + row.session.project, result.text("project")) &&
                         matches(row.session.agent, result.text("agent")) && matches(row.session.title, result.text("session"))
                 }.sortedWith(compareByDescending<Talk> { it.session.active }.thenByDescending { it.session.updated })
-                val target = found.firstOrNull() ?: return Destination.Unknown("Nenhuma conversa encontrada.")
+                // O nome inteiro ganha de quem só o contém; sem nome, a que está em andamento.
+                val target = named(found, result.text("session")) { listOf(it.session.title) }.firstOrNull() ?: found.firstOrNull() ?: return Destination.Unknown("Nenhuma conversa encontrada.")
                 Destination.Conversation(target.machine, target.session.id, if (result.text("action") == "message") text else "")
             }
             "unknown" -> Destination.Unknown("Não entendi. Tente de novo ou use os botões.")
@@ -142,8 +157,9 @@ object Command {
 
     private fun matches(value: String, wanted: String) = wanted.isBlank() || normal(wanted) in normal(value)
 
-    /** Um nome que foi dito precisa bater; sem nome, não escolhe nada e vale o padrão. */
-    private fun wanted(value: String, wanted: String) = wanted.isNotBlank() && matches(value, wanted)
+    /** Quem tem esse nome, o nome inteiro na frente de quem só o contém; sem nome, ninguém, e vale o padrão. */
+    private fun <T> named(all: List<T>, wanted: String, names: (T) -> List<String>): List<T> = if (wanted.isBlank()) emptyList() else
+        all.filter { item -> names(item).any { matches(it, wanted) } }.sortedByDescending { item -> names(item).any { normal(it) == normal(wanted) } }
 
     private fun normal(value: String) = Normalizer.normalize(value.lowercase().trim(), Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
 }

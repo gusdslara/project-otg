@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
@@ -229,6 +229,18 @@ test('capacidades explicam o que falta, transcrição sem provedor pede configur
     await a.call('POST', 'settings', { key: 'openaiKey', value: 'chave-de-teste' })
     assert.equal((await a.call('GET', 'inventory')).body.capabilities.transcription.ready, true)
     assert.equal((await a.call('POST', 'transcribe', { upload: id })).status, 422, 'áudio estragado não derruba nada')
+  } finally { a.close() }
+})
+
+test('o comando chega ao Claude do PC com os nomes que a tela mandou', async () => {
+  const a = hostApp()
+  try {
+    process.env.PATH = a.path + ':/usr/bin:/bin'
+    const answer = { action: 'open_session', project: null, machine: null, agent: null, session: 'Fila editável', text: null }
+    writeFileSync(join(a.path, 'claude'), `#!/bin/sh\ncat > "${a.path}/lido"\necho '${JSON.stringify({ structured_output: answer })}'\n`, { mode: 0o755 })
+    assert.deepEqual((await a.call('POST', 'command', { text: 'abra a fila', names: { sessions: ['Fila editável'] } })).body, answer)
+    assert.equal(readFileSync(join(a.path, 'lido'), 'utf8'), '<comando>abra a fila</comando>\n<conversas>\nFila editável\n</conversas>')
+    assert.equal((await a.call('POST', 'command', { text: 'abra a fila' })).status, 200, 'uma versão antiga do app manda só a frase')
   } finally { a.close() }
 })
 

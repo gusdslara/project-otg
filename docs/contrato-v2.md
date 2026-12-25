@@ -194,7 +194,8 @@ mistura com a do mesmo comando dentro do isolamento. “Permitir sempre” grava
 - O inventário traz `settings.effective: {local, transcription, dictation, command}`, o que vale de verdade agora, já descontado o que falta. `local`: o motor de voz do PC está instalado (`true | false`). `transcription`: quem transcreve os áudios anexados
   (`local | gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, o motor local ou a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`).
   `settings.transcription` e `settings.voiceKind` continuam sendo a escolha salva.
-- `POST /v1/command {text}` sem Gemini nem OpenAI usa o Claude Haiku do próprio PC. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
+- `POST /v1/command {text, names?: {projects?, sessions?, cards?}}` sem Gemini nem OpenAI usa o Claude Haiku do próprio PC. `names` são os nomes que a tela conhece (até 60 por lista, 100 letras cada):
+  com eles, um nome dito pela metade ou mal ouvido volta como está na tela. Só o Claude do PC os recebe; Gemini e OpenAI recebem apenas a frase. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
 - Ponte Android: `OtgNative.dictate(id)` e `OtgNative.stopDictation(id)`; o app chama `window.otgDictation({id, state: 'listening'|'partial'|'final'|'error'|'unavailable', text})`.
   `unavailable`: o reconhecedor do aparelho falta, não responde ou não tem português, e nada foi ouvido. O console então grava e pede a transcrição ao PC.
 - `window.otgShare(files, text)`: o console pergunta o destino (conversa atual, recente, card ou nova).

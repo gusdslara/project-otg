@@ -126,6 +126,24 @@ describe('comando rápido', () => {
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'casa' }), 'message', { session: 's1', text: 'rode os testes de novo, só os do relay' })
     expect(go).toHaveBeenLastCalledWith('/s/casa/s1')
   })
+  it('a IA recebe os nomes que estão no console, e a conversa citada é achada também em outro PC, com o nome inteiro na frente', async () => {
+    const notebook = { id: 'notebook', name: 'Notebook', prefix: '/pc/notebook', token: 't' }
+    access.set(current => ({ ...current, devices: [...current.devices, notebook] }))
+    queryClient.setQueryData(keys.inventory('casa'), inventory({ sessions: [session({ id: 's1', title: 'Fila de mensagens editável', updated: 5 }), session({ id: 's0', title: 'Conversa guardada', archived: true })] }))
+    queryClient.setQueryData(keys.inventory('notebook'), inventory({
+      machine: { id: 'notebook', name: 'Notebook' }, projects: [{ id: 'p-loja', name: 'Loja' }], sessions: [session({ id: 's2', title: 'Fila', updated: 9 })],
+    }))
+    queryClient.setQueryData<Board>(keys.board, {
+      cards: [card({ number: 3, title: 'Exportar conversa', column: 'todo' }), card({ number: 4, title: 'Já no ar', column: 'delivered' })], projects: [{ id: 'k1', name: 'Project OTG', host: 'casa' }], controls: { paused: false },
+    } as unknown as Board)
+    const request = answer({ action: 'open_session', session: 'Fila' })
+    expect(await interpret('abra a fila', go)).toBeNull()
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ id: 'casa' }), 'command', { text: 'abra a fila', names: { projects: ['Project OTG', 'Loja'], sessions: ['Fila', 'Fila de mensagens editável'], cards: ['#3 Exportar conversa'] } })
+    expect(go).toHaveBeenLastCalledWith('/s/notebook/s2')
+    answer({ action: 'open_project', project: 'loja' })
+    await interpret('abra o projeto loja', go)
+    expect(go).toHaveBeenLastCalledWith('/sessoes?busca=Loja')
+  })
   it('programar e mover um card usam o Kanban do OTG, com proposta e confirmação, e dizem por que não dá', async () => {
     const todo = card({ id: 'c3', number: 3, title: 'Exportar conversa', column: 'todo', stage: 'idle', version: 4, project: { id: 'k1', name: 'Project OTG' } })
     const idea = card({ id: 'c4', number: 4, title: 'Tema claro', column: 'ideas', project: { id: 'k1', name: 'Project OTG' } })

@@ -30,9 +30,15 @@ export interface Proposal {
   adjust?: { label: string; run(values?: Record<string, string>): void }
 }
 
+/** Os itens com esse nome ou id; o nome inteiro ganha de quem só o contém. */
+function named<T extends object>(values: T[], term: string | undefined, key: keyof T): { exact: T[]; near: T[] } {
+  const wanted = term?.trim().toLowerCase()
+  const words = (item: T) => [(item as { id?: unknown }).id, item[key]].map(value => String(value).toLowerCase())
+  return { exact: wanted ? values.filter(item => words(item).includes(wanted)) : [], near: values.filter(item => !wanted || words(item).some(word => word.includes(wanted))) }
+}
 async function select<T extends object>(values: T[], term: string | undefined, key: keyof T, title: string): Promise<T> {
-  const wanted = term?.toLowerCase()
-  const found = values.filter(item => !wanted || [(item as { id?: unknown }).id, item[key]].some(v => String(v).toLowerCase().includes(wanted)))
+  const { exact, near } = named(values, term, key)
+  const found = exact.length ? exact : near
   if (!found.length) throw new Error('Nenhum resultado para o comando.')
   if (found.length === 1) return found[0]!
   const picked = await chooseDialog(title, found.slice(0, 30), item => String(item[key]))
@@ -51,10 +57,10 @@ function interpreters(online: Device[]): Device[] {
   throw new Error(pcCapability(inventoryOf(online[0]!.id), 'command').reason || 'O comando por texto não está configurado neste PC.')
 }
 /** Pede a interpretação ao primeiro PC; se ele acabou de cair ou está sem a IA (503, sem resposta), tenta o seguinte. */
-async function ask(candidates: Device[], text: string): Promise<{ device: Device; intent: Intent }> {
+async function ask(candidates: Device[], text: string, names: object): Promise<{ device: Device; intent: Intent }> {
   let first: unknown
   for (const device of candidates) {
-    try { return { device, intent: await request<Intent>(device, 'command', { text }) } }
+    try { return { device, intent: await request<Intent>(device, 'command', { text, names }) } }
     catch (error) {
       if (!(error instanceof ApiError) || (error.status !== 503 && error.status !== 502 && error.status !== 0)) throw error
       first ??= error
@@ -77,6 +83,23 @@ export function cardText(spoken: string): { title: string; spec: string } {
 }
 
 const cardName = (card: Card) => '#' + card.number + ' ' + card.title
+/** Os nomes que estão no console: sem eles, a IA não sabe de quem é um nome dito pela metade ou mal ouvido pelo ditado. */
+function names(online: Device[], board: Board | undefined) {
+  const data = online.map(device => inventoryOf(device.id)!)
+  const list = (all: string[]) => [...new Set(all.filter(Boolean))].slice(0, 60)
+  return {
+    projects: list([...data.flatMap(item => item.projects), ...(board?.projects ?? [])].map(project => project.name)),
+    sessions: list(data.flatMap(item => item.sessions).filter(item => !item.archived).sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)).map(item => item.title)),
+    cards: list((board?.cards ?? []).filter(card => card.origin !== 'session' && card.column !== 'delivered').map(cardName)),
+  }
+}
+const IN_PROJECT = ['open_project', 'start', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move']
+/** Sem dizer o PC, vale o que tem o projeto ou a conversa citada: quem interpretou a frase é só um deles. */
+function owner(online: Device[], first: Device, intent: Intent): Device {
+  const look = (device: Device) => { const data = inventoryOf(device.id)!; return IN_PROJECT.includes(intent.action) ? named(data.projects, intent.project, 'name') : named(data.sessions, intent.session, 'title') }
+  const all = [first, ...online.filter(device => device.id !== first.id)]
+  return all.find(device => look(device).exact.length) ?? all.find(device => look(device).near.length) ?? first
+}
 /** Programar ou mover um card do Kanban do OTG: sempre uma proposta, nunca na hora. */
 async function cardProposal(board: Board, intent: Intent, go: (path: string) => void): Promise<Proposal> {
   const wanted = intent.project?.toLowerCase()
@@ -112,23 +135,23 @@ async function cardProposal(board: Board, intent: Intent, go: (path: string) => 
  */
 export async function interpret(text: string, go: (path: string) => void): Promise<Proposal | null> {
   const online = access.get().devices.filter(isOnline)
-  const asked = await ask(interpreters(online), text)
+  const board = queryClient.getQueryData<Board>(keys.board)
+  const asked = await ask(interpreters(online), text, names(online, board))
   const intent = asked.intent
   let device = asked.device
   if (intent.action === 'unknown') throw new Error('Não entendi o comando. Diga o que quer fazer e em qual projeto.')
-  const board = queryClient.getQueryData<Board>(keys.board)
   // Os cards são do Kanban do OTG, que o relay guarda: não dependem de escolher PC nem projeto.
   if (board && (intent.action === 'card_start' || intent.action === 'card_move')) return cardProposal(board, intent, go)
   if (intent.machine) {
     const wanted = intent.machine.toLowerCase()
-    const named = online.find(d => { const machine = inventoryOf(d.id)!.machine; return [machine.id, machine.name].some(n => n.toLowerCase().includes(wanted)) })
-    if (!named) throw new Error('Nenhum PC ligado com o nome “' + intent.machine + '”.')
-    device = named
-  }
+    const chosen = online.find(d => { const machine = inventoryOf(d.id)!.machine; return [machine.id, machine.name].some(n => n.toLowerCase().includes(wanted)) })
+    if (!chosen) throw new Error('Nenhum PC ligado com o nome “' + intent.machine + '”.')
+    device = chosen
+  } else device = owner(online, device, intent)
   const pc = device.id
   const data = inventoryOf(pc)!
   if (intent.action === 'list_pending') { go('/'); return null }
-  if (['open_project', 'start', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move'].includes(intent.action)) {
+  if (IN_PROJECT.includes(intent.action)) {
     const project = await select(data.projects, intent.project, 'name', 'Qual projeto?')
     if (intent.action === 'open_project') { go('/sessoes?busca=' + encodeURIComponent(project.name)); return null }
     const where = project.name + (online.length > 1 ? ' · ' + data.machine.name : '')

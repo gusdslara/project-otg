@@ -1,5 +1,6 @@
 package otg
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -123,5 +124,22 @@ class OverviewTest {
         assertEquals(Destination.OfCard("c1"), Command.resolve(json("action" to "card_start", "session" to "login"), state))
         assertEquals(Destination.Needs, Command.resolve(json("action" to "list_pending"), state))
         assertTrue(Command.resolve(json("action" to "unknown"), state) is Destination.Unknown)
+    }
+
+    @Test
+    fun `quem interpreta é um PC que sabe, e recebe projetos, conversas e cards pelo nome`() {
+        val other = casa.copy(id = "loja", name = "Loja")
+        val able = Abilities.of(json("projects" to list(json("id" to "site", "name" to "Site")), "capabilities" to json("command" to json("ready" to true))))
+        val state = WearState(
+            machines = listOf(casa, other), pcs = mapOf("casa" to abilities, "loja" to able), repos = listOf(Repo("r-otg", "Project OTG", "casa", true)),
+            sessions = listOf(talk(row("s1", "done", 1, "updated" to 1, "title" to "Antiga")), talk(row("s2", "working", 9, "updated" to 9, "title" to "Fila"))),
+            cards = listOf(Card.of(card("c1", "idle", 5))!!),
+        )
+        assertEquals(other, Command.reader(state))
+        assertEquals(casa, Command.reader(state.copy(errors = mapOf("Loja" to "fora do ar"))))
+        val names = Command.names(state)
+        assertEquals(setOf("Project OTG", "Loja", "Arquivo", "Site"), (0 until names.getJSONArray("projects").length()).map { names.getJSONArray("projects").getString(it) }.toSet())
+        assertEquals(JSONArray(listOf("Fila", "Antiga")).toString(), names.getJSONArray("sessions").toString())
+        assertEquals(state.cards.single().name, names.getJSONArray("cards").getString(0))
     }
 }

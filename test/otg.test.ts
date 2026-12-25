@@ -216,8 +216,10 @@ test('interpretador recebe apenas a transcrição e devolve uma intenção valid
     assert.equal(body.contents[0].parts[0].text, text)
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(intent) }] } }] })
   })
-  assert.deepEqual(await interpret({ kind: 'gemini', model: 'teste' }, text), intent)
-  assert.deepEqual(await interpret({ kind: 'openai', model: 'teste' }, text), intent)
+  // The names of the conversations stay on the PC: another company only gets the sentence.
+  const names = { projects: ['OTG'], sessions: ['Conversa reservada'] }
+  assert.deepEqual(await interpret({ kind: 'gemini', model: 'teste' }, text, undefined, names), intent)
+  assert.deepEqual(await interpret({ kind: 'openai', model: 'teste' }, text, undefined, names), intent)
   assert.equal(calls.mock.callCount(), 2)
 })
 

@@ -1,6 +1,8 @@
 package otg
 
+import android.os.Looper
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -9,6 +11,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 /** O que o relógio pede ao PC e ao Kanban, e o que ele conta ao dono depois. */
 @RunWith(RobolectricTestRunner::class)
@@ -63,6 +66,20 @@ class WearModelTest {
         assertEquals(long.trim(), body.getString("spec"))
         assertEquals("r-otg ideas", body.getString("project") + " " + body.getString("column"))
         assertEquals(listOf(Links.card("c9")), opened)
+    }
+
+    @Test
+    fun `o comando dito vai com os nomes que o relógio conhece, e a conversa de nome inteiro ganha da parecida`() {
+        desk.sessions = listOf(row("s1", "working", 9, "updated" to 9, "title" to "Fila de mensagens"), row("s2", "done", 5, "updated" to 5, "title" to "Fila"))
+        desk.reply = { call -> if (call.path.endsWith("/v1/command")) FakeServer.ok(json("action" to "message", "session" to "Fila", "text" to "rode o lint")) else null }
+        runBlocking { model.refresh() }
+        var place: Destination? = null
+        model.command("manda na fila rode o lint") { place = it }
+        wait("a tela certa") { shadowOf(Looper.getMainLooper()).idle(); place != null }
+        val sent = server.posts("/v1/command").single().body
+        assertEquals("manda na fila rode o lint", sent.getString("text"))
+        assertEquals(JSONArray(listOf("Fila de mensagens", "Fila")).toString(), sent.getJSONObject("names").getJSONArray("sessions").toString())
+        assertEquals("s2" to "rode o lint", (place as Destination.Conversation).let { it.session to it.draft })
     }
 
     @Test

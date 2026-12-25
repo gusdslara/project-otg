@@ -1539,7 +1539,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       if (request.path === '/v1/dns') return reply(await dns.action(data))
       if (request.path === '/v1/github' && ['issues','boards','cards'].includes(data.action)) return reply(await githubCall(data))
       if (request.path === '/v1/command') {
-        return reply(await interpret(interpreter(), string(data.text, 'Comando', 4000), store.setting('claudeKey')))
+        return reply(await interpret(interpreter(), string(data.text, 'Comando', 4000), store.setting('claudeKey'), data.names))
       }
       if (request.path === '/v1/transcribe') {
         const listen = async () => reply({ text: await dictated(data.upload) })
