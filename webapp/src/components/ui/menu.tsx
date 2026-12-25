@@ -14,7 +14,7 @@ export function Menu({ trigger, children, align = 'end', label }: { trigger: Rea
     </Radix.Root>
   )
 }
-const row = 'flex min-h-9 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0'
+const row = 'flex min-h-9 cursor-default select-none items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm focus-visible:-outline-offset-2 data-[highlighted]:bg-surface-2 data-[disabled]:opacity-45 pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0'
 export function MenuItem({ icon: Icon, children, onSelect, danger, disabled, checked, hint }: { icon?: LucideIcon; children: ReactNode; onSelect?(): void; danger?: boolean; disabled?: boolean; checked?: boolean; hint?: string }) {
   const content = <>{Icon ? <Icon aria-hidden /> : null}<span className="min-w-0 flex-1"><span className="block">{children}</span>{hint ? <span className="block text-xs text-muted">{hint}</span> : null}</span></>
   const className = cn(row, danger && 'text-danger', checked && 'bg-accent-soft font-medium text-accent')

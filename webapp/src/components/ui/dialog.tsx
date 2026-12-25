@@ -76,7 +76,8 @@ export function Dialog({ open = true, onClose, title, description, wide, childre
               {description ? <Radix.Description className="text-sm text-muted">{description}</Radix.Description> : null}</div>
             <Radix.Close asChild><IconButton icon={X} label="Fechar" className="-mr-1.5" /></Radix.Close>
           </header>
-          {children ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">{children}</div> : null}
+          {/* has-[.sticky]: com um rodapé fixo dentro do conteúdo (o formulário de card), o campo que recebe o foco para acima dele, e não atrás. */}
+          {children ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 has-[.sticky]:scroll-pb-20 sm:px-5">{children}</div> : null}
           {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">{footer}</footer> : null}
         </Radix.Content>
       </Radix.Portal>

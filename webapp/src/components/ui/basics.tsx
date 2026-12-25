@@ -32,7 +32,7 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: st
   return (
     <div className="flex min-h-11 items-center gap-3">
       <button type="button" role="switch" id={id} aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
-        className={cn('relative h-6 w-10 shrink-0 rounded-full border transition-colors disabled:opacity-50 before:absolute before:-inset-2.5', checked ? 'border-transparent bg-accent' : 'border-line-strong bg-surface-2')}>
+        className={cn('relative h-6 w-10 shrink-0 rounded-full border transition-colors disabled:opacity-50 before:absolute before:-inset-3', checked ? 'border-transparent bg-accent' : 'border-control bg-surface-2')}>
         <span aria-hidden className={cn('absolute left-0.5 top-1/2 size-4.5 -translate-y-1/2 rounded-full transition-transform', checked ? 'translate-x-4 bg-accent-ink' : 'bg-muted')} />
       </button>
       <label htmlFor={id} className="min-w-0"><span className="block text-sm font-medium">{label}</span>{hint ? <span className="block text-xs text-muted">{hint}</span> : null}</label>
@@ -52,7 +52,7 @@ export function Tabs<T extends string>({ label, value, onChange, items, classNam
       }}>
       {items.map(item => (
         <button key={item.id} type="button" role="tab" aria-selected={value === item.id} aria-label={item.name} tabIndex={value === item.id ? 0 : -1} onClick={() => onChange(item.id)}
-          className={cn('inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[0.82rem] font-medium transition-colors pointer-coarse:min-h-11 [&_svg]:size-4',
+          className={cn('inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[0.82rem] font-medium transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 [&_svg]:size-4',
             value === item.id ? 'bg-surface text-ink shadow-[0_1px_3px_var(--lift)] ring-1 ring-inset ring-line-strong/60' : 'text-muted hover:text-ink')}>{item.label}</button>
       ))}
     </div>
