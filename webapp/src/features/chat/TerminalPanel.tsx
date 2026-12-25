@@ -43,6 +43,7 @@ export default function TerminalPanel({ pc, device, target }: { pc: string; devi
           <span key={term.id} className={cn('flex items-center rounded-lg', term.id === active && 'bg-surface-2')}>
             <button type="button" aria-pressed={term.id === active} className="min-h-8 whitespace-nowrap pl-3 font-mono text-xs pointer-coarse:min-h-11" onClick={() => setCurrent(term.id)}>{termName(term)}</button>
             <IconButton icon={X} label={'Encerrar terminal ' + (index + 1)} className="size-8" onClick={() => void close(term.id)} /></span>))}</div>
+        <span id={EXIT_HINT} className="hidden whitespace-nowrap px-1.5 text-xs text-muted pointer-fine:inline"><kbd className="font-mono">F6</kbd> sai do terminal</span>
         <IconButton icon={Plus} label="Abrir outro terminal" busy={opening} onClick={() => void open()} />
       </div>
       <Screen key={active} id={active} pc={pc} device={device} onClosed={() => void list.refetch()} />
@@ -50,6 +51,13 @@ export default function TerminalPanel({ pc, device, target }: { pc: string; devi
   )
 }
 
+const EXIT_HINT = 'otg-terminal-exit'
+/** Leva o foco para o primeiro controle depois do terminal; sem nenhum, volta ao começo da página. */
+function leave(host: HTMLElement) {
+  const stops = [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')]
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !host.contains(el) && (el.checkVisibility?.({ visibilityProperty: true }) ?? true))
+  ;(stops.find(el => host.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) ?? stops[0])?.focus()
+}
 const KEYS: [string, string][] = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl+C', '\x03'], ['Ctrl+D', '\x04'], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['←', '\x1b[D'], ['→', '\x1b[C']]
 
 function Screen({ id, pc, device, onClosed }: { id: string; pc: string; device: Device; onClosed(): void }) {
@@ -63,24 +71,43 @@ function Screen({ id, pc, device, onClosed }: { id: string; pc: string; device: 
     const css = getComputedStyle(document.documentElement)
     // O xterm não entende oklch(): o canvas converte para rgb.
     const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
-    const probe = document.createElement('span')
-    // Com movimento reduzido toda troca de cor vira uma transição de 0,01 ms, e a leitura traria a cor de antes dela.
-    probe.style.setProperty('transition', 'none', 'important')
-    element.append(probe)
-    const color = (name: string) => {
-      probe.style.color = 'var(' + name + ')'
-      if (!pixel) return '#888888'
-      pixel.clearRect(0, 0, 1, 1); pixel.fillStyle = getComputedStyle(probe).color; pixel.fillRect(0, 0, 1, 1)
-      return '#' + [...pixel.getImageData(0, 0, 1, 1).data.slice(0, 3)].map(v => v.toString(16).padStart(2, '0')).join('')
+    const palette = () => {
+      const probe = document.createElement('span')
+      // Com movimento reduzido toda troca de cor vira uma transição de 0,01 ms, e a leitura traria a cor de antes dela.
+      probe.style.setProperty('transition', 'none', 'important')
+      element.append(probe)
+      const color = (name: string) => {
+        probe.style.color = 'var(' + name + ')'
+        if (!pixel) return '#888888'
+        pixel.clearRect(0, 0, 1, 1); pixel.fillStyle = getComputedStyle(probe).color; pixel.fillRect(0, 0, 1, 1)
+        return '#' + [...pixel.getImageData(0, 0, 1, 1).data.slice(0, 3)].map(v => v.toString(16).padStart(2, '0')).join('')
+      }
+      // As 16 cores do terminal vêm dos tokens, que dão leitura AA sobre o fundo nos dois temas: o verde e o azul padrão
+      // do xterm ficavam em 3,3:1 no tema claro. "Preto" e "branco" viram o texto secundário e o principal.
+      const ansi = { black: color('--muted'), red: color('--danger'), green: color('--tok-str'), yellow: color('--warn'), blue: color('--busy'), magenta: color('--tok-key'), cyan: color('--accent'), white: color('--text') }
+      const theme = { background: color('--bg'), foreground: color('--text'), cursor: color('--accent'), cursorAccent: color('--bg'), selectionBackground: color('--border-strong'),
+        ...ansi, brightBlack: ansi.black, brightRed: ansi.red, brightGreen: ansi.green, brightYellow: ansi.yellow, brightBlue: ansi.blue, brightMagenta: ansi.magenta, brightCyan: ansi.cyan, brightWhite: ansi.white }
+      probe.remove()
+      return theme
     }
-    const theme = { background: color('--bg'), foreground: color('--text'), cursor: color('--accent'), cursorAccent: color('--bg'), selectionBackground: color('--border-strong') }
-    probe.remove()
     const fit = new FitAddon()
     const terminal = withAdoptedStyles(() => {
-      const created = new Terminal({ fontFamily: css.getPropertyValue('--font-mono') || 'monospace', fontSize: 13, lineHeight: 1.2, theme, scrollback: 5000, cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, screenReaderMode: false })
+      const created = new Terminal({ fontFamily: css.getPropertyValue('--font-mono') || 'monospace', fontSize: 13, lineHeight: 1.2, theme: palette(), scrollback: 5000, cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, screenReaderMode: false })
       created.loadAddon(fit)
       created.open(element)
       return created
+    })
+    // O tema pode mudar com o terminal aberto (o sistema escurece à noite, a pessoa troca em Ajustes): as cores acompanham.
+    const repaint = () => { terminal.options.theme = palette() }
+    const scheme = window.matchMedia('(prefers-color-scheme: dark)')
+    scheme.addEventListener('change', repaint)
+    const themed = new MutationObserver(repaint)
+    themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    // O Tab é do programa que roda no terminal (completa comandos), então a saída pelo teclado é o F6.
+    terminal.attachCustomKeyEventHandler(event => {
+      if (event.key !== 'F6') return true
+      if (event.type === 'keydown') { event.preventDefault(); leave(element) }
+      return false
     })
     const send = (body: object) => withElevation(() => request(device, 'terminal', { id, ...body }))
     // Envia em ordem: cada bloco espera o anterior, juntando o que foi digitado no intervalo.
@@ -130,11 +157,11 @@ function Screen({ id, pc, device, onClosed }: { id: string; pc: string; device: 
     observer.observe(element)
     void restore()
     terminal.focus()
-    return () => { off?.(); typed.dispose(); observer.disconnect(); clearTimeout(timer); terminal.dispose() }
+    return () => { off?.(); typed.dispose(); observer.disconnect(); themed.disconnect(); scheme.removeEventListener('change', repaint); clearTimeout(timer); terminal.dispose() }
   }, [device, id, pc])
   return (
     <>
-      <div ref={host} className="min-h-0 flex-1 overflow-hidden p-2" aria-label="Terminal" />
+      <div ref={host} role="group" aria-label="Terminal" aria-describedby={EXIT_HINT} className="min-h-0 flex-1 overflow-hidden p-2 focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-accent" />
       <div className="hidden gap-1 overflow-x-auto border-t p-1 pointer-coarse:flex">{KEYS.map(([label, data]) => <Button key={label} size="sm" className="font-mono" onClick={() => write.current(data)}>{label}</Button>)}</div>
     </>
   )
