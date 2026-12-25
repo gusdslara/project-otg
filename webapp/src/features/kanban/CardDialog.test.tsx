@@ -82,6 +82,17 @@ it.each<[string, string, Partial<Card>, boolean]>([
   }
   expect(request).toHaveBeenCalledExactlyOnceWith(undefined, 'kanban/cards/c5/action', { action }, {})
 })
+it('editar o card salva o título e a prioridade novos por cima da versão que foi lida', async () => {
+  const { request, actions } = open(card({ id: 'c5', number: 5, title: 'Corrigir o frete', version: 3 }))
+  await userEvent.click(actions.getByRole('button', { name: 'Editar' }))
+  const form = within(await screen.findByRole('dialog', { name: 'Editar card #5' }))
+  const title = form.getByRole('textbox', { name: 'Título' })
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Corrigir o frete grátis')
+  await userEvent.selectOptions(form.getByRole('combobox', { name: 'Prioridade' }), 'Alta')
+  await userEvent.click(form.getByRole('button', { name: 'Salvar' }))
+  expect(request).toHaveBeenCalledExactlyOnceWith(undefined, 'kanban/cards/c5', expect.objectContaining({ version: 3, title: 'Corrigir o frete grátis', priority: 'high' }), { method: 'PATCH' })
+})
 it('do card do motor se abre a conversa da IA que o desenvolve', () => {
   const { actions } = open(card({ id: 'c5', number: 5, column: 'coding', stage: 'coding', situation: 'working', session: { host: 'casa', id: 's1' } }))
   expect(actions.getByRole('link', { name: 'Abrir conversa' })).toHaveAttribute('href', '/s/casa/s1')

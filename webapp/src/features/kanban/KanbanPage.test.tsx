@@ -31,3 +31,17 @@ it('o quadro do celular junta os cards de todos os repositórios e move um deles
   await userEvent.click(await screen.findByRole('menuitem', { name: /^Ideias/ }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(pc(), 'kanban/cards/c1/move', { column: 'ideas', before: null, version: 2 }, {}))
 })
+it('pelo quadro do celular se cria um card, que vai ao relay com o projeto e a coluna escolhidos', async () => {
+  const request = vi.spyOn(api, 'rootRequest').mockResolvedValue({} as never)
+  const loja = { id: 'k1', name: 'Loja', enabled: true }, relay = { id: 'k2', name: 'Relay', enabled: true }
+  mount(<KanbanPage />, '/kanban', queries => { queries.setQueryData(keys.board, { controls: { paused: false }, projects: [loja, relay], cards: [card({ id: 'c1', number: 1, title: 'Corrigir o frete', project: loja })] }) })
+  // No celular o botão é só o ícone; o de texto é o da tela larga.
+  await userEvent.click(screen.getAllByRole('button', { name: 'Novo card' }).at(-1)!)
+  const form = within(await screen.findByRole('dialog', { name: 'Novo card' }))
+  await userEvent.type(form.getByRole('textbox', { name: 'Título' }), 'Exportar a conversa')
+  await userEvent.selectOptions(form.getByRole('combobox', { name: 'Projeto' }), 'Relay')
+  await userEvent.selectOptions(form.getByRole('combobox', { name: 'Começa em' }), 'A fazer')
+  await userEvent.click(form.getByRole('button', { name: 'Criar card' }))
+  await waitFor(() => expect(request).toHaveBeenCalledWith(pc(), 'kanban/cards', expect.objectContaining({ title: 'Exportar a conversa', project: 'k2', column: 'todo', priority: 'normal' }), {}))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Novo card' })).toBeNull())
+})

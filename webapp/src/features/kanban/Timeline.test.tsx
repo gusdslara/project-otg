@@ -41,6 +41,18 @@ it('o campo esvazia na hora do envio e o que for escrito enquanto espera fica', 
   expect(box()).toHaveValue('já o segundo')
   expect(sessionStorage.getItem('otg-comment/c1')).toBe('já o segundo')
 })
+it('o comentário do dono vai para o card e para a IA; desmarcado, fica só no card', async () => {
+  enter(pc())
+  mount(<Host />)
+  await userEvent.type(box(), 'Use a tabela nova.')
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  expect(api.rootRequest).toHaveBeenLastCalledWith(pc(), 'kanban/cards/c1/comment', { text: 'Use a tabela nova.', toSession: true }, {})
+  await act(async () => { settle.resolve({ delivered: 'now' }) })
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Enviar para a IA' }))
+  await userEvent.type(box(), 'Só para registrar.')
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  expect(api.rootRequest).toHaveBeenLastCalledWith(pc(), 'kanban/cards/c1/comment', { text: 'Só para registrar.', toSession: false }, {})
+})
 it('se o envio falha, o comentário volta antes do que foi escrito na espera', async () => {
   mount(<Host />)
   await userEvent.type(box(), 'primeiro comentário')
