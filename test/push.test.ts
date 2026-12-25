@@ -178,7 +178,7 @@ test('PC fora do ar responde na hora com desde quando, avisa uma vez e retira o 
     assert.equal(s.sent.length, 1, 'o reinício não repete')
     await r.poll({ name: 'PC de Casa' })
     await settled(join(path, 'push.json'))
-    assert.deepEqual([s.sent.length, s.sent[1].tag, s.sent[1].clear, s.sent[1].silent], [2, 'host:casa', true, true])
+    assert.deepEqual([s.sent.length, s.sent[1]?.tag, s.sent[1]?.clear, s.sent[1]?.silent], [2, 'host:casa', true, true])
   } finally { rmSync(path, { recursive: true, force: true }) }
 })
 

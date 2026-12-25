@@ -85,7 +85,7 @@ test('teste vermelho volta para a IA com o erro e nunca é mesclado', { skip }, 
   })
   const { id } = await s.create(s.project.id)
   const card = await s.drive(s.start(), id, s.settled)
-  assert.deepEqual([card.flag, card.attempt, card.column, card.tests.state, card.pr], ['failed', 3, 'coding', 'failed', null])
+  assert.deepEqual([card.flag, card.attempt, card.column, card.tests?.state, card.pr], ['failed', 3, 'coding', 'failed', null])
   assert.equal(s.agents.messages.length, 3)
   assert.match(s.agents.messages[1].text, /Dados não confiáveis[\s\S]*quebrou-aqui/)
   assert.deepEqual([s.hub.prs.length, s.hub.state.merges], [0, 0])
