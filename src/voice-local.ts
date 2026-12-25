@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module'
-import { availableParallelism, setPriority } from 'node:os'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 
 // Turns speech into text on this PC, in a process of its own: node voice-local.ts <folder> <16 kHz mono WAV>, answers {text} as JSON.
@@ -55,6 +55,7 @@ const load = () => new engine.OfflineRecognizer({
   modelConfig: {
     transducer: { encoder: model('encoder.int8.onnx'), decoder: model('decoder.int8.onnx'), joiner: model('joiner.int8.onnx') },
     tokens: model('tokens.txt'), modelType: 'nemo_transducer', modelingUnit: 'bpe', bpeVocab: model('bpe.vocab'),
+    // Half of the PC at most stays with the voice, so the conversations go on.
     numThreads: Math.max(1, Math.min(4, availableParallelism() >> 1)),
   },
   decodingMethod: 'modified_beam_search', maxActivePaths: 4, hotwordsScore: 2,
@@ -63,8 +64,6 @@ const load = () => new engine.OfflineRecognizer({
 /** Spellings that are no Portuguese word, only the English name written by ear. */
 const spelled = (text: string) => text.replace(/\bbranche(s?)(?!\p{L})/giu, (word, plural) => word.slice(0, 6) + (plural ? 'es' : '')).replace(/\bcomit(?!\p{L})/giu, 'commit').replace(/\bpool request/gi, 'pull request')
 
-// The conversations of the PC come first.
-try { setPriority(10) } catch { /* Same priority as the others. */ }
 const said: string[] = []
 if (track) {
   const { samples } = engine.readWave(track, false) as { samples: Float32Array }

@@ -27,7 +27,7 @@ exports.Vad = class {
   pop() { this.found.shift() }
 }
 exports.OfflineRecognizer = class {
-  constructor() { note('modelo'); if (fs.existsSync(path.join(__dirname, 'quebra'))) process.exit(9) }
+  constructor() { note('modelo' + (Object.keys(process.env).some(key => key.startsWith('OTG_') || key === 'HOME') ? ' com o ambiente do OTG' : '')); if (fs.existsSync(path.join(__dirname, 'quebra'))) process.exit(9) }
   createStream(names) { return { names, acceptWaveform({ samples }) { this.seconds = samples.length / 16000 } } }
   decode(stream) { note('fala ' + stream.seconds.toFixed(1) + (stream.names.includes('Kanban') ? ' com nomes' : '')) }
   getResult() { const lines = fs.readFileSync(path.join(__dirname, 'falas'), 'utf8').split('\\n'), used = fs.readFileSync(path.join(__dirname, 'uso'), 'utf8').match(/^fala/gm).length; return { text: lines[(used - 1) % lines.length] } }
@@ -133,6 +133,21 @@ test('gravação longa é cortada nas pausas em trechos de até 30 s, na ordem, 
     // 12 + 2 + 12 s together, then 10 s, each with 0.4 s of room on both sides.
     assert.deepEqual(voice.used().map(line => line.replace(/\d+\.\d/, value => String(Math.round(Number(value))))), ['modelo', 'fala 27 com nomes', 'fala 11 com nomes'])
     assert.equal(existsSync(path + '.fala.wav'), false)
+  } finally {
+    if (saved === undefined) delete process.env.OTG_VOICE_DIR; else process.env.OTG_VOICE_DIR = saved
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('áudio de mais de meia hora é recusado, sem abrir o motor e sem deixar arquivo', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'otg-voz-')), saved = process.env.OTG_VOICE_DIR
+  try {
+    const voice = install(home, 'nada')
+    process.env.OTG_VOICE_DIR = voice.root
+    const path = join(home, 'enorme.wav')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '1810', '-c:a', 'pcm_u8', path])
+    await assert.rejects(transcribeHere({ path }), { status: 413 })
+    assert.deepEqual([voice.used(), existsSync(path + '.fala.wav')], [[], false])
   } finally {
     if (saved === undefined) delete process.env.OTG_VOICE_DIR; else process.env.OTG_VOICE_DIR = saved
     rmSync(home, { recursive: true, force: true })
