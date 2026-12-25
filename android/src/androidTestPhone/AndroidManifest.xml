@@ -1,7 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- O Android recusa o serviço de voz que não pode, ele mesmo, usar o microfone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application>
         <!-- Fala por um microfone de mentira: o emulador não tem voz, mas o caminho até a página é o de verdade. -->
         <service android:name="otg.FakeSpeech" android:exported="true">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
+        </service>
+        <service android:name="otg.MuteSpeech" android:exported="true">
             <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
         </service>
         <!-- O arquivo de outro app que chega pelo compartilhar. O nome não pode começar com o do OTG, que recusa os próprios. -->

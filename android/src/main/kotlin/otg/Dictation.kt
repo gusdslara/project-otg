@@ -15,12 +15,20 @@ import android.speech.SpeechRecognizer
  */
 class Dictation(private val context: Context, private val report: (State, String) -> Unit) {
     /** `id` é o nome usado pela ponte com o console. */
-    enum class State(val id: String) { LISTENING("listening"), PARTIAL("partial"), FINAL("final"), ERROR("error") }
+    enum class State(val id: String) {
+        LISTENING("listening"), PARTIAL("partial"), FINAL("final"), ERROR("error"),
+
+        /** Este aparelho não consegue reconhecer agora e nada foi ouvido: quem pediu pode gravar e transcrever no PC. */
+        UNAVAILABLE("unavailable"),
+    }
 
     private var recognizer: SpeechRecognizer? = null
     private var said = ""
     private var heard = ""
     private var stopping = false
+
+    /** O reconhecedor deu algum sinal de vida desde o começo. */
+    private var answered = false
     private val main = Handler(Looper.getMainLooper())
 
     fun start() {
@@ -28,7 +36,8 @@ class Dictation(private val context: Context, private val report: (State, String
         said = ""
         heard = ""
         stopping = false
-        if (!available(context)) return report(State.ERROR, "Este aparelho não tem reconhecimento de voz.")
+        answered = false
+        if (!available(context)) return report(State.UNAVAILABLE, "Este aparelho não tem reconhecimento de voz.")
         recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(Listener())
         }
@@ -39,10 +48,13 @@ class Dictation(private val context: Context, private val report: (State, String
     private fun listen() {
         recognizer?.startListening(intent())
         // Sem um reconhecedor escolhido no Android, o pedido não falha: ninguém responde.
-        main.postDelayed({ finish(if (said.isEmpty()) State.ERROR else State.FINAL, said.ifEmpty { "O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android." }) }, PATIENCE)
+        main.postDelayed({ finish(if (said.isEmpty()) State.UNAVAILABLE else State.FINAL, said.ifEmpty { SILENT }) }, PATIENCE)
     }
 
-    private fun alive() = main.removeCallbacksAndMessages(null)
+    private fun alive() {
+        answered = true
+        main.removeCallbacksAndMessages(null)
+    }
 
     /** Encerra e entrega o que foi dito. */
     fun stop() {
@@ -50,13 +62,13 @@ class Dictation(private val context: Context, private val report: (State, String
         stopping = true
         open.stopListening()
         // Há reconhecedores que nunca respondem ao pedido de parar.
-        alive()
+        main.removeCallbacksAndMessages(null)
         main.postDelayed({ silence() }, FAREWELL)
     }
 
     /** Encerra sem entregar nada. */
     fun cancel() {
-        alive()
+        main.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         recognizer = null
     }
@@ -69,7 +81,11 @@ class Dictation(private val context: Context, private val report: (State, String
     /** Não vem mais nada: entrega o que foi ouvido, mesmo sem ter virado resultado final. */
     private fun silence() {
         val text = joined(heard)
-        if (text.isEmpty()) finish(State.ERROR, "Não ouvi nada. Tente de novo.") else finish(State.FINAL, text)
+        when {
+            text.isNotEmpty() -> finish(State.FINAL, text)
+            answered -> finish(State.ERROR, "Não ouvi nada. Tente de novo.")
+            else -> finish(State.UNAVAILABLE, SILENT)
+        }
     }
 
     private fun joined(next: String) = listOf(said, next.trim()).filter { it.isNotEmpty() }.joinToString(" ")
@@ -95,7 +111,10 @@ class Dictation(private val context: Context, private val report: (State, String
 
         override fun onError(error: Int) {
             val quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-            if (stopping || quiet || joined(heard).isNotEmpty()) silence() else finish(State.ERROR, reason(error))
+            if (quiet) answered = true
+            if (quiet || joined(heard).isNotEmpty() || stopping && answered) return silence()
+            // Com o microfone preso por outro app gravar também não daria certo; nos outros casos dá.
+            finish(if (error == SpeechRecognizer.ERROR_AUDIO) State.ERROR else State.UNAVAILABLE, reason(error))
         }
 
         override fun onReadyForSpeech(params: Bundle?) = alive()
@@ -113,6 +132,7 @@ class Dictation(private val context: Context, private val report: (State, String
 
     companion object {
         private const val LANGUAGE = "pt-BR"
+        private const val SILENT = "O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android."
 
         /** Quanto esperar o reconhecedor abrir o microfone. A primeira vez carrega o modelo de voz. */
         private const val PATIENCE = 8_000L

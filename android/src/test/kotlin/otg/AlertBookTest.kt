@@ -116,6 +116,19 @@ class AlertBookTest {
     }
 
     @Test
+    fun `pedido que chega antes da conversa ganha o nome dela sem tocar de novo`() {
+        val first = pending(question("q1", "s1", "Postgres", "SQLite")).alert()
+        assertEquals("", first.name)
+        val change = session(row("s1", "question", 10)).filterIsInstance<Change.Show>().single()
+        assertEquals(Triple("Conversa s1", first.key, true), Triple(change.alert.name, change.alert.key, change.quiet))
+        assertEquals(emptyList<Change.Show>(), session(row("s1", "question", 10)).filterIsInstance<Change.Show>())
+        // O que o dono dispensou não volta para a bandeja.
+        val other = pending(question("q2", "s2")).alert()
+        book.hush(other)
+        assertEquals(emptyList<Change.Show>(), session(row("s2", "question", 20)).filterIsInstance<Change.Show>())
+    }
+
+    @Test
     fun `pendência resolvida em outro lugar some`() {
         pending(question("q1", "s1"))
         assertEquals(listOf("p/casa/q1"), settled("q1").canceled())

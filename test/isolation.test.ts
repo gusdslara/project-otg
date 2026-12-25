@@ -98,7 +98,8 @@ test('erro em quem escuta não atrapalha a conversa', async () => {
 })
 
 test('retomada tenta de novo enquanto não dá para conferir o PC e, no fim, explica', async () => {
-  const a = hostApp()
+  // Esperas longas o bastante para a primeira leitura cair no meio das tentativas, mesmo com a máquina ocupada.
+  const a = hostApp({ timing: { observe: 60, resume: 30, retries: [600, 600] } })
   try {
     const session = a.store.create('otg', 'claude', 'Minha', 'prov-1')
     a.store.append(session.id, 'user', 'faça')

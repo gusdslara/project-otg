@@ -38,6 +38,15 @@ export function moveBlocked(card: Pick<Card, 'column' | 'stage' | 'flag' | 'pr'>
   return 'Este card não pode ir de ' + columnLabel(card.column) + ' para ' + columnLabel(to) + '.'
 }
 
+/** Mudar a ordem sem arrastar, para o celular: para onde o card pode ir na própria coluna. before vazio é o fim dela. */
+export function orderMoves(column: Pick<Card, 'id'>[], id: string): { to: 'top' | 'up' | 'down'; label: string; before?: string }[] {
+  const at = column.findIndex(c => c.id === id)
+  return [
+    ...(at > 1 ? [{ to: 'top' as const, label: 'Primeiro da coluna', before: column[0]!.id }] : []),
+    ...(at > 0 ? [{ to: 'up' as const, label: 'Subir', before: column[at - 1]!.id }] : []),
+    ...(at >= 0 && at < column.length - 1 ? [{ to: 'down' as const, label: 'Descer', before: column[at + 2]?.id }] : []),
+  ]
+}
 export const sortCards = (cards: Card[]) => [...cards].sort((a, b) => a.position - b.position || a.number - b.number)
 /** Resultado imediato na tela; o servidor confirma com a versão e a posição definitivas. */
 export function placeCard(cards: Card[], id: string, column: Column, before?: string): Card[] {

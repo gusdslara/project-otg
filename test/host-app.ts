@@ -26,7 +26,8 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   }
   if (m.method === 'session/new' || m.method === 'session/resume') send({id:m.id,result:{sessionId:m.params.sessionId || 's-' + process.pid}});
   if (m.method === 'session/cancel' && turn) send({id:turn,result:{stopReason:'cancelled'}});
-  if (m.id === 900) { say('Decisão recebida.'); send({id:turn,result:{stopReason:'end_turn'}}); }
+  // Depois da resposta a IA ainda trabalha um pouco, como uma de verdade: sem isso o fim chega junto e "trabalhando" nem é avisado.
+  if (m.id === 900) { say('Decisão recebida.'); setTimeout(() => send({id:turn,result:{stopReason:'end_turn'}}), 150); }
   if (m.id === 901) {
     const allowed = m.result.outcome.optionId === 'allow_once';
     update({sessionUpdate:'tool_call_update',toolCallId:'v',status:allowed ? 'completed' : 'failed',content:[{type:'content',content:{type:'text',text:allowed ? ' 3 pass\\n 0 fail\\nRan 3 tests across 1 file. [1s]' : 'Permission denied'}}]});

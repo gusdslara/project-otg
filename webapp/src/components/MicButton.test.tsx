@@ -56,6 +56,14 @@ it('troca só o trecho selecionado, e um segundo ditado entra depois do primeiro
   await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
   expect(box()).toHaveValue('Use o banco novo de testes hoje')
 })
+it('num campo já preenchido que ninguém tocou, a fala entra no fim', async () => {
+  render(<Field start="Descrição antiga." />)
+  box().setSelectionRange(0, 0)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  FakeRecognition.last.say('Rode')
+  FakeRecognition.last.say('Rode os testes')
+  expect(box()).toHaveValue('Descrição antiga. Rode os testes')
+})
 it('se a pessoa digita no meio do ditado, a fala seguinte não sobrescreve o que ela digitou', async () => {
   render(<Field />)
   await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
@@ -113,6 +121,27 @@ it('dentro do app Android usa OtgNative.dictate e escreve o que o aparelho devol
   act(() => window.otgDictation!({ id, state: 'final', text: 'exportar a conversa' }))
   expect(box()).toHaveValue('Card: exportar a conversa')
   expect(haptic).toHaveBeenCalledWith('success')
+})
+it('dois textos que chegam antes de a tela ser refeita não saem repetidos', async () => {
+  const dictate = vi.fn()
+  Object.assign(window, { OtgNative: { dictate, stopDictation: vi.fn() } })
+  render(<Field start="Card: hoje" />)
+  box().setSelectionRange(6, 6)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  const id = dictate.mock.calls[0]![0] as string
+  act(() => window.otgDictation!({ id, state: 'partial', text: 'quanto' }))
+  // O reconhecedor corrige o que tinha entendido 1 ms depois: a segunda versão toma o lugar da primeira.
+  act(() => {
+    window.otgDictation!({ id, state: 'partial', text: 'quanto tempo cada' })
+    window.otgDictation!({ id, state: 'partial', text: 'quanto tempo cada card ficou parado' })
+  })
+  expect(box()).toHaveValue('Card: quanto tempo cada card ficou parado hoje')
+  // Apagado pela pessoa, o que foi dito não volta no ditado seguinte.
+  act(() => window.otgDictation!({ id, state: 'final', text: 'quanto tempo cada card ficou parado' }))
+  await userEvent.clear(box())
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  act(() => window.otgDictation!({ id: dictate.mock.calls[1]![0] as string, state: 'partial', text: 'outro' }))
+  expect(box()).toHaveValue('outro')
 })
 it('o botão tem alvo de 44 px no toque', () => {
   render(<Field />)

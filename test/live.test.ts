@@ -286,6 +286,31 @@ test('git mostra, prepara, confirma e envia sem forçar', async () => {
   } finally { a.close() }
 })
 
+test('push e pull recusados dizem em português o que houve e o que fazer', async () => {
+  const a = app()
+  try {
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8', stdio: 'pipe' })
+    const remote = join(a.path, 'remoto.git'), other = join(a.path, 'outro')
+    const act = async (action: string) => { const { status, body } = await a.call('POST', 'git', { target: { project: 'otg' }, action }); return status + ' ' + (body.error ?? '') }
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
+    run(a.project, 'init', '-q', '-b', 'main')
+    writeFileSync(join(a.project, 'a.txt'), 'um\n')
+    run(a.project, 'add', '-A'); run(a.project, 'commit', '-qm', 'um')
+    assert.match(await act('push'), /^409 .*não conseguiu falar com o repositório remoto|^409 .*não tem um repositório remoto/)
+    run(a.project, 'remote', 'add', 'origin', remote)
+    assert.equal(await act('push'), '200 ')
+    execFileSync('git', ['clone', '-q', remote, other])
+    writeFileSync(join(other, 'a.txt'), 'de outro PC\n')
+    run(other, 'commit', '-qam', 'dois'); run(other, 'push', '-q')
+    writeFileSync(join(a.project, 'a.txt'), 'daqui\n')
+    assert.match(await act('pull'), /^409 O pull mudaria arquivos que você alterou/)
+    run(a.project, 'commit', '-qam', 'três')
+    assert.match(await act('push'), /^409 O push foi recusado: o repositório remoto tem commits/)
+    assert.match(await act('pull'), /^409 O pull não juntou nada/)
+    assert.equal(run(a.project, 'log', '-1', '--format=%s').trim(), 'três')
+  } finally { a.close() }
+})
+
 test('terminal exige liberação e devolve o que foi digitado', async t => {
   try { execFileSync('tmux', ['-V']) } catch { t.skip('tmux ausente'); return }
   assert.equal(unescapeOutput(Buffer.from('a\\033[1m\\134é')).toString(), 'a\x1b[1m\\é')

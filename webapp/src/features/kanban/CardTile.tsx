@@ -1,23 +1,27 @@
-import { ArrowRightLeft, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, GitPullRequest, GripVertical, MessagesSquare } from 'lucide-react'
+import { ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpToLine, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, GitPullRequest, GripVertical, MessagesSquare } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import { ProgressBar } from '@/components/Progress'
 import { SituationChip } from '@/components/Situation'
 import { TestsChip } from '@/components/TestsChip'
 import { IconButton } from '@/components/ui/button'
-import { Menu, MenuItem, MenuLabel } from '@/components/ui/menu'
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { agentNames } from '@/lib/agents'
 import { cardSituation, percentOf, situationInfo } from '@/lib/situations'
 import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
-import { columnLabel, moveHint, moveTargets, ownUrl, priorityLabel } from './model'
+import { columnLabel, moveHint, moveTargets, orderMoves, ownUrl, priorityLabel } from './model'
 
-export function MoveMenu({ card, onMove, trigger }: { card: Card; onMove(column: Column): void; trigger: ReactNode }) {
+const orderIcon = { top: ArrowUpToLine, up: ArrowUp, down: ArrowDown }
+/** lane: a coluna inteira, quando a tela não deixa arrastar; o menu passa a mudar também a ordem. */
+export function MoveMenu({ card, onMove, lane, trigger }: { card: Card; onMove(column: Column, before?: string): void; lane?: Card[]; trigger: ReactNode }) {
+  const order = lane ? orderMoves(lane, card.id) : []
   const targets = moveTargets(card)
   const empty = card.origin === 'session' ? 'Este card acompanha a conversa' : 'A automação cuida deste card agora'
   return (
     <Menu label={'Mover card ' + card.number} trigger={trigger}>
       <MenuLabel>Mover para</MenuLabel>
       {targets.length ? targets.map(t => <MenuItem key={t.id} hint={moveHint(card.column, t.id)} onSelect={() => onMove(t.id)}>{t.label}</MenuItem>) : <MenuItem disabled>{empty}</MenuItem>}
+      {order.length ? <><MenuSeparator /><MenuLabel>Ordem em {columnLabel(card.column)}</MenuLabel>{order.map(o => <MenuItem key={o.to} icon={orderIcon[o.to]} onSelect={() => onMove(card.column, o.before)}>{o.label}</MenuItem>)}</> : null}
     </Menu>
   )
 }
@@ -29,7 +33,7 @@ const out = 'hit relative z-1 inline-flex min-w-0 items-center gap-1 rounded hov
  * Um card no quadro, para ler num relance: o estado (ícone, texto e cor da tabela única), quanto falta,
  * o que a IA faz agora, os testes com contagem, quem programa e de onde o card veio.
  */
-export function CardTile({ card, onOpen, onMove, handle, dragging, overlay, ...props }: { card: Card; onOpen(): void; onMove(column: Column): void; handle?: ComponentProps<'button'>; dragging?: boolean; overlay?: boolean } & Omit<ComponentProps<'article'>, 'onMouseMove'>) {
+export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay, ...props }: { card: Card; onOpen(): void; onMove(column: Column, before?: string): void; lane?: Card[]; handle?: ComponentProps<'button'>; dragging?: boolean; overlay?: boolean } & Omit<ComponentProps<'article'>, 'onMouseMove'>) {
   const situation = cardSituation(card)
   const info = situationInfo(situation)
   const working = situation === 'working'
@@ -70,7 +74,7 @@ export function CardTile({ card, onOpen, onMove, handle, dragging, overlay, ...p
           {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />PR {card.pr.number}</a> : null}
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(out, 'text-accent')}><ExternalLink aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
         </div>
-        <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} trigger={<IconButton icon={ArrowRightLeft} label={'Mover para… (está em ' + columnLabel(card.column) + ')'} className="size-8" />} /></span>
+        <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} lane={lane} trigger={<IconButton icon={ArrowRightLeft} label={'Mover para… (está em ' + columnLabel(card.column) + ')'} className="size-8" />} /></span>
       </div>
     </article>
   )

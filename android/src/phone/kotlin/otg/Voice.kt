@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * Ditado pedido pelo console. Um de cada vez, com o microfone solto assim que ninguém mais espera por ele. Todo pedido
- * termina em `final` ou `error`: sem isso o botão da página ficaria preso em "ouvindo".
+ * termina em `final`, `error` ou `unavailable`: sem isso o botão da página ficaria preso em "ouvindo".
  *
  * `microphone` consegue a permissão e responde se ela existe; `send` entrega à página. Use na thread principal.
  */
@@ -46,7 +46,7 @@ class Voice(context: Context, private val microphone: ((Boolean) -> Unit) -> Uni
 
     private fun report(state: Dictation.State, text: String) {
         val current = id ?: return
-        if (state == Dictation.State.FINAL || state == Dictation.State.ERROR) {
+        if (state != Dictation.State.LISTENING && state != Dictation.State.PARTIAL) {
             id = null
             open = false
         }

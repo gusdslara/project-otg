@@ -50,7 +50,8 @@ export function useKanban() {
     return error
   }
   const move = useMutation({
-    mutationFn: ({ card, column, before }: { card: Card; column: Column; before?: string }) => kanban('cards/' + card.id + '/move', { column, before, version: card.version }),
+    // null é o fim da coluna; sem o campo o relay entende que a ordem não mudou.
+    mutationFn: ({ card, column, before }: { card: Card; column: Column; before?: string }) => kanban('cards/' + card.id + '/move', { column, before: before ?? null, version: card.version }),
     onMutate: async ({ card, column, before }) => {
       await queries.cancelQueries({ queryKey: keys.board })
       const previous = queries.getQueryData<Board>(keys.board)

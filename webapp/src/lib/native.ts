@@ -12,7 +12,8 @@ export interface OtgNative {
   /** Abre os ajustes do app (avisos, som, vibração). Falta em versões antigas do app. */
   settings?(): void
 }
-export interface DictationEvent { id: string; state: 'listening' | 'partial' | 'final' | 'error'; text?: string }
+/** unavailable: o reconhecedor do aparelho falta, não responde ou não tem português, e nada foi ouvido. */
+export interface DictationEvent { id: string; state: 'listening' | 'partial' | 'final' | 'error' | 'unavailable'; text?: string }
 declare global {
   interface Window {
     OtgNative?: OtgNative
