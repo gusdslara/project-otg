@@ -81,47 +81,53 @@ test('uma conversa aberta por notificação volta para a lista sem laço', async
   expect(await page.evaluate(() => history.length)).toBe(entries)
 })
 
-test('a Entrada mostra em uma olhada o que precisa de você, o que trabalha, o que parou e o que terminou', async ({ page, isMobile }) => {
-  await login(page)
-  const summary = page.getByRole('navigation', { name: 'Resumo' })
-  for (const label of ['Precisa de você: 8', 'Trabalhando: 3', 'Parou sem terminar: 2', 'Terminou hoje: 3']) await expect(summary.getByRole('button', { name: label })).toBeVisible()
-  // O selo da Entrada conta tudo o que espera o dono: os 6 cards que o Kanban conta e mais 2 conversas sem card.
-  const sections = page.getByRole('navigation', { name: 'Seções' }).first()
-  await expect(sections.getByRole('link', { name: /Entrada/ })).toContainText('8')
-  await expect(sections.getByRole('link', { name: /Kanban/ })).toContainText('6')
-  // O pedido e o card da mesma conversa são um item só, com o card a um toque.
-  const needs = page.getByRole('region', { name: 'Precisa de você' })
-  await expect(needs.getByRole('article', { name: 'Executar comando' }).getByRole('link', { name: /^Abrir o card 6: / })).toBeVisible()
-  await expect(needs.getByRole('link', { name: /^#6 / })).toHaveCount(0)
-  // Cards que esperam o dono sem pedido aberto: publicar, revisar e o que bateu no limite.
-  await expect(needs.getByRole('link', { name: /#8 Busca de lojas por nome/ })).toContainText('Publicar')
-  await expect(needs.getByRole('link', { name: /#7 Reconexão sem perder mensagens/ })).toContainText('Revisar')
-  await expect(needs.getByRole('link', { name: /#12 Avisar no relógio/ })).toContainText('Limite de uso do Claude atingido. Volta às 18h.')
-  // Impedida e falhou esperam o dono (tabela de estados): ficam em "Precisa de você", com o motivo, e não em "Parou sem terminar".
-  await expect(needs.getByRole('link', { name: /Trocar o robô de preços por filas/ })).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
-  await expect(needs.getByRole('link', { name: /#11 Exportar relatórios em PDF/ })).toContainText('4 de 131 falharam')
-  await expect(needs.getByRole('link', { name: /Atualizar dependências/ })).toContainText('O agente foi fechado no meio do trabalho.')
-  // O que parou sem depender do dono (interrompida, PC desligado) tem lista própria, com o motivo, fora das últimas respostas.
-  const stuck = page.getByRole('region', { name: 'Parou sem terminar' })
-  await expect(stuck.getByRole('link', { name: /Cache das imagens de produto/ })).toContainText('Você interrompeu a IA.')
-  await expect(stuck.getByRole('link', { name: /#14 Backup diário das conversas/ })).toContainText('PC desligado')
-  await expect(stuck.getByRole('link', { name: /Trocar o robô de preços por filas|#11 Exportar|Atualizar dependências/ })).toHaveCount(0)
-  const answered = page.getByRole('region', { name: 'Últimas respostas' })
-  await expect(answered).toContainText('Corrigir a reconexão do relay')
-  await expect(answered).not.toContainText('Atualizar dependências')
-  // Quem trabalha mostra o progresso e os testes na própria linha.
-  const working = page.getByRole('region', { name: 'Trabalhando' })
-  await expect(working.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toBeVisible()
-  await expect(working.getByRole('link', { name: /Fila de mensagens editável/ })).toContainText('Testes rodando')
-  await summary.getByRole('button', { name: 'Parou sem terminar: 2' }).click()
-  await expect(stuck.getByRole('heading', { name: 'Parou sem terminar' })).toBeInViewport()
-  // No celular o compositor fica recolhido para as listas caberem na primeira tela.
-  const start = page.getByRole('form', { name: 'O que vamos construir agora?' })
-  if (isMobile) {
-    await expect(start).toHaveCount(0)
-    await page.getByRole('button', { name: 'Pedir algo a uma IA' }).click()
-  }
-  await expect(start.getByRole('textbox')).toBeVisible()
+// "Terminou hoje" conta pelo dia do navegador, e o simulador marca tudo em relação a agora: logo depois da meia-noite o que
+// terminou há uma hora seria de ontem. Num fuso em que agora é meio-dia, as últimas horas são sempre de hoje.
+const midday = () => { const ahead = new Date().getUTCHours() - 12; return 'Etc/GMT' + (ahead < 0 ? '-' : '+') + Math.abs(ahead) }
+test.describe('com o relógio do navegador no meio do dia', () => {
+  test.use({ timezoneId: midday() })
+  test('a Entrada mostra em uma olhada o que precisa de você, o que trabalha, o que parou e o que terminou', async ({ page, isMobile }) => {
+    await login(page)
+    const summary = page.getByRole('navigation', { name: 'Resumo' })
+    for (const label of ['Precisa de você: 8', 'Trabalhando: 3', 'Parou sem terminar: 2', 'Terminou hoje: 3']) await expect(summary.getByRole('button', { name: label })).toBeVisible()
+    // O selo da Entrada conta tudo o que espera o dono: os 6 cards que o Kanban conta e mais 2 conversas sem card.
+    const sections = page.getByRole('navigation', { name: 'Seções' }).first()
+    await expect(sections.getByRole('link', { name: /Entrada/ })).toContainText('8')
+    await expect(sections.getByRole('link', { name: /Kanban/ })).toContainText('6')
+    // O pedido e o card da mesma conversa são um item só, com o card a um toque.
+    const needs = page.getByRole('region', { name: 'Precisa de você' })
+    await expect(needs.getByRole('article', { name: 'Executar comando' }).getByRole('link', { name: /^Abrir o card 6: / })).toBeVisible()
+    await expect(needs.getByRole('link', { name: /^#6 / })).toHaveCount(0)
+    // Cards que esperam o dono sem pedido aberto: publicar, revisar e o que bateu no limite.
+    await expect(needs.getByRole('link', { name: /#8 Busca de lojas por nome/ })).toContainText('Publicar')
+    await expect(needs.getByRole('link', { name: /#7 Reconexão sem perder mensagens/ })).toContainText('Revisar')
+    await expect(needs.getByRole('link', { name: /#12 Avisar no relógio/ })).toContainText('Limite de uso do Claude atingido. Volta às 18h.')
+    // Impedida e falhou esperam o dono (tabela de estados): ficam em "Precisa de você", com o motivo, e não em "Parou sem terminar".
+    await expect(needs.getByRole('link', { name: /Trocar o robô de preços por filas/ })).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
+    await expect(needs.getByRole('link', { name: /#11 Exportar relatórios em PDF/ })).toContainText('4 de 131 falharam')
+    await expect(needs.getByRole('link', { name: /Atualizar dependências/ })).toContainText('O agente foi fechado no meio do trabalho.')
+    // O que parou sem depender do dono (interrompida, PC desligado) tem lista própria, com o motivo, fora das últimas respostas.
+    const stuck = page.getByRole('region', { name: 'Parou sem terminar' })
+    await expect(stuck.getByRole('link', { name: /Cache das imagens de produto/ })).toContainText('Você interrompeu a IA.')
+    await expect(stuck.getByRole('link', { name: /#14 Backup diário das conversas/ })).toContainText('PC desligado')
+    await expect(stuck.getByRole('link', { name: /Trocar o robô de preços por filas|#11 Exportar|Atualizar dependências/ })).toHaveCount(0)
+    const answered = page.getByRole('region', { name: 'Últimas respostas' })
+    await expect(answered).toContainText('Corrigir a reconexão do relay')
+    await expect(answered).not.toContainText('Atualizar dependências')
+    // Quem trabalha mostra o progresso e os testes na própria linha.
+    const working = page.getByRole('region', { name: 'Trabalhando' })
+    await expect(working.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toBeVisible()
+    await expect(working.getByRole('link', { name: /Fila de mensagens editável/ })).toContainText('Testes rodando')
+    await summary.getByRole('button', { name: 'Parou sem terminar: 2' }).click()
+    await expect(stuck.getByRole('heading', { name: 'Parou sem terminar' })).toBeInViewport()
+    // No celular o compositor fica recolhido para as listas caberem na primeira tela.
+    const start = page.getByRole('form', { name: 'O que vamos construir agora?' })
+    if (isMobile) {
+      await expect(start).toHaveCount(0)
+      await page.getByRole('button', { name: 'Pedir algo a uma IA' }).click()
+    }
+    await expect(start.getByRole('textbox')).toBeVisible()
+  })
 })
 
 test('com os PCs desligados nada que dependa deles é oferecido, e os cards continuam à vista', async ({ page }) => {
