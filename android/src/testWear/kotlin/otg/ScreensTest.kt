@@ -239,6 +239,26 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `a tela do PC diz o que está pronto e o que está desligado, com o motivo`() {
+        desk.reply = { call ->
+            if (call.path.endsWith("/v1/inventory")) {
+                FakeServer.ok(
+                    json(
+                        "capabilities" to json("command" to json("ready" to false, "reason" to "Configure a chave de voz neste PC."), "transcription" to json("ready" to true), "images" to json("ready" to true)),
+                        "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true), json("id" to "codex", "name" to "Codex", "available" to true, "capabilities" to json("ready" to false, "reason" to "Entre na conta do Codex neste PC."))),
+                    ),
+                )
+            } else {
+                null
+            }
+        }
+        val stage = stage()
+        stage.tap("Ajustes")
+        stage.tap("Casa")
+        for (said in listOf("Comando por voz: desligado", "Configure a chave de voz neste PC.", "Transcrição da fala: pronto", "Imagens: pronto", "Claude Code: pronto", "Codex: desligado", "Entre na conta do Codex neste PC.")) stage.see(said)
+    }
+
+    @Test
     fun `o card novo nasce em Ideias no projeto mexido por último`() {
         desk.cards = listOf(card("c1", "idle", 5))
         val stage = stage()
@@ -426,7 +446,7 @@ class ScreensTest(private val dp: Int) {
         stage.link.value = Glance.NEEDS
         stage.settle()
         stage.tap("Teclado")
-        stage.say("Redis")
+        stage.type("Redis")
         stage.see("“Redis”")
         stage.tap("Enviar")
         stage.until("a resposta chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
@@ -783,6 +803,21 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `dentro da conversa, o resultado dos testes aparece, com ela rodando ou parada`() {
+        val failed = row("s3", "done", 7, "tests" to json("state" to "failed", "total" to 130, "failed" to 2))
+        desk.sessions = listOf(working, failed)
+        desk.details["s2"] = json("session" to working, "running" to true, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "Corrija o login")))
+        desk.details["s3"] = json("session" to failed, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "Corrija a fila")))
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
+        stage.see("128 testes passaram")
+        stage.link.value = Links.session("casa", "s3")
+        stage.until("a outra conversa abrir") { stage.model.state.value.chat?.let { it.id == "s3" && it.loaded } == true }
+        stage.up("2 de 130 falharam")
+    }
+
+    @Test
     fun `na lista de conversas, cada estado aparece com o nome e o ícone da tabela`() {
         // Quem trabalha tem o anel no lugar do ícone.
         val states = Situation.entries.filter { it != Situation.WORKING }
@@ -895,9 +930,46 @@ class ScreensTest(private val dp: Int) {
         stage.link.value = Links.session("casa", "s2")
         stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
         stage.tap("Teclado")
-        stage.say("Rode o lint")
+        stage.type("Rode o lint")
         stage.until("a mensagem chegar ao PC") { server.posts("/v1/message").isNotEmpty() }
         assertEquals("Rode o lint", server.posts("/v1/message").single().body.getString("text"))
+    }
+
+    @Test
+    fun `o card novo também pode ser escrito no teclado`() {
+        desk.cards = listOf(card("c1", "idle", 5))
+        val stage = stage()
+        stage.tap("Novo card")
+        stage.tap("Teclado")
+        stage.type("Exportar relatório em PDF")
+        stage.see("“Exportar relatório em PDF”")
+        assertTrue(server.posts("/v1/kanban/cards").isEmpty())
+        stage.tap("Criar")
+        stage.until("o card chegar ao servidor") { server.posts("/v1/kanban/cards").isNotEmpty() }
+        assertEquals("Exportar relatório em PDF", server.posts("/v1/kanban/cards").single().body.getString("title"))
+    }
+
+    @Test
+    fun `o comentário também pode ser escrito no teclado`() {
+        val stage = stage()
+        stage.card(card("c1", "working", 5))
+        stage.tap("Teclado")
+        stage.type("Use a cor do tema")
+        stage.until("o comentário chegar ao servidor") { server.posts("/cards/c1/comment").isNotEmpty() }
+        assertEquals("Use a cor do tema", server.posts("/cards/c1/comment").single().body.getString("text"))
+    }
+
+    @Test
+    fun `o comando do início também pode ser escrito, na tela que confere o que foi dito`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/command")) FakeServer.ok(json("action" to "list_pending")) else null }
+        val stage = stage()
+        stage.tap("Falar", exact = true)
+        stage.say("O que espera")
+        stage.see("Confira o texto")
+        stage.tap("Teclado")
+        stage.type("O que espera por mim?")
+        stage.until("o comando chegar ao PC") { server.posts("/v1/command").isNotEmpty() }
+        assertEquals("O que espera por mim?", server.posts("/v1/command").single().body.getString("text"))
     }
 
     @Test
