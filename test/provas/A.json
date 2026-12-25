@@ -685,6 +685,14 @@
     },
     {
       "req": "R42",
+      "test": "webapp/src/lib/native.test.ts",
+      "name": "lê os PCs do app e recusa prefixos estranhos",
+      "file": "webapp/src/lib/native.ts",
+      "remove": "const value = JSON.parse(native()!.session()) as Partial<NativeSession>",
+      "put": "const value = {} as Partial<NativeSession>"
+    },
+    {
+      "req": "R42",
       "test": "android/src/test/kotlin/otg/ActionReceiverTest.kt",
       "name": "permitir e negar mandam a opção certa e comando perigoso não passa",
       "file": "android/src/main/kotlin/otg/ActionReceiver.kt",
