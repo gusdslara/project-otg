@@ -5,6 +5,7 @@ import { Empty, Hint, Mono, Skeletons, Tabs, Textarea } from '@/components/ui/ba
 import { Button, IconButton } from '@/components/ui/button'
 import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
 import { request } from '@/lib/api'
+import { drafts } from '@/lib/store'
 import { ago } from '@/lib/time'
 import type { Device, FileDiff, GitFile, GitStatus } from '@/lib/types'
 import { cn, plural } from '@/lib/utils'
@@ -19,7 +20,10 @@ const has = (value: string) => Boolean(value.trim()) && value !== '.'
 export default function GitPanel({ device, target, busy }: { device: Device; target: Target; busy: boolean }) {
   const queries = useQueryClient()
   const [view, setView] = useState<'files' | 'log'>('files')
-  const [message, setMessage] = useState('')
+  // A mensagem escrita continua aqui depois de fechar o painel ou trocar de aba.
+  const draftKey = 'otg-commit/' + device.id + '/' + JSON.stringify(target)
+  const [message, show] = useState(() => drafts.get(draftKey))
+  const setMessage = (value: string) => { show(value); drafts.set(draftKey, value) }
   const [running, setRunning] = useState('')
   const git = <T,>(action: string, args: object = {}, signal?: AbortSignal) => request<T>(device, 'git', { target, action, ...args }, { signal })
   const base = ['git', device.id, target]

@@ -184,6 +184,30 @@ test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', asy
   await expect(page.getByText('Arquivo salvo.')).toBeVisible()
 })
 
+test('fechar o painel ou trocar de aba não apaga o arquivo em edição nem a mensagem do commit', async ({ page, isMobile }) => {
+  await login(page, '#/s/casa/s-relay')
+  const toggle = page.getByRole('button', { name: 'Abrir painel' }), panel = page.getByRole('complementary', { name: 'Painel da conversa' })
+  // Na tela estreita o painel é uma camada e o Esc também o fecha.
+  const close = async () => { if (isMobile) await page.keyboard.press('Escape'); else await panel.getByRole('button', { name: 'Fechar painel' }).click(); await expect(panel).toBeHidden() }
+  await toggle.click()
+  await panel.getByLabel('Mensagem do commit').fill('fix: texto pela metade')
+  await close(); await toggle.click()
+  await expect(panel.getByLabel('Mensagem do commit')).toHaveValue('fix: texto pela metade')
+  await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
+  await panel.getByRole('button', { name: /README\.md/ }).click()
+  await panel.getByRole('button', { name: 'Editar' }).click()
+  await panel.getByRole('textbox').fill('# Texto que não pode sumir')
+  await close(); await toggle.click()
+  await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
+  await expect(panel.getByRole('textbox', { name: 'Conteúdo de README.md' })).toHaveValue('# Texto que não pode sumir')
+  await panel.getByRole('button', { name: 'Salvar' }).click()
+  await expect(page.getByText('Arquivo salvo.')).toBeVisible()
+  // Salvo, o arquivo deixa de estar em edição.
+  await close(); await toggle.click()
+  await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
+  await expect(panel.getByRole('button', { name: /README\.md/ })).toBeVisible()
+})
+
 test('começa uma conversa nova e @ sugere arquivos do projeto', async ({ page, isMobile }) => {
   await login(page)
   await page.getByRole('button', { name: 'Nova', exact: true }).click()
