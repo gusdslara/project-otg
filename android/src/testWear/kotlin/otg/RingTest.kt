@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import otg.project.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -33,6 +34,9 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RingTest {
     private var percent by mutableStateOf<Int?>(25)
+
+    @Before
+    fun start() = revive()
 
     /** Fração dos pontos do anel que está na cor cheia. */
     private fun filled(activity: ComponentActivity): Float {
@@ -94,6 +98,26 @@ class RingTest {
         assertTrue("trabalhando, é azul", blue() > 20)
         situation = "done"
         assertEquals(0, blue())
+        close(screen)
+    }
+
+    @Test
+    fun `cada estado é desenhado com a cor que a tabela única manda`() {
+        val table = org.json.JSONObject(java.io.File("../shared/situations.json").readText())
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java)
+        val activity = screen.setup().get()
+        var situation by mutableStateOf(Situation.QUESTION)
+        activity.setContent { Box(Modifier.size(200.dp).background(Color.Black), Alignment.Center) { Sign(situation, Modifier.size(100.dp)) } }
+        for (state in Situation.entries) {
+            situation = state
+            filled(activity)
+            val view = activity.window.decorView
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            val tone = table.getJSONObject("situations").getJSONObject(state.id).getString("tone")
+            val color = android.graphics.Color.parseColor(table.getJSONObject("tones").getJSONObject(tone).getString("dark"))
+            val painted = (0 until image.width).sumOf { x -> (0 until image.height).count { y -> image.getPixel(x, y) == color } }
+            assertTrue("${state.id}: $painted pontos em ${Integer.toHexString(color)}", painted > 50)
+        }
         close(screen)
     }
 

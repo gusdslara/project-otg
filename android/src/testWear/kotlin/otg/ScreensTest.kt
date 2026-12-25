@@ -3,6 +3,7 @@ package otg
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -176,7 +177,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.tap("Kanban")
         for ((index, state) in states.withIndex()) {
-            while (stage.drag(-400f) && !stage.shows("Novo card")) Unit
+            stage.up("Novo card", 400f)
             val title = stage.see("#${index + 1} Card ${state.id}")
             assertTrue("${state.id}: " + stage.texts(), stage.icon(title, state.label))
         }
@@ -451,7 +452,7 @@ class ScreensTest(private val dp: Int) {
         assertEquals(emptyList<String>(), stage.broken())
         stage.back()
         stage.until("voltar à conversa") { stage.shows("Falar") }
-        while (!stage.shows("1 arquivo mudado")) stage.drag(-40f)
+        stage.up("1 arquivo mudado", 40f)
         assertTrue("a área de toque", stage.target("1 arquivo mudado").height >= 44f)
         stage.tap("1 arquivo mudado")
         stage.see("relay.ts", exact = true)
@@ -492,7 +493,7 @@ class ScreensTest(private val dp: Int) {
         stage.refresh()
         assertTrue("a que o dono mandou: " + stage.texts(), stage.shows("Mensagem 5"))
         // Lendo lá em cima, a resposta que chega não mexe na tela: só avisa.
-        while (!stage.shows("Mensagem 1 ")) stage.drag(-60f)
+        stage.up("Mensagem 1 ")
         desk.details["s2"] = talk(1..6)
         stage.refresh()
         assertTrue(stage.shows("Mensagem 1 "))
@@ -509,7 +510,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.link.value = Links.session("casa", "s2")
         stage.until("abrir no fim") { stage.shows("Mensagem 24") }
-        while (!stage.shows("Mais antigas")) stage.drag(-60f)
+        stage.up("Mais antigas")
         stage.tap("Mais antigas")
         stage.until("as antigas chegarem") { stage.model.state.value.chat?.lines?.size == 24 }
         assertTrue(stage.texts().toString(), stage.shows("Mensagem 19"))
@@ -526,7 +527,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.link.value = Links.session("casa", "s2")
         stage.until("abrir no fim") { stage.shows("Mensagem 4") }
-        while (!stage.shows("tela.png")) stage.drag(-60f)
+        stage.up("tela.png")
         stage.tap("tela.png")
         stage.until("o print abrir") { stage.shows("Imagem ampliada") }
         stage.activity.onBackPressedDispatcher.onBackPressed()
@@ -743,6 +744,383 @@ class ScreensTest(private val dp: Int) {
         assertTrue(server.posts("/cards/c1/action").last().body.getBoolean("force"))
         stage.idle()
         assertFalse("a pergunta não volta", stage.asking())
+    }
+
+    @Test
+    fun `o quadro junta os cards de todos os projetos`() {
+        desk.cards = listOf(card("c1", "working", 5), card("c2", "idle", 5, "number" to 8, "title" to "Tema escuro", "column" to "ideas", "project" to json("name" to "Loja", "host" to "notebook")))
+        val stage = stage()
+        stage.tap("Kanban")
+        stage.see("#5 Tela de login")
+        assertTrue(stage.texts().toString(), stage.texts().any { "OTG" in it })
+        stage.see("#8 Tema escuro")
+        stage.see("Loja")
+    }
+
+    @Test
+    fun `a lista de conversas junta Claude, Antigravity e Codex de todos os PCs, abertas pelo OTG ou direto no PC`() {
+        desk.sessions = listOf(
+            row("s1", "question", 9, "updated" to 9, "title" to "Migrar o banco"), row("s2", "working", 8, "updated" to 8, "agent" to "codex", "title" to "Fila sem rede"),
+            row("s3", "done", 7, "updated" to 7, "agent" to "antigravity", "external" to true, "title" to "Galeria do site"),
+        )
+        desk.reply = { call -> if (call.token == "token-notebook" && call.path.endsWith("/v1/inventory")) FakeServer.ok(json("sessions" to list(row("n1", "done", 5, "updated" to 5, "title" to "Relatório mensal")))) else null }
+        val stage = stage()
+        vault().save(server.machine("notebook"))
+        stage.refresh()
+        stage.tap("Conversas")
+        for (said in listOf("Migrar o banco", "Claude", "Fila sem rede", "Codex", "Galeria do site", "Antigravity", "Relatório mensal")) stage.see(said)
+        assertEquals(emptyList<String>(), stage.broken())
+    }
+
+    @Test
+    fun `na lista de conversas, cada uma traz o andamento e os testes`() {
+        desk.sessions = listOf(working, row("s3", "done", 7, "tests" to json("state" to "failed", "total" to 130, "failed" to 2)))
+        val stage = stage()
+        stage.tap("Conversas")
+        stage.see("Conversa s2")
+        assertTrue(stage.texts().toString(), stage.texts().any { "62%" in it && "testes ok" in it })
+        stage.see("2 testes falharam")
+    }
+
+    @Test
+    fun `na lista de conversas, cada estado aparece com o nome e o ícone da tabela`() {
+        // Quem trabalha tem o anel no lugar do ícone.
+        val states = Situation.entries.filter { it != Situation.WORKING }
+        desk.sessions = states.map { row("s-" + it.id, it.id, 5, "title" to "Conversa em " + it.id) }
+        val stage = stage()
+        stage.tap("Conversas")
+        for (state in states) {
+            stage.up("Nova sessão", 400f)
+            val title = stage.see("Conversa em " + state.id, exact = true)
+            assertTrue("${state.id}: " + stage.texts(), stage.icon(title, state.label))
+        }
+    }
+
+    @Test
+    fun `o texto que a IA está escrevendo aparece ao vivo e cresce a cada leitura`() {
+        val session = row("s2", "working", 9)
+        fun talk(draft: String) = json("session" to session, "running" to true, "draft" to draft, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "Corrija o login")))
+        desk.sessions = listOf(session)
+        desk.details["s2"] = talk("Vou começar")
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
+        stage.see("Vou começar")
+        assertFalse(stage.shows("pela senha"))
+        desk.details["s2"] = talk("Vou começar pela senha")
+        stage.refresh()
+        stage.see("Vou começar pela senha")
+    }
+
+    @Test
+    fun `na sessão nova, a pasta e o agente trocam com um toque e a sessão começa com os escolhidos`() {
+        val stage = stage()
+        stage.tap("Nova sessão")
+        assertEquals("loja claude", stage.model.state.value.draft.let { it.project + " " + it.agent })
+        stage.tap("Projeto · tocar troca")
+        stage.tap("Project OTG")
+        stage.tap("Agente · tocar troca")
+        stage.tap("Codex")
+        stage.tap("Falar", exact = true)
+        stage.say("Corrija o login")
+        stage.tap("Começar")
+        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        assertEquals("otg codex Corrija o login", server.posts("/v1/start").single().body.let { it.getString("project") + " " + it.getString("agent") + " " + it.getString("text") })
+    }
+
+    @Test
+    fun `a pergunta de escolha única também aceita a resposta falada, depois de conferida`() {
+        desk.sessions = listOf(row("s1", "question", 5))
+        desk.pending = listOf(question("p1", "s1", "Postgres", "SQLite"))
+        val stage = stage()
+        stage.link.value = Glance.NEEDS
+        stage.settle()
+        stage.tap("Falar", exact = true)
+        stage.say("Postgres com réplica")
+        stage.see("“Postgres com réplica”")
+        assertTrue(server.posts("/v1/decision").isEmpty())
+        stage.tap("Enviar")
+        stage.until("a resposta chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        assertEquals("Postgres com réplica", server.posts("/v1/decision").single().body.getJSONObject("answers").getString("Qual banco usar?"))
+    }
+
+    @Test
+    fun `permitir uma vez e negar vão com um toque, cada um com a sua opção`() {
+        desk.sessions = listOf(row("s1", "permission", 5))
+        val stage = stage()
+        for ((index, answer) in listOf("Permitir" to "allow", "Negar" to "deny").withIndex()) {
+            desk.pending = listOf(allow("bun test").put("id", "p$index"))
+            stage.refresh()
+            stage.link.value = Glance.NEEDS
+            stage.settle()
+            stage.tap(answer.first, exact = true)
+            assertFalse("sem confirmação", stage.asking())
+            stage.until("a decisão chegar ao PC") { server.posts("/v1/decision").size == index + 1 }
+            assertEquals("p$index " + answer.second, server.posts("/v1/decision").last().body.let { it.getString("pending") + " " + it.getString("option") })
+            stage.idle()
+        }
+    }
+
+    @Test
+    fun `com a IA ocupada, a mensagem falada vai para a fila e aparece na conversa`() {
+        val busy = json("session" to working, "running" to true, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "Corrija o login")))
+        desk.sessions = listOf(working)
+        desk.details["s2"] = busy
+        desk.reply = { call ->
+            if (call.path.endsWith("/v1/message")) {
+                desk.details["s2"] = JSONObject(busy.toString()).put("queue", list(json("id" to "q1", "text" to call.body.getString("text"))))
+                FakeServer.ok(json("queued" to true), 202)
+            } else {
+                null
+            }
+        }
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
+        stage.tap("Falar", exact = true)
+        stage.say("Depois rode o lint")
+        stage.tap("Enviar")
+        stage.until("a mensagem chegar ao PC") { server.posts("/v1/message").isNotEmpty() }
+        assertEquals("s2 Depois rode o lint", server.posts("/v1/message").single().body.let { it.getString("session") + " " + it.getString("text") })
+        stage.idle()
+        stage.see("Depois rode o lint", exact = true)
+        stage.see("Na fila · tocar tira")
+    }
+
+    @Test
+    fun `a mensagem também pode ser digitada`() {
+        desk.sessions = listOf(row("s2", "done", 9))
+        desk.details["s2"] = talk(1..2)
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
+        stage.tap("Teclado")
+        stage.say("Rode o lint")
+        stage.until("a mensagem chegar ao PC") { server.posts("/v1/message").isNotEmpty() }
+        assertEquals("Rode o lint", server.posts("/v1/message").single().body.getString("text"))
+    }
+
+    @Test
+    fun `o comando falado no início abre a tela certa já preenchida, e nada começa sem confirmar`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/command")) FakeServer.ok(json("action" to "start", "project" to "otg", "agent" to "codex", "text" to "Corrija o login")) else null }
+        val stage = stage()
+        stage.tap("Falar", exact = true)
+        stage.say("Peça ao Codex para corrigir o login do OTG")
+        stage.tap("Enviar")
+        stage.until("a sessão nova abrir") { stage.shows("“Corrija o login”") && stage.shows("Começar") }
+        assertEquals("Peça ao Codex para corrigir o login do OTG", server.posts("/v1/command").single().body.getString("text"))
+        assertEquals(Draft("casa", "otg", "codex", text = "Corrija o login"), stage.model.state.value.draft)
+        assertTrue(server.posts("/v1/start").isEmpty())
+    }
+
+    @Test
+    fun `sem o interpretador de voz no PC, Falar continua no início e diz o motivo`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/inventory")) FakeServer.ok(json("capabilities" to json("command" to json("ready" to false, "reason" to "Configure a chave de voz neste PC.")))) else null }
+        val stage = stage()
+        stage.tap("Falar", exact = true)
+        stage.see("Configure a chave de voz neste PC.")
+        assertEquals(null, org.robolectric.Shadows.shadowOf(stage.activity).nextStartedActivityForResult)
+    }
+
+    @Test
+    fun `o card novo pode ser criado só com a voz`() {
+        desk.cards = listOf(card("c1", "idle", 5))
+        val stage = stage()
+        stage.tap("Novo card")
+        stage.tap("Falar", exact = true)
+        stage.say("Exportar relatório em PDF")
+        stage.see("“Exportar relatório em PDF”")
+        assertTrue(server.posts("/v1/kanban/cards").isEmpty())
+        stage.tap("Criar")
+        stage.until("o card chegar ao servidor") { server.posts("/v1/kanban/cards").isNotEmpty() }
+        assertEquals("Exportar relatório em PDF r-otg", server.posts("/v1/kanban/cards").single().body.let { it.getString("title") + " " + it.getString("project") })
+    }
+
+    /** Abre o card pelo endereço dele, com esta página no servidor. */
+    private fun Stage.card(card: JSONObject, vararg more: Pair<String, Any?>) {
+        val id = card.getString("id")
+        desk.pages[id] = json("card" to card, *more)
+        link.value = Links.card(id)
+        until("o card $id carregar") { model.state.value.let { it.card?.card?.id == id && it.cardId == id } }
+        // A lista do quadro pode ter mostrado um resumo antes de a página chegar.
+        refresh()
+    }
+
+    @Test
+    fun `o comentário falado vai para o card e para a IA dele`() {
+        val stage = stage()
+        stage.card(card("c1", "working", 5))
+        stage.tap("Comentar por voz")
+        stage.say("Use a cor do tema")
+        stage.tap("Enviar")
+        stage.until("o comentário chegar ao servidor") { server.posts("/cards/c1/comment").isNotEmpty() }
+        assertEquals("""{"text":"Use a cor do tema","toSession":true}""", server.posts("/cards/c1/comment").single().body.toString())
+    }
+
+    @Test
+    fun `o card registra atividades, comentários, decisões e bloqueios, com quem e o quê`() {
+        fun event(seq: Int, author: String, kind: String, text: String) = json("seq" to seq, "author" to author, "kind" to kind, "text" to text, "at" to 1_700_000_000_000)
+        val stage = stage()
+        stage.card(
+            card("c1", "working", 5),
+            "events" to list(event(1, "coder", "activity", "Li o relay"), event(2, "user", "comment", "Mantenha a API"), event(3, "coder", "decision", "Usar fila em disco"), event(4, "reviewer", "blocker", "Falta a senha do banco")),
+        )
+        // Do mais novo para o mais antigo.
+        for (said in listOf("Atividades", "Revisor · Bloqueio · ", "Falta a senha do banco", "IA · Decisão · ", "Usar fila em disco", "Você · Comentário · ", "Mantenha a API", "Li o relay")) stage.see(said)
+    }
+
+    @Test
+    fun `os prints do card aparecem em miniatura e o toque abre a imagem ampliada`() {
+        val out = java.io.ByteArrayOutputStream()
+        android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        desk.reply = { call -> if ("/evidence/" in call.path) FakeServer.ok(json("data" to java.util.Base64.getEncoder().encodeToString(out.toByteArray()))) else null }
+        val stage = stage()
+        stage.card(card("c1", "working", 5), "events" to list(json("seq" to 1, "author" to "coder", "kind" to "evidence", "text" to "Tela pronta", "at" to 1, "images" to list(json("id" to "print-$dp", "width" to 40, "height" to 40, "caption" to "Login no celular")))))
+        stage.see("Prints", exact = true)
+        stage.tap("Imagem: Login no celular")
+        stage.until("o print abrir") { stage.shows("Imagem ampliada: Login no celular") }
+        stage.until("a imagem inteira ser pedida") { server.calls.any { it.path.endsWith("/evidence/print-$dp?size=full") } }
+        assertTrue("a miniatura veio antes, reduzida", server.calls.any { it.path.endsWith("/evidence/print-$dp?size=thumb") })
+    }
+
+    @Test
+    fun `na imagem aberta, a coroa aproxima e afasta`() {
+        desk.sessions = listOf(row("s2", "done", 9))
+        val stage = stage()
+        desk.details["s2"] = talk(1..2).also { it.getJSONArray("messages").getJSONObject(1).put("attachments", list(json("id" to "img1", "kind" to "image", "name" to "tela.png", "width" to 40, "height" to 40))) }
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
+        stage.up("tela.png")
+        stage.tap("tela.png")
+        stage.until("o print abrir") { stage.shows("Zoom de 100%") }
+        stage.crown(6)
+        assertFalse("aproximou: " + stage.texts(), stage.shows("Zoom de 100%"))
+        stage.crown(-20)
+        assertTrue("e voltou: " + stage.texts(), stage.shows("Zoom de 100%"))
+    }
+
+    @Test
+    fun `programador e revisor de um card podem ser Claude Code, Codex ou Antigravity`() {
+        val names = mapOf("claude" to "Claude Code", "codex" to "Codex", "antigravity" to "Antigravity")
+        val stage = stage()
+        for ((coder, reviewer) in listOf("claude" to "codex", "codex" to "antigravity", "antigravity" to "claude")) {
+            stage.card(card("c-$coder", "working", 5, "coder" to json("agent" to coder), "reviewer" to json("agent" to reviewer)))
+            stage.see("Programa: " + names[coder])
+            stage.see("Revisa: " + names[reviewer])
+        }
+    }
+
+    @Test
+    fun `os testes do card dizem se estão rodando, passaram ou falharam, quantos e o resumo da falha`() {
+        val stage = stage()
+        stage.card(card("c1", "working", 5, "tests" to json("state" to "running")))
+        stage.see(TestState.RUNNING.label)
+        stage.card(card("c2", "working", 5, "tests" to passed))
+        stage.see("128 testes passaram")
+        stage.card(card("c3", "working", 5, "tests" to json("state" to "failed", "total" to 130, "failed" to 2, "failures" to JSONArray(listOf("login com senha errada", "fila depois da queda")))))
+        stage.see("2 de 130 falharam")
+        stage.see("login com senha errada")
+        stage.see("fila depois da queda")
+        stage.card(card("c4", "working", 5, "tests" to json("state" to "failed", "failed" to 1, "summary" to "Esperava 200, veio 500")))
+        stage.see("1 teste falhou")
+        stage.see("Esperava 200, veio 500")
+        assertEquals(emptyList<String>(), stage.broken())
+    }
+
+    @Test
+    fun `da conversa abre o card dela, e do card volta para a conversa`() {
+        val session = row("s2", "working", 9, "cardRef" to json("id" to "c1", "number" to 7, "title" to "Fila"))
+        desk.sessions = listOf(session)
+        desk.details["s2"] = json("session" to session, "running" to true, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "Corrija a fila")))
+        desk.pages["c1"] = json("card" to card("c1", "working", 5, "number" to 7, "title" to "Fila", "session" to json("id" to "s2", "host" to "casa")))
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.shows("Corrija a fila") }
+        stage.tap("Abrir card")
+        stage.until("o card abrir") { stage.shows("#7 Fila") && stage.shows("Pausar") }
+        stage.tap("Ver conversa")
+        stage.until("a conversa voltar") { stage.shows("Corrija a fila") && stage.shows("Falar") }
+    }
+
+    @Test
+    fun `o endereço publicado aparece no card e abre no celular`() {
+        val stage = stage()
+        stage.card(card("c1", "delivered", 5, "column" to "delivered", "url" to "https://loja.exemplo.com.br/", "deployment" to json("healthy" to true)))
+        stage.see("loja.exemplo.com.br")
+        stage.see("No ar · abrir no celular")
+        stage.tap("loja.exemplo.com.br")
+        assertEquals(listOf("https://loja.exemplo.com.br/"), stage.phone)
+    }
+
+    @Test
+    fun `com o kanban pausado, Retomar tudo volta na hora`() {
+        desk.paused = true
+        val stage = stage()
+        stage.tap("Kanban")
+        stage.see("Tudo pausado: nenhuma IA pega card.")
+        stage.tap("Retomar tudo")
+        assertFalse(stage.asking())
+        stage.until("a retomada chegar ao servidor") { server.posts("/controls").isNotEmpty() }
+        assertFalse(server.posts("/controls").single().body.getBoolean("paused"))
+    }
+
+    /** Toca na ação do card e devolve o que chegou ao servidor. Assumir e publicar perguntam antes. */
+    private fun Stage.act(id: String, label: String, asks: Boolean): String {
+        tap(label, exact = true)
+        assertEquals("$label pergunta antes", asks, asking())
+        if (asks) {
+            assertTrue(server.posts("/cards/$id/action").isEmpty())
+            confirm()
+        }
+        until("$label chegar ao servidor") { server.posts("/cards/$id/action").isNotEmpty() }
+        idle()
+        return server.posts("/cards/$id/action").single().body.getString("action")
+    }
+
+    @Test
+    fun `pausar e retomar um card valem na hora`() {
+        val stage = stage()
+        stage.card(card("c1", "working", 5, "stage" to "coding"))
+        assertEquals("pause", stage.act("c1", "Pausar", false))
+        stage.card(card("c2", "paused", 5, "stage" to "coding", "flag" to "paused"))
+        assertEquals("resume", stage.act("c2", "Retomar", false))
+    }
+
+    @Test
+    fun `o card que falhou pode ser tentado de novo`() {
+        val stage = stage()
+        stage.card(card("c1", "error", 5, "stage" to "coding", "flag" to "failed"))
+        assertEquals("retry", stage.act("c1", "Repetir", false))
+    }
+
+    @Test
+    fun `assumir e publicar um card pedem confirmação`() {
+        val stage = stage()
+        stage.card(card("c1", "working", 5, "stage" to "coding", "session" to json("id" to "s2", "host" to "casa")))
+        assertEquals("take_over", stage.act("c1", "Assumir", true))
+        stage.card(card("c2", "publish", 5, "column" to "review", "stage" to "waiting_publish"))
+        assertEquals("publish", stage.act("c2", "Publicar", true))
+    }
+
+    @Test
+    fun `a coroa rola a lista`() {
+        desk.sessions = (1..8).map { row("s$it", "interrupted", 9) }
+        desk.cards = (1..6).map { card("c$it", "error", 9) }
+        val stage = stage()
+        assertTrue(stage.shows("6 esperam você"))
+        stage.crown(8)
+        assertFalse("a lista andou: " + stage.texts(), stage.shows("6 esperam você"))
+        stage.crown(-8)
+        assertTrue("e voltou: " + stage.texts(), stage.shows("6 esperam você"))
+    }
+
+    @Test
+    fun `deslizar para a direita volta uma tela`() {
+        val stage = stage()
+        stage.tap("Kanban")
+        stage.see("Pausar tudo")
+        stage.slide()
+        stage.until("voltar ao início") { stage.shows("Falar") && !stage.shows("Pausar tudo") }
     }
 
     companion object {

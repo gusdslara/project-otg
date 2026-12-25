@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
 import android.speech.RecognizerIntent
+import android.view.Choreographer
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -12,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -29,6 +32,18 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowDialog
 import java.time.Duration
+import kotlin.coroutines.ContinuationInterceptor
+
+/**
+ * Roda o que o Compose deixou marcado no teste anterior. Entre um teste e outro o Robolectric esvazia a fila da thread
+ * principal; se uma leitura de rede ou de imagem terminou bem nessa hora, o despacho dela se perde com a fila, o Compose
+ * acha que ele ainda vem e nenhuma tela se atualiza mais até o fim da suíte.
+ */
+fun revive() {
+    val main = AndroidUiDispatcher.Main[ContinuationInterceptor]
+    val callback = AndroidUiDispatcher::class.java.getDeclaredField("dispatchCallback").apply { isAccessible = true }.get(main) as Choreographer.FrameCallback
+    callback.doFrame(SystemClock.uptimeMillis() * 1_000_000)
+}
 
 /**
  * O app do relógio inteiro, montado na JVM em uma tela redonda do tamanho pedido, contra um servidor de mentira. Lê e
@@ -46,6 +61,7 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         // Sem um intervalo entre os quadros, o giro de carregamento prende a thread principal: ele sempre pede mais um.
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        revive()
         RuntimeEnvironment.setQualifiers("w${dp}dp-h${dp}dp-round-xhdpi")
         RuntimeEnvironment.setFontScale(font)
         val vault = vault()
@@ -190,8 +206,44 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         settle()
     }
 
+    /** Desliza da borda esquerda até a direita, o gesto de voltar do relógio. */
+    fun slide() {
+        val view = activity.window.decorView
+        val start = SystemClock.uptimeMillis()
+        fun touch(action: Int, step: Int) {
+            val event = MotionEvent.obtain(start, start + step * 16L, action, dp * density * (0.04f + 0.09f * step), dp * density / 2, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        }
+        touch(MotionEvent.ACTION_DOWN, 0)
+        for (step in 1..10) touch(MotionEvent.ACTION_MOVE, step)
+        touch(MotionEvent.ACTION_UP, 10)
+        settle()
+    }
+
+    /** Gira a coroa: positivo desce a lista ou aproxima a imagem. */
+    fun crown(turns: Int) = repeat(kotlin.math.abs(turns)) {
+        val now = SystemClock.uptimeMillis()
+        val finger = MotionEvent.PointerProperties().apply { id = 0 }
+        val turn = MotionEvent.PointerCoords().apply { setAxisValue(MotionEvent.AXIS_SCROLL, if (turns > 0) -1f else 1f) }
+        val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, arrayOf(finger), arrayOf(turn), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_ROTARY_ENCODER, 0)
+        activity.window.decorView.dispatchGenericMotionEvent(event)
+        event.recycle()
+        settle(2)
+    }
+
     /** Rola em pixels de tela: positivo desce. */
     fun drag(dp: Float) = scroll(dp * density)
+
+    /** Sobe a lista até o texto aparecer, `dp` de cada vez. */
+    fun up(text: String, dp: Float = 60f) {
+        repeat(200) {
+            if (shows(text)) return
+            drag(-dp)
+        }
+        throw AssertionError("Não achei \"$text\" subindo a lista. Na tela: " + texts())
+    }
 
     /** Espera a ação em curso terminar. */
     fun idle() = until("a ação terminar") { !model.state.value.busy }

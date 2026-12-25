@@ -41,7 +41,9 @@ export function command({ test, name, platform }: Pick<Proof, 'test' | 'name' | 
     return { cwd: 'webapp', build: true, line: ['bunx', 'playwright', 'test', ...(kind ? ['-c', `playwright.${kind}.config.ts`] : /a11y/.test(test) ? [] : ['--project=' + (platform === 'A' ? 'celular' : 'desktop')]), test.slice(7), '-g', escaped(name)] }
   }
   const type = test.split('/').at(-1)!.replace('.kt', '')
-  if (test.startsWith('android/src/test')) return { cwd: 'android', line: ['gradle', '--no-daemon', '-q', test.includes('/testWear/') ? 'testWearDebugUnitTest' : 'testPhoneDebugUnitTest', '--tests', `otg.${type}.${name}`] }
+  if (test.startsWith('android/src/test')) return { cwd: 'android', line: ['gradle', '--no-daemon', '-q', test.includes('/testWear/') ? 'testWearDebugUnitTest' : 'testPhoneDebugUnitTest',
+    // Uma suíte que roda em mais de um tamanho de tela põe o tamanho no fim do nome: "nome[192 dp]".
+    ...[name, name + '[*'].flatMap(each => ['--tests', `otg.${type}.${each}`])] }
   throw new Error('Teste fora das suítes: ' + test)
 }
 

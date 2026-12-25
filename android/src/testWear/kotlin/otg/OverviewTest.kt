@@ -102,6 +102,13 @@ class OverviewTest {
     }
 
     @Test
+    fun `a pasta usada por último vem primeiro na sessão nova, mesmo fora da ordem do nome`() {
+        val state = WearState(machines = listOf(casa), pcs = mapOf("casa" to abilities), sessions = listOf(talk(row("s1", "done", 1, "updated" to 10, "project" to "otg")), talk(row("s2", "done", 1, "updated" to 5, "project" to "loja"))))
+        assertEquals("otg", Overview.session(state, Draft()).project)
+        assertEquals(listOf("otg", "loja", "velho"), Overview.folders(state).map { it.project.id })
+    }
+
+    @Test
     fun `o card novo sugere o projeto mexido por último, mesmo havendo projeto sem card`() {
         val state = WearState(
             repos = listOf(Repo("r-a", "Arquivo", "casa", true), Repo("r-otg", "OTG", "casa", true)),
