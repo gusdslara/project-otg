@@ -28,6 +28,7 @@ it.each<[string, string, ReactElement]>([
   const field = await screen.findByRole('textbox', { name })
   const place = what === 'card' ? within(screen.getByRole('group', { name: 'Falar o nome do card' })) : screen
   await userEvent.click(place.getByRole('button', { name: 'Ditar' }))
+  expect(dictate).toHaveBeenCalledOnce()
   const id = dictate.mock.calls[0]![0] as string
   act(() => window.otgDictation!({ id, state: 'listening' }))
   act(() => window.otgDictation!({ id, state: 'final', text: 'corrigir o frete' }))

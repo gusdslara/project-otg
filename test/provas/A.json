@@ -408,8 +408,8 @@
       "test": "webapp/src/features/kanban/model.test.ts",
       "name": "sem arrastar, o card sobe, desce ou vai para o começo da coluna",
       "file": "webapp/src/features/kanban/model.ts",
-      "remove": "const at = column.findIndex(c => c.id === id)",
-      "put": "const at = -1"
+      "remove": "label: 'Subir', before: column[at - 1]!.id",
+      "put": "label: 'Subir', before: undefined"
     },
     {
       "req": "R22",
