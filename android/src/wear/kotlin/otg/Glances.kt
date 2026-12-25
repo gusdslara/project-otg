@@ -8,13 +8,12 @@ import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders.Clickable
+import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
-import androidx.wear.protolayout.layout.androidImageResource
-import androidx.wear.protolayout.layout.imageResource
 import androidx.wear.protolayout.material3.ColorScheme
 import androidx.wear.protolayout.material3.Typography
 import androidx.wear.protolayout.material3.icon
-import androidx.wear.protolayout.material3.materialScopeWithResources
+import androidx.wear.protolayout.material3.materialScope
 import androidx.wear.protolayout.material3.primaryLayout
 import androidx.wear.protolayout.material3.text
 import androidx.wear.protolayout.material3.textEdgeButton
@@ -127,7 +126,7 @@ class OtgTile : TileService() {
         // Na tela pequena ou com a letra grande, os textos do bloco encurtam e cada linha ocupa uma só.
         val small = request.deviceConfiguration.screenWidthDp < 210 || request.deviceConfiguration.fontScale > 1.15f
         val (label, link) = Glance.door(counts, small)
-        val layout = materialScopeWithResources(this, request.scope, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = COLORS) {
+        val layout = materialScope(this, request.deviceConfiguration, allowDynamicTheme = false, defaultColorScheme = COLORS) {
             primaryLayout(
                 titleSlot = { text(Glance.title(counts, at, small).layoutString, color = if (counts.needs > 0) Tone.WARN.dark.argb else colorScheme.onSurfaceVariant) },
                 mainSlot = {
@@ -137,8 +136,9 @@ class OtgTile : TileService() {
                             row.text.layoutString, typography = if (row.strong) Typography.TITLE_MEDIUM else Typography.BODY_MEDIUM,
                             color = row.tone?.dark?.argb ?: if (row.strong) colorScheme.onSurface else colorScheme.onSurfaceVariant, maxLines = if (small || row.strong) 1 else 2,
                         )
-                        // O ícone do estado vai na frente do texto, na mesma cor.
-                        val sign = row.sign?.let { icon(imageResource(androidImageResource(it.icon)), it.label, dp(18f), dp(18f), it.tone.dark.argb) }
+                        // O ícone do estado vai na frente do texto, na mesma cor. Pelo nome: a forma nova, com ProtoLayoutScope, saiu sem ícone no Wear OS 5.
+                        @Suppress("DEPRECATION")
+                        val sign = row.sign?.let { icon(it.id, dp(18f), dp(18f), it.tone.dark.argb) }
                         column.addContent(
                             if (sign == null) text else LayoutElementBuilders.Row.Builder().setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
                                 .addContent(sign).addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(5f)).build()).addContent(text).build(),
@@ -151,9 +151,18 @@ class OtgTile : TileService() {
             )
         }
         return Futures.immediateFuture(
-            TileBuilders.Tile.Builder().setFreshnessIntervalMillis(15 * 60_000L)
+            TileBuilders.Tile.Builder().setResourcesVersion(ICONS).setFreshnessIntervalMillis(15 * 60_000L)
                 .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout)).build(),
         )
+    }
+
+    override fun onTileResourcesRequest(request: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> {
+        val icons = ResourceBuilders.Resources.Builder().setVersion(ICONS)
+        for (situation in Situation.entries) {
+            val image = ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(situation.icon).build()
+            icons.addIdToImageMapping(situation.id, ResourceBuilders.ImageResource.Builder().setAndroidResourceByResId(image).build())
+        }
+        return Futures.immediateFuture(icons.build())
     }
 
     private fun open(link: String) = Clickable.Builder().setId(link).setOnClick(
@@ -164,6 +173,9 @@ class OtgTile : TileService() {
     ).build()
 
     private companion object {
+        /** Troque quando os ícones mudarem: o relógio guarda os de cada versão. */
+        const val ICONS = "2"
+
         /** As cores do app, para o bloco não parecer de outro. */
         val COLORS = ColorScheme(
             primary = Palette.PRIMARY.argb, onPrimary = Palette.ON_PRIMARY.argb, primaryContainer = Palette.PRIMARY_CONTAINER.argb, onPrimaryContainer = Palette.ON_PRIMARY_CONTAINER.argb,

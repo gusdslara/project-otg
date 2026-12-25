@@ -41,6 +41,19 @@ class GlanceTest {
     }
 
     @Test
+    fun `o relógio recebe o ícone de cada estado na versão que o bloco pede`() {
+        Peer.store(context, Counts(2, 1, urgent, active), now)
+        val tile = org.robolectric.Robolectric.buildService(OtgTile::class.java).create().get()
+        fun ask(name: String, request: Any) = OtgTile::class.java.getDeclaredMethod(name, request.javaClass).apply { isAccessible = true }.invoke(tile, request).let { (it as com.google.common.util.concurrent.ListenableFuture<*>).get() }
+        val device = androidx.wear.protolayout.DeviceParametersBuilders.DeviceParameters.Builder().setScreenWidthDp(227).setScreenHeightDp(227).setScreenDensity(2f).build()
+        val shown = ask("onTileRequest", androidx.wear.tiles.RequestBuilders.TileRequest.Builder().setDeviceConfiguration(device).build()) as androidx.wear.tiles.TileBuilders.Tile
+        val icons = ask("onTileResourcesRequest", androidx.wear.tiles.RequestBuilders.ResourcesRequest.Builder().setVersion(shown.resourcesVersion).build()) as androidx.wear.protolayout.ResourceBuilders.Resources
+        assertEquals(shown.resourcesVersion, icons.version)
+        assertEquals(Situation.entries.associate { it.id to it.icon }, icons.idToImageMapping.mapValues { it.value.androidResourceByResId?.resourceId })
+        assertTrue("o ícone está no desenho", String(shown.tileTimeline!!.timelineEntries.single().layout!!.toByteArray(), Charsets.ISO_8859_1).contains(Situation.QUESTION.id))
+    }
+
+    @Test
     fun `sem ninguém esperando, o bloco mostra o trabalho com a porcentagem e oferece falar`() {
         val counts = Counts(0, 2, null, active)
         assertEquals("Nada espera você", Glance.title(counts, now))
