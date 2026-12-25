@@ -76,6 +76,21 @@ class TrimTest {
     }
 
     @Test
+    fun `mudanças grandes em letras largas não tiram a conversa da ponte e só os trechos mais antigos saem`() {
+        val patch = "@@ -1,16 +1,16 @@\n" + (1..16).joinToString("\n") { "+// 変更の説明 $it " + "語".repeat(120) }
+        val rows = (1..6).flatMap { turn -> (1..8).map { edited(turn * 20 + it, "src/$turn/arquivo$it.ts", patch) } + said(turn * 20 + 15, text = "説".repeat(3400)) }
+        val result = Trim.detail(json("messages" to JSONArray(rows + edited(190, "src/fim.ts", patch)), "todos" to JSONArray((1..10).map { json("text" to "語".repeat(200), "state" to "pending") })))
+        assertTrue("cabe na ponte: " + result.toString().toByteArray().size, result.toString().toByteArray().size < 85_000)
+        val messages = result.getJSONArray("messages").objects()
+        assertEquals("nenhuma mensagem sai por causa disso", 5, messages.size)
+        fun items(tools: JSONObject) = tools.getJSONObject("changes").getJSONArray("items").objects()
+        val oldest = items(messages.first().getJSONObject("tools"))
+        assertTrue("os mais antigos ficam sem trecho, e avisam", oldest.all { it.text("patch").isEmpty() && it.getBoolean("more") })
+        assertEquals("o arquivo e as linhas continuam lá", listOf("src/2/arquivo8.ts", 2, 1), oldest.first().let { listOf(it["path"], it["added"], it["removed"]) })
+        assertTrue("o mais novo continua com o trecho", items(result.getJSONObject("tools")).single().text("patch").startsWith("@@"))
+    }
+
+    @Test
     fun `mensagem só com imagem aparece e texto longo avisa que foi cortado`() {
         val rows = list(said(1, "user", "", image("i1")), said(2, text = "a".repeat(4000)))
         val messages = Trim.detail(json("messages" to rows)).getJSONArray("messages").objects()

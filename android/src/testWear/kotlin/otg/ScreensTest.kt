@@ -347,6 +347,18 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `o botão principal fica inteiro dentro da curva da tela, com a letra normal e com a grande`() {
+        for (font in listOf(1f, 1.3f)) {
+            val stage = Stage(dp, font, server).also { open = it }
+            val button = stage.target("Falar")
+            // É uma pílula: a parte reta de baixo começa meia altura depois da ponta. O canto dela é o que a curva corta primeiro.
+            val reach = kotlin.math.hypot(button.width / 2 - button.height / 2, button.bottom - dp / 2f)
+            assertTrue("letra $font: o canto de baixo do botão fica a $reach dp do centro, e a tela acaba a ${dp / 2f}", reach <= dp / 2f)
+            if (font == 1f) stage.close(server = false)
+        }
+    }
+
+    @Test
     fun `com a letra grande, o estado do card fica inteiro acima do botão`() {
         desk.cards = listOf(card("c1", "working", 5, "title" to "Fila de mensagens editável", "progress" to json("percent" to 60, "done" to 2, "total" to 4)))
         val stage = stage()

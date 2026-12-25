@@ -181,7 +181,8 @@ private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, top: String,
     val spec = rememberTransformationSpec()
     val compact = LocalCompact.current
     val setup = LocalConfiguration.current
-    val tight = setup.screenWidthDp < 210 && setup.fontScale > 1.15f
+    val small = setup.screenWidthDp < 210
+    val tight = small && setup.fontScale > 1.15f
     val news = follow?.let { track(it, state) }
     // Com um `top` novo, como o texto que acabou de ser dito, a lista volta ao começo, onde ele está para conferir.
     LaunchedEffect(top) { if (top.isNotEmpty()) state.scrollToItem(0) }
@@ -191,7 +192,7 @@ private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, top: String,
         // A hora fica por cima da lista: com a letra grande ela desce mais do que a margem comum do topo.
         val clock = with(LocalDensity.current) { 17.sp.toDp() } + 12.dp
         TransformingLazyColumn(
-            contentPadding = PaddingValues(side, maxOf(padding.calculateTopPadding(), clock), side, if (edge == null) padding.calculateBottomPadding() else edgeRoom(compact) + 6.dp),
+            contentPadding = PaddingValues(side, maxOf(padding.calculateTopPadding(), clock), side, if (edge == null) padding.calculateBottomPadding() else edgeRoom(small) + 6.dp),
             state = state, verticalArrangement = Arrangement.spacedBy(4.dp),
         ) { Rows(this, spec, compact, tight).content() }
         if (edge != null || news != null) {
@@ -199,7 +200,7 @@ private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, top: String,
             Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
                 Box(Modifier.fillMaxWidth().scrollable(state, Orientation.Vertical, reverseDirection = true), Alignment.BottomCenter) {
                     // A lista some aos poucos atrás do botão, em vez de aparecer cortada.
-                    Box(Modifier.fillMaxWidth().height(edgeRoom(compact) + if (compact) 6.dp else 14.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black, Color.Black))))
+                    Box(Modifier.fillMaxWidth().height(edgeRoom(small) + if (compact) 6.dp else 14.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black, Color.Black))))
                     CompositionLocalProvider(LocalGuard provides guard) {
                         if (news != null) Edge(if (compact) "Nova" else "Ver nova", R.drawable.otg_arrow_down, colors = primary(), click = news) else edge?.invoke()
                     }
@@ -276,8 +277,11 @@ internal class Guard {
 
 private val LocalGuard = staticCompositionLocalOf { Guard() }
 
-/** A altura que a ação principal ocupa, com a folga que a curva da tela pede embaixo. */
-private fun edgeRoom(compact: Boolean) = EDGE_HEIGHT + if (compact) 10.dp else 15.dp
+/**
+ * A altura que a ação principal ocupa, com a folga que a curva da tela pede embaixo. Quem decide é o tamanho da tela, não o
+ * da letra: na tela grande com a letra grande, a folga e a largura da pequena deixavam a curva cortar os cantos do botão.
+ */
+private fun edgeRoom(small: Boolean) = EDGE_HEIGHT + if (small) 10.dp else 15.dp
 
 private val EDGE_HEIGHT = 44.dp
 
@@ -289,13 +293,14 @@ private val EDGE_HEIGHT = 44.dp
 @Composable
 internal fun Edge(label: String, @DrawableRes icon: Int, enabled: Boolean = true, colors: ButtonColors = ButtonDefaults.buttonColors(), about: String = "", click: () -> Unit) {
     val compact = LocalCompact.current
+    val small = LocalConfiguration.current.screenWidthDp < 210
     val guard = LocalGuard.current
     SideEffect { guard.see(label + about) }
     // O ícone só entra quando sobra lugar: o texto diz mais do que ele.
     val room = label.length <= if (compact) 5 else 7
     Button(
         // Desligado, o botão é translúcido: sem o fundo preto a linha da lista atrás dele se misturava ao texto.
-        { if (guard.ready) click() }, Modifier.padding(bottom = edgeRoom(compact) - EDGE_HEIGHT).fillMaxWidth(if (compact) 0.64f else 0.58f).height(EDGE_HEIGHT).background(Color.Black, CircleShape), enabled = enabled, colors = colors,
+        { if (guard.ready) click() }, Modifier.padding(bottom = edgeRoom(small) - EDGE_HEIGHT).fillMaxWidth(if (small) 0.64f else 0.58f).height(EDGE_HEIGHT).background(Color.Black, CircleShape), enabled = enabled, colors = colors,
         contentPadding = PaddingValues(horizontal = 10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
@@ -439,7 +444,8 @@ internal fun rememberInput(model: WearModel, label: String, review: Boolean = tr
             close()
             result(text)
         },
-        type, close,
+        // O mesmo caminho do primeiro "Falar": direto no microfone, o texto que veio da tela de voz do sistema seria regravado sem a permissão pedida.
+        again = speak, type, close,
     )
     return Input(speak, type)
 }

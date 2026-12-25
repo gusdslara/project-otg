@@ -219,7 +219,7 @@ private class Recorder(private val context: Context, private val seconds: Int, p
 
 /** A tela de uma fala: ouvindo, transcrevendo e, no fim, o texto para conferir antes de enviar. */
 @Composable
-internal fun SpeechScreen(heard: Heard?, speech: Speech, send: (String) -> Unit, type: () -> Unit, close: () -> Unit) = Dialog(heard != null, close) {
+internal fun SpeechScreen(heard: Heard?, speech: Speech, send: (String) -> Unit, again: () -> Unit, type: () -> Unit, close: () -> Unit) = Dialog(heard != null, close) {
     val now = heard ?: return@Dialog
     val view = LocalView.current
     // A tela que apaga no meio da fala soltaria o microfone.
@@ -259,7 +259,7 @@ internal fun SpeechScreen(heard: Heard?, speech: Speech, send: (String) -> Unit,
             is Heard.Done -> {
                 title("Confira o texto")
                 note("“" + now.text + "”", "text") { MaterialTheme.colorScheme.onSurface }
-                button("Falar de novo", R.drawable.otg_mic, click = speech::start)
+                button("Falar de novo", R.drawable.otg_mic, click = again)
                 button("Teclado", R.drawable.otg_keyboard, click = type)
             }
             is Heard.Offer -> {
@@ -270,7 +270,7 @@ internal fun SpeechScreen(heard: Heard?, speech: Speech, send: (String) -> Unit,
             is Heard.Failed -> {
                 title("Não deu certo")
                 note(now.reason, "reason") { MaterialTheme.colorScheme.error }
-                if (now.kept) button("Falar de novo", R.drawable.otg_mic, click = speech::start)
+                if (now.kept) button("Falar de novo", R.drawable.otg_mic, click = again)
                 button("Teclado", R.drawable.otg_keyboard, click = type)
             }
         }

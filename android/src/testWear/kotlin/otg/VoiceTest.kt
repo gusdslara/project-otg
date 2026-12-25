@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.media.MediaRecorder
 import android.os.Bundle
 import android.speech.RecognitionService
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import org.json.JSONArray
 import org.junit.After
@@ -26,6 +27,8 @@ import org.robolectric.shadows.ShadowMediaRecorder
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import java.io.File
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Falar no relógio: o reconhecedor dele primeiro e, quando ele não resolve, a gravação que o PC transcreve. */
 @RunWith(RobolectricTestRunner::class)
@@ -213,6 +216,44 @@ class VoiceTest {
         // Quem toca de novo já vai para a gravação que o PC transcreve.
         stage.tap("Falar", exact = true)
         stage.until("gravar aqui") { stage.texts().any { "de 1:00" in it } }
+    }
+
+    @Test
+    fun `falar de novo depois da tela de voz do sistema volta a ela, sem abrir o microfone por conta própria`() {
+        shadowOf(context as android.app.Application).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        Microphone.last = null
+        stage.tap("Falar", exact = true)
+        stage.say("rode o lint")
+        stage.see("“rode o lint”")
+        stage.tap("Falar de novo")
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, shadowOf(stage.activity).nextStartedActivityForResult?.intent?.action)
+        assertTrue("o microfone ficou fechado: a permissão não foi pedida nem dada", Microphone.last == null && !stage.shows("Ouvindo"))
+        assertTrue("o texto anterior continua à espera", stage.shows("“rode o lint”"))
+    }
+
+    @Test
+    fun `desistir com o envio no meio tira do PC a gravação que ainda chegou`() {
+        val asked = CountDownLatch(1)
+        val gone = CountDownLatch(1)
+        desk.reply = { call ->
+            // O PC já abriu o anexo, mas o relógio ainda não sabe o nome dele.
+            if (call.path.endsWith("/v1/uploads")) {
+                asked.countDown()
+                gone.await(8, TimeUnit.SECONDS)
+            }
+            pc(call)
+        }
+        try {
+            recorded()
+            stage.tap("Parar")
+            assertTrue(asked.await(8, TimeUnit.SECONDS))
+            stage.back()
+            stage.until("a tela fechar") { !stage.shows("Transcrevendo") }
+        } finally {
+            gone.countDown()
+        }
+        stage.until("a gravação sair do PC") { server.posts("/v1/uploads/u1/cancel").isNotEmpty() }
+        assertTrue(server.posts("/v1/message").isEmpty())
     }
 
     @Test
