@@ -55,6 +55,8 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         model.open = { link.value = it }
         activity = screen.setup().get()
         activity.setContent { WearApp(model, link) { phone += it } }
+        // Como no relógio, a tela aparece antes de o PC responder.
+        settle()
         refresh()
     }
 

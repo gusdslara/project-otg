@@ -331,13 +331,15 @@ class ScreensTest(private val dp: Int) {
     @Test
     fun `nas quatro combinações de tela e letra, a primeira linha de quem espera fica inteira acima do botão`() {
         val names = listOf("Migrar o cadastro de lojas", "Escolher o formato dos relatórios", "Corrigir a reconexão do relay")
-        desk.sessions = names.mapIndexed { index, name -> row("s$index", "permission", 9L - index, "title" to name) }
+        // A letra do teste é bem mais estreita que a do relógio: a quebra faz o nome ocupar as duas linhas, como lá.
+        desk.sessions = names.mapIndexed { index, name -> row("s$index", "permission", 9L - index, "title" to "$name\ne das filiais") }
         desk.pending = names.mapIndexed { index, _ -> permission("p$index", "s$index", "bun run migrate --database teste") }
         for (font in listOf(1f, 1.3f)) {
             val stage = Stage(dp, font, server).also { open = it }
             val first = stage.target(names[0])
-            assertTrue("letra $font: a linha termina em ${first.bottom} e o botão começa em ${stage.target("Falar").top}", first.bottom <= stage.target("Falar").top)
-            assertTrue("letra $font: a lista abre no começo", stage.shows("3 esperam você") && first.top > 40f)
+            // Os 6 dp logo acima do botão são a sombra que apaga a lista.
+            assertTrue("letra $font: a linha termina em ${first.bottom} e o botão começa em ${stage.target("Falar").top}", first.bottom + 6f <= stage.target("Falar").top)
+            assertTrue("letra $font: a lista abre no começo", stage.place("3 esperam você").top >= 17f * font + 11f)
             assertTrue("a área de toque", first.height >= 44f)
             assertEquals(emptyList<String>(), stage.broken())
             if (font == 1f) stage.close(server = false)
