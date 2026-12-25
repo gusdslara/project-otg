@@ -174,8 +174,8 @@ export async function claudeContent(text: string, items: LocalAttachment[], tran
       notes.push(frames.length ? `${frames.length} quadros de “${item.name}” seguem como imagens, em ordem.` : `Não foi possível extrair quadros de “${item.name}”.`)
     }
     if (item.kind === 'audio' || item.kind === 'video') {
-      const transcript = transcribe ? await transcribe(item).catch(() => '') : ''
-      notes.push(transcript ? `Transcrição de “${item.name}”:\n${transcript}` : `O áudio de “${item.name}” não foi transcrito.`)
+      const transcript = await transcribe?.(item).catch(() => undefined)
+      notes.push(transcript ? `Transcrição de “${item.name}”:\n${transcript}` : transcript === '' ? `Nenhuma fala foi ouvida em “${item.name}”.` : `O áudio de “${item.name}” não foi transcrito.`)
     }
   }
   return [...blocks, { type: 'text', text: withPaths(text, items, notes.join('\n\n')) }]

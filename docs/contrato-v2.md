@@ -109,7 +109,7 @@ Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e m
 - Eventos do fluxo: `card {card}`, `card.event {card, event}`, `project {project}`, `controls {controls}`, além de `hello` e `reset`.
 - `version` só muda com edição, coluna, selo ou ação do dono.
 - Agentes aceitos em cards: `claude` e `antigravity`. Sem banco configurado, tudo responde 503.
-- Configurações novas do PC em `/v1/settings`: `transcription` (`off|gemini|openai`) e `autoResume` (`on|off`). O modo `auto` não existe no Antigravity.
+- Configurações novas do PC em `/v1/settings`: `transcription` (`off|local|gemini|openai`) e `autoResume` (`on|off`). O modo `auto` não existe no Antigravity.
 
 # Contrato v2.1 (24/12/2026)
 
@@ -181,10 +181,14 @@ branch de dev, faz merge nela e publica com o comando de dev; levar para a main 
 Aceito em `coder` e `reviewer` quando `capabilities.cards` do PC permitir. Ambiente limpo, revisor em `read-only`, MCP do card. O sandbox é provado antes; se falhar, a tela explica.
 
 ## Voz
-- `POST /v1/transcribe {upload}` → `{text}`; sem provedor, 503 com `setup: true`.
+- `POST /v1/transcribe {upload}` → `{text}`; sem provedor, 503 com `setup: true` e o que fazer em `error`. `text` vazio quer dizer que ninguém falou: a tela avisa e não escreve nada.
+  Pode levar mais que os 22 s do relay (504): repetir com a mesma `Idempotency-Key` espera a transcrição em andamento.
+- Quem transcreve: `settings.transcription` é `local | gemini | openai | off` (vazio volta ao automático). `local` é o motor do próprio PC, instalado por `scripts/install-voice.sh` em
+  `~/.local/share/otg-voz`: sem chave, o áudio não sai do PC, roda em processo separado, um por vez, com até 30 minutos de som. Sem escolha salva, o motor local, quando instalado, atende o ditado
+  e os anexos de áudio e vídeo; sem ele, o ditado usa a primeira chave salva e os anexos não são transcritos. `off` desliga tudo.
 - `settings.voiceKind`: `gemini | openai | claude`. `claude` usa sempre o Claude do PC. Gemini e OpenAI só valem com chave e modelo; sem um dos dois, responde o Claude.
-- O inventário traz `settings.effective: {transcription, dictation, command}`, o que vale de verdade agora, já descontado o que falta. `transcription`: quem transcreve os áudios anexados
-  (`gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`).
+- O inventário traz `settings.effective: {local, transcription, dictation, command}`, o que vale de verdade agora, já descontado o que falta. `local`: o motor de voz do PC está instalado (`true | false`). `transcription`: quem transcreve os áudios anexados
+  (`local | gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, o motor local ou a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`).
   `settings.transcription` e `settings.voiceKind` continuam sendo a escolha salva.
 - `POST /v1/command {text}` sem Gemini nem OpenAI usa o Claude Haiku do próprio PC. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
 - Ponte Android: `OtgNative.dictate(id)` e `OtgNative.stopDictation(id)`; o app chama `window.otgDictation({id, state: 'listening'|'partial'|'final'|'error', text})`.
