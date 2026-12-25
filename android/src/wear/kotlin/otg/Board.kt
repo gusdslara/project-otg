@@ -74,13 +74,14 @@ internal fun Board(state: WearState, model: WearModel, nav: NavHostController, p
     Confirmation(confirm) { confirm = null }
 }
 
-/** "#5 Fila de mensagens" com o anel de andamento, e embaixo a porcentagem, os testes e o projeto. */
+/** "#5 Fila de mensagens" com o ícone do estado, ou o anel de andamento em quem trabalha, e embaixo a porcentagem, os testes e o projeto. */
 private fun Rows.cardRow(card: Card, prefix: String, model: WearModel, nav: NavHostController) {
     val situation = card.situation
     val percent = card.progress?.percent
-    val moving = situation == Situation.WORKING || percent != null && percent in 1..99 && !situation.needsYou
+    // Só quem trabalha troca o ícone pelo anel: com ele em uma pausada ou interrompida, sobrava só a cor para dizer o estado.
+    val moving = situation == Situation.WORKING
     // Na linha única da tela pequena o ícone já diz o estado: sobra lugar para o projeto.
-    val second = if (situation.needsYou) said(situation, card.headline, compact) else listOfNotNull(percent?.takeIf { moving }?.let { "$it%" }, seal(card.tests), situation.short.takeIf { !moving && !compact }, card.project).joinToString(" · ")
+    val second = if (situation.needsYou) said(situation, card.headline, compact) else listOfNotNull(situation.short.takeIf { !moving && !compact }, percent?.takeIf { moving || it in 1..99 }?.let { "$it%" }, seal(card.tests), card.project).joinToString(" · ")
     entry(
         card.name, second, prefix + card.id, colors = { if (situation.needsYou) toned(situation.tone) else ButtonDefaults.filledTonalButtonColors() },
         lead = { if (moving) Ring(percent, situation.tone) else Sign(situation) },
@@ -212,7 +213,7 @@ private fun CardHead(card: Card, modifier: Modifier) {
     val side = if (compact) 46.dp else 64.dp
     val small = compact && percent != null
     val situation = card.situation
-    Column(modifier.padding(horizontal = if (small) 8.dp else HEAD), Arrangement.spacedBy(if (small) 1.dp else 3.dp), Alignment.CenterHorizontally) {
+    Column(modifier.padding(horizontal = if (percent != null) 8.dp else HEAD), Arrangement.spacedBy(if (small) 1.dp else 3.dp), Alignment.CenterHorizontally) {
         if (percent != null) {
             Box(Modifier.size(side).semantics(true) { stateDescription = "$percent% concluído" }, Alignment.Center) {
                 Ring(percent, situation.tone, Modifier.size(side), if (compact) 4.dp else 5.dp)

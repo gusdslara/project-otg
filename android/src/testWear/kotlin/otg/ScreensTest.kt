@@ -170,6 +170,19 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `no quadro, cada estado tem o próprio ícone, também com andamento`() {
+        val states = Situation.entries.filter { it != Situation.WORKING }
+        desk.cards = states.mapIndexed { index, state -> card("c$index", state.id, 5, "number" to index + 1, "title" to "Card ${state.id}", "progress" to json("percent" to 24, "done" to 1, "total" to 4)) }
+        val stage = stage()
+        stage.tap("Kanban")
+        for ((index, state) in states.withIndex()) {
+            while (stage.drag(-400f) && !stage.shows("Novo card")) Unit
+            val title = stage.see("#${index + 1} Card ${state.id}")
+            assertTrue("${state.id}: " + stage.texts(), stage.icon(title, state.label))
+        }
+    }
+
+    @Test
     fun `o card mostra andamento, testes, critérios e atividades, e a ação certa pede confirmação`() {
         val ready = card(
             "c1", "working", 5, "number" to 7, "title" to "Reconexão", "column" to "ready", "version" to 4, "progress" to json("percent" to 73, "done" to 1, "total" to 2), "tests" to passed,

@@ -86,8 +86,12 @@ object Glance {
         else -> "Sem notícias desde ontem"
     }
 
-    /** O botão do bloco e para onde ele leva: responder quando algo espera, falar quando não. */
-    fun door(counts: Counts, small: Boolean = false): Pair<String, String> = if (counts.needs > 0) (if (small) "Abrir" else "Responder") to NEEDS else "Falar" to SPEAK
+    /** O botão do bloco e para onde ele leva: responder a quem perguntou, abrir o que espera por outro motivo, falar quando nada espera. */
+    fun door(counts: Counts, small: Boolean = false): Pair<String, String> = when {
+        counts.needs == 0 -> "Falar" to SPEAK
+        small || counts.urgent?.situation.let { it != Situation.QUESTION && it != Situation.PERMISSION } -> "Abrir" to NEEDS
+        else -> "Responder" to NEEDS
+    }
 
     /** Poucos caracteres: quantos esperam ou, sem ninguém esperando, o andamento do que roda. */
     fun short(counts: Counts): Pair<String, String> = when {

@@ -38,6 +38,7 @@ class GlanceTest {
         assertEquals(listOf(Glance.Row(Situation.QUESTION.short, Situation.QUESTION.tone, true, Situation.QUESTION), Glance.Row("Corrigir o login"), Glance.Row("62% · #5 Fila de mensagens")), Glance.rows(counts, now, now))
         assertEquals("Responder" to Glance.NEEDS, Glance.door(counts))
         assertEquals("Abrir" to Glance.NEEDS, Glance.door(counts, small = true))
+        assertEquals("não há o que responder em um card para publicar", "Abrir" to Glance.NEEDS, Glance.door(Counts(1, 0, urgent.copy(situation = Situation.PUBLISH))))
     }
 
     @Test

@@ -160,8 +160,8 @@ private const val CONTINUE = "Continue de onde parou."
 
 /** Topo da conversa: estado com ícone e cor, o que está acontecendo, andamento e testes. */
 @Composable
-private fun ChatHead(chat: Chat, pace: Pace, modifier: Modifier) = Column(modifier.padding(horizontal = HEAD), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
-    Text(chat.title, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+private fun ChatHead(chat: Chat, pace: Pace, modifier: Modifier) = Column(modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
+    Text(chat.title, Modifier.padding(horizontal = HEAD - 12.dp), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
     val session = chat.session ?: return@Column
     val situation = session.situation
     Tag(situation.icon, situation.label + " · " + short(session.agent), situation.tone.color())
@@ -174,12 +174,12 @@ private fun ChatHead(chat: Chat, pace: Pace, modifier: Modifier) = Column(modifi
 
 /** Andamento em anel com a porcentagem escrita, e o resultado dos testes. Na conversa de um card, o número é o do card. */
 @Composable
-private fun PaceLine(session: Session, pace: Pace, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
+internal fun PaceLine(session: Session, pace: Pace, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
     val progress = session.progress
     val tasks = if (pace.ofCard) pace.tasks else progress?.takeIf { it.percent != null }?.let { "${it.done} de ${it.total}" }.orEmpty()
     if (pace.percent != null || tasks.isNotEmpty()) {
         Row(if (pace.percent == null) Modifier else Modifier.semantics(true) { stateDescription = "${pace.percent}%" }, Arrangement.Center, Alignment.CenterVertically) {
-            if (pace.percent != null) Ring(pace.percent, Tone.BUSY, Modifier.size(18.dp), 2.5.dp)
+            if (pace.percent != null) Ring(pace.percent, session.situation.tone, Modifier.size(18.dp), 2.5.dp)
             Text(
                 listOf(pace.percent?.let { if (pace.ofCard) "$it% do card" else "$it%" }.orEmpty(), tasks, progress?.label.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(start = 6.dp),
                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,

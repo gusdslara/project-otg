@@ -102,6 +102,13 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
 
     private fun find(text: String, exact: Boolean): SemanticsNode? = nodes().firstOrNull { node -> inside(node) && words(node).any { if (exact) it == text else text in it } }
 
+    /** O item que tem este texto também tem um ícone com esta descrição. */
+    fun icon(node: SemanticsNode, label: String): Boolean {
+        val item = generateSequence(node) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null }
+        fun has(at: SemanticsNode): Boolean = at.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains(label) || at.children.any(::has)
+        return has(item)
+    }
+
     fun shows(text: String) = find(text, false) != null
 
     /** A lista da tela. A faixa do botão principal também rola, mas o que está nela não é da lista. */
