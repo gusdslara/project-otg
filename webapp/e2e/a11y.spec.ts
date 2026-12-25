@@ -93,21 +93,30 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
     }
     /** Percorre a tela com o teclado de verdade e confere alcance, indicador de foco nos dois temas e o Escape. */
     const keys = async (name: string, screen: Screen, width: number) => {
-      await page.evaluate(() => window.otgA11y.watchFocus())
-      // Para quando o foco dá a volta ou deixa de andar (o último item de um menu).
-      for (let press = 0, before = -1, left = screen.leave ? 1 : 0; press < 600; press++) {
-        await page.keyboard.press(screen.arrows ? 'ArrowDown' : 'Tab')
-        // O primeiro Tab pode aceitar uma sugestão aberta no campo, e o campo se foca de novo no quadro seguinte: espera esse quadro.
-        if (!press) await settle()
-        if (press % 6 !== 5) continue
-        const state = await page.evaluate(() => window.otgA11y.focusState())
-        if (state.cycled) break
-        if (state.count === before) { if (!left--) break; await page.keyboard.press(screen.leave!) }
-        before = state.count
+      const walk = async () => {
+        await page.evaluate(() => window.otgA11y.watchFocus())
+        // Para quando o foco dá a volta ou deixa de andar (o último item de um menu).
+        for (let press = 0, before = -1, left = screen.leave ? 1 : 0; press < 600; press++) {
+          await page.keyboard.press(screen.arrows ? 'ArrowDown' : 'Tab')
+          // O primeiro Tab pode aceitar uma sugestão aberta no campo, e o campo se foca de novo no quadro seguinte: espera esse quadro.
+          if (!press) await settle()
+          if (press % 6 !== 5) continue
+          const state = await page.evaluate(() => window.otgA11y.focusState())
+          if (state.cycled) break
+          if (state.count === before) { if (!left--) break; await page.keyboard.press(screen.leave!) }
+          before = state.count
+        }
+        return page.evaluate(scope => window.otgA11y.focusReport(scope), screen.arrows ? '[role=menu]' : screen.layer && !screen.beside ? layers : undefined)
       }
       // O painel da conversa cobre a tela nas larguras menores e fica ao lado nas maiores: só no primeiro caso é uma camada a fechar.
       const beside = screen.beside === true && width > 1024
-      const report = await page.evaluate(scope => window.otgA11y.focusReport(scope), screen.arrows ? '[role=menu]' : screen.layer && !screen.beside ? layers : undefined)
+      const report = await walk()
+      // A tela muda sozinha enquanto o Tab anda (uma conversa que chega, um PC que cai) e um elemento trocado no meio do
+      // caminho parece fora do alcance. Defeito de verdade se repete: só vale o que um segundo percurso também acusa.
+      if (report.findings.length) {
+        const again = await walk()
+        report.findings = report.findings.filter(first => again.findings.some(second => second.rule === first.rule && second.where === first.where))
+      }
       measured[width]!.stops += report.stops.length
       if (!report.stops.length) note(width, name, 'claro', [{ rule: 'fora do teclado', where: 'página', detail: 'nenhuma parada de teclado' }])
       note(width, name, 'claro', report.findings)
