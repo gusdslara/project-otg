@@ -203,6 +203,67 @@ class GlanceTest {
         }
     }
 
+    private fun complication(type: androidx.wear.watchface.complications.data.ComplicationType): androidx.wear.watchface.complications.data.ComplicationData {
+        val source = org.robolectric.Robolectric.buildService(OtgComplication::class.java).create().get()
+        var given: androidx.wear.watchface.complications.data.ComplicationData? = null
+        source.onComplicationRequest(
+            androidx.wear.watchface.complications.datasource.ComplicationRequest(1, type, false),
+            object : androidx.wear.watchface.complications.datasource.ComplicationDataSourceService.ComplicationRequestListener {
+                override fun onComplicationData(complicationData: androidx.wear.watchface.complications.data.ComplicationData?) {
+                    given = complicationData
+                }
+            },
+        )
+        return given!!
+    }
+
+    private fun androidx.wear.watchface.complications.data.ComplicationText?.said() = this!!.getTextAt(context.resources, java.time.Instant.ofEpochMilli(now)).toString()
+
+    @Test
+    fun `o mostrador recebe na complicação quantos esperam, e o toque leva ao que espera`() {
+        Peer.store(context, Counts(2, 1, urgent, active), now)
+        val short = complication(androidx.wear.watchface.complications.data.ComplicationType.SHORT_TEXT) as androidx.wear.watchface.complications.data.ShortTextComplicationData
+        assertEquals("2" to "esperam", short.text.said() to short.title.said())
+        assertEquals(Situation.QUESTION.icon, short.monochromaticImage!!.image.resId)
+        assertEquals(Glance.NEEDS, shadowOf(short.tapAction).savedIntent.getStringExtra("link"))
+        val long = complication(androidx.wear.watchface.complications.data.ComplicationType.LONG_TEXT) as androidx.wear.watchface.complications.data.LongTextComplicationData
+        assertEquals("Pergunta: Corrigir o login", long.text.said())
+        Peer.store(context, Counts(0, 1, null, active), now)
+        val ring = complication(androidx.wear.watchface.complications.data.ComplicationType.RANGED_VALUE) as androidx.wear.watchface.complications.data.RangedValueComplicationData
+        assertEquals("62%" to 62f, ring.text.said() to ring.value)
+    }
+
+    private val ends = listOf("done", "error", "blocked", "interrupted")
+
+    /** O PC antes e depois de cada conversa parar por um motivo diferente. */
+    private val before = snapshot(10, ends.map { row(it, "working", 10) } + row("s9", "working", 10))
+    private val after = snapshot(30, ends.map { row(it, it, 20) } + row("s9", "question", 20), listOf(question("q1", "s9", "Sim", "Não")))
+
+    @Test
+    fun `longe do celular, o relógio avisa uma vez quando a IA conclui, pergunta, fica impedida, é interrompida ou falha`() {
+        Otg.sealer = TestSealer
+        AlertCenter.configure(context, enabled = true, live = false)
+        Peer.covered(context, false)
+        AlertCenter.inventory(context, casa, before)
+        assertEquals("trabalhando não avisa", emptySet<String>(), shown().keys)
+        AlertCenter.inventory(context, casa, after)
+        assertEquals(ends.map { "s/casa/$it" }.toSet() + "p/casa/q1", shown().keys)
+        for (id in ends) assertEquals("Casa · " + Situation.of(id)!!.label, shown().getValue("s/casa/$id").title)
+        // O dono viu e tirou tudo; a leitura seguinte conta o mesmo e não pode avisar outra vez.
+        manager.cancelAll()
+        AlertCenter.inventory(context, casa, after)
+        assertEquals(emptySet<String>(), shown().keys)
+    }
+
+    @Test
+    fun `com o celular por perto, o relógio não repete o aviso que ele já mostra`() {
+        AlertCenter.configure(context, enabled = true, live = false)
+        Peer.covered(context, true)
+        AlertCenter.inventory(context, casa, before)
+        AlertCenter.inventory(context, casa, after)
+        assertEquals(emptySet<String>(), shown().keys)
+    }
+
     @Test
     fun `desligar pelo aviso fixo ou pelos ajustes mantém a conexão desligada`() {
         AlertCenter.configure(context, enabled = true, live = false)
