@@ -1,5 +1,6 @@
 package otg
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,10 @@ internal fun NewSession(state: WearState, model: WearModel, nav: NavHostControll
             button("Falar de novo", R.drawable.otg_mic, enabled = able, click = input.speak)
         }
         button("Teclado", R.drawable.otg_keyboard, enabled = able, click = input.type)
+        if (agent != null && able) {
+            if (agent.models.isNotEmpty()) button(agent.models.name(draft.model), R.drawable.otg_sparkles, "Modelo · tocar troca", key = "model") { nav.to("pickModel") }
+            if (agent.efforts.isNotEmpty()) button(agent.efforts.name(draft.effort), R.drawable.otg_gauge, "Esforço · tocar troca", key = "effort") { nav.to("pickEffort") }
+        }
     }
 }
 
@@ -94,7 +99,30 @@ internal fun PickAgent(state: WearState, model: WearModel, nav: NavHostControlle
     title("Agente")
     for (agent in state.pcs[state.draft.pc]?.agents.orEmpty()) {
         button(agent.name, if (agent.id == state.draft.agent) R.drawable.otg_check else R.drawable.otg_bot, agent.ability.reason, agent.ability.ready, agent.id) {
-            model.compose(state.draft.copy(agent = agent.id))
+            if (agent.id != state.draft.agent) model.compose(state.draft.copy(agent = agent.id, model = "", effort = ""))
+            nav.popBackStack()
+        }
+    }
+}
+
+private fun List<Choice>.name(id: String) = firstOrNull { it.id == id }?.name ?: "Padrão do agente"
+
+@Composable
+internal fun PickModel(state: WearState, model: WearModel, nav: NavHostController) =
+    Pick("Modelo", R.drawable.otg_sparkles, state.agent?.models.orEmpty(), state.draft.model, nav) { model.compose(state.draft.copy(model = it)) }
+
+@Composable
+internal fun PickEffort(state: WearState, model: WearModel, nav: NavHostController) =
+    Pick("Esforço", R.drawable.otg_gauge, state.agent?.efforts.orEmpty(), state.draft.effort, nav) { model.compose(state.draft.copy(effort = it)) }
+
+private val WearState.agent get() = pcs[draft.pc]?.agents?.firstOrNull { it.id == draft.agent }
+
+@Composable
+private fun Pick(title: String, @DrawableRes icon: Int, choices: List<Choice>, chosen: String, nav: NavHostController, pick: (String) -> Unit) = Screen {
+    title(title)
+    for (choice in listOf(Choice("", "Padrão do agente")) + choices) {
+        button(choice.name, if (choice.id == chosen) R.drawable.otg_check else icon, key = "c" + choice.id) {
+            pick(choice.id)
             nav.popBackStack()
         }
     }

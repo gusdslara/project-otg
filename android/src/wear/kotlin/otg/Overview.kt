@@ -76,7 +76,9 @@ object Overview {
         val folders = folders(state)
         val folder = folders.firstOrNull { it.machine.id == draft.pc && it.project.id == draft.project } ?: folders.firstOrNull { it.project.ability.ready } ?: return draft
         val ready = state.pcs[folder.machine.id]?.agents.orEmpty().filter { it.ability.ready }.map { it.id }
-        return draft.copy(pc = folder.machine.id, project = folder.project.id, agent = draft.agent.takeIf { it in ready } ?: agent(state, folder.machine.id, folder.project.id))
+        val next = draft.copy(pc = folder.machine.id, project = folder.project.id, agent = draft.agent.takeIf { it in ready } ?: agent(state, folder.machine.id, folder.project.id))
+        // O modelo e o esforço são de um agente: com outro, ou no outro PC, voltam ao padrão.
+        return if (next.agent == draft.agent && next.pc == draft.pc) next else next.copy(model = "", effort = "")
     }
 
     /** Repositórios do quadro, o do card mexido por último primeiro. */

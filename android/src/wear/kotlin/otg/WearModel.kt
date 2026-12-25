@@ -81,7 +81,7 @@ data class Chat(
 data class CardPage(val card: Card, val events: List<CardEvent> = emptyList(), val evidence: List<Picture> = emptyList(), val error: String? = null)
 
 /** Sessão ou card novo, montado em mais de uma tela. */
-data class Draft(val pc: String = "", val project: String = "", val agent: String = "", val repo: String = "", val text: String = "")
+data class Draft(val pc: String = "", val project: String = "", val agent: String = "", val repo: String = "", val text: String = "", val model: String = "", val effort: String = "")
 
 /** Imagem aberta em tela cheia. Sem PC: print de um card. */
 data class Shot(val machine: Machine?, val picture: Picture)
@@ -234,7 +234,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
     fun save(): String = with(state.value) {
         json(
             "chat" to chat?.let { json("pc" to it.machine.id, "id" to it.id) }, "card" to cardId, "asking" to asking, "proposal" to proposal, "pc" to pc,
-            "draft" to json("pc" to draft.pc, "project" to draft.project, "agent" to draft.agent, "repo" to draft.repo, "text" to draft.text),
+            "draft" to json("pc" to draft.pc, "project" to draft.project, "agent" to draft.agent, "repo" to draft.repo, "text" to draft.text, "model" to draft.model, "effort" to draft.effort),
             "shot" to shot?.let { json("pc" to it.machine?.id, "id" to it.picture.id, "width" to it.picture.width, "height" to it.picture.height, "caption" to it.picture.caption) },
         ).toString()
     }
@@ -248,7 +248,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
         state.update { old ->
             old.copy(
                 asking = data.text("asking"), proposal = data.text("proposal"), pc = data.text("pc"),
-                draft = Draft(draft.text("pc"), draft.text("project"), draft.text("agent"), draft.text("repo"), draft.text("text")),
+                draft = Draft(draft.text("pc"), draft.text("project"), draft.text("agent"), draft.text("repo"), draft.text("text"), draft.text("model"), draft.text("effort")),
                 shot = picture?.let { Shot(old.machines.firstOrNull { it.id == home }, it) }?.takeIf { home.isEmpty() || it.machine != null },
             )
         }
@@ -345,7 +345,11 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     fun start(draft: Draft) = act("Sessão iniciada") {
         val machine = api.vault.machine(draft.pc) ?: throw Failure(404, "Escolha o projeto.")
-        val session = api.post(machine, "/v1/start", json("project" to draft.project, "agent" to draft.agent, "text" to draft.text)).optJSONObject("session")?.text("id")
+        val body = json("project" to draft.project, "agent" to draft.agent, "text" to draft.text)
+        // Sem escolha, nada vai: quem decide é o padrão do agente no PC.
+        if (draft.model.isNotEmpty()) body.put("model", draft.model)
+        if (draft.effort.isNotEmpty()) body.put("effort", draft.effort)
+        val session = api.post(machine, "/v1/start", body).optJSONObject("session")?.text("id")
         compose(Draft())
         refresh()
         if (session != null && ID.matches(session)) open(Links.session(machine.id, session))

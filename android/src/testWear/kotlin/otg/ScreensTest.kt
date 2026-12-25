@@ -864,6 +864,53 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `na sessão nova, o modelo e o esforço seguem no pedido quando escolhidos, e voltam ao padrão com outro agente`() {
+        val stage = stage()
+        stage.tap("Nova sessão")
+        stage.tap("Modelo · tocar troca")
+        stage.tap("Opus (mais recente)")
+        stage.tap("Agente · tocar troca")
+        stage.tap("Codex")
+        assertEquals("codex  ", stage.model.state.value.draft.let { it.agent + " " + it.model + " " + it.effort })
+        stage.tap("Agente · tocar troca")
+        stage.tap("Claude Code")
+        stage.tap("Modelo · tocar troca")
+        stage.tap("Haiku (mais recente)")
+        stage.tap("Esforço · tocar troca")
+        stage.tap("XHigh")
+        stage.see("Haiku (mais recente)")
+        stage.see("XHigh")
+        stage.tap("Falar", exact = true)
+        stage.say("Corrija o login")
+        stage.tap("Começar")
+        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        assertEquals("claude haiku xhigh", server.posts("/v1/start").single().body.let { it.getString("agent") + " " + it.getString("model") + " " + it.getString("effort") })
+    }
+
+    @Test
+    fun `a sessão nova sem escolher modelo nem esforço deixa o padrão com o PC`() {
+        val stage = stage()
+        stage.tap("Nova sessão")
+        stage.see("Padrão do agente")
+        stage.tap("Falar", exact = true)
+        stage.say("Corrija o login")
+        stage.tap("Começar")
+        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        assertEquals(listOf("agent", "project", "text"), server.posts("/v1/start").single().body.keys().asSequence().sorted().toList())
+    }
+
+    @Test
+    fun `o comando pode ser digitado direto no início, sem falar nada antes`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/command")) FakeServer.ok(json("action" to "start", "project" to "otg", "agent" to "codex", "text" to "Corrija o login")) else null }
+        val stage = stage()
+        stage.tap("Teclado")
+        stage.type("Peça ao Codex para corrigir o login do OTG")
+        stage.until("a sessão nova abrir") { stage.shows("“Corrija o login”") && stage.shows("Começar") }
+        assertEquals("Peça ao Codex para corrigir o login do OTG", server.posts("/v1/command").single().body.getString("text"))
+        assertTrue(server.posts("/v1/start").isEmpty())
+    }
+
+    @Test
     fun `a pergunta de escolha única também aceita a resposta falada, depois de conferida`() {
         desk.sessions = listOf(row("s1", "question", 5))
         desk.pending = listOf(question("p1", "s1", "Postgres", "SQLite"))

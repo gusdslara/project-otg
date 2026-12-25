@@ -105,6 +105,8 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
                 composable("newCard") { NewCard(state, model, nav) }
                 composable("pickFolder") { PickFolder(state, model, nav) }
                 composable("pickAgent") { PickAgent(state, model, nav) }
+                composable("pickModel") { PickModel(state, model, nav) }
+                composable("pickEffort") { PickEffort(state, model, nav) }
                 composable("pickRepo") { PickRepo(state, model, nav) }
                 composable("connect") { Connect(state, model, nav) }
                 composable("login") { Connect(state, model, nav, "login") }
@@ -207,6 +209,7 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, pho
     }
     // Desligado, o botão continua lá e diz o motivo em vez de sumir.
     val talk = { if (off == null) voice.speak() else model.say(off) }
+    val write = { if (off == null) voice.type() else model.say(off) }
     LaunchedEffect(speakNow, state.loaded) {
         if (!speakNow || !state.loaded) return@LaunchedEffect
         spoken()
@@ -234,6 +237,7 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, pho
             if (needs.size > 2) button("Mais ${needs.size - 2}", R.drawable.otg_bell, "Ver tudo o que espera", colors = { toned(Tone.WARN) }) { nav.to("needs") }
             for (work in works.take(3)) workRow(work, model, nav)
             if (!none) trouble(state, nav, phone)
+            button("Teclado", R.drawable.otg_keyboard, "Escrever o que fazer", !state.busy, click = write)
             button("Novo card", R.drawable.otg_plus) { nav.newCard(model, state) }
             button("Nova sessão", R.drawable.otg_plus) { nav.newSession(model, state) }
             button("Conversas", R.drawable.otg_message, if (running > 0) "$running rodando" else plural(state.sessions.size, "conversa", "conversas")) { nav.to("talks") }

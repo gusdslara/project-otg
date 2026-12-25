@@ -66,4 +66,4 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: em 25/12/2026 a `main`, este PC (casa-vps) e a release 0.3.0 no GitHub estão no ar. O relay na VPS, a loja de apps e a página do portfólio, que também ficam na VPS, ainda servem a 0.2.0. Faltam os outros PCs (casa, trabalho e termux) e instalar nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 375 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 394 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

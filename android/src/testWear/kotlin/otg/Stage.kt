@@ -343,7 +343,12 @@ class Desk(private val server: FakeServer) {
                     json(
                         "machine" to json("id" to "casa", "name" to "Casa"), "now" to 1_000_000,
                         "capabilities" to json("command" to json("ready" to true), "images" to json("ready" to true), "transcription" to json("ready" to transcribes)),
-                        "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true), json("id" to "codex", "name" to "Codex", "available" to true),
+                        "agents" to list(
+                            json(
+                                "id" to "claude", "name" to "Claude Code", "available" to true, "efforts" to JSONArray(listOf("low", "high", "xhigh")),
+                                "models" to list(json("id" to "default", "label" to "Padrão"), json("id" to "opus", "label" to "Opus (mais recente)"), json("id" to "haiku", "label" to "Haiku (mais recente)")),
+                            ),
+                            json("id" to "codex", "name" to "Codex", "available" to true),
                             json("id" to "agy", "name" to "Antigravity", "available" to false)),
                         "projects" to list(json("id" to "otg", "name" to "Project OTG", "available" to true), json("id" to "loja", "name" to "Loja", "available" to true)),
                         "sessions" to JSONArray(sessions), "pending" to JSONArray(pending),

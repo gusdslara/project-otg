@@ -137,13 +137,14 @@ class WearModelTest {
         model.openChat(server.machine(), "s1")
         model.openCard("c1")
         model.answer("p1")
-        model.compose(Draft("casa", "otg", "claude", text = "corrija o login"))
+        val draft = Draft("casa", "otg", "claude", text = "corrija o login", model = "opus", effort = "high")
+        model.compose(draft)
         model.propose("rode o lint")
         model.show(Shot(server.machine(), Picture("i1", 10, 20, "tela")))
         val again = WearModel(context, Api(vault())).apply { restore(model.save()) }
         wait("a conversa e o card voltarem") { again.state.value.let { it.chat?.loaded == true && it.card != null } }
         val state = again.state.value
-        assertEquals(listOf("s1", "c1", "p1", "corrija o login", "rode o lint"), listOf(state.chat?.id, state.card?.card?.id, state.asking, state.draft.text, state.proposal))
+        assertEquals(listOf("s1", "c1", "p1", draft, "rode o lint"), listOf(state.chat?.id, state.card?.card?.id, state.asking, state.draft, state.proposal))
         assertEquals(Shot(server.machine(), Picture("i1", 10, 20, "tela")), state.shot)
         // Sem nada aberto, também não quebra.
         assertNull(WearModel(context, Api(vault())).apply { restore(WearModel(context, Api(vault())).save()) }.state.value.chat)

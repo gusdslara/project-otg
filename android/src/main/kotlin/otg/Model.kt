@@ -447,6 +447,15 @@ data class Ability(val ready: Boolean, val reason: String) {
     }
 }
 
+/** Um modelo ou um esforço que o agente aceita. */
+data class Choice(val id: String, val name: String)
+
+/** Os mesmos nomes do console. */
+fun effortName(id: String) = when (id) {
+    "xhigh" -> "XHigh"
+    else -> id.replaceFirstChar(Char::uppercase)
+}
+
 /** Agente instalado no PC e o que ele sabe fazer. */
 data class Agent(
     val id: String,
@@ -459,6 +468,9 @@ data class Agent(
     val reviewer: Boolean,
     /** Por que não pode cuidar de cards. */
     val cardsReason: String,
+    /** Modelos que aceita, sem o "default": sem escolha, vale o padrão do agente. */
+    val models: List<Choice>,
+    val efforts: List<Choice>,
 ) {
     companion object {
         fun of(row: JSONObject): Agent {
@@ -470,6 +482,8 @@ data class Agent(
                 if (installed) Ability.of(about) else Ability(false, about?.text("reason").orEmpty().ifEmpty { "Não está instalado neste PC." }),
                 about?.optJSONArray("modes").texts(), about?.optBoolean("questions") == true, about?.optBoolean("plan") == true,
                 cards?.optBoolean("coder") == true, cards?.optBoolean("reviewer") == true, cards?.text("reason").orEmpty(),
+                row.optJSONArray("models").objects().map { Choice(it.text("id"), it.text("label").ifEmpty { it.text("id") }) }.filter { it.id.isNotEmpty() && it.id != "default" },
+                row.optJSONArray("efforts").texts().map { Choice(it, effortName(it)) },
             )
         }
     }

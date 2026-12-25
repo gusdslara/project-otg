@@ -96,7 +96,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "na sessão nova, a pasta e o agente trocam com um toque e a sessão começa com os escolhidos",
       "file": "android/src/wear/kotlin/otg/Setup.kt",
-      "remove": "model.compose(state.draft.copy(agent = agent.id))",
+      "remove": "if (agent.id != state.draft.agent) model.compose(state.draft.copy(agent = agent.id, model = \"\", effort = \"\"))",
       "put": ""
     },
     {
@@ -114,6 +114,30 @@
       "file": "android/src/wear/kotlin/otg/Setup.kt",
       "remove": "model.compose(Overview.session(state, state.draft.copy(pc = folder.machine.id, project = folder.project.id, agent = \"\")))",
       "put": ""
+    },
+    {
+      "req": "R03",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "na sessão nova, o modelo e o esforço seguem no pedido quando escolhidos, e voltam ao padrão com outro agente",
+      "file": "android/src/wear/kotlin/otg/Setup.kt",
+      "remove": "{ model.compose(state.draft.copy(model = it)) }",
+      "put": "{ }"
+    },
+    {
+      "req": "R03",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "na sessão nova, o modelo e o esforço seguem no pedido quando escolhidos, e voltam ao padrão com outro agente",
+      "file": "android/src/wear/kotlin/otg/WearModel.kt",
+      "remove": "if (draft.effort.isNotEmpty()) body.put(\"effort\", draft.effort)",
+      "put": ""
+    },
+    {
+      "req": "R03",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "a sessão nova sem escolher modelo nem esforço deixa o padrão com o PC",
+      "file": "android/src/wear/kotlin/otg/WearModel.kt",
+      "remove": "if (draft.model.isNotEmpty()) body.put(\"model\", draft.model)",
+      "put": "body.put(\"model\", draft.model)"
     },
     {
       "req": "R04",
@@ -306,6 +330,14 @@
       "file": "android/src/wear/kotlin/otg/Kit.kt",
       "remove": "again = speak, type, close,",
       "put": "again = speak, { }, close,"
+    },
+    {
+      "req": "R06",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "o comando pode ser digitado direto no início, sem falar nada antes",
+      "file": "android/src/wear/kotlin/otg/WearApp.kt",
+      "remove": "if (off == null) voice.type() else model.say(off)",
+      "put": "model.say(\"\")"
     },
     {
       "req": "R08",
@@ -504,8 +536,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "sem o interpretador de voz no PC, Falar continua no início e diz o motivo",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "else model.say(off)",
-      "put": "else Unit"
+      "remove": "voice.speak() else model.say(off)",
+      "put": "voice.speak() else Unit"
     },
     {
       "req": "R14",
