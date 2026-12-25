@@ -187,7 +187,8 @@ Aceito em `coder` e `reviewer` quando `capabilities.cards` do PC permitir. Ambie
   (`gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`).
   `settings.transcription` e `settings.voiceKind` continuam sendo a escolha salva.
 - `POST /v1/command {text}` sem Gemini nem OpenAI usa o Claude Haiku do próprio PC. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
-- Ponte Android: `OtgNative.dictate(id)` e `OtgNative.stopDictation(id)`; o app chama `window.otgDictation({id, state: 'listening'|'partial'|'final'|'error', text})`.
+- Ponte Android: `OtgNative.dictate(id)` e `OtgNative.stopDictation(id)`; o app chama `window.otgDictation({id, state: 'listening'|'partial'|'final'|'error'|'unavailable', text})`.
+  `unavailable`: o reconhecedor do aparelho falta, não responde ou não tem português, e nada foi ouvido. O console então grava e pede a transcrição ao PC.
 - `window.otgShare(files, text)`: o console pergunta o destino (conversa atual, recente, card ou nova).
 
 ## Interrupção

@@ -63,17 +63,20 @@ class DictationTest {
     @Test
     fun `cada falha diz o que fazer`() {
         dictation.start()
-        assertEquals("error:Este aparelho não tem reconhecimento de voz.", log.single())
+        // "unavailable" deixa o console gravar e pedir a transcrição ao PC; "error" encerra.
+        assertEquals("unavailable:Este aparelho não tem reconhecimento de voz.", log.single())
         install()
         val reasons = mapOf(
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to "Sem acesso ao microfone. Libere nas permissões do app.",
-            SpeechRecognizer.ERROR_NETWORK to "O reconhecimento de voz está sem conexão.",
-            SpeechRecognizer.ERROR_NO_MATCH to "Não ouvi nada. Tente de novo.",
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to "unavailable:Sem acesso ao microfone. Libere nas permissões do app.",
+            SpeechRecognizer.ERROR_NETWORK to "unavailable:O reconhecimento de voz está sem conexão.",
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to "unavailable:O português não está instalado no reconhecimento de voz deste aparelho.",
+            SpeechRecognizer.ERROR_AUDIO to "error:O microfone está em uso por outro app.",
+            SpeechRecognizer.ERROR_NO_MATCH to "error:Não ouvi nada. Tente de novo.",
         )
         for ((error, reason) in reasons) {
             dictation.start()
             recognizer().triggerOnError(error)
-            assertEquals("error:$reason", log.last())
+            assertEquals(reason, log.last())
         }
     }
 
@@ -82,7 +85,13 @@ class DictationTest {
         install()
         dictation.start()
         ShadowLooper.idleMainLooper(9, TimeUnit.SECONDS)
-        assertEquals("error:O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android.", log.last())
+        val silent = "unavailable:O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android."
+        assertEquals(silent, log.last())
+        // Parar antes de ele responder não é o mesmo que ficar calado.
+        dictation.start()
+        dictation.stop()
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
+        assertEquals(silent, log.last())
         log.clear()
         // Quem já abriu o microfone pode ficar em silêncio pelo tempo que o reconhecedor quiser.
         dictation.start()

@@ -156,6 +156,42 @@ describe('ditado do app Android', () => {
     expect(second.log).toEqual(['idle'])
     vi.useRealTimers()
   })
+  describe('quando o reconhecedor do aparelho não serve', () => {
+    const [dictate, stopDictation] = [vi.fn(), vi.fn()]
+    const ask = () => dictate.mock.lastCall![0] as string
+    // O descanso do reconhecedor fica no passado para os outros testes.
+    beforeEach(() => { media(); vi.spyOn(Date, 'now').mockReturnValue(1000); Object.assign(window, { OtgNative: { dictate, stopDictation } }) })
+    afterEach(() => { vi.restoreAllMocks() })
+    it('a mesma escuta passa a gravar, o PC transcreve, e o próximo ditado já começa gravando', async () => {
+      vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pelo PC' }) : json({ id: 'up1', received: [0] }))))
+      stopRecording.mockResolvedValue(new File(['som'], 'gravacao.webm', { type: 'audio/webm' }))
+      const h = handlers()
+      const dictation = startDictation('native', h, device, { fallback: true })
+      window.otgDictation!({ id: ask(), state: 'listening' })
+      window.otgDictation!({ id: ask(), state: 'unavailable', text: 'Sem português.' })
+      await vi.waitFor(() => expect(h.log).toEqual(['listening', 'listening Gravando: fale agora']))
+      dictation.stop()
+      await vi.waitFor(() => expect(h.log.slice(2)).toEqual(['transcribing', 'final texto pelo PC', 'idle']))
+      expect(stopDictation).not.toHaveBeenCalled()
+      expect(dictationVia({ device, transcription: { ready: true } })).toEqual({ via: 'record' })
+      // Sem PC que transcreva, o aparelho continua sendo a única tentativa; depois de um tempo ele volta a valer.
+      expect(dictationVia({ device, transcription: { ready: false } })).toEqual({ via: 'native' })
+      vi.mocked(Date.now).mockReturnValue(1000 + 11 * 60_000)
+      expect(dictationVia({ device, transcription: { ready: true } })).toEqual({ via: 'native' })
+    })
+    it('depois de a pessoa parar, não abre o microfone de novo sozinho', () => {
+      const h = handlers()
+      startDictation('native', h, device, { fallback: true }).stop()
+      window.otgDictation!({ id: ask(), state: 'unavailable', text: 'O reconhecimento não respondeu.' })
+      expect(h.log).toEqual(['error O ditado do aparelho falhou. Toque de novo: o PC transcreve.'])
+    })
+    it('sem PC que transcreva, mostra o motivo que o app deu', () => {
+      const h = handlers()
+      startDictation('native', h, device)
+      window.otgDictation!({ id: ask(), state: 'unavailable', text: 'Sem português.' })
+      expect(h.log).toEqual(['error Sem português.'])
+    })
+  })
 })
 
 describe('gravar e transcrever no PC', () => {
