@@ -65,5 +65,5 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
   - Situação: provado em emulador com 192 e 227 dp e letra 1,0 e 1,3. O gesto de voltar falhou em algumas tentativas com a máquina carregada; conferir em relógio físico.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: em 25/12/2026 a `main`, o relay na VPS, este PC (casa-vps), a release 0.2.0, a loja de apps e a página do portfólio estão no ar. Faltam os outros PCs (casa, trabalho e termux) e instalar nos aparelhos do dono.
-- [ ] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: servidor e web ligados item a item em test/provas (scripts/provas.ts confere). Faltam entrar as provas do Android e do relógio.
+- [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
+  - Situação: 375 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
