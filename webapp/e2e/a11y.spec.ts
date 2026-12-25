@@ -97,6 +97,8 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
       // Para quando o foco dá a volta ou deixa de andar (o último item de um menu).
       for (let press = 0, before = -1, left = screen.leave ? 1 : 0; press < 600; press++) {
         await page.keyboard.press(screen.arrows ? 'ArrowDown' : 'Tab')
+        // O primeiro Tab pode aceitar uma sugestão aberta no campo, e o campo se foca de novo no quadro seguinte: espera esse quadro.
+        if (!press) await settle()
         if (press % 6 !== 5) continue
         const state = await page.evaluate(() => window.otgA11y.focusState())
         if (state.cycled) break

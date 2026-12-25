@@ -377,6 +377,8 @@ export function install() {
     document.addEventListener('focusin', event => {
       const el = event.target
       if (!(el instanceof HTMLElement)) return
+      // O foco posto de novo no mesmo elemento (o Tab que aceita uma sugestão no campo) não é uma volta completa.
+      if (el === stops.at(-1)) return
       if (stops.includes(el)) { cycled = true; return }
       // O contêiner de um diálogo recebe o foco ao abrir, mas não é uma parada do Tab.
       if (el.matches('[role=dialog], main, body')) return
