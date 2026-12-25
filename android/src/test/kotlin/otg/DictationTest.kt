@@ -92,6 +92,35 @@ class DictationTest {
     }
 
     @Test
+    fun `só a falha do reconhecedor manda transcrever por outro caminho`() {
+        dictation.start()
+        assertEquals("sem serviço", true, dictation.unfit)
+        install()
+        dictation.start()
+        ShadowLooper.idleMainLooper(9, TimeUnit.SECONDS)
+        assertEquals("não respondeu", true, dictation.unfit)
+        val reasons = mapOf(
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to true, SpeechRecognizer.ERROR_NETWORK to true, SpeechRecognizer.ERROR_NO_MATCH to false, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to false,
+        )
+        for ((error, unfit) in reasons) {
+            dictation.start()
+            recognizer().triggerOnError(error)
+            assertEquals("erro $error", unfit, dictation.unfit)
+        }
+    }
+
+    @Test
+    fun `avisa quando o microfone abriu`() {
+        install()
+        var opened = 0
+        dictation.ready = { opened++ }
+        dictation.start()
+        assertEquals(0, opened)
+        recognizer().triggerOnReadyForSpeech(Bundle())
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `o pedido é em português e com resultado parcial`() {
         val intent: Intent = Dictation.intent()
         assertEquals("pt-BR", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))

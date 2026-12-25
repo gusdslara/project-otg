@@ -23,12 +23,23 @@ class Dictation(private val context: Context, private val report: (State, String
     private var stopping = false
     private val main = Handler(Looper.getMainLooper())
 
+    /** O microfone abriu: o que for dito antes disso se perde. */
+    var ready: () -> Unit = {}
+
+    /** A falha foi do reconhecedor, não de quem falou: transcrever por outro caminho pode dar certo. */
+    var unfit = false
+        private set
+
     fun start() {
         cancel()
+        unfit = false
         said = ""
         heard = ""
         stopping = false
-        if (!available(context)) return report(State.ERROR, "Este aparelho não tem reconhecimento de voz.")
+        if (!available(context)) {
+            unfit = true
+            return report(State.ERROR, "Este aparelho não tem reconhecimento de voz.")
+        }
         recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(Listener())
         }
@@ -39,7 +50,10 @@ class Dictation(private val context: Context, private val report: (State, String
     private fun listen() {
         recognizer?.startListening(intent())
         // Sem um reconhecedor escolhido no Android, o pedido não falha: ninguém responde.
-        main.postDelayed({ finish(if (said.isEmpty()) State.ERROR else State.FINAL, said.ifEmpty { "O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android." }) }, PATIENCE)
+        main.postDelayed({
+            unfit = said.isEmpty()
+            finish(if (unfit) State.ERROR else State.FINAL, said.ifEmpty { "O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android." })
+        }, PATIENCE)
     }
 
     private fun alive() = main.removeCallbacksAndMessages(null)
@@ -95,10 +109,15 @@ class Dictation(private val context: Context, private val report: (State, String
 
         override fun onError(error: Int) {
             val quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-            if (stopping || quiet || joined(heard).isNotEmpty()) silence() else finish(State.ERROR, reason(error))
+            if (stopping || quiet || joined(heard).isNotEmpty()) return silence()
+            unfit = error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && error != SpeechRecognizer.ERROR_AUDIO
+            finish(State.ERROR, reason(error))
         }
 
-        override fun onReadyForSpeech(params: Bundle?) = alive()
+        override fun onReadyForSpeech(params: Bundle?) {
+            alive()
+            ready()
+        }
 
         override fun onBeginningOfSpeech() = Unit
 
