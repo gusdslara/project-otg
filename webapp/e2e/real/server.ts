@@ -43,7 +43,10 @@ writeFileSync(join(project, 'a.txt'), 'um\n')
 sh(project, 'add', '-A'); sh(project, 'commit', '-qm', 'inicio')
 writeFileSync(join(project, 'a.txt'), 'dois\n')
 const store = new Store(join(folder, 'db.sqlite'))
-const host = createHost({ id: 'casa', name: 'PC de teste', database: join(folder, 'db.sqlite'), projects: [{ id: 'otg', name: 'Projeto real', cwd: project }] }, store)
+// bun run e2e:voz: uma pergunta do Claude do terminal, para ditar a resposta.
+const question = process.env.OTG_REAL_QUESTION
+const host = createHost({ id: 'casa', name: 'PC de teste', database: join(folder, 'db.sqlite'), projects: [{ id: 'otg', name: 'Projeto real', cwd: project }], claudeHooks: Boolean(question) }, store)
+if (question) store.openHook({ id: 'pergunta', project: 'otg', providerId: 'terminal', expiry: Date.now() + 3_600_000, data: { kind: 'question', title: 'Pergunta', questions: [{ question, options: [{ label: 'Criar outro' }] }] } })
 
 const hostToken = secret(), salt = randomBytes(16).toString('hex')
 const relay = createRelay({ casa: digest(hostToken) }, undefined, { salt, hash: scryptSync('senha-de-teste', salt, 32).toString('hex') }, undefined, undefined, { kanban: world.service })

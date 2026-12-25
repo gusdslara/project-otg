@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 
 const port = 4873
 export default defineConfig({
-  testDir: 'e2e', testIgnore: ['real/**', 'base/**'], outputDir: '/dev/shm/otg-web-e2e', workers: 1, retries: 0, timeout: 30_000, expect: { timeout: 7000 }, reporter: [['list']],
+  testDir: 'e2e', testIgnore: ['real/**', 'base/**', 'voz/**'], outputDir: '/dev/shm/otg-web-e2e', workers: 1, retries: 0, timeout: 30_000, expect: { timeout: 7000 }, reporter: [['list']],
   use: { baseURL: 'http://127.0.0.1:' + port, locale: 'pt-BR', timezoneId: 'America/Cuiaba', trace: 'off', serviceWorkers: 'block' },
   projects: [
     { name: 'desktop', use: { browserName: 'chromium', viewport: { width: 1360, height: 860 } } },

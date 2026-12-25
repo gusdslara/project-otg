@@ -1,0 +1,1 @@
+Mostrar no Kanban quanto tempo cada card ficou parado.
