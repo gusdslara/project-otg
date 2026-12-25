@@ -53,11 +53,32 @@ export function cardNews(previous: Situation | undefined, situation: Situation, 
 /** O que o dono já está vendo não vira aviso: a conversa aberta, o card aberto ou a conversa daquele card. */
 export const onScreen = (hash: string, ...ids: (string | null | undefined)[]) => ids.some(id => Boolean(id) && hash.includes(id!))
 
-/** Na tela aberta, um aviso discreto; com ela escondida, a notificação do sistema (o relay manda a dele quando há push). Nunca os dois. */
+/** Em primeiro plano: à vista e em uso. Uma janela à vista atrás de outra, ou no segundo monitor, não conta: ali o aviso da tela passaria sem ninguém ver. */
+const inFront = () => !document.hidden && document.hasFocus()
+/** Quem já contou cada novidade (tag e estado) há pouco: esta tela, ou o service worker com a notificação do sistema. */
+const RECENT = 60_000
+function memory() {
+  const at = new Map<string, number>()
+  return {
+    add(key: string) { for (const [old, when] of at) if (Date.now() - when > RECENT) at.delete(old); at.set(key, Date.now()) },
+    has: (key: string) => Date.now() - (at.get(key) ?? 0) <= RECENT,
+    delete: (key: string) => at.delete(key),
+  }
+}
+const toldHere = memory(), toldBySystem = memory()
+
+/** Com o console em primeiro plano, um aviso discreto; fora dele, a notificação do sistema (o relay manda a dele quando há push). Nunca os dois. */
 function announce(situation: Situation, name: string, origin: string, path: string, tag: string, watching: boolean) {
-  const info = situationInfo(situation), text = info.label + ' · ' + name
-  if (!document.hidden) { if (!watching) toast(text, situation === 'error' ? 'error' : info.needsYou ? 'warn' : 'info', { label: 'Abrir', run: () => openHash(path) }) }
-  else if (notifyOn.get() && !pushOn.get()) void notify('Project OTG · ' + origin, text, tag, path)
+  const info = situationInfo(situation), text = info.label + ' · ' + name, news = tag + ' ' + info.label
+  if (inFront() || (!document.hidden && !notifyOn.get())) {
+    // O push passou na frente da atualização desta tela: já foi avisado.
+    if (toldBySystem.has(news)) { toldBySystem.delete(news); return }
+    toldHere.add(news)
+    if (!watching) toast(text, situation === 'error' ? 'error' : info.needsYou ? 'warn' : 'info', { label: 'Abrir', run: () => openHash(path) })
+    return
+  }
+  toldHere.delete(news)
+  if (notifyOn.get() && !pushOn.get()) void notify('Project OTG · ' + origin, text, tag, path)
 }
 
 /** A inscrição é refeita a cada login, porque o relay ou o navegador podem tê-la descartado. */
@@ -66,13 +87,16 @@ export function usePush() {
   const device = passwordLogin ? devices[0] : undefined
   const on = useStore(notifyOn)
   useEffect(() => { if (on && device) void subscribePush(device).catch(() => {}) }, [on, device])
-  // Antes de mostrar o aviso de um push, o service worker pergunta se esta tela, à vista, já avisa daquilo (announce):
-  // conversa e card, sim; o resto (PC fora do ar, projeto pausado) só o aviso do sistema conta.
+  // Antes de mostrar o aviso de um push, o service worker pergunta se esta tela já contou aquilo (announce). Só o que ela
+  // contou mesmo, e com ela em primeiro plano, dispensa a notificação do sistema: na dúvida o aviso sai.
   useEffect(() => {
     const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined
     if (!worker) return
-    const answer = (event: MessageEvent<{ type?: string; tag?: string }>) => {
-      if (event.data?.type === 'notice') event.ports[0]?.postMessage(!document.hidden && /^(session|card):/.test(event.data.tag ?? ''))
+    const answer = (event: MessageEvent<{ type?: string; tag?: string; title?: string }>) => {
+      if (event.data?.type !== 'notice') return
+      const news = event.data.tag + ' ' + event.data.title, seen = inFront() && toldHere.has(news)
+      if (seen) toldHere.delete(news); else toldBySystem.add(news)
+      event.ports[0]?.postMessage(seen)
     }
     worker.addEventListener('message', answer)
     return () => worker.removeEventListener('message', answer)
@@ -92,7 +116,7 @@ export function useSessionNotices(inventories: Map<string, Inventory>) {
         states.set(row.id, situation)
         // Sem lista anterior é a primeira leitura deste PC: nada ali é novidade. Conversa do terminal só avisa se o OTG a acompanha.
         if (!previous || (row.external && !row.hook) || !sessionNews(previous.get(row.id), situation, row)) continue
-        announce(situation, row.title, inventory.machine.name, chatPath(pc, row.id), pc + row.id, onScreen(location.hash, row.id))
+        announce(situation, row.title, inventory.machine.name, chatPath(pc, row.id), 'session:' + pc + ':' + row.id, onScreen(location.hash, row.id))
       }
       known.current.set(pc, states)
     }

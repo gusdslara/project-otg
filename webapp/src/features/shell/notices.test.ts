@@ -1,6 +1,9 @@
 import { renderHook } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cardNews, onScreen, sessionNews, usePush } from './notices'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Inventory, Situation } from '@/lib/types'
+import * as feedback from './feedback'
+import { cardNews, notifyOn, onScreen, sessionNews, usePush, useSessionNotices } from './notices'
+import { pushOn } from './push'
 
 describe('avisos por situação', () => {
   it('avisa quando a conversa passa a precisar do dono, termina, falha ou para sozinha', () => {
@@ -44,26 +47,60 @@ describe('avisos por situação', () => {
   })
 })
 
-describe('pergunta do service worker antes de mostrar o aviso de um push', () => {
-  const worker = new EventTarget()
-  const ask = (tag: string) => {
+describe('um aviso só: o da tela em primeiro plano ou o do sistema', () => {
+  const worker = Object.assign(new EventTarget(), { getRegistration: () => Promise.resolve(undefined) })
+  /** O que o service worker pergunta antes de mostrar um push. */
+  const ask = (tag: string, title: string) => {
     const postMessage = vi.fn<(answer: boolean) => void>()
-    worker.dispatchEvent(Object.assign(new Event('message'), { data: { type: 'notice', tag }, ports: [{ postMessage }] }))
+    worker.dispatchEvent(Object.assign(new Event('message'), { data: { type: 'notice', tag, title }, ports: [{ postMessage }] }))
     return postMessage.mock.calls.map(([answer]) => answer)
   }
-  afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'serviceWorker') })
+  const inventory = (id: string, situation: Situation) => new Map([['casa', { machine: { id: 'casa', name: 'Casa' }, pending: [], sessions: [{ id, title: 'Conversa', agent: 'claude', project: 'otg', updated: 0, situation }] } as unknown as Inventory]])
+  /** O console aberto, com uma conversa trabalhando; devolve como mudar o estado dela. */
+  const open = (id: string) => {
+    const view = renderHook(({ list }) => { usePush(); useSessionNotices(list) }, { initialProps: { list: inventory(id, 'working') } })
+    return { becomes: (situation: Situation) => view.rerender({ list: inventory(id, situation) }), close: view.unmount }
+  }
+  const screen = (state: { hidden?: boolean; focus: boolean }) => { vi.spyOn(document, 'hidden', 'get').mockReturnValue(state.hidden === true); vi.spyOn(document, 'hasFocus').mockReturnValue(state.focus) }
+  let toast: ReturnType<typeof vi.spyOn>
+  beforeEach(() => { toast = vi.spyOn(feedback, 'toast').mockImplementation(() => {}); Object.defineProperty(navigator, 'serviceWorker', { value: worker, configurable: true }); notifyOn.set(true); pushOn.set(true) })
+  afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'serviceWorker'); notifyOn.set(false); pushOn.set(false) })
 
-  it('com o console à vista, responde que avisa de conversa e de card; do resto, não', () => {
-    Object.defineProperty(navigator, 'serviceWorker', { value: worker, configurable: true })
-    const { unmount } = renderHook(() => usePush())
-    expect(ask('session:casa:s1')).toEqual([true])
-    expect(ask('card:c1')).toEqual([true])
-    expect(ask('host:casa')).toEqual([false])
-    expect(ask('project:p1')).toEqual([false])
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
-    expect(ask('session:casa:s1')).toEqual([false])
+  it('em primeiro plano a tela avisa e dispensa o push daquela novidade, uma vez, e de nenhuma outra', () => {
+    screen({ focus: true })
+    const { becomes, close } = open('s1')
+    becomes('done')
+    expect(toast).toHaveBeenCalledTimes(1)
+    expect(ask('session:casa:s1', 'Falhou')).toEqual([false])
+    expect(ask('session:casa:s1', 'Concluída')).toEqual([true])
+    // O mesmo estado de novo, sem a tela ter visto a mudança: o aviso do sistema sai.
+    expect(ask('session:casa:s1', 'Concluída')).toEqual([false])
+    expect(ask('host:casa', 'Casa saiu do ar')).toEqual([false])
+    expect(ask('project:p1', 'Projeto pausado')).toEqual([false])
     // Fora do console (tela de senha) ninguém responde: o service worker mostra o aviso dele.
-    unmount()
-    expect(ask('session:casa:s1')).toEqual([])
+    close()
+    expect(ask('session:casa:s1', 'Concluída')).toEqual([])
+  })
+  it('à vista mas sem o foco (atrás de outra janela, no segundo monitor) quem avisa é o sistema, e só ele', () => {
+    screen({ focus: false })
+    const { becomes } = open('s2')
+    becomes('question')
+    expect(toast).not.toHaveBeenCalled()
+    // Voltar para o console antes de o push chegar não apaga o aviso: a tela não contou nada.
+    screen({ focus: true })
+    expect(ask('session:casa:s2', 'Tem pergunta')).toEqual([false])
+  })
+  it('sem as notificações ligadas, a tela à vista avisa mesmo sem o foco', () => {
+    screen({ focus: false }); notifyOn.set(false)
+    open('s3').becomes('done')
+    expect(toast).toHaveBeenCalledTimes(1)
+  })
+  it('conversa que já tinha terminado quando a tela abriu: a tela não contou, então o aviso do sistema sai', () => {
+    screen({ focus: true })
+    const { becomes } = open('s4')
+    expect(ask('session:casa:s4', 'Concluída')).toEqual([false])
+    // A lista chega depois do push: a tela não repete.
+    becomes('done')
+    expect(toast).not.toHaveBeenCalled()
   })
 })

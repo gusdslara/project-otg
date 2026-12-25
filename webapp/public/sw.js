@@ -32,10 +32,10 @@ self.addEventListener('fetch', event => {
   })())
 })
 /**
- * Alguma janela à vista já avisa deste tag por conta própria? Quem responde é a página (usePush): a tela de senha, uma
- * página travada ou um aviso que ela não mostra ficam sem resposta, e aí o aviso do sistema sai como sempre.
+ * Alguma janela à vista já contou esta novidade? Quem responde é a página (usePush): a tela de senha, uma página travada,
+ * uma janela sem o foco ou um aviso que ela não mostrou não contam, e aí o aviso do sistema sai como sempre.
  */
-async function announced(tag) {
+async function announced(tag, title) {
   if (!tag) return false
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
   const answers = windows.filter(client => client.visibilityState === 'visible').map(client => new Promise(resolve => {
@@ -43,7 +43,7 @@ async function announced(tag) {
     const done = value => { port1.close(); resolve(value) }
     port1.onmessage = event => done(event.data === true)
     setTimeout(() => done(false), 1000)
-    client.postMessage({ type: 'notice', tag }, [port2])
+    client.postMessage({ type: 'notice', tag, title }, [port2])
   }))
   return (await Promise.all(answers)).some(Boolean)
 }
@@ -56,8 +56,8 @@ self.addEventListener('push', event => {
     body: String(data.body || ''), tag, icon: '/icon-192.png', badge: '/icon-192.png', silent,
     data: { hash: typeof data.hash === 'string' && data.hash.startsWith('#/') ? data.hash : '#/' },
   })
-  // Com o console à vista, o aviso de conversa e de card é o da própria tela: o do sistema seria o segundo.
-  if (data.clear !== true || !tag) { event.waitUntil(announced(tag).then(seen => seen ? undefined : show(data.silent === true))); return }
+  // Com o console em primeiro plano, quem avisa é a própria tela: o aviso do sistema seria o segundo.
+  if (data.clear !== true || !tag) { event.waitUntil(announced(tag, data.title).then(seen => seen ? undefined : show(data.silent === true))); return }
   // "clear": o motivo do aviso passou (o PC voltou) e o aviso daquele tag sai da tela.
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

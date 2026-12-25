@@ -14,10 +14,10 @@ function worker(visible: boolean, page: 'avisa' | 'calada' = 'calada') {
     }),
     getNotifications: vi.fn(async ({ tag }: { tag?: string }) => open().filter(item => item.tag === tag)),
   }
-  // A página de verdade (usePush) responde que avisa por conta própria de conversa e de card; a tela de senha não responde.
+  // A página de verdade (usePush) responde se já contou aquela novidade; a tela de senha não responde.
   const asked: string[] = []
-  const postMessage = (message: { type: string; tag: string }, [port]: MessagePort[]) => {
-    asked.push(message.tag)
+  const postMessage = (message: { type: string; tag: string; title: string }, [port]: MessagePort[]) => {
+    asked.push(message.tag + ' ' + message.title)
     if (page === 'avisa') port!.postMessage(/^(session|card):/.test(message.tag)); else port!.close()
   }
   const clients = { matchAll: async () => [{ visibilityState: visible ? 'visible' : 'hidden', postMessage }] }
@@ -57,7 +57,7 @@ it('console à vista e avisando por conta própria: o push de conversa ou de car
   const { push, shown, asked } = worker(true, 'avisa')
   await push(asks)
   await push({ title: 'Aguarda revisão', body: '#7 Card', tag: 'card:c7', hash: '#/kanban/c7' })
-  expect(asked).toEqual(['session:casa:s1', 'card:c7'])
+  expect(asked).toEqual(['session:casa:s1 Claude precisa de você', 'card:c7 Aguarda revisão'])
   expect(shown).toEqual([])
 })
 it('janela à vista que não responde (tela de senha, página travada): o aviso do sistema sai', async () => {
