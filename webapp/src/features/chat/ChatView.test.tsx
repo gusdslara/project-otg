@@ -35,6 +35,13 @@ it('a conversa traz o que o dono e a IA escreveram e o texto que ainda está che
   const log = screen.getByRole('log', { name: 'Conversa' })
   for (const text of ['Corrija a fila', 'Achei o limite errado.', 'Agora vou rodar os tes']) expect(within(log).getByText(text)).toBeVisible()
 })
+it('as ações da IA aparecem na conversa, entre as mensagens, e abrem com a saída', async () => {
+  open({ messages: [{ sequence: 1, role: 'user', text: 'Rode os testes', at: 1 }, { sequence: 2, role: 'tool', text: 'bun test', at: 2, tool: { id: 't2', name: 'Bash', kind: 'command', title: 'bun test', state: 'done', input: { command: 'bun test' }, output: '12 passaram' } }, { sequence: 3, role: 'assistant', text: 'Passou tudo.', at: 3 }] })
+  const log = within(screen.getByRole('log', { name: 'Conversa' }))
+  for (const text of ['Rode os testes', 'Passou tudo.']) expect(log.getByText(text)).toBeVisible()
+  await userEvent.click(log.getByRole('button', { name: /bun test/ }))
+  expect(log.getByText('12 passaram')).toBeVisible()
+})
 it('conversa interrompida: o aviso diz o motivo e Continuar manda a IA seguir de onde parou', async () => {
   const { request } = open({ running: false, session: session({ status: 'interrompida', situation: 'interrupted', stoppedBy: 'user' }), messages: [{ sequence: 1, role: 'user', text: 'Corrija a fila', at: 1 }] })
   expect(screen.getByRole('region', { name: 'Interrompida' })).toHaveTextContent('Você interrompeu a IA.')

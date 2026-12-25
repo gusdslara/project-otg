@@ -67,6 +67,10 @@ it('sem pedido em aberto, Concluir é a ação em destaque e conclui direto', as
   expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude' }, {})
   expect(screen.queryByRole('dialog', { name: 'Concluir mesmo assim?' })).toBeNull()
 })
+it('o card que a IA desenvolve traz Abrir conversa, que leva à conversa dela', () => {
+  const { actions } = open(card({ id: 'c5', number: 5, title: 'Fila editável', column: 'coding', stage: 'coding', situation: 'working', session: { host: 'casa', id: 's-fila' } }))
+  expect(actions.getByRole('link', { name: 'Abrir conversa' })).toHaveAttribute('href', '/s/casa/s-fila')
+})
 it('pausar, retomar, tentar de novo, assumir e publicar chegam ao relay como a ação certa; publicar e assumir pedem confirmação', async () => {
   const work = (change: Partial<Card>) => card({ id: 'c5', number: 5, title: 'Fila editável', column: 'coding', stage: 'coding', session: { host: 'casa', id: 's-fila' }, ...change })
   const steps: [Partial<Card>, string, string, string?][] = [
