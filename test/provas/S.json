@@ -1,0 +1,13 @@
+{
+  "waived": {},
+  "proofs": [
+    {
+      "req": "R30",
+      "test": "test/dns.test.ts",
+      "name": "Endereço de projeto criado pelo PC: só com token e IP salvos, só se estiver livre",
+      "file": "src/kanban/names.ts",
+      "remove": "if (other) throw new HttpError(409,",
+      "put": "if (false) throw new HttpError(409,"
+    }
+  ]
+}

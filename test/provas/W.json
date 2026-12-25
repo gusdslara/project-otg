@@ -1,0 +1,13 @@
+{
+  "waived": {},
+  "proofs": [
+    {
+      "req": "R30",
+      "test": "webapp/src/features/kanban/api.test.tsx",
+      "name": "sem credencial de DNS no relay, o PC cria o endereço e o projeto fica com ele",
+      "file": "webapp/src/features/kanban/api.ts",
+      "remove": "!error.body.setup || !device",
+      "put": "true"
+    }
+  ]
+}
