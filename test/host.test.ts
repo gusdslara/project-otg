@@ -359,10 +359,12 @@ test('pedido do hook do terminal muda a conversa certa e fica só para leitura d
   try {
     a.claude([{ pid: 1, cwd: a.project, kind: 'interactive', startedAt: Date.now(), sessionId: 'term-9', name: 'Menu', status: 'busy' }])
     const before = await until(() => a.items.find(item => item.type === 'session' && item.session.providerId === 'term-9')?.session)
-    a.store.openHook({ id: 'h1', project: 'otg', providerId: 'term-9', expiry: Date.now() + 2500, data: { kind: 'question', title: 'Pergunta', questions: [{ question: 'Qual banco usar?', options: [] }] } })
+    a.store.openHook({ id: 'h1', project: 'otg', providerId: 'term-9', expiry: Date.now() + 60_000, data: { kind: 'question', title: 'Pergunta', questions: [{ question: 'Qual banco usar?', options: [] }] } })
     const asked = await until(() => a.items.findLast(item => item.type === 'session' && item.session.situation === 'question')?.session)
     assert.deepEqual([asked.id, asked.situationText], [before.id, 'Pergunta: Qual banco usar?'])
     assert.equal((await a.call('GET', 'inventory')).body.sessions.filter((item: Data) => item.providerId === 'term-9').length, 1)
+    // Vence agora, e não por um prazo curto: numa máquina ocupada ele passava antes de a pergunta ser lida.
+    ;(a.store as any).db.prepare('UPDATE hook_requests SET expiry = ?').run(Date.now())
     a.claude([{ pid: 1, cwd: a.project, kind: 'interactive', startedAt: Date.now(), sessionId: 'term-9', name: 'Menu', status: 'waiting' }])
     await until(() => a.items.some(item => item.type === 'pending.done' && item.id === 'h1'))
     await wait(200)
