@@ -93,7 +93,7 @@ describe('reconhecimento do navegador', () => {
     expect(recordReady({ device, transcription: { ready: false, reason: 'Sem chave.' } })).toBe(false)
     expect(recordReady({})).toBe(false)
     const h = handlers()
-    const dictation = startDictation('speech', h, device, { fallback: true })
+    const dictation = startDictation('speech', h, device, { fallback: device })
     FakeRecognition.last.onerror!({ error: 'network' })
     FakeRecognition.last.onend!()
     expect(FakeRecognition.last.abort).toHaveBeenCalled()
@@ -126,7 +126,7 @@ describe('reconhecimento do navegador', () => {
       let state = 'prompt'
       Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve({ state }) } })
       const fresh = await import('./dictation'), options = { device, transcription: { ready: true, reason: null } }
-      const first = handlers(), asking = fresh.startDictation('speech', first, device, { fallback: true })
+      const first = handlers(), asking = fresh.startDictation('speech', first, device, { fallback: device })
       await vi.advanceTimersByTimeAsync(1600)
       expect(first.log).toEqual(['starting', 'listening'])
       asking.cancel()
@@ -134,7 +134,7 @@ describe('reconhecimento do navegador', () => {
       expect(fresh.dictationVia(options)).toEqual({ via: 'speech' })
       state = 'granted'
       const h = handlers()
-      const dictation = fresh.startDictation('speech', h, device, { fallback: true })
+      const dictation = fresh.startDictation('speech', h, device, { fallback: device })
       expect(h.log).toEqual(['starting'])
       await vi.advanceTimersByTimeAsync(1600)
       expect(FakeRecognition.last.abort).toHaveBeenCalled()

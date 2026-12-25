@@ -38,6 +38,8 @@ export function MicButton({ field, value, onChange, device, transcription, disab
   const spoken = useRef<{ start: number; text: string } | null>(null)
   const caret = useRef<number | null>(null)
   const support = dictationVia({ device, transcription })
+  const pc = useRef({ device, transcription })
+  useLayoutEffect(() => { pc.current = { device, transcription } }, [device, transcription])
 
   // O campo é controlado: o cursor só pode ser reposto depois de o valor novo chegar a ele.
   useEffect(() => {
@@ -78,7 +80,10 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         if (next === 'error') { setError(message ?? 'O ditado falhou.'); spoken.current = null; tell('haptic', 'error') }
         if (next === 'idle' || next === 'error') running.current = null
       },
-    }, device, { fallback: recordReady({ device, transcription }), missing: transcription?.ready === false ? transcription.reason : null })
+    }, device, {
+      get fallback() { return recordReady(pc.current) ? pc.current.device : undefined },
+      get missing() { return pc.current.transcription?.ready === false ? pc.current.transcription.reason : null },
+    })
   }
   const listening = state === 'listening' || state === 'starting'
   const label = !support.via ? 'Ditado indisponível: ' + support.reason : listening ? 'Parar o ditado' : state === 'transcribing' ? 'Transcrevendo' : 'Ditar'
