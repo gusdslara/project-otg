@@ -74,7 +74,7 @@ export interface Inventory {
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
   settings?: { codexPolicy?: string; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
     /** As escolhas de voz como valem de verdade, depois do que falta no PC; null é ninguém. Um PC antigo não manda. */
-    effective?: { transcription?: string | null; dictation?: string | null; command?: string | null } }
+    effective?: { /** O motor de voz do próprio PC está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null } }
   capabilities?: PcCapabilities
   agents?: unknown; projects: Project[]; sessions: Session[]; pending: Pending[]
 }

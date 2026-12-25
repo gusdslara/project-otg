@@ -7,6 +7,8 @@ export class ApiError extends Error {
   constructor(message: string, status: number, body: Record<string, unknown> = {}) { super(message); this.status = status; this.body = body }
 }
 export interface RequestOptions { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; signal?: AbortSignal; timeout?: number
+  /** O PC pode levar mais que o prazo do relay (504): repete o mesmo pedido, que espera o trabalho em andamento, por até estes ms. */
+  patience?: number
   /** 401 aqui é senha errada, não sessão vencida. */
   keepSession?: boolean }
 
@@ -52,11 +54,12 @@ export async function request<T = Record<string, unknown>>(device: Pick<Device, 
       return undefined
     } finally { limit.release() }
   }
+  const until = Date.now() + (options.patience ?? 0)
   let response = await send()
-  if (method !== 'GET' && (!response || response.status === 504)) {
+  if (method !== 'GET' && (!response || response.status === 504)) do {
     await wait(800)
     response = await send() ?? response
-  }
+  } while (response?.status === 504 && Date.now() < until)
   if (!response) throw new ApiError('Sem conexão com o OTG.', 0)
   const json = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {

@@ -78,7 +78,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         if (next === 'error') { setError(message ?? 'O ditado falhou.'); spoken.current = null; tell('haptic', 'error') }
         if (next === 'idle' || next === 'error') running.current = null
       },
-    }, device, { fallback: recordReady({ device, transcription }) })
+    }, device, { fallback: recordReady({ device, transcription }), missing: transcription?.ready === false ? transcription.reason : null })
   }
   const listening = state === 'listening'
   const label = !support.via ? 'Ditado indisponível: ' + support.reason : listening ? 'Parar o ditado' : state === 'transcribing' ? 'Transcrevendo' : 'Ditar'

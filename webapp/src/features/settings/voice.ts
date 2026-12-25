@@ -26,14 +26,19 @@ export function commandVoice(inventory: Source): { value: Provider | 'claude'; h
   return { value: 'claude', chooseClaude, hint: 'Quem interpreta os comandos agora é o Claude deste PC.' + missing }
 }
 
+const HERE = 'A fala vira texto neste PC, sem chave, e o áudio não sai dele. Vale para o microfone dos campos de texto e para os áudios e vídeos anexados.'
+
 /**
- * O ajuste de transcrição como ele vale de verdade. Sem escolha salva o PC dita com a primeira chave que houver
- * (Gemini, depois OpenAI), mas informa "off": quando o ditado está pronto mesmo assim, a tela mostra "Automática".
+ * O ajuste de transcrição como ele vale de verdade. Sem escolha salva o PC usa o motor instalado nele ou, para o ditado,
+ * a primeira chave que houver (Gemini, depois OpenAI), mas informa "off": quando o ditado está pronto mesmo assim, a tela mostra "Automática".
  * Quem dita vem de settings.effective.dictation; um PC antigo não diz, e aí vale a primeira chave salva.
+ * local: o motor do PC está instalado; undefined num PC antigo, que não aceita essa escolha.
  */
-export function transcriptionVoice(inventory: Source): { value: Provider | 'auto' | 'off'; auto: string; hint: string } {
+export function transcriptionVoice(inventory: Source): { value: Provider | 'local' | 'auto' | 'off'; auto: string; hint: string; local?: boolean } {
   const ability = pcCapability(inventory, 'transcription')
-  const effective = inventory.settings?.effective
+  const effective = inventory.settings?.effective, local = effective?.local
+  if (inventory.settings?.transcription === 'local') return { value: 'local', auto: 'Automática', local, hint: effective?.transcription === 'local' ? HERE : ability.reason || 'O motor de voz deste PC não está pronto.' }
+  if (effective?.dictation === 'local') return { value: 'auto', auto: 'Automática (neste PC)', local, hint: HERE }
   const first = effective ? provider(effective.dictation) : (['gemini', 'openai'] as const).find(kind => keyed(inventory, kind))
   const dictates = effective ? Boolean(first) : ability.ready
   // Sem ninguém ditando, "Automática" ainda diz de quem seria a chave, quando há uma salva.
@@ -43,8 +48,8 @@ export function transcriptionVoice(inventory: Source): { value: Provider | 'auto
   const usual = 'Usada no microfone dos campos de texto e nos áudios anexados. O áudio vai ao serviço escolhido, com a chave deste PC.'
   if (chosen) {
     const works = effective ? effective.transcription === chosen : ability.ready
-    return { value: chosen, auto, hint: works ? usual : ability.reason || 'O ' + NAMES[chosen] + ' foi escolhido, mas este PC não consegue transcrever com ele agora. Confira a chave em Integrações.' }
+    return { value: chosen, auto, local, hint: works ? usual : ability.reason || 'O ' + NAMES[chosen] + ' foi escolhido, mas este PC não consegue transcrever com ele agora. Confira a chave em Integrações.' }
   }
-  if (dictates) return { value: 'auto', auto, hint: 'O ditado usa a chave ' + (first ? 'do ' + NAMES[first] + ' ' : '') + 'salva neste PC. Áudios anexados só são transcritos quando você escolhe um serviço.' }
-  return { value: 'off', auto, hint: 'O ditado por este PC está desligado. Automática usa a primeira chave salva (Gemini ou OpenAI).' }
+  if (dictates) return { value: 'auto', auto, local, hint: 'O ditado usa a chave ' + (first ? 'do ' + NAMES[first] + ' ' : '') + 'salva neste PC. Áudios anexados só são transcritos quando você escolhe um serviço.' }
+  return { value: 'off', auto, local, hint: 'O ditado por este PC está desligado. ' + (local ? 'Automática transcreve neste PC, sem chave.' : (local === false ? 'Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG deste PC. ' : '') + 'Automática usa a primeira chave salva (Gemini ou OpenAI).') }
 }

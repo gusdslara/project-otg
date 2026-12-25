@@ -177,21 +177,22 @@ function understand(pc: Pc, spoken: unknown): Row {
   return { action: 'start', project: 'p-otg', agent: 'claude', text: said }
 }
 
-/** Como o PC decide: a transcrição vale quando há chave salva do provedor escolhido, ou de qualquer um quando nada foi escolhido. */
-function capabilities(pc: Pc): Row {
+/** Como o PC decide quem transcreve: sem escolha, o motor instalado nele e, só para o ditado, a primeira chave salva. */
+function transcriber(pc: Pc, dictation: boolean): string | null {
   const { transcription, configured } = pc.data.settings
-  const kind = transcription || ['gemini', 'openai'].find(name => configured.includes(name + 'Key'))
-  const ready = Boolean(kind) && configured.includes(kind + 'Key')
-  return { ...pc.data.capabilities, transcription: { ready, reason: ready ? null : 'Salve uma chave do Gemini ou da OpenAI em Ajustes.' } }
+  const kind = transcription || (pc.data.localVoice ? 'local' : dictation ? ['gemini', 'openai'].find(name => configured.includes(name + 'Key')) : '')
+  return kind && (kind === 'local' ? pc.data.localVoice : configured.includes(kind + 'Key')) ? kind : null
+}
+function capabilities(pc: Pc): Row {
+  const ready = Boolean(transcriber(pc, true))
+  return { ...pc.data.capabilities, transcription: { ready, reason: ready ? null : 'Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG deste PC. Ou salve uma chave do Gemini ou da OpenAI em Ajustes.' } }
 }
 /** As escolhas de voz como valem de verdade (settings.effective do PC): null é ninguém. */
 function inEffect(pc: Pc): Row {
-  const { transcription, configured, voiceKind, voiceModel } = pc.data.settings
-  const keyed = (kind: string) => configured.includes(kind + 'Key')
-  const chosen = ['gemini', 'openai'].includes(transcription) && keyed(transcription) ? transcription : null
+  const { configured, voiceKind, voiceModel } = pc.data.settings
   return {
-    transcription: chosen, dictation: chosen ?? (transcription ? null : ['gemini', 'openai'].find(keyed) ?? null),
-    command: ['gemini', 'openai'].includes(voiceKind) && voiceModel && keyed(voiceKind) ? voiceKind : 'claude',
+    local: pc.data.localVoice, transcription: transcriber(pc, false), dictation: transcriber(pc, true),
+    command: ['gemini', 'openai'].includes(voiceKind) && voiceModel && configured.includes(voiceKind + 'Key') ? voiceKind : 'claude',
   }
 }
 

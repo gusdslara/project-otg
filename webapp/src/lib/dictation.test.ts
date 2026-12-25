@@ -108,6 +108,12 @@ describe('reconhecimento do navegador', () => {
     FakeRecognition.last.onend!()
     expect(h.log).toEqual(['listening', 'error Sem conexão para o ditado.'])
   })
+  it('sem o serviço do navegador e sem PC que transcreva, o erro diz o que fazer', () => {
+    const h = handlers()
+    startDictation('speech', h, device, { missing: 'Para falar sem chave, rode scripts/install-voice.sh.' })
+    FakeRecognition.last.onerror!({ error: 'network' })
+    expect(h.log).toEqual(['listening', 'error Sem conexão para o ditado. Para falar sem chave, rode scripts/install-voice.sh.'])
+  })
   it('microfone bloqueado vira um erro em português e não entrega texto', () => {
     const h = handlers()
     startDictation('speech', h)
@@ -177,12 +183,30 @@ describe('gravar e transcrever no PC', () => {
     expect(call[0]).toBe('/pc/casa/v1/transcribe')
     expect(JSON.parse(call[1].body as string)).toEqual({ upload: 'up1' })
   })
-  it('sem provedor no PC (503, setup) explica onde ligar', async () => {
-    fetcher.mockImplementation(url => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ error: 'Configure a transcrição.', setup: true }, 503) : json({ id: 'up1', received: [0] })))
+  it('sem provedor no PC (503, setup) mostra o que o PC diz que falta', async () => {
+    fetcher.mockImplementation(url => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ error: 'Para falar sem chave, rode scripts/install-voice.sh.', setup: true }, 503) : json({ id: 'up1', received: [0] })))
     const h = handlers()
     await run(h)
-    expect(h.log).toEqual(['listening', 'transcribing', 'error A transcrição não está configurada neste PC. Ligue em Ajustes.'])
+    expect(h.log).toEqual(['listening', 'transcribing', 'error Para falar sem chave, rode scripts/install-voice.sh.'])
   })
+  it('silêncio: nada entra no campo e a tela diz que não ouviu', async () => {
+    fetcher.mockImplementation(url => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: '' }) : json({ id: 'up1', received: [0] })))
+    const h = handlers()
+    await run(h)
+    expect(h.log).toEqual(['listening', 'transcribing', 'error Não ouvi nada. Tente de novo.'])
+  })
+  it('fala longa: o relay desiste antes do PC (504), e o mesmo pedido é repetido até a resposta', async () => {
+    let asked = 0
+    fetcher.mockImplementation(url => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201)
+      : url.endsWith('/transcribe') ? ++asked < 4 ? json({ error: 'O PC não confirmou a operação.' }, 504) : json({ text: 'texto demorado' }) : json({ id: 'up1', received: [0] })))
+    const h = handlers()
+    const dictation = startDictation('record', h, device)
+    await vi.waitFor(() => expect(h.log).toContain('listening'))
+    dictation.stop()
+    await vi.waitFor(() => expect(h.log).toContain('final texto demorado'), { timeout: 6000 })
+    const keys = fetcher.mock.calls.filter(([url]) => url.endsWith('/transcribe')).map(([, init]) => (init.headers as Record<string, string>)['Idempotency-Key'])
+    expect([keys.length, new Set(keys).size]).toEqual([4, 1])
+  }, 10_000)
   it('sem PC, diz que não há quem transcreva', () => {
     const h = handlers()
     startDictation('record', h)

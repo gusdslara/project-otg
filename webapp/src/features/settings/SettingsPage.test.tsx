@@ -61,6 +61,18 @@ it('PC que diz o que vale (effective) deixa escolher o Claude deste PC como IA d
   await userEvent.selectOptions(command, 'claude')
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ id: 'casa' }), 'settings', { key: 'voiceKind', value: 'claude' })
 })
+it('transcrição neste PC: pode ser escolhida com o motor instalado, aparece desligada sem ele e some num PC antigo', async () => {
+  const request = vi.spyOn(api, 'request').mockResolvedValue({ ok: true } as never)
+  const field = () => screen.getByRole('combobox', { name: /^Transcrição e ditado por voz/ })
+  const first = open(<SettingsPage />, {}, { effective: { local: true, transcription: 'gemini', dictation: 'gemini' } })
+  await userEvent.selectOptions(field(), 'Neste PC, sem chave')
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ id: 'casa' }), 'settings', { key: 'transcription', value: 'local' })
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: /Ajustes do PC/ }), 'notebook')
+  expect(within(field()).queryByRole('option', { name: /Neste PC/ })).toBeNull()
+  first.unmount()
+  open(<SettingsPage />, {}, { effective: { local: false, transcription: 'gemini', dictation: 'gemini' } })
+  expect(within(field()).getByRole('option', { name: 'Neste PC (não instalada)' })).toBeDisabled()
+})
 it('túnel: não há campo de destino, que vem do host.json do PC; o pedido vai sem target', async () => {
   const request = vi.spyOn(api, 'request').mockResolvedValue({ url: 'https://p5173.dev.exemplo.com.br/' } as never)
   open(<ServersPage />, { tunnelConfigured: true })

@@ -88,7 +88,7 @@ export function machineData(id: string, now = Date.now()): Row {
   const S = (row: Row) => sessionRow(now, row)
   const ref = (n: number, title: string) => ({ id: uid(n), number: n, title })
   if (notebook) return {
-    machine: { id, name: 'Notebook' }, agents, settings,
+    machine: { id, name: 'Notebook' }, agents, settings, localVoice: false,
     // Um PC que oferece menos: sem terminal e, por não ter chave salva, sem transcrição (o servidor calcula a partir de settings).
     capabilities: { command: when(), terminal: when('Instale o tmux neste PC para usar o terminal.'), images: when() },
     projects: [{ id: 'p-site', name: 'Portfólio', repos: ['exemplo/site'], available: true, reason: null }, { id: 'p-notas', name: 'Notas', repos: [], available: false, reason: 'A pasta /home/demo/notas não existe mais neste PC.' }],
@@ -107,7 +107,7 @@ export function machineData(id: string, now = Date.now()): Row {
   const themeTodos = todos(['Ler os gráficos', 'completed'], ['Trocar as cores fixas por tokens', 'completed'], ['Conferir o contraste', 'completed'], ['Tirar os prints', 'completed'])
   const failures = ['precos > arredonda centavos', 'precos > moeda sem símbolo', 'robos > respeita o intervalo', 'robos > tenta de novo depois de 429']
   return {
-    machine: { id, name: 'Desktop de casa' }, agents, settings, capabilities: { command: when(), terminal: when(), images: when() },
+    machine: { id, name: 'Desktop de casa' }, agents, settings, localVoice: true, capabilities: { command: when(), terminal: when(), images: when() },
     projects: [{ id: 'p-otg', name: 'Project OTG', repos: ['exemplo/project-otg'] }, { id: 'p-prato', name: 'PratoFeito', repos: ['exemplo/pratofeito'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos', 'exemplo/precos-robos'] }].map(project => ({ ...project, available: true, reason: null })),
     sessions: [
       S({ id: 's-relay', project: 'p-otg', agent: 'claude', title: 'Corrigir a reconexão do relay', situation: 'done', situationText: 'Reconexão corrigida', updated: now - 6 * MIN, finished: now - 6 * MIN, answered: now - 6 * MIN, model: 'claude-opus-5-6', effort: 'high', mode: 'acceptEdits', pinned: true,
