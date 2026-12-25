@@ -848,7 +848,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       if (tool.unfinished) { if (own) forgetTests(); return }
       const going = tool.state === 'running' || /running in (the )?background/i.test(tool.output ?? '')
       const tests = parseTests(tool.input, tool.output ?? '', going ? null : tool.state === 'error' ? 1 : 0, { startedAt: own?.startedAt ?? tool.startedAt, at: tool.endedAt })
-      if (!tests) return
+      // The result cannot be told: what was known before stands, instead of "running" forever.
+      if (!tests) { if (own) forgetTests(); return }
       if (going) testing = { id: tool.id, tool, before: testing ? testing.before : store.get(session.id).tests ?? null, startedAt: tests.startedAt ?? Date.now() }
       else if (own) testing = undefined
       store.patch(session.id, { tests: JSON.stringify(tests) })

@@ -12,12 +12,23 @@ const SCRIPT = /^(?:(?:npm|pnpm|yarn|bun|deno)(?:\s+(?:run|run-script|task|-s|--
 const RUNNER = /^(?:(?:npx|bunx|pnpm(?:\s+(?:exec|dlx))?|yarn(?:\s+(?:exec|dlx))?|bun\s+x|uv\s+run|poetry\s+run|python3?\s+-m)\s+)?(?:vitest|jest|mocha|ava|pytest|unittest|playwright\s+test|cypress\s+run|phpunit|rspec)(?=\s|$)/
 const TOOL = /^(?:node\s+(?:\S+\s+)*?--test(?=\s|$)|go\s+test\b|cargo\s+(?:\+\S+\s+)?(?:test|nextest)\b|dotnet\s+test\b|(?:\.\/)?gradlew?\s.*?(?:\btest|Test|\bcheck)(?=\s|$|\b)|(?:\.\/)?mvnw?\s.*?\b(?:test|verify)\b|swift\s+test\b|flutter\s+test\b|(?:ba|z)?sh\s+\S*test\S*\.sh\b|\.\/\S*test\S*\.sh\b)/
 
+const runsTests = (part: string) => {
+  const text = part.trim().replace(/^(?:(?:[A-Za-z_]\w*=\S*|env|time|timeout\s+\S+|command)\s+)+/, '')
+  return SCRIPT.test(text) || RUNNER.test(text) || TOOL.test(text)
+}
+
+/** False when the exit code of the line may come from something else, as in "npm test | tail" and "npm test; ls". */
+function exitTells(command: string): boolean {
+  const parts = command.trim().split(/(&&|\|\||[;|\n]+)/)
+  for (let at = parts.findLastIndex((part, index) => index % 2 === 0 && runsTests(part)) + 1; at < parts.length; at += 2) {
+    if (parts[at] !== '&&' && parts.slice(at + 1).some((part, index) => index % 2 === 0 && part.trim())) return false
+  }
+  return true
+}
+
 /** True when one of the commands of the line runs a test suite; "cat test.ts" and "grep test" do not. */
 export function isTestCommand(command: string): boolean {
-  return command.split(/&&|\|\||[;|\n]/).some(part => {
-    const text = part.trim().replace(/^(?:(?:[A-Za-z_]\w*=\S*|env|time|timeout\s+\S+|command)\s+)+/, '')
-    return SCRIPT.test(text) || RUNNER.test(text) || TOOL.test(text)
-  })
+  return command.split(/&&|\|\||[;|\n]/).some(runsTests)
 }
 
 type Reader = (text: string) => { passed: number; failed: number; skipped: number }[]
@@ -111,6 +122,8 @@ export function parseTests(command: string, output: string, exit: number | null,
   const source = options.source ?? 'agent'
   if (source === 'agent' && !isTestCommand(command)) return null
   const counts = exit === null ? none : options.counts?.total ? options.counts : countTests(output)
+  // Nothing recognized in the text and an exit code of another command: better to say nothing than to say it passed.
+  if (source === 'agent' && exit !== null && counts.total === null && !exitTells(command)) return null
   const state = exit === null ? 'running' : exit !== 0 || (source === 'agent' && counts.failed) ? 'failed' : 'passed'
   const at = options.at ?? Date.now(), startedAt = options.startedAt ?? null
   return { state, ...counts, summary: sentence(state, counts), command: clip(mask(command), 2000), startedAt, at,

@@ -128,6 +128,14 @@ test('status e state antigos dizem o mesmo que a situação, e um fato vira um e
     result('t1', "The user doesn't want to proceed with this tool use.", { is_error: true })
     assert.equal((await until(async () => { const line = await row(); return line.tests?.state !== 'running' && line })).tests.failed, 1, 'recusado, vale o último que rodou')
 
+    // A script that only speaks of tests, and a run whose exit code was hidden, do not replace what is known.
+    use('r1', 'REPL', { code: 'await agent(`rode; npm test; e diga`)', nome: '"name":"Bash"' }); result('r1', ' Tests  9 passed (9)')
+    use('t2', 'Bash', { command: 'npm test | tail -1' }); result('t2', 'fim')
+    use('c4', 'TaskUpdate', { taskId: '2', status: 'in_progress', activeForm: 'Testar de novo' }); result('c4', 'ok')
+    use('c5', 'TaskCreate', { subject: 'Publicar' }); result('c5', 'Task #3 created successfully: Publicar', { detail: { task: { id: '3' } } })
+    const later = await until(async () => { const line = await row(); return line.progress.total === 3 && line })
+    assert.deepEqual([later.tests.state, later.tests.failed], ['failed', 1])
+
     // The hook asks and is answered on the PC; every line says one thing.
     a.items.length = 0
     const config = { claudeHooks: true, projects: [{ id: 'otg', cwd }] }

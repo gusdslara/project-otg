@@ -55,6 +55,10 @@ test('veredito: no motor vale o código de saída; na conversa, um pipe não esc
   assert.deepEqual([piped.state, piped.failed, piped.durationMs, piped.source, piped.summary], ['failed', 2, 40, 'agent', '2 de 4 testes falharam.'])
   assert.equal(parseTests('qualquer', output, 0, { source: 'engine' })!.state, 'passed')
   assert.equal(parseTests('qualquer', '', 3, { source: 'engine' })!.state, 'failed')
+  // Without numbers, the exit code only counts when it is the one of the tests.
+  for (const command of ['npm test | tail -1', 'npm test; ls', 'bun run check 2>&1 | grep fail\necho fim', 'npm test || true']) assert.equal(parseTests(command, 'ok', 0), null, command)
+  for (const command of ['npm test', 'cd app && npm test', 'ls; npm test\n', 'npm test && echo fim', 'cat a | npm test']) assert.equal(parseTests(command, 'ok', 0)?.state, 'passed', command)
+  assert.equal(parseTests('npm test | tail -1', '', 0, { source: 'engine' })!.state, 'passed')
   const running = parseTests('bun test', output, null, { at: 5 })!
   assert.deepEqual([running.state, running.total, running.failures, running.durationMs], ['running', null, [], null])
 })

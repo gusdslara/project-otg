@@ -152,12 +152,13 @@ class TalkReader {
         const tool = { ...claudeTool(block, ''), startedAt: at }
         if (block.name === 'TodoWrite') { this.tracker = new TodoTracker(); for (const [index, todo] of (tool.todos ?? []).entries()) { this.tracker.use('TaskCreate', { subject: todo.text }, String(index)); this.tracker.use('TaskUpdate', { taskId: String(index), status: todo.state }) } }
         else if (isTaskTool(tool.name)) { this.tracker.use(tool.name, block.input, tool.id); this.open.set(tool.id, tool) }
-        else if (parseTests(tool.input ?? '', '', null)) this.open.set(tool.id, tool)
+        // Only a shell runs tests: the text of a script or of a request to other agents may just speak of them.
+        else if (tool.kind === 'command' && parseTests(tool.input ?? '', '', null)) this.open.set(tool.id, tool)
       } else if (block?.type === 'tool_result' && this.open.has(String(block.tool_use_id))) {
         const tool = finishTool(this.open.get(String(block.tool_use_id))!, block, row.tool_use_result)
         this.open.delete(tool.id)
         if (isTaskTool(tool.name)) this.tracker.result(tool.id, tool.name, row.tool_use_result, Boolean(block.is_error))
-        else if (!tool.unfinished && !/running in (the )?background/i.test(tool.output ?? '')) this.tests = parseTests(tool.input ?? '', tool.output ?? '', tool.state === 'error' ? 1 : 0, { startedAt: tool.startedAt, at })
+        else if (!tool.unfinished && !/running in (the )?background/i.test(tool.output ?? '')) this.tests = parseTests(tool.input ?? '', tool.output ?? '', tool.state === 'error' ? 1 : 0, { startedAt: tool.startedAt, at }) ?? this.tests
       }
     }
   }
