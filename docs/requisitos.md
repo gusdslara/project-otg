@@ -64,6 +64,6 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R43 (R) Legível em tela redonda pequena (192 dp) e grande, com fonte aumentada, coroa e gesto de voltar.
   - Situação: lido em 227 e 192 dp com fonte 1,3. Em 192 dp a primeira linha de "esperam você" fica em parte sob o botão Falar.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
-  - Situação: em andamento.
+  - Situação: em 25/12/2026 a `main`, o relay na VPS, este PC (casa-vps), a release 0.2.0, a loja de apps e a página do portfólio estão no ar. Faltam os outros PCs (casa, trabalho e termux) e instalar nos aparelhos do dono.
 - [ ] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
   - Situação: as correções têm teste que falha sem elas; não há ligação item a item entre requisito e teste.

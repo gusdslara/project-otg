@@ -1,7 +1,7 @@
 # Levar a v2 a produção
 
 Para quem for publicar, **só depois do ok do dono**. Ordem: copiar o que existe, relay com Postgres na VPS, conferir, PCs um a um, apps por último.
-Nada aqui foi executado na VPS. O que foi provado num computador local está em [O que já foi testado](#o-que-já-foi-testado).
+Executado na VPS e no casa-vps em 25/12/2026, na ordem abaixo. O que foi provado antes, num computador local, está em [O que já foi testado](#o-que-já-foi-testado).
 
 O que muda na VPS: o intermediador deixa de ser um contêiner só. O `deploy/compose.yaml` passa a ter três serviços: `relay` (com o volume `state`), `db`
 (Postgres 18, volume `database`, sem porta aberta) e `backup` (uma cópia por dia em `deploy/backups`, guardada por 14 dias). O endereço, o Caddy, a senha do site e
@@ -145,4 +145,6 @@ Em 24/12/2026, num computador local, com Docker 29.10, portas e nomes próprios,
 - PC antigo com relay novo, PC novo com relay antigo, e o mesmo banco do PC aberto pela versão antiga, pela nova e pela antiga de novo. Só conexão e inventário, sem conversa real.
 - Falha do banco durante a cópia: o serviço avisa e tenta de novo em 5 minutos.
 
-Não foi testado: a VPS de verdade, o Caddy na frente, um banco de PC com histórico grande, os apps antigos contra o relay novo e a sequência com `dropdb` dentro do compose.
+Na VPS, em 25/12/2026: os passos 1 a 4 e o passo 5 no casa-vps. A troca deixou o endereço fora por segundos e o PC, ainda na versão antiga, reconectou sozinho em 13 segundos.
+
+Não foi testado: a volta atrás na VPS, um banco de PC com histórico grande, os apps antigos contra o relay novo e a sequência com `dropdb` dentro do compose.
