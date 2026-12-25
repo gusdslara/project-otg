@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import type { Message } from '@/lib/types'
@@ -26,4 +27,20 @@ it('as imagens que as ações produziram ficam à vista como miniaturas, mesmo c
   expect(screen.getByRole('button', { name: /2 ações/ })).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getByRole('list', { name: 'Imagens da IA' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Ampliar: tela-inicial.png' })).toBeVisible()
+})
+it('tocar na ação do plano mostra cada tarefa com o estado dela', async () => {
+  const todos = [{ text: 'Ler o carrinho', state: 'completed' as const }, { text: 'Corrigir o frete', state: 'in_progress' as const }, { text: 'Rodar os testes', state: 'pending' as const }]
+  mount(<ToolGroup messages={[tool(1, { name: 'TodoWrite', kind: 'plan', title: 'Plano', state: 'done', todos })]} nested={new Map()} pc="casa" device={device} live={false} />)
+  await userEvent.click(screen.getByRole('button', { name: /Plano/ }))
+  const rows = screen.getAllByRole('listitem').map(item => [item.textContent, item.querySelector('[role=img]')?.getAttribute('aria-label')])
+  expect(rows).toEqual([['Ler o carrinho', 'Feito'], ['Corrigir o frete', 'Em andamento'], ['Rodar os testes', 'A fazer']])
+})
+it('tocar na edição mostra o arquivo mudado, linha por linha', async () => {
+  const diff = [{ path: 'src/frete.ts', added: 1, removed: 1, patch: '@@ -1,1 +1,1 @@\n-const taxa = 10\n+const taxa = 12\n' }]
+  mount(<ToolGroup messages={[tool(1, { name: 'Edit', kind: 'edit', title: 'Editar frete.ts', state: 'done', diff })]} nested={new Map()} pc="casa" device={device} live={false} />)
+  await userEvent.click(screen.getByRole('button', { name: /Editar frete.ts/ }))
+  const changes = await screen.findByRole('region', { name: 'Diferenças' })
+  expect(screen.getByText('src/frete.ts')).toBeVisible()
+  expect(changes).toHaveTextContent('const taxa = 10')
+  expect(changes).toHaveTextContent('const taxa = 12')
 })

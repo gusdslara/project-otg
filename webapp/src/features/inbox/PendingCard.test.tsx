@@ -77,3 +77,23 @@ it('escolha única: escrever outra resposta desmarca a opção à vista, e marca
   await userEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }))
   expect(request).toHaveBeenCalledWith(expect.anything(), 'decision', { pending: 'pd-3', answers: { 'Quais telas entram?': ['Entrada'], 'Qual banco?': 'MariaDB' } })
 })
+it('permissão: uma vez, nesta conversa, sempre e negar mandam cada uma a sua opção', async () => {
+  const request = answering()
+  vi.spyOn(feedback, 'confirmDialog').mockResolvedValue(true)
+  const options = [{ id: 'once', label: 'Permitir uma vez', kind: 'once' }, { id: 'session', label: 'Permitir nesta conversa', kind: 'session' }, { id: 'always', label: 'Permitir sempre', kind: 'always' }, { id: 'deny', label: 'Negar', kind: 'deny' }]
+  mount(<PendingCard item={{ ...permission, options }} pc="casa" />)
+  for (const { id, label } of options) {
+    await userEvent.click(screen.getByRole('button', { name: label }))
+    expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-1', option: id })
+  }
+  expect(request).toHaveBeenCalledTimes(4)
+})
+it('pergunta de escolha única: um toque responde; texto livre também', async () => {
+  const request = answering()
+  mount(<PendingCard item={question} pc="casa" />)
+  await userEvent.click(screen.getByRole('button', { name: 'CSV' }))
+  expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-2', answers: { 'Formato do relatório?': 'CSV' } })
+  await userEvent.type(screen.getByRole('textbox', { name: 'Outra resposta' }), 'Planilha')
+  await userEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }))
+  expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-2', answers: { 'Formato do relatório?': 'Planilha' } })
+})

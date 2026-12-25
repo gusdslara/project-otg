@@ -67,3 +67,22 @@ it('sem pedido em aberto, Concluir é a ação em destaque e conclui direto', as
   expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude' }, {})
   expect(screen.queryByRole('dialog', { name: 'Concluir mesmo assim?' })).toBeNull()
 })
+it.each<[string, string, Partial<Card>, boolean]>([
+  ['Pausar', 'pause', { column: 'coding', stage: 'coding', situation: 'working' }, false],
+  ['Retomar', 'resume', { column: 'coding', stage: 'coding', flag: 'paused', situation: 'paused' }, false],
+  ['Assumir', 'take_over', { column: 'coding', stage: 'coding', situation: 'working', session: { host: 'casa', id: 's1' } }, true],
+  ['Tentar de novo', 'retry', { column: 'coding', stage: 'coding', flag: 'failed', situation: 'error' }, false],
+  ['Publicar', 'publish', { column: 'review', stage: 'waiting_publish', situation: 'publish', pr: { number: 3, url: 'https://exemplo.com.br/pr/3', state: 'merged' } }, true],
+])('%s: o botão do card manda a ação ao relay', async (label, action, change, asks) => {
+  const { request, actions } = open(card({ id: 'c5', number: 5, title: 'Corrigir o frete', ...change }))
+  await userEvent.click(actions.getByRole('button', { name: label }))
+  if (asks) {
+    expect(request).not.toHaveBeenCalled()
+    await userEvent.click(within(await screen.findByRole('dialog', { name: label + (label === 'Publicar' ? ' agora?' : ' este card?') })).getByRole('button', { name: label }))
+  }
+  expect(request).toHaveBeenCalledExactlyOnceWith(undefined, 'kanban/cards/c5/action', { action }, {})
+})
+it('do card do motor se abre a conversa da IA que o desenvolve', () => {
+  const { actions } = open(card({ id: 'c5', number: 5, column: 'coding', stage: 'coding', situation: 'working', session: { host: 'casa', id: 's1' } }))
+  expect(actions.getByRole('link', { name: 'Abrir conversa' })).toHaveAttribute('href', '/s/casa/s1')
+})

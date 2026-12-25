@@ -1,9 +1,10 @@
-import { act, screen } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import type { CardEvent } from '@/lib/types'
+import { enter, leave, pc } from '@/test/app'
 import { card } from '@/test/helpers'
 import { mount } from '@/test/render'
 import { Timeline } from './Timeline'
@@ -27,7 +28,7 @@ beforeEach(() => {
   Object.assign(window, { webkitSpeechRecognition: FakeRecognition })
   vi.spyOn(api, 'rootRequest').mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject } }) as never)
 })
-afterEach(() => { Reflect.deleteProperty(window, 'webkitSpeechRecognition') })
+afterEach(() => { Reflect.deleteProperty(window, 'webkitSpeechRecognition'); leave() })
 
 it('o campo esvazia na hora do envio e o que for escrito enquanto espera fica', async () => {
   mount(<Host />)
@@ -79,4 +80,18 @@ it('a saída dos testes fica recolhida e com as linhas do terminal, sem virar Ma
   await userEvent.click(screen.getByText('Ver a saída dos testes'))
   expect(row.querySelector('details')).toHaveAttribute('open')
   expect(row.querySelector('pre')!.textContent).toBe(output)
+})
+it('o que a IA e o dono registraram aparece com autor e tipo: atividade, comentário, decisão, bloqueio e print', () => {
+  enter(pc())
+  vi.mocked(api.rootRequest).mockResolvedValue({ data: 'AAAA', mime: 'image/png', width: 4, height: 4 } as never)
+  const event = (seq: number, author: string, kind: string, text: string, more = {}) => ({ seq, at: seq * 1e6, author, kind, text, important: true, ...more }) as CardEvent
+  mount(<Host events={[
+    event(1, 'coder', 'state', 'Comecei pelo cálculo.'), event(2, 'user', 'comment', 'Use a tabela nova.'), event(3, 'coder', 'decision', 'Frete por faixa de peso.'),
+    event(4, 'coder', 'blocker', 'Falta a chave dos Correios.'), event(5, 'coder', 'evidence', 'Tela do carrinho.', { images: [{ id: 'e1', width: 4, height: 4, caption: 'Carrinho', mime: 'image/png' }] }),
+  ]} />)
+  const rows = [...document.querySelectorAll('li[data-kind]')].map(row => row.textContent)
+  for (const [index, words] of [['IA programadora', 'Atividade', 'Comecei pelo cálculo.'], ['Você', 'Comentário', 'Use a tabela nova.'], ['IA programadora', 'Decisão', 'Frete por faixa de peso.'], ['IA programadora', 'Bloqueio', 'Falta a chave dos Correios.'], ['IA programadora', 'Print', 'Tela do carrinho.']].entries()) {
+    for (const word of words) expect(rows[index]).toContain(word)
+  }
+  expect(within(screen.getByRole('list', { name: /^Prints de IA programadora/ })).getByRole('button', { name: /^Ampliar/ })).toBeVisible()
 })
