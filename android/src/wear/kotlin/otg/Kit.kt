@@ -439,7 +439,8 @@ internal fun rememberInput(model: WearModel, label: String, review: Boolean = tr
             close()
             result(text)
         },
-        type, close,
+        // O mesmo caminho do primeiro "Falar": direto no microfone, o texto que veio da tela de voz do sistema seria regravado sem a permissão pedida.
+        again = speak, type, close,
     )
     return Input(speak, type)
 }

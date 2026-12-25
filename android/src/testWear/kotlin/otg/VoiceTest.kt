@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.media.MediaRecorder
 import android.os.Bundle
 import android.speech.RecognitionService
+import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import org.json.JSONArray
 import org.junit.After
@@ -198,6 +199,19 @@ class VoiceTest {
         stage.tap("Falar de novo")
         shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
         stage.until("gravar aqui") { stage.texts().any { "de 1:00" in it } }
+    }
+
+    @Test
+    fun `falar de novo depois da tela de voz do sistema volta a ela, sem abrir o microfone por conta própria`() {
+        shadowOf(context as android.app.Application).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        Microphone.last = null
+        stage.tap("Falar", exact = true)
+        stage.say("rode o lint")
+        stage.see("“rode o lint”")
+        stage.tap("Falar de novo")
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, shadowOf(stage.activity).nextStartedActivityForResult?.intent?.action)
+        assertTrue("o microfone ficou fechado: a permissão não foi pedida nem dada", Microphone.last == null && !stage.shows("Ouvindo"))
+        assertTrue("o texto anterior continua à espera", stage.shows("“rode o lint”"))
     }
 
     @Test
