@@ -68,6 +68,14 @@
       "put": "lines = current.lines"
     },
     {
+      "req": "R02",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "a conversa abre na última mensagem, resume as ferramentas e deixa tirar da fila e interromper",
+      "file": "android/src/wear/kotlin/otg/Talks.kt",
+      "remove": "if (text.isNotEmpty()) {",
+      "put": "if (false) {"
+    },
+    {
       "req": "R03",
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "a sessão nova já vem com a pasta e o agente usados por último e começa com o que foi dito",
@@ -98,6 +106,14 @@
       "file": "android/src/wear/kotlin/otg/Setup.kt",
       "remove": "{ model.start(draft) }",
       "put": "{ }"
+    },
+    {
+      "req": "R03",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "na sessão nova, a pasta e o agente trocam com um toque e a sessão começa com os escolhidos",
+      "file": "android/src/wear/kotlin/otg/Setup.kt",
+      "remove": "model.compose(Overview.session(state, state.draft.copy(pc = folder.machine.id, project = folder.project.id, agent = \"\")))",
+      "put": ""
     },
     {
       "req": "R04",
@@ -224,8 +240,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "o card novo pode ser criado só com a voz",
       "file": "android/src/wear/kotlin/otg/Board.kt",
-      "remove": "model.compose(state.draft.copy(text = text))",
-      "put": ""
+      "remove": "repo != null && !state.busy, click = input.speak)",
+      "put": "repo != null && !state.busy) { }"
     },
     {
       "req": "R06",
@@ -250,6 +266,46 @@
       "file": "android/src/wear/kotlin/otg/Talks.kt",
       "remove": "enabled = enabled, click = write.type",
       "put": "enabled = enabled, click = { }"
+    },
+    {
+      "req": "R06",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "com a IA ocupada, a mensagem falada vai para a fila e aparece na conversa",
+      "file": "android/src/wear/kotlin/otg/Talks.kt",
+      "remove": "Edge(\"Falar\", R.drawable.otg_mic, enabled, click = write.speak)",
+      "put": "Edge(\"Falar\", R.drawable.otg_mic, enabled) { }"
+    },
+    {
+      "req": "R06",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "em várias escolhas também dá para escrever a resposta",
+      "file": "android/src/wear/kotlin/otg/WearApp.kt",
+      "remove": "voice.type()",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "o card novo também pode ser escrito no teclado",
+      "file": "android/src/wear/kotlin/otg/Board.kt",
+      "remove": "button(\"Teclado\", R.drawable.otg_keyboard, click = input.type)",
+      "put": "button(\"Teclado\", R.drawable.otg_keyboard) { }"
+    },
+    {
+      "req": "R06",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "o comentário também pode ser escrito no teclado",
+      "file": "android/src/wear/kotlin/otg/Board.kt",
+      "remove": "enabled = enabled, click = comment.type)",
+      "put": "enabled = enabled) { }"
+    },
+    {
+      "req": "R06",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "o comando do início também pode ser escrito, na tela que confere o que foi dito",
+      "file": "android/src/wear/kotlin/otg/Kit.kt",
+      "remove": "again = speak, type, close,",
+      "put": "again = speak, { }, close,"
     },
     {
       "req": "R08",
@@ -282,6 +338,14 @@
       "file": "android/src/main/kotlin/otg/Pictures.kt",
       "remove": "while (maxOf(options.outWidth, options.outHeight) / shrink > LARGEST) shrink *= 2",
       "put": ""
+    },
+    {
+      "req": "R08",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "os prints do card aparecem em miniatura e o toque abre a imagem ampliada",
+      "file": "android/src/main/kotlin/otg/Pictures.kt",
+      "remove": "\"/evidence/$id?size=\" + if (full) \"full\" else \"thumb\"",
+      "put": "\"/evidence/$id?size=full\""
     },
     {
       "req": "R10",
@@ -372,6 +436,22 @@
       "put": "= null"
     },
     {
+      "req": "R12",
+      "test": "android/src/testWear/kotlin/otg/GlanceTest.kt",
+      "name": "longe do celular, o relógio avisa uma vez quando a IA conclui, pergunta, fica impedida, é interrompida ou falha",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "session.situation == Situation.DONE || ",
+      "put": ""
+    },
+    {
+      "req": "R12",
+      "test": "android/src/testWear/kotlin/otg/GlanceTest.kt",
+      "name": "longe do celular, o relógio avisa uma vez quando a IA conclui, pergunta, fica impedida, é interrompida ou falha",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "session.situation == Situation.INTERRUPTED && session.stoppedBy != \"user\"",
+      "put": "false"
+    },
+    {
       "req": "R13",
       "test": "android/src/testWear/kotlin/otg/GlanceTest.kt",
       "name": "o bloco diz o mais urgente, o andamento do que roda e leva à resposta",
@@ -436,6 +516,22 @@
       "put": "spoken -> heard"
     },
     {
+      "req": "R14",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "a tela do PC diz o que está pronto e o que está desligado, com o motivo",
+      "file": "android/src/wear/kotlin/otg/Setup.kt",
+      "remove": "name + if (ability.ready) \": pronto\" else \": desligado\"",
+      "put": "name + \": pronto\""
+    },
+    {
+      "req": "R14",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "a tela do PC diz o que está pronto e o que está desligado, com o motivo",
+      "file": "android/src/wear/kotlin/otg/Setup.kt",
+      "remove": "if (!ability.ready && ability.reason.isNotBlank()) Text(ability.reason,",
+      "put": "if (false) Text(ability.reason,"
+    },
+    {
       "req": "R16",
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "na lista de conversas, cada uma traz o andamento e os testes",
@@ -458,6 +554,14 @@
       "file": "android/src/wear/kotlin/otg/Talks.kt",
       "remove": "if (session?.running == true && (pace",
       "put": "if (session?.running == true && false && (pace"
+    },
+    {
+      "req": "R16",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "dentro da conversa, o resultado dos testes aparece, com ela rodando ou parada",
+      "file": "android/src/wear/kotlin/otg/Talks.kt",
+      "remove": "session.tests?.let { Tag(it.state.icon, it.text, it.tone.color()) }",
+      "put": ""
     },
     {
       "req": "R20",
@@ -714,6 +818,22 @@
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
       "remove": "SwipeDismissableNavHost(nav, \"home\") {",
       "put": "SwipeDismissableNavHost(nav, \"home\", userSwipeEnabled = false) {"
+    },
+    {
+      "req": "R43",
+      "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
+      "name": "nas quatro combinações de tela e letra, a primeira linha de quem espera fica inteira acima do botão",
+      "file": "android/src/wear/kotlin/otg/WearApp.kt",
+      "remove": "val lines = if (tight) 1 else 2",
+      "put": "val lines = 2"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.test.ts",
+      "name": "uma prova só vale se o teste passa inteiro e cai sem o comportamento, e o arquivo volta ao que era",
+      "file": "scripts/provas.ts",
+      "remove": "return without.ok ? 'o teste passa mesmo sem o comportamento.' : null",
+      "put": "return null"
     },
     {
       "req": "R44",
