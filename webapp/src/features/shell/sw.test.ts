@@ -3,7 +3,7 @@ import source from '../../../public/sw.js?raw'
 
 /** Roda o service worker de verdade (public/sw.js) com um navegador de mentira e devolve como entregar um push a ele. */
 function worker(visible: boolean, page: 'avisa' | 'calada' = 'calada') {
-  const listeners = new Map<string, (event: { data?: { json(): unknown }; waitUntil(work: Promise<unknown>): void }) => void>()
+  const listeners = new Map<string, (event: { data?: { json(): unknown }; notification?: object; waitUntil(work: Promise<unknown>): void }) => void>()
   const shown: { title: string; tag?: string; silent?: boolean; body?: string; close: Mock<() => void> }[] = []
   const open = () => shown.filter(item => !item.close.mock.calls.length)
   const registration = {
@@ -20,11 +20,13 @@ function worker(visible: boolean, page: 'avisa' | 'calada' = 'calada') {
     asked.push(message.tag + ' ' + message.title)
     if (page === 'avisa') port!.postMessage(/^(session|card):/.test(message.tag)); else port!.close()
   }
-  const clients = { matchAll: async () => [{ visibilityState: visible ? 'visible' : 'hidden', postMessage }] }
+  const clients = { matchAll: async () => [{ visibilityState: visible ? 'visible' : 'hidden', postMessage }], openWindow: vi.fn(async () => {}) }
   const self = { location: { origin: 'https://otg.exemplo' }, registration, clients, addEventListener: (type: string, listener: never) => listeners.set(type, listener), skipWaiting() {} }
   new Function('self', 'caches', source)(self, {})
   const push = async (data: object) => { let work: Promise<unknown> = Promise.resolve(); listeners.get('push')!({ data: { json: () => data }, waitUntil: promise => { work = promise } }); await work }
-  return { push, shown, open, asked }
+  /** O toque no aviso. windows: as janelas do console que existem na hora. */
+  const click = async (notification: object, windows: object[]) => { clients.matchAll = async () => windows as never; let work: Promise<unknown> = Promise.resolve(); listeners.get('notificationclick')!({ notification, waitUntil: promise => { work = promise } }); await work }
+  return { push, shown, open, asked, click, openWindow: clients.openWindow }
 }
 afterEach(() => { vi.useRealTimers() })
 const away = { title: 'Casa saiu do ar', body: 'Sem contato há mais de 5 minutos.', tag: 'host:casa', hash: '#/' }
@@ -73,4 +75,18 @@ it('console escondido: ninguém é consultado e o aviso do sistema sai na hora',
   await push(asks)
   expect(asked).toEqual([])
   expect(shown.map(item => item.title)).toEqual(['Claude precisa de você'])
+})
+it('tocar no aviso abre direto a conversa ou o card dele: na janela que já existe, ou numa nova', async () => {
+  const { push, open, click, openWindow } = worker(false)
+  await push(asks)
+  const [notice] = open()
+  const console = { postMessage: vi.fn(), focus: vi.fn(async () => {}) }
+  await click(notice!, [console])
+  expect(notice!.close).toHaveBeenCalled()
+  expect(console.postMessage).toHaveBeenCalledWith({ type: 'open', hash: '#/s/s1?pc=casa' })
+  expect(console.focus).toHaveBeenCalled()
+  expect(openWindow).not.toHaveBeenCalled()
+  await push({ title: 'Aguarda revisão', body: '#7 Card', tag: 'card:c7', hash: '#/kanban/c7' })
+  await click(open()[0]!, [])
+  expect(openWindow).toHaveBeenCalledWith('/#/kanban/c7')
 })
