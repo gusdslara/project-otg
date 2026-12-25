@@ -97,6 +97,27 @@ it('dentro do app Android usa OtgNative.dictate e escreve o que o aparelho devol
   expect(box()).toHaveValue('Card: exportar a conversa')
   expect(haptic).toHaveBeenCalledWith('success')
 })
+it('dois textos que chegam antes de a tela ser refeita não saem repetidos', async () => {
+  const dictate = vi.fn()
+  Object.assign(window, { OtgNative: { dictate, stopDictation: vi.fn() } })
+  render(<Field start="Card: hoje" />)
+  box().setSelectionRange(6, 6)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  const id = dictate.mock.calls[0]![0] as string
+  act(() => window.otgDictation!({ id, state: 'partial', text: 'quanto' }))
+  // O reconhecedor corrige o que tinha entendido 1 ms depois: a segunda versão toma o lugar da primeira.
+  act(() => {
+    window.otgDictation!({ id, state: 'partial', text: 'quanto tempo cada' })
+    window.otgDictation!({ id, state: 'partial', text: 'quanto tempo cada card ficou parado' })
+  })
+  expect(box()).toHaveValue('Card: quanto tempo cada card ficou parado hoje')
+  // Apagado pela pessoa, o que foi dito não volta no ditado seguinte.
+  act(() => window.otgDictation!({ id, state: 'final', text: 'quanto tempo cada card ficou parado' }))
+  await userEvent.clear(box())
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  act(() => window.otgDictation!({ id: dictate.mock.calls[1]![0] as string, state: 'partial', text: 'outro' }))
+  expect(box()).toHaveValue('outro')
+})
 it('o botão tem alvo de 44 px no toque', () => {
   render(<Field />)
   expect(screen.getByRole('button', { name: 'Ditar' })).toHaveClass('pointer-coarse:size-11')

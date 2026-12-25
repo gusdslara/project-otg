@@ -15,8 +15,8 @@ import { IconButton } from './ui/button'
  *   <MicButton field={field} value={text} onChange={setText} device={device} transcription={pcCapability(inventory, 'transcription')} />
  *
  * No app Android usa o ditado do aparelho; no navegador, o reconhecimento de fala em pt-BR; sem nenhum dos dois,
- * grava e pede a transcrição ao PC (por isso device e transcription). Sem caminho possível, o botão aparece
- * desligado com o motivo. Os estados "Ouvindo…", "Transcrevendo…" e o erro aparecem ao lado do botão.
+ * ou quando eles não servem, grava e pede a transcrição ao PC (por isso device e transcription). Sem caminho possível,
+ * o botão aparece desligado com o motivo. Os estados "Ouvindo…", "Transcrevendo…" e o erro aparecem ao lado do botão.
  *
  * Passe disabled enquanto o texto é enviado: a escuta em curso termina ali e o que ela ainda entender é ignorado,
  * para a fala não voltar ao campo que acabou de ser limpo (e ser enviada de novo).
@@ -32,14 +32,18 @@ export function MicButton({ field, value, onChange, device, transcription, disab
   className?: string
 }) {
   const [state, setState] = useState<DictationState>('idle')
-  const [error, setError] = useState('')
+  /** O motivo do erro ou, ouvindo, o aviso que toma o lugar de "Ouvindo…". */
+  const [message, setMessage] = useState('')
   const running = useRef<Dictation | null>(null)
   /** Trecho ditado nesta rodada: onde começa no campo e o que já foi escrito ali. */
   const spoken = useRef<{ start: number; text: string } | null>(null)
   const caret = useRef<number | null>(null)
+  /** O que foi escrito e o campo ainda não mostra: dois textos podem chegar antes de a tela ser refeita. */
+  const unseen = useRef<{ from: string; to: string } | null>(null)
   const support = dictationVia({ device, transcription })
 
   // O campo é controlado: o cursor só pode ser reposto depois de o valor novo chegar a ele.
+  useLayoutEffect(() => { unseen.current = null }, [value])
   useEffect(() => {
     if (caret.current === null) return
     field.current?.setSelectionRange(caret.current, caret.current)
@@ -47,35 +51,37 @@ export function MicButton({ field, value, onChange, device, transcription, disab
   }, [field, value])
   useEffect(() => () => running.current?.cancel(), [])
   // No mesmo commit em que o campo é limpo, antes de qualquer resultado atrasado do reconhecedor chegar.
-  useLayoutEffect(() => { if (disabled) { running.current?.cancel(); spoken.current = null } }, [disabled])
+  useLayoutEffect(() => { if (disabled) { running.current?.cancel(); spoken.current = unseen.current = null } }, [disabled])
 
   const write = (text: string, final: boolean) => {
     // Um final vazio só encerra a rodada: o que já entrou no campo fica.
     if (!text.trim()) { if (final) spoken.current = null; return }
     const input = field.current
-    const current = input?.value ?? value
+    const shown = input?.value ?? value
+    const behind = unseen.current?.from === shown ? unseen.current : null
+    const current = behind?.to ?? shown
     const last = spoken.current
     // Se a pessoa mexeu no trecho ditado, o texto novo entra no cursor em vez de sobrescrever o que ela digitou.
     const kept = last && current.slice(last.start, last.start + last.text.length) === last.text
-    const start = kept ? last.start : input?.selectionStart ?? current.length
-    const end = kept ? last.start + last.text.length : input?.selectionEnd ?? current.length
+    const start = kept ? last.start : (behind ? caret.current : input?.selectionStart) ?? current.length
+    const end = kept ? last.start + last.text.length : (behind ? caret.current : input?.selectionEnd) ?? current.length
     const next = insertSpoken(current, start, end, text)
     spoken.current = final ? null : { start, text: next.inserted }
     if (next.value === current) input?.setSelectionRange(next.caret, next.caret)
-    else { caret.current = next.caret; onChange(next.value) }
+    else { caret.current = next.caret; unseen.current = { from: shown, to: next.value }; onChange(next.value) }
   }
   const start = () => {
     // Sem ditado, o botão continua tocável para mostrar o motivo (uma dica de botão desativado não aparece no toque).
     // Por isso, e para não perder o foco do teclado enquanto transcreve, ele usa aria-disabled em vez de disabled.
-    if (!support.via) { setState('error'); setError(support.reason); return }
-    setError('')
-    spoken.current = null
+    if (!support.via) { setState('error'); setMessage(support.reason); return }
+    setMessage('')
+    spoken.current = unseen.current = null
     running.current = startDictation(support.via, {
       onPartial: text => write(text, false),
       onFinal: text => { write(text, true); tell('haptic', 'success') },
-      onState: (next, message) => {
-        setState(next)
-        if (next === 'error') { setError(message ?? 'O ditado falhou.'); spoken.current = null; tell('haptic', 'error') }
+      onState: (next, reason = next === 'error' ? 'O ditado falhou.' : '') => {
+        setState(next); setMessage(reason)
+        if (next === 'error') { spoken.current = null; tell('haptic', 'error') }
         if (next === 'idle' || next === 'error') running.current = null
       },
     }, device, { fallback: recordReady({ device, transcription }) })
@@ -89,7 +95,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         variant={listening ? 'outline' : 'ghost'} className={cn(listening && 'border-tone bg-tone-soft text-tone-ink hover:bg-tone-soft', state === 'transcribing' && '[&_svg]:animate-spin')}
         onClick={() => { if (listening) running.current?.stop(); else if (state !== 'transcribing') start() }} />
       <span role="status" className={cn('min-w-0 truncate text-xs', state === 'error' ? 'text-danger' : 'text-muted')}>
-        {listening ? 'Ouvindo…' : state === 'transcribing' ? 'Transcrevendo…' : state === 'error' ? error : ''}
+        {listening ? message || 'Ouvindo…' : state === 'transcribing' ? 'Transcrevendo…' : state === 'error' ? message : ''}
       </span>
     </span>
   )
