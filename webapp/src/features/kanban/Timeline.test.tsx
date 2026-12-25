@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -53,6 +53,18 @@ it('o comentário do dono vai para o card e para a IA; desmarcado, fica só no c
   await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
   expect(api.rootRequest).toHaveBeenLastCalledWith(pc(), 'kanban/cards/c1/comment', { text: 'Só para registrar.', toSession: false }, {})
 })
+it('o print do dono sobe para o card e vai junto com o comentário', async () => {
+  enter(pc())
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:print')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  const request = vi.mocked(api.rootRequest).mockImplementation(async (_device, path) => (path.endsWith('/evidence') ? { image: { id: 'e9', width: 4, height: 4, mime: 'image/png' } } : { delivered: 'now' }) as never)
+  mount(<Host />)
+  await userEvent.upload(screen.getByLabelText('Escolher prints'), new File(['png'], 'carrinho.png', { type: 'image/png' }))
+  await userEvent.type(box(), 'Veja o carrinho.')
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  await waitFor(() => expect(request).toHaveBeenLastCalledWith(pc(), 'kanban/cards/c1/comment', { text: 'Veja o carrinho.', toSession: true, images: ['e9'] }, {}))
+  expect(request).toHaveBeenCalledWith(pc(), 'kanban/cards/c1/evidence', { name: 'carrinho.png', mime: 'image/png', data: btoa('png') }, {})
+})
 it('se o envio falha, o comentário volta antes do que foi escrito na espera', async () => {
   mount(<Host />)
   await userEvent.type(box(), 'primeiro comentário')
@@ -102,6 +114,7 @@ it('o que a IA e o dono registraram aparece com autor e tipo: atividade, coment�
     event(4, 'coder', 'blocker', 'Falta a chave dos Correios.'), event(5, 'coder', 'evidence', 'Tela do carrinho.', { images: [{ id: 'e1', width: 4, height: 4, caption: 'Carrinho', mime: 'image/png' }] }),
   ]} />)
   const rows = [...document.querySelectorAll('li[data-kind]')].map(row => row.textContent)
+  expect(rows).toHaveLength(5)
   for (const [index, words] of [['IA programadora', 'Atividade', 'Comecei pelo cálculo.'], ['Você', 'Comentário', 'Use a tabela nova.'], ['IA programadora', 'Decisão', 'Frete por faixa de peso.'], ['IA programadora', 'Bloqueio', 'Falta a chave dos Correios.'], ['IA programadora', 'Print', 'Tela do carrinho.']].entries()) {
     for (const word of words) expect(rows[index]).toContain(word)
   }

@@ -604,6 +604,14 @@
       "put": "if (false) setNote({ ok: true, text: deliveryText(await comment("
     },
     {
+      "req": "R26",
+      "test": "webapp/src/features/kanban/Timeline.test.tsx",
+      "name": "o print do dono sobe para o card e vai junto com o comentário",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "add([...event.target.files ?? []]); ",
+      "put": ""
+    },
+    {
       "req": "R29",
       "test": "webapp/src/features/kanban/ProjectSettings.test.tsx",
       "name": "o merge vai para a main e o ambiente de dev vem desligado; só liga com os três campos e aí vai no pedido",
@@ -725,11 +733,19 @@
     },
     {
       "req": "R44",
-      "test": "test/provas.test.ts",
-      "name": "as provas apontam para testes e trechos de código que existem",
+      "test": "test/provas.celular.test.ts",
+      "name": "o teste do app do celular roda no Gradle do celular, e o de navegador, no tamanho de celular",
       "file": "scripts/provas.ts",
-      "remove": "if (test.startsWith('android/src/test')) return",
-      "put": "if (test.startsWith('android/src/testNada')) return"
+      "remove": "test.includes('/testWear/') ? 'testWearDebugUnitTest' : 'testPhoneDebugUnitTest'",
+      "put": "'testWearDebugUnitTest'"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.celular.test.ts",
+      "name": "o teste do app do celular roda no Gradle do celular, e o de navegador, no tamanho de celular",
+      "file": "scripts/provas.ts",
+      "remove": "platform === 'A' ? 'celular' : 'desktop'",
+      "put": "'desktop'"
     }
   ]
 }
