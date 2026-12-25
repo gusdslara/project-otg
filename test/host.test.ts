@@ -85,6 +85,23 @@ test('agente que não inicia vira falha com o motivo e guarda o que foi pedido',
   } finally { a.close() }
 })
 
+test('agente que não está no PC não derruba o inventário nem os outros agentes', async () => {
+  const a = hostApp()
+  try {
+    // Only the pretend agents of this test, and one of them was uninstalled.
+    process.env.PATH = a.path + ':/usr/bin:/bin'
+    rmSync(join(a.path, 'agy'))
+    const { status, body } = await a.call('GET', 'inventory')
+    assert.equal(status, 200)
+    const of = (id: string) => body.agents.find((item: Data) => item.id === id).capabilities
+    assert.deepEqual([of('antigravity').ready, of('antigravity').reason], [false, 'Instale o Antigravity (AGY) neste PC.'])
+    assert.deepEqual([of('claude').ready, of('claude').reason], [true, null])
+    const { id } = await a.start('faça isso')
+    await a.line(id, 'error')
+    assert.equal((await a.call('GET', 'inventory')).status, 200, 'o PC continua respondendo')
+  } finally { a.close() }
+})
+
 test('entre dois itens da fila continua trabalhando, e o fim é contado uma vez', async () => {
   const a = hostApp()
   try {

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { digest, type Data } from '../src/common.ts'
-import { createPush } from '../src/push.ts'
+import { createPush, type Push } from '../src/push.ts'
 import { createRelay } from '../src/relay.ts'
 import { until } from './host-app.ts'
 
@@ -180,6 +180,22 @@ test('PC fora do ar responde na hora com desde quando, avisa uma vez e retira o 
     await settled(join(path, 'push.json'))
     assert.deepEqual([s.sent.length, s.sent[1].tag, s.sent[1].clear, s.sent[1].silent], [2, 'host:casa', true, true])
   } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+test('sem ajuste nenhum, o PC só é dado como fora do ar depois de cinco minutos, e uma vez', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 1_700_000_000_000 })
+  const told: string[] = []
+  const push = { notify({ title }: Data) { told.push(title) } } as unknown as Push
+  const relay = createRelay({ casa: digest('k') }, undefined, undefined, undefined, undefined, { push })
+  const poll = relay({ method: 'POST', path: '/host/casa/poll', token: 'k', body: { devices: [], instance: 'a', received: [], name: 'Casa' } })
+  const minutes = (count: number) => { for (let i = 0; i < count * 2; i++) t.mock.timers.tick(30_000) }
+  minutes(4)
+  assert.deepEqual(told, [], 'uma queda curta não incomoda')
+  minutes(2)
+  assert.deepEqual(told, ['PC Casa saiu do ar'])
+  minutes(30)
+  assert.equal(told.length, 1, 'enquanto continua fora, não repete')
+  await poll
 })
 
 test('arquivo de avisos estragado é guardado de lado e o serviço segue', () => {

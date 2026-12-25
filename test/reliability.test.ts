@@ -118,6 +118,32 @@ test('5.000 sessões chegam pelo intermediador, limitadas às mais recentes', { 
   }
 })
 
+test('queda do intermediador: o PC se conecta sozinho quando ele volta', { skip }, async () => {
+  const key = secret(), cancel = new AbortController()
+  const open = async (port: number) => {
+    const server = serve({ bind: '127.0.0.1', port }, createRelay({ casa: digest(key) }, { poll: 40, job: 2000, online: 1200 }))
+    await once(server, 'listening')
+    return server
+  }
+  const shut = (server: Awaited<ReturnType<typeof open>>) => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)) }
+  let server = await open(0)
+  const { port } = server.address() as AddressInfo, base = 'http://127.0.0.1:' + port
+  const read = () => fetch(base + '/pc/casa/v1/inventory', { headers: { Authorization: 'Bearer celular' } }).then(response => response.status, () => 0)
+  const answers = async () => {
+    let status = 0
+    for (const end = Date.now() + 8000; status !== 200 && Date.now() < end; await wait(50)) status = await read()
+    return status
+  }
+  const connection = connectRelay(base, 'casa', key, async () => reply({ ok: true }), () => [digest('celular')], cancel.signal)
+  try {
+    assert.equal(await answers(), 200)
+    await shut(server)
+    assert.equal(await read(), 0)
+    server = await open(port)
+    assert.equal(await answers(), 200, 'o PC voltou sem ninguém mexer nele')
+  } finally { cancel.abort(); await connection; await shut(server) }
+})
+
 test('corpo grande só é aceito do PC autenticado', { skip }, async () => {
   const key = secret()
   const relay = createRelay({ casa: digest(key) })

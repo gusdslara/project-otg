@@ -265,6 +265,30 @@ test('tarefas da IA viram progresso, contagem de testes e nomes das falhas apare
   await s.close()
 })
 
+test('o card mostra os testes rodando, depois a falha com o resumo e os nomes, e no fim quantos passaram', { skip }, async () => {
+  const out = (failed: number) => `ℹ tests 3\nℹ suites 0\nℹ pass ${3 - failed}\nℹ fail ${failed}\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1\n` + (failed ? '\n✖ failing tests:\n\n✖ soma negativos (1ms)\n' : '')
+  const running: Data[] = [], fixing: Data[] = []
+  let id = ''
+  let s: Scene
+  s = await scene(async message => {
+    if (message.role === 'reviewer') return verdict(message.text)
+    writeFileSync(join(message.cwd, 'soma.txt'), 'soma ' + message.n)
+    if (message.n === 2) fixing.push((await s.card(id)).tests)
+  })
+  const engine = s.start({ async runner() {
+    running.push((await s.card(id)).tests)
+    const code = running.length === 1 ? 1 : 0
+    return { code, output: out(code), timedOut: false }
+  } })
+  id = (await s.create(s.project.id)).id
+  const card = await s.drive(engine, id, s.settled)
+  assert.deepEqual(running.map(item => item?.state), ['running', 'running'])
+  assert.deepEqual(fixing.map(item => [item?.state, item?.failed, item?.total, item?.failures]), [['failed', 1, 3, ['soma negativos']]])
+  assert.match(fixing[0].summary, /^1 de 3 testes falharam/)
+  assert.deepEqual([card.column, card.tests.state, card.tests.passed, card.tests.total, card.tests.failures], ['delivered', 'passed', 3, 3, []])
+  await s.close()
+})
+
 test('o revisor e o card_get conhecem o que o dono disse, as decisões e a review anterior', { skip }, async () => {
   let engine: Engine
   const asked: string[] = [], read: Data[] = []
@@ -472,6 +496,23 @@ test('Codex programa e revisa quando o PC pode; quando deixa de poder, o card pa
   const card = await s.drive(later, other.id, s.settled)
   assert.deepEqual([card.flag, s.agents.list.size], ['needs_you', 2])
   assert.match(card.flagReason, /sandbox não abriu/)
+  await s.close()
+})
+
+test('programa e revisa quem o card escolheu, entre Claude Code, Antigravity e Codex', { skip }, async () => {
+  const able = { coder: true, reviewer: true, reason: null }
+  const s = await scene(message => {
+    if (message.role === 'reviewer') return verdict(message.text)
+    writeFileSync(join(message.cwd, 'soma.txt'), 'soma da sessão ' + message.session)
+  }, {}, { agents: async () => ({ claude: able, antigravity: able, codex: able }) })
+  const engine = s.start()
+  await engine.tick()
+  for (const [coder, reviewer] of [['claude', 'antigravity'], ['antigravity', 'codex'], ['codex', 'claude']]) {
+    const made = await s.client('POST', '/cards', { title: 'Com ' + coder, project: s.project.id, column: 'todo', coder: { agent: coder }, reviewer: { agent: reviewer } })
+    assert.equal(made.status, 201, coder + ' e ' + reviewer)
+    assert.equal((await s.drive(engine, made.body.card.id, s.settled)).column, 'delivered')
+    assert.deepEqual([...s.agents.list.values()].slice(-2).map(({ input }) => [input.role, input.agent]), [['coder', coder], ['reviewer', reviewer]])
+  }
   await s.close()
 })
 
