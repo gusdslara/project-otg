@@ -391,7 +391,16 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
         return listOf(Change.Cancel(alert.tag))
     }
 
-    private fun update(machine: Machine, pc: Pc, session: Session, asking: Boolean): List<Change> {
+    private fun update(machine: Machine, pc: Pc, session: Session, asking: Boolean): List<Change> = named(pc, session) + moved(machine, pc, session, asking)
+
+    /** O pedido pode chegar antes da conversa que o fez: o aviso já na bandeja ganha o nome dela, sem tocar de novo. */
+    private fun named(pc: Pc, session: Session): List<Change> = pc.pending.values.filter { it.session == session.id && it.name.isEmpty() && session.title.isNotEmpty() }.map { old ->
+        val alert = old.copy(name = session.title)
+        pc.pending[alert.pending!!.id] = alert
+        alert
+    }.filter { !it.hushed }.map { Change.Show(it, quiet = true) }
+
+    private fun moved(machine: Machine, pc: Pc, session: Session, asking: Boolean): List<Change> {
         val before = pc.rows[session.id]?.takeIf { it.active }
         val stuck = pc.stuck[session.id]
         val tag = "s/${machine.id}/${session.id}"
