@@ -236,6 +236,15 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     /** Rola em pixels de tela: positivo desce. */
     fun drag(dp: Float) = scroll(dp * density)
 
+    /** Sobe a lista até o texto aparecer, `dp` de cada vez. */
+    fun up(text: String, dp: Float = 60f) {
+        repeat(200) {
+            if (shows(text)) return
+            drag(-dp)
+        }
+        throw AssertionError("Não achei \"$text\" subindo a lista. Na tela: " + texts())
+    }
+
     /** Espera a ação em curso terminar. */
     fun idle() = until("a ação terminar") { !model.state.value.busy }
 

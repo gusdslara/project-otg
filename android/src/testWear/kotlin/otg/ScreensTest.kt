@@ -177,7 +177,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.tap("Kanban")
         for ((index, state) in states.withIndex()) {
-            while (stage.drag(-400f) && !stage.shows("Novo card")) Unit
+            stage.up("Novo card", 400f)
             val title = stage.see("#${index + 1} Card ${state.id}")
             assertTrue("${state.id}: " + stage.texts(), stage.icon(title, state.label))
         }
@@ -452,7 +452,7 @@ class ScreensTest(private val dp: Int) {
         assertEquals(emptyList<String>(), stage.broken())
         stage.back()
         stage.until("voltar à conversa") { stage.shows("Falar") }
-        while (!stage.shows("1 arquivo mudado")) stage.drag(-40f)
+        stage.up("1 arquivo mudado", 40f)
         assertTrue("a área de toque", stage.target("1 arquivo mudado").height >= 44f)
         stage.tap("1 arquivo mudado")
         stage.see("relay.ts", exact = true)
@@ -493,7 +493,7 @@ class ScreensTest(private val dp: Int) {
         stage.refresh()
         assertTrue("a que o dono mandou: " + stage.texts(), stage.shows("Mensagem 5"))
         // Lendo lá em cima, a resposta que chega não mexe na tela: só avisa.
-        while (!stage.shows("Mensagem 1 ")) stage.drag(-60f)
+        stage.up("Mensagem 1 ")
         desk.details["s2"] = talk(1..6)
         stage.refresh()
         assertTrue(stage.shows("Mensagem 1 "))
@@ -510,7 +510,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.link.value = Links.session("casa", "s2")
         stage.until("abrir no fim") { stage.shows("Mensagem 24") }
-        while (!stage.shows("Mais antigas")) stage.drag(-60f)
+        stage.up("Mais antigas")
         stage.tap("Mais antigas")
         stage.until("as antigas chegarem") { stage.model.state.value.chat?.lines?.size == 24 }
         assertTrue(stage.texts().toString(), stage.shows("Mensagem 19"))
@@ -527,7 +527,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.link.value = Links.session("casa", "s2")
         stage.until("abrir no fim") { stage.shows("Mensagem 4") }
-        while (!stage.shows("tela.png")) stage.drag(-60f)
+        stage.up("tela.png")
         stage.tap("tela.png")
         stage.until("o print abrir") { stage.shows("Imagem ampliada") }
         stage.activity.onBackPressedDispatcher.onBackPressed()
@@ -790,7 +790,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.tap("Conversas")
         for (state in states) {
-            while (stage.drag(-400f) && !stage.shows("Nova sessão")) Unit
+            stage.up("Nova sessão", 400f)
             val title = stage.see("Conversa em " + state.id, exact = true)
             assertTrue("${state.id}: " + stage.texts(), stage.icon(title, state.label))
         }
@@ -987,11 +987,10 @@ class ScreensTest(private val dp: Int) {
     fun `na imagem aberta, a coroa aproxima e afasta`() {
         desk.sessions = listOf(row("s2", "done", 9))
         val stage = stage()
-        stage.model.show(Shot(null, Picture("img1", 40, 40, "tela")))
         desk.details["s2"] = talk(1..2).also { it.getJSONArray("messages").getJSONObject(1).put("attachments", list(json("id" to "img1", "kind" to "image", "name" to "tela.png", "width" to 40, "height" to 40))) }
         stage.link.value = Links.session("casa", "s2")
         stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
-        while (!stage.shows("tela.png")) stage.drag(-60f)
+        stage.up("tela.png")
         stage.tap("tela.png")
         stage.until("o print abrir") { stage.shows("Zoom de 100%") }
         stage.crown(6)
