@@ -5,15 +5,21 @@ import android.graphics.Canvas
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import otg.project.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -51,6 +57,13 @@ class RingTest {
         return full.toFloat() / (full + track)
     }
 
+    /** Esvazia a fila da thread principal: com um despacho pendente, a tela do teste seguinte não se atualiza mais. */
+    private fun close(screen: org.robolectric.android.controller.ActivityController<*>) {
+        screen.pause().stop().destroy()
+        repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test
     fun `o anel acompanha o andamento sem reabrir a tela`() {
         val screen = Robolectric.buildActivity(ComponentActivity::class.java)
@@ -62,6 +75,40 @@ class RingTest {
         assertEquals("o anel vai junto com o número", 0.8f, filled(activity), 0.08f)
         percent = 40
         assertEquals(0.4f, filled(activity), 0.08f)
-        screen.pause().stop().destroy()
+        close(screen)
+    }
+
+    @Test
+    fun `na conversa parada, o anel tem a cor do estado e não a de quem trabalha`() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java)
+        val activity = screen.setup().get()
+        activity.window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
+        var situation by mutableStateOf("working")
+        activity.setContent { PaceLine(Session.of(row("s1", situation, 1))!!, Pace(80), Modifier.padding(top = 120.dp)) }
+        fun blue(): Int {
+            filled(activity)
+            val view = activity.window.decorView
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            return (0 until image.width).sumOf { x -> (0 until image.height).count { y -> image.getPixel(x, y).let { (it and 255) - (it shr 16 and 255) > 100 && it ushr 24 > 200 } } }
+        }
+        assertTrue("trabalhando, é azul", blue() > 20)
+        situation = "done"
+        assertEquals(0, blue())
+        close(screen)
+    }
+
+    @Test
+    fun `o botão desligado não deixa ver o que passa atrás dele`() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java)
+        val activity = screen.setup().get()
+        // Um fundo vermelho no lugar da lista: nenhum ponto do meio do botão pode puxar para o vermelho.
+        activity.setContent { Box(Modifier.size(200.dp).background(Color.Red), Alignment.Center) { Edge("Aguarde…", R.drawable.otg_mic, false) {} } }
+        filled(activity)
+        val view = activity.window.decorView
+        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        val density = activity.resources.displayMetrics.density
+        val line = (60..140).map { image.getPixel((it * density).toInt(), (84 * density).toInt()) }
+        assertTrue(line.joinToString { Integer.toHexString(it) }, line.none { (it shr 16 and 255) - (it shr 8 and 255) > 30 })
+        close(screen)
     }
 }

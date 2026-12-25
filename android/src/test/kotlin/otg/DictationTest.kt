@@ -101,6 +101,17 @@ class DictationTest {
     }
 
     @Test
+    fun `avisa quando o microfone abriu`() {
+        install()
+        var opened = 0
+        dictation.ready = { opened++ }
+        dictation.start()
+        assertEquals(0, opened)
+        recognizer().triggerOnReadyForSpeech(Bundle())
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun `o pedido é em português e com resultado parcial`() {
         val intent: Intent = Dictation.intent()
         assertEquals("pt-BR", intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))

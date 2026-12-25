@@ -134,6 +134,9 @@ data class Pending(
     /** Vale até a conversa acabar, sem gravar nada no PC. */
     val allowSession: Option? get() = options.firstOrNull { it.kind == "session" }
 
+    /** Grava a regra no PC: vale também para as próximas conversas. */
+    val allowAlways: Option? get() = options.firstOrNull { it.kind == "always" }
+
     /** Pergunta que cabe em um toque ou uma frase: uma só, de escolha única. */
     val simpleQuestion: Question? get() = questions.singleOrNull()?.takeIf { kind == "question" && !it.multiSelect }
 
@@ -152,6 +155,8 @@ data class Pending(
     fun allowBody(): JSONObject? = allowOnce?.let { json("pending" to id, "option" to it.id) }
 
     fun sessionBody(): JSONObject? = allowSession?.let { json("pending" to id, "option" to it.id) }
+
+    fun alwaysBody(): JSONObject? = allowAlways?.let { json("pending" to id, "option" to it.id) }
 
     fun answerBody(text: String): JSONObject? = simpleQuestion?.let {
         json("pending" to id, "answers" to JSONObject().put(it.question, text))

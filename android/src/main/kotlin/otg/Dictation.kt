@@ -31,6 +31,9 @@ class Dictation(private val context: Context, private val report: (State, String
     private var answered = false
     private val main = Handler(Looper.getMainLooper())
 
+    /** O microfone abriu: o que for dito antes disso se perde. */
+    var ready: () -> Unit = {}
+
     fun start() {
         cancel()
         said = ""
@@ -117,7 +120,10 @@ class Dictation(private val context: Context, private val report: (State, String
             finish(if (error == SpeechRecognizer.ERROR_AUDIO) State.ERROR else State.UNAVAILABLE, reason(error))
         }
 
-        override fun onReadyForSpeech(params: Bundle?) = alive()
+        override fun onReadyForSpeech(params: Bundle?) {
+            alive()
+            ready()
+        }
 
         override fun onBeginningOfSpeech() = Unit
 

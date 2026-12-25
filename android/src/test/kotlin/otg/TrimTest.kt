@@ -53,6 +53,28 @@ class TrimTest {
         assertEquals(listOf("i2"), Picture.attached(result.getJSONObject("tools").getJSONArray("images")).map { it.id })
     }
 
+    private fun edited(sequence: Int, path: String, patch: String, state: String = "done") = said(
+        sequence, "tool", path, "tool" to json("name" to "Edit", "title" to path, "state" to state, "diff" to list(json("path" to path, "added" to 2, "removed" to 1, "patch" to patch))),
+    )
+
+    @Test
+    fun `o plano e os arquivos mudados chegam ao relógio em trechos curtos`() {
+        val long = "--- a\n+++ b\n@@ -1,40 +1,41 @@\n" + (1..40).joinToString("\n") { if (it % 2 == 0) "+linha $it " + "x".repeat(300) else " igual $it" }
+        val rows = list(edited(1, "src/a.ts", "@@ -1 +1 @@\n longe\n perto\n-velha\n+nova"), edited(2, "src/quebrou.ts", "+não valeu", "error"), edited(3, "src/a.ts", long), edited(4, "b.ts", "+só esta"), said(5))
+        val result = Trim.detail(json("messages" to rows, "todos" to list(json("text" to "t".repeat(900), "state" to "completed", "id" to 1))))
+        assertEquals(160 to "completed", result.getJSONArray("todos").getJSONObject(0).let { it.text("text").length to it.text("state") })
+        val changes = result.getJSONArray("messages").getJSONObject(0).getJSONObject("tools").getJSONObject("changes")
+        assertEquals(listOf(2, 6, 3), listOf(changes["files"], changes["added"], changes["removed"]))
+        val (b, a) = changes.getJSONArray("items").objects()
+        assertEquals(listOf("b.ts", "+só esta", false), listOf(b["path"], b["patch"], b["more"]))
+        assertEquals(listOf("src/a.ts", 4, true), listOf(a["path"], a["added"], a["more"]))
+        assertTrue(a.text("patch"), a.text("patch").startsWith("@@") && a.text("patch").lines().let { lines -> lines.size == 16 && lines.all { it.length <= 161 } })
+        // Muitos arquivos grandes, na página maior, continuam cabendo na ponte.
+        val many = JSONArray((1..40).flatMap { turn -> (1..12).map { edited(turn * 20 + it, "src/$turn/$it.ts", long) } + said(turn * 20 + 15, text = "é".repeat(900)) })
+        assertTrue(Trim.detail(json("messages" to many), older = true).toString().toByteArray().size < 60_000)
+        assertTrue(Trim.detail(json("messages" to many)).toString().toByteArray().size < 60_000)
+    }
+
     @Test
     fun `mensagem só com imagem aparece e texto longo avisa que foi cortado`() {
         val rows = list(said(1, "user", "", image("i1")), said(2, text = "a".repeat(4000)))

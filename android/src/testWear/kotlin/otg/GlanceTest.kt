@@ -35,16 +35,30 @@ class GlanceTest {
         val counts = Counts(2, 1, urgent, active)
         assertEquals("2 esperam você", Glance.title(counts, now))
         assertEquals("2 esperam", Glance.title(counts, now, small = true))
-        assertEquals(listOf(Glance.Row(Situation.QUESTION.short, Situation.QUESTION.tone, true), Glance.Row("Corrigir o login"), Glance.Row("62% · #5 Fila de mensagens")), Glance.rows(counts, now, now))
+        assertEquals(listOf(Glance.Row(Situation.QUESTION.short, Situation.QUESTION.tone, true, Situation.QUESTION), Glance.Row("Corrigir o login"), Glance.Row("62% · #5 Fila de mensagens")), Glance.rows(counts, now, now))
         assertEquals("Responder" to Glance.NEEDS, Glance.door(counts))
         assertEquals("Abrir" to Glance.NEEDS, Glance.door(counts, small = true))
+        assertEquals("não há o que responder em um card para publicar", "Abrir" to Glance.NEEDS, Glance.door(Counts(1, 0, urgent.copy(situation = Situation.PUBLISH))))
+    }
+
+    @Test
+    fun `o relógio recebe o ícone de cada estado na versão que o bloco pede`() {
+        Peer.store(context, Counts(2, 1, urgent, active), now)
+        val tile = org.robolectric.Robolectric.buildService(OtgTile::class.java).create().get()
+        fun ask(name: String, request: Any) = OtgTile::class.java.getDeclaredMethod(name, request.javaClass).apply { isAccessible = true }.invoke(tile, request).let { (it as com.google.common.util.concurrent.ListenableFuture<*>).get() }
+        val device = androidx.wear.protolayout.DeviceParametersBuilders.DeviceParameters.Builder().setScreenWidthDp(227).setScreenHeightDp(227).setScreenDensity(2f).build()
+        val shown = ask("onTileRequest", androidx.wear.tiles.RequestBuilders.TileRequest.Builder().setDeviceConfiguration(device).build()) as androidx.wear.tiles.TileBuilders.Tile
+        val icons = ask("onTileResourcesRequest", androidx.wear.tiles.RequestBuilders.ResourcesRequest.Builder().setVersion(shown.resourcesVersion).build()) as androidx.wear.protolayout.ResourceBuilders.Resources
+        assertEquals(shown.resourcesVersion, icons.version)
+        assertEquals(Situation.entries.associate { it.id to it.icon }, icons.idToImageMapping.mapValues { it.value.androidResourceByResId?.resourceId })
+        assertTrue("o ícone está no desenho", String(shown.tileTimeline!!.timelineEntries.single().layout!!.toByteArray(), Charsets.ISO_8859_1).contains(Situation.QUESTION.id))
     }
 
     @Test
     fun `sem ninguém esperando, o bloco mostra o trabalho com a porcentagem e oferece falar`() {
         val counts = Counts(0, 2, null, active)
         assertEquals("Nada espera você", Glance.title(counts, now))
-        assertEquals(listOf(Glance.Row("62% · #5 Fila de mensagens", Tone.BUSY, true), Glance.Row("Rodando os testes")), Glance.rows(counts, now, now))
+        assertEquals(listOf(Glance.Row("62% · #5 Fila de mensagens", Tone.BUSY, true, Situation.WORKING), Glance.Row("Rodando os testes")), Glance.rows(counts, now, now))
         assertEquals("Falar" to Glance.SPEAK, Glance.door(counts))
         assertEquals("Tudo parado", Glance.title(Counts(0, 0), now))
         assertEquals(listOf(Glance.Row("3 rodando")), Glance.rows(Counts(0, 3), now, now))
@@ -70,6 +84,7 @@ class GlanceTest {
         assertEquals("0" to "esperam", Glance.short(Counts(0, 0)))
         assertEquals(Situation.QUESTION.short + ": Corrigir o login", Glance.long(Counts(2, 1, urgent, active)))
         assertEquals("62% · #5 Fila de mensagens", Glance.long(Counts(0, 1, null, active)))
+        assertEquals("o ícone acompanha o número", listOf(Situation.QUESTION, Situation.WORKING, null), listOf(Counts(2, 1, urgent, active), Counts(0, 1, null, active), Counts(0, 0)).map(Glance::sign))
         assertEquals(62, Glance.percent(Counts(0, 1, null, active)))
         assertEquals(0, Glance.percent(Counts(0, 0, null, active)))
     }
@@ -77,7 +92,7 @@ class GlanceTest {
     @Test
     fun `no trabalho de um card, o bloco e a complicação dão o percentual do card e as tarefas por escrito`() {
         val counts = Counts(0, 1, null, active.copy(percent = 40, tasks = "5 de 8 tarefas"))
-        assertEquals(listOf(Glance.Row("40% · #5 Fila de mensagens", Tone.BUSY, true), Glance.Row("5 de 8 tarefas · Rodando os testes")), Glance.rows(counts, now, now))
+        assertEquals(listOf(Glance.Row("40% · #5 Fila de mensagens", Tone.BUSY, true, Situation.WORKING), Glance.Row("5 de 8 tarefas · Rodando os testes")), Glance.rows(counts, now, now))
         assertEquals("5 de 8 tarefas", Glance.above(counts))
         assertEquals("quem espera vem antes", "2 esperam, 1 rodando", Glance.above(counts.copy(needs = 2, urgent = urgent)))
         assertEquals("o número de uma tarefa a mais não é aviso novo", true, counts.alike(counts.copy(active = counts.active!!.copy(tasks = "6 de 8 tarefas"))))

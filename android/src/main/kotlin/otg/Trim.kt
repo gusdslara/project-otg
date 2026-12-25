@@ -19,6 +19,13 @@ object Trim {
     /** Cabe na ponte com o celular (85 mil bytes), com folga para o resto da resposta. */
     private const val ROOM = 60_000
     private const val IMAGES = 6
+    private const val TODOS = 40
+
+    /** Trechos de mudança de um grupo de ferramentas: arquivos, linhas e largura de cada um, e o total em caracteres. */
+    private const val FILES = 8
+    private const val PATCH_LINES = 16
+    private const val PATCH_WIDTH = 160
+    private const val PATCHES = 4_000
     private const val MARK = "trimmed"
 
     /** Um caractere a mais que o limite do Risk: cortar não pode transformar um comando longo em aprovável. */
@@ -49,10 +56,12 @@ object Trim {
         var kept = readable.takeLast(if (older) OLDER else MESSAGES)
         while (older && kept.size > 1 && kept.sumOf { it.toString().toByteArray().size } > OLDER_ROOM) kept = kept.drop(1)
         val dropped = readable.size - kept.size
+        val todos = source.optJSONArray("todos").objects().take(TODOS)
         JSONObject(source, DETAIL).apply {
             put("before", if (dropped == 0) source.opt("before") ?: JSONObject.NULL else if (numbered) kept.first().getLong("sequence") else source.optLong("before") + dropped)
             put("messages", JSONArray(if (numbered) kept else kept.map { message(it, emptyList()) }))
             if (steps.isNotEmpty()) put("tools", tools(steps))
+            if (todos.isNotEmpty()) put("todos", JSONArray(todos.map { json("text" to it.text("text").take(160), "state" to it.text("state")) }))
             put("pending", pending(source.optJSONArray("pending")))
             put("queue", JSONArray(source.optJSONArray("queue").objects().map { json("id" to it.text("id"), "text" to it.text("text").take(200)) }))
         }
@@ -77,8 +86,36 @@ object Trim {
         return json(
             "count" to steps.size, "failed" to steps.count { it.optJSONObject("tool")?.text("state") == "error" },
             "last" to last?.let { it.text("title").ifEmpty { it.text("name") } }.orEmpty().ifEmpty { steps.last().text("text") }.take(120),
-            "images" to images(steps.flatMap { it.optJSONArray("attachments").objects() }),
+            "images" to images(steps.flatMap { it.optJSONArray("attachments").objects() }), "changes" to changes(steps),
         )
+    }
+
+    /** Os arquivos que as ferramentas mudaram, cada um com a soma das linhas e um trecho do que mudou por último. Nulo quando nenhum mudou. */
+    private fun changes(steps: List<JSONObject>): JSONObject? {
+        val edits = steps.mapNotNull { it.optJSONObject("tool") }.filter { it.text("state") != "error" && !it.optBoolean("unfinished") }.flatMap { it.optJSONArray("diff").objects() }
+        if (edits.isEmpty()) return null
+        val files = edits.groupBy { it.text("path") }.toList().asReversed()
+        var room = PATCHES
+        val items = files.take(FILES).map { (path, parts) ->
+            val (patch, whole) = snippet(parts.last().text("patch"))
+            val fits = patch.length <= room
+            if (fits) room -= patch.length
+            json(
+                "path" to path.takeLast(200), "added" to parts.sumOf { it.optInt("added") }, "removed" to parts.sumOf { it.optInt("removed") },
+                "patch" to if (fits) patch else "", "more" to (!whole || !fits || parts.size > 1),
+            )
+        }
+        return json("files" to files.size, "added" to edits.sumOf { it.optInt("added") }, "removed" to edits.sumOf { it.optInt("removed") }, "items" to JSONArray(items))
+    }
+
+    /** As linhas que mudaram, com uma de contexto em volta. O segundo valor diz se coube tudo. */
+    private fun snippet(patch: String): Pair<String, Boolean> {
+        val start = patch.lines().indexOfFirst { it.startsWith("@@") }.coerceAtLeast(0)
+        val lines = patch.trimEnd().lines().drop(start)
+        fun changed(at: Int) = lines.getOrNull(at)?.let { it.startsWith("+") || it.startsWith("-") } == true
+        val near = lines.filterIndexed { at, line -> line.startsWith("@@") || changed(at) || changed(at - 1) || changed(at + 1) }
+        val cut = near.take(PATCH_LINES).map { if (it.length > PATCH_WIDTH) it.take(PATCH_WIDTH) + "…" else it }
+        return cut.joinToString("\n") to (cut.size == near.size)
     }
 
     /** As imagens mais novas, no formato de anexo que [Picture.attached] lê. */

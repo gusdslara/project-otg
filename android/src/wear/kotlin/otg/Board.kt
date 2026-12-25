@@ -74,13 +74,14 @@ internal fun Board(state: WearState, model: WearModel, nav: NavHostController, p
     Confirmation(confirm) { confirm = null }
 }
 
-/** "#5 Fila de mensagens" com o anel de andamento, e embaixo a porcentagem, os testes e o projeto. */
+/** "#5 Fila de mensagens" com o ícone do estado, ou o anel de andamento em quem trabalha, e embaixo a porcentagem, os testes e o projeto. */
 private fun Rows.cardRow(card: Card, prefix: String, model: WearModel, nav: NavHostController) {
     val situation = card.situation
     val percent = card.progress?.percent
-    val moving = situation == Situation.WORKING || percent != null && percent in 1..99 && !situation.needsYou
+    // Só quem trabalha troca o ícone pelo anel: com ele em uma pausada ou interrompida, sobrava só a cor para dizer o estado.
+    val moving = situation == Situation.WORKING
     // Na linha única da tela pequena o ícone já diz o estado: sobra lugar para o projeto.
-    val second = if (situation.needsYou) said(situation, card.headline, compact) else listOfNotNull(percent?.takeIf { moving }?.let { "$it%" }, seal(card.tests), situation.short.takeIf { !moving && !compact }, card.project).joinToString(" · ")
+    val second = if (situation.needsYou) said(situation, card.headline, compact) else listOfNotNull(situation.short.takeIf { !moving && !compact }, percent?.takeIf { moving || it in 1..99 }?.let { "$it%" }, seal(card.tests), card.project).joinToString(" · ")
     entry(
         card.name, second, prefix + card.id, colors = { if (situation.needsYou) toned(situation.tone) else ButtonDefaults.filledTonalButtonColors() },
         lead = { if (moving) Ring(percent, situation.tone) else Sign(situation) },
@@ -123,7 +124,7 @@ private fun warning(action: CardAction) = when (action) {
 internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val page = state.card?.takeIf { it.card.id == state.cardId }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
-    val comment = rememberInput("Comentário") { text -> page?.let { model.comment(it.card.id, text) } }
+    val comment = rememberInput(model, "Comentário") { text -> page?.let { model.comment(it.card.id, text) } }
     if (page == null) {
         if (state.cardId.isEmpty()) LaunchedEffect(Unit) { nav.popBackStack() }
         return Screen {
@@ -159,7 +160,7 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
         else -> null
     }
     Screen(edge) {
-        plain("head") { modifier -> CardHead(card, modifier) }
+        plain("head") { modifier -> CardHead(card, tight, modifier) }
         page.error?.let { note(it, "error") { MaterialTheme.colorScheme.error } }
         card.tests?.let { tests -> plain("tests") { modifier -> TestsLine(tests, modifier) } }
         button(if (situation == Situation.QUESTION) "Responder por voz" else "Comentar por voz", R.drawable.otg_mic, "A IA do card recebe", enabled, click = comment.speak)
@@ -205,22 +206,24 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
 
 /** Anel com a porcentagem no centro, o nome do card, o estado com ícone e cor, e o que a IA faz agora. */
 @Composable
-private fun CardHead(card: Card, modifier: Modifier) {
+private fun CardHead(card: Card, tight: Boolean, modifier: Modifier) {
     val compact = LocalCompact.current
     val percent = card.progress?.percent
     // Na tela pequena o anel menor deixa o nome e o estado aparecerem junto com ele, acima do botão. Abaixo do anel a tela já é larga.
     val side = if (compact) 46.dp else 64.dp
     val small = compact && percent != null
     val situation = card.situation
-    Column(modifier.padding(horizontal = if (small) 8.dp else HEAD), Arrangement.spacedBy(if (small) 1.dp else 3.dp), Alignment.CenterHorizontally) {
+    Column(modifier.padding(horizontal = if (percent != null) 8.dp else HEAD), Arrangement.spacedBy(if (small) 1.dp else 3.dp), Alignment.CenterHorizontally) {
         if (percent != null) {
             Box(Modifier.size(side).semantics(true) { stateDescription = "$percent% concluído" }, Alignment.Center) {
                 Ring(percent, situation.tone, Modifier.size(side), if (compact) 4.dp else 5.dp)
                 Text("$percent%", style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleMedium)
             }
         }
+        // Na menor tela com a letra grande o estado vem antes: o nome de duas linhas o empurrava para trás do botão.
+        if (tight) Tag(situation.icon, situation.label, situation.tone.color())
         Text(card.name, textAlign = TextAlign.Center, maxLines = if (small) 2 else 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        Tag(situation.icon, situation.label, situation.tone.color())
+        if (!tight) Tag(situation.icon, situation.label, situation.tone.color())
         if (card.headline != situation.label) Text(card.headline, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
         val about = listOfNotNull(card.project.ifEmpty { null }, if (card.ofSession) "Card da conversa" else Card.column(card.column), card.progress?.takeIf { it.total > 0 }?.let { "${it.done} de ${it.total} tarefas" })
         Text(about.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
@@ -280,16 +283,16 @@ private fun Happened(event: CardEvent, modifier: Modifier) = Column(modifier.pad
 internal fun NewCard(state: WearState, model: WearModel, nav: NavHostController) {
     val draft = state.draft
     val repo = state.repos.firstOrNull { it.id == draft.repo }
-    val input = rememberInput("O que deve ser feito?") { text -> model.compose(state.draft.copy(text = text)) }
+    val input = rememberInput(model, "O que deve ser feito?", review = false) { text -> model.compose(state.draft.copy(text = text)) }
     val ready = repo != null && draft.text.isNotBlank()
-    Screen(edge = {
+    Screen(top = draft.text, edge = {
         if (ready) Edge("Criar", R.drawable.otg_check, !state.busy) { model.createCard(draft) } else Edge("Falar", R.drawable.otg_mic, repo != null && !state.busy, click = input.speak)
     }) {
         title("Novo card")
+        if (draft.text.isNotBlank()) note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
         state.boardError?.let { note(it) { MaterialTheme.colorScheme.error } }
         button(repo?.name ?: "Escolher projeto", R.drawable.otg_folder, if (repo == null) "Nenhum projeto no quadro" else "Projeto · tocar troca", state.repos.isNotEmpty()) { nav.to("pickRepo") }
         if (draft.text.isNotBlank()) {
-            note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
             button("Falar de novo", R.drawable.otg_mic, click = input.speak)
         }
         button("Teclado", R.drawable.otg_keyboard, click = input.type)

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.drawable.Icon
 import androidx.wear.protolayout.ActionBuilders
+import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders.Clickable
@@ -11,6 +12,7 @@ import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
 import androidx.wear.protolayout.material3.ColorScheme
 import androidx.wear.protolayout.material3.Typography
+import androidx.wear.protolayout.material3.icon
 import androidx.wear.protolayout.material3.materialScope
 import androidx.wear.protolayout.material3.primaryLayout
 import androidx.wear.protolayout.material3.text
@@ -38,8 +40,8 @@ import java.util.Locale
 
 /** O que o bloco e a complicação dizem. Sai da mesma contagem que a tela Início grava, para os três concordarem. */
 object Glance {
-    /** Uma linha do bloco: o texto e o tom da cor; sem tom, é texto comum. */
-    data class Row(val text: String, val tone: Tone? = null, val strong: Boolean = false)
+    /** Uma linha do bloco: o texto e o tom da cor; sem tom, é texto comum. A que diz o estado leva o ícone dele: a cor não basta. */
+    data class Row(val text: String, val tone: Tone? = null, val strong: Boolean = false, val sign: Situation? = null)
 
     /** Antes da primeira leitura não há o que afirmar: o título é só o nome do app. */
     fun title(counts: Counts, at: Long, small: Boolean = false) = when {
@@ -64,9 +66,9 @@ object Glance {
         val active = counts.active?.takeIf { counts.running > 0 }
         val old = stale(at, now)?.let { Row(it) }
         val rows = listOfNotNull(
-            urgent?.let { Row(it.situation.short, it.situation.tone, strong = true) },
+            urgent?.let { Row(it.situation.short, it.situation.tone, strong = true, it.situation) },
             urgent?.let { Row(it.title) },
-            active?.let { Row(listOfNotNull(it.percent?.let { percent -> "$percent%" }, it.title).joinToString(" · "), Tone.BUSY.takeIf { urgent == null }, strong = urgent == null) },
+            active?.let { Row(listOfNotNull(it.percent?.let { percent -> "$percent%" }, it.title).joinToString(" · "), Tone.BUSY.takeIf { urgent == null }, strong = urgent == null, Situation.WORKING.takeIf { urgent == null }) },
             active?.takeIf { urgent == null }?.let { listOf(it.tasks, it.text.takeIf { text -> text != active.situation.label }.orEmpty()).filter(String::isNotBlank).joinToString(" · ") }
                 ?.takeIf { it.isNotEmpty() }?.let { Row(it) },
             Row(if (counts.running == 1) "1 rodando" else "${counts.running} rodando").takeIf { counts.running > 0 && active == null },
@@ -84,8 +86,12 @@ object Glance {
         else -> "Sem notícias desde ontem"
     }
 
-    /** O botão do bloco e para onde ele leva: responder quando algo espera, falar quando não. */
-    fun door(counts: Counts, small: Boolean = false): Pair<String, String> = if (counts.needs > 0) (if (small) "Abrir" else "Responder") to NEEDS else "Falar" to SPEAK
+    /** O botão do bloco e para onde ele leva: responder a quem perguntou, abrir o que espera por outro motivo, falar quando nada espera. */
+    fun door(counts: Counts, small: Boolean = false): Pair<String, String> = when {
+        counts.needs == 0 -> "Falar" to SPEAK
+        small || counts.urgent?.situation.let { it != Situation.QUESTION && it != Situation.PERMISSION } -> "Abrir" to NEEDS
+        else -> "Responder" to NEEDS
+    }
 
     /** Poucos caracteres: quantos esperam ou, sem ninguém esperando, o andamento do que roda. */
     fun short(counts: Counts): Pair<String, String> = when {
@@ -107,6 +113,9 @@ object Glance {
     /** A linha de cima da complicação longa: as tarefas do card que anda ou, sem elas, a contagem. */
     fun above(counts: Counts): String = counts.active?.takeIf { counts.needs == 0 && counts.running > 0 }?.tasks?.ifEmpty { null } ?: counts.text
 
+    /** O estado que o número da complicação descreve: o mais urgente, o que roda ou, com tudo parado, nenhum. */
+    fun sign(counts: Counts): Situation? = if (counts.needs > 0) counts.urgent?.situation else Situation.WORKING.takeIf { counts.running > 0 }
+
     /** O andamento do que roda, de 0 a 100; zero quando nada roda ou ainda não há tarefas. */
     fun percent(counts: Counts): Int = counts.active?.takeIf { counts.running > 0 }?.percent ?: 0
 
@@ -127,11 +136,16 @@ class OtgTile : TileService() {
                 mainSlot = {
                     val column = LayoutElementBuilders.Column.Builder().setWidth(expand())
                     for (row in Glance.rows(counts, at)) {
+                        val text = text(
+                            row.text.layoutString, typography = if (row.strong) Typography.TITLE_MEDIUM else Typography.BODY_MEDIUM,
+                            color = row.tone?.dark?.argb ?: if (row.strong) colorScheme.onSurface else colorScheme.onSurfaceVariant, maxLines = if (small || row.strong) 1 else 2,
+                        )
+                        // O ícone do estado vai na frente do texto, na mesma cor. Pelo nome: a forma nova, com ProtoLayoutScope, saiu sem ícone no Wear OS 5.
+                        @Suppress("DEPRECATION")
+                        val sign = row.sign?.let { icon(it.id, dp(18f), dp(18f), it.tone.dark.argb) }
                         column.addContent(
-                            text(
-                                row.text.layoutString, typography = if (row.strong) Typography.TITLE_MEDIUM else Typography.BODY_MEDIUM,
-                                color = row.tone?.dark?.argb ?: if (row.strong) colorScheme.onSurface else colorScheme.onSurfaceVariant, maxLines = if (small || row.strong) 1 else 2,
-                            ),
+                            if (sign == null) text else LayoutElementBuilders.Row.Builder().setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+                                .addContent(sign).addContent(LayoutElementBuilders.Spacer.Builder().setWidth(dp(5f)).build()).addContent(text).build(),
                         )
                     }
                     column.build()
@@ -141,13 +155,19 @@ class OtgTile : TileService() {
             )
         }
         return Futures.immediateFuture(
-            TileBuilders.Tile.Builder().setResourcesVersion("1").setFreshnessIntervalMillis(15 * 60_000L)
+            TileBuilders.Tile.Builder().setResourcesVersion(ICONS).setFreshnessIntervalMillis(15 * 60_000L)
                 .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout)).build(),
         )
     }
 
-    override fun onTileResourcesRequest(request: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
-        Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion("1").build())
+    override fun onTileResourcesRequest(request: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> {
+        val icons = ResourceBuilders.Resources.Builder().setVersion(ICONS)
+        for (situation in Situation.entries) {
+            val image = ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(situation.icon).build()
+            icons.addIdToImageMapping(situation.id, ResourceBuilders.ImageResource.Builder().setAndroidResourceByResId(image).build())
+        }
+        return Futures.immediateFuture(icons.build())
+    }
 
     private fun open(link: String) = Clickable.Builder().setId(link).setOnClick(
         ActionBuilders.LaunchAction.Builder().setAndroidActivity(
@@ -157,6 +177,9 @@ class OtgTile : TileService() {
     ).build()
 
     private companion object {
+        /** Troque quando os ícones mudarem: o relógio guarda os de cada versão. */
+        const val ICONS = "2"
+
         /** As cores do app, para o bloco não parecer de outro. */
         val COLORS = ColorScheme(
             primary = Palette.PRIMARY.argb, onPrimary = Palette.ON_PRIMARY.argb, primaryContainer = Palette.PRIMARY_CONTAINER.argb, onPrimaryContainer = Palette.ON_PRIMARY_CONTAINER.argb,
@@ -178,7 +201,7 @@ class OtgComplication : ComplicationDataSourceService() {
         val about = PlainComplicationText.Builder(Glance.title(counts) + ". " + Glance.long(counts)).build()
         val text = PlainComplicationText.Builder(value).build()
         val title = PlainComplicationText.Builder(unit).build()
-        val icon = MonochromaticImage.Builder(Icon.createWithResource(this, R.drawable.otg_notification)).build()
+        val icon = MonochromaticImage.Builder(Icon.createWithResource(this, Glance.sign(counts)?.icon ?: R.drawable.otg_notification)).build()
         val tap = PendingIntent.getActivity(
             this, 0, Intent(this, OtgActivity::class.java).putExtra("link", if (counts.needs > 0) Glance.NEEDS else Links.HOME),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

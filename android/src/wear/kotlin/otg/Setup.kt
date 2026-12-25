@@ -49,12 +49,13 @@ internal fun NewSession(state: WearState, model: WearModel, nav: NavHostControll
     val draft = state.draft
     val folder = Overview.folders(state).firstOrNull { it.machine.id == draft.pc && it.project.id == draft.project }
     val agent = state.pcs[draft.pc]?.agents?.firstOrNull { it.id == draft.agent }
-    val input = rememberInput("O que a IA deve fazer?") { text -> model.compose(state.draft.copy(text = text)) }
+    val input = rememberInput(model, "O que a IA deve fazer?", review = false) { text -> model.compose(state.draft.copy(text = text)) }
     val able = folder?.project?.ability?.ready == true && agent?.ability?.ready == true
-    Screen(edge = {
+    Screen(top = draft.text, edge = {
         if (able && draft.text.isNotBlank()) Edge("Começar", R.drawable.otg_play, !state.busy) { model.start(draft) } else Edge("Falar", R.drawable.otg_mic, able && !state.busy, click = input.speak)
     }) {
         title("Nova sessão")
+        if (draft.text.isNotBlank()) note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
         if (!state.loaded) loading()
         button(
             folder?.project?.name ?: "Escolher projeto", R.drawable.otg_folder,
@@ -63,7 +64,6 @@ internal fun NewSession(state: WearState, model: WearModel, nav: NavHostControll
         ) { nav.to("pickFolder") }
         button(agent?.name ?: "Escolher agente", R.drawable.otg_bot, agent?.let { it.ability.reason.ifEmpty { "Agente · tocar troca" } } ?: "Nenhum agente pronto neste PC", folder != null) { nav.to("pickAgent") }
         if (draft.text.isNotBlank()) {
-            note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
             button("Falar de novo", R.drawable.otg_mic, enabled = able, click = input.speak)
         }
         button("Teclado", R.drawable.otg_keyboard, enabled = able, click = input.type)
@@ -148,6 +148,20 @@ internal fun Connect(state: WearState, model: WearModel, nav: NavHostController,
                         ) { Text("Avisos imediatos") }
                     }
                 }
+                val written = model.transcriber() != null
+                if (written || state.pcs.isNotEmpty()) {
+                    row("byPc") { modifier, shape ->
+                        SwitchButton(
+                            state.byPc && written, model::speechByPc, modifier, enabled = written, transformation = shape,
+                            secondaryLabel = {
+                                Text(
+                                    if (!written) state.pcs.values.first().transcription.reason.ifEmpty { "Nenhum PC transcreve a fala agora" } else if (state.byPc) "Grava aqui e o PC transcreve" else "O relógio transcreve; se não der, o PC",
+                                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        ) { Text("Voz pelo PC") }
+                    }
+                }
                 if (state.blocked) button("Avisos bloqueados", R.drawable.otg_bell, "Tocar para permitir", key = "blocked", colors = { toned(Tone.WARN) }) { model.permit(true) }
                 button("Usar o celular", R.drawable.otg_phone, enabled = !state.busy, colors = { if (state.machines.isEmpty()) primary() else ButtonDefaults.filledTonalButtonColors() }) { model.usePhone() }
                 button("Entrar com a senha", R.drawable.otg_log_in, "Funciona sem o celular") { mode = "login" }
@@ -179,6 +193,7 @@ internal fun PcScreen(state: WearState, model: WearModel) {
         note(state.errors[machine.name] ?: if (machine.viaPhone) "Pelo celular pareado" else "Direto, sem o celular") { if (machine.name in state.errors) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant }
         if (about != null) {
             ability("Comando por voz", about.command)
+            ability("Transcrição da fala", about.transcription)
             ability("Imagens", about.images)
             for (agent in about.agents) ability(agent.name, agent.ability)
         }

@@ -1,5 +1,7 @@
 package otg
 
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -168,6 +170,19 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `no quadro, cada estado tem o próprio ícone, também com andamento`() {
+        val states = Situation.entries.filter { it != Situation.WORKING }
+        desk.cards = states.mapIndexed { index, state -> card("c$index", state.id, 5, "number" to index + 1, "title" to "Card ${state.id}", "progress" to json("percent" to 24, "done" to 1, "total" to 4)) }
+        val stage = stage()
+        stage.tap("Kanban")
+        for ((index, state) in states.withIndex()) {
+            while (stage.drag(-400f) && !stage.shows("Novo card")) Unit
+            val title = stage.see("#${index + 1} Card ${state.id}")
+            assertTrue("${state.id}: " + stage.texts(), stage.icon(title, state.label))
+        }
+    }
+
+    @Test
     fun `o card mostra andamento, testes, critérios e atividades, e a ação certa pede confirmação`() {
         val ready = card(
             "c1", "working", 5, "number" to 7, "title" to "Reconexão", "column" to "ready", "version" to 4, "progress" to json("percent" to 73, "done" to 1, "total" to 2), "tests" to passed,
@@ -264,9 +279,11 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Postgres")
         stage.tap("Outra resposta")
         stage.say("Redis para o cache")
+        stage.tap("Enviar")
         stage.see("“Redis para o cache”")
         stage.tap("Outra resposta")
         stage.say("Kafka")
+        stage.tap("Enviar")
         stage.tap("“Kafka”")
         stage.tap("Enviar")
         stage.until("as respostas chegarem ao PC") { server.posts("/v1/decision").isNotEmpty() }
@@ -280,11 +297,159 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Nova sessão")
         stage.tap("Falar")
         stage.say("Corrija a busca", times = 3)
+        assertTrue("o que foi dito fica à vista para conferir, sem rolar: " + stage.texts(), stage.shows("“Corrija a busca”") && stage.see("“Corrija a busca”").boundsInRoot.bottom < stage.see("Começar").boundsInRoot.top)
         stage.press("Começar")
         stage.settle()
         assertTrue("um toque no mesmo instante da troca não começa nada", server.posts("/v1/start").isEmpty())
         stage.tap("Começar")
         stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+    }
+
+    @Test
+    fun `depois de falar, a lista rolada volta ao texto dito`() {
+        val stage = stage()
+        stage.tap("Nova sessão")
+        repeat(3) { stage.drag(400f) }
+        assertFalse("a lista foi rolada: " + stage.texts(), stage.shows("Nova sessão"))
+        stage.tap("Falar", exact = true)
+        stage.say("Corrija a busca")
+        assertTrue(stage.texts().toString(), stage.shows("Nova sessão") && stage.shows("“Corrija a busca”"))
+    }
+
+    @Test
+    fun `um aviso comprido fica na tela o tempo de ser lido`() {
+        val stage = stage()
+        val long = "Configure Gemini ou OpenAI, ou entre no Claude Code neste PC, para usar comandos por voz."
+        stage.model.say(long)
+        stage.settle()
+        Thread.sleep(3300) // o aviso conta no relógio de verdade, não no do Robolectric
+        stage.settle()
+        assertTrue("3 s depois ainda está lá", stage.shows(long))
+        stage.until("o aviso sair sozinho") { !stage.shows(long) }
+    }
+
+    @Test
+    fun `nas quatro combinações de tela e letra, a primeira linha de quem espera fica inteira acima do botão`() {
+        val names = listOf("Migrar o cadastro de lojas", "Escolher o formato dos relatórios", "Corrigir a reconexão do relay")
+        // A letra do teste é bem mais estreita que a do relógio: a quebra faz o nome ocupar as duas linhas, como lá.
+        desk.sessions = names.mapIndexed { index, name -> row("s$index", "permission", 9L - index, "title" to "$name\ne das filiais") }
+        desk.pending = names.mapIndexed { index, _ -> permission("p$index", "s$index", "bun run migrate --database teste") }
+        for (font in listOf(1f, 1.3f)) {
+            val stage = Stage(dp, font, server).also { open = it }
+            val first = stage.target(names[0])
+            // Os 6 dp logo acima do botão são a sombra que apaga a lista.
+            assertTrue("letra $font: a linha termina em ${first.bottom} e o botão começa em ${stage.target("Falar").top}", first.bottom + 6f <= stage.target("Falar").top)
+            assertTrue("letra $font: a lista abre no começo", stage.place("3 esperam você").top >= 17f * font + 11f)
+            assertTrue("a área de toque", first.height >= 44f)
+            assertEquals(emptyList<String>(), stage.broken())
+            if (font == 1f) stage.close(server = false)
+        }
+    }
+
+    @Test
+    fun `com a letra grande, o estado do card fica inteiro acima do botão`() {
+        desk.cards = listOf(card("c1", "working", 5, "title" to "Fila de mensagens editável", "progress" to json("percent" to 60, "done" to 2, "total" to 4)))
+        val stage = stage()
+        stage.tap("Kanban")
+        stage.tap("#5 Fila de")
+        stage.until("o card abrir") { stage.shows("60%") && stage.shows("Pausar") }
+        val state = stage.place(Situation.WORKING.label)
+        assertTrue("o estado termina em ${state.bottom} e o botão começa em ${stage.place("Pausar").top}", state.bottom <= stage.target("Pausar").top)
+        // A letra do teste é mais estreita que a do relógio, onde o nome ocupa duas linhas: na menor tela só cabe se vier depois do estado.
+        if (dp == 192) assertTrue("o estado vem antes do nome", state.bottom <= stage.place("#5 Fila de").top)
+    }
+
+    @Test
+    fun `o título largo fica longe das pontas arredondadas`() {
+        val stage = stage()
+        vault().save(vault().machines().single().copy(name = "DesktopDaCasaDaPraiaDoSulDeMinas"))
+        stage.refresh()
+        stage.tap("Ajustes")
+        stage.tap("DesktopDaCasaDaPraiaDoSulDeMinas")
+        stage.see("Remover")
+        repeat(3) { stage.drag(-400f) }
+        val title = stage.place("DesktopDaCasaDaPraiaDoSulDeMinas")
+        assertTrue("$title em $dp", title.left >= 26f && title.right <= dp - 26f)
+    }
+
+    @Test
+    fun `permitir sempre diz que vale para outras conversas e só vai depois da confirmação`() {
+        desk.sessions = listOf(row("s1", "permission", 5))
+        desk.pending = listOf(allow("bun test").apply { getJSONArray("options").put(json("id" to "allow_always", "kind" to "always", "label" to "Permitir sempre")) })
+        val stage = stage()
+        stage.link.value = Glance.NEEDS
+        stage.settle()
+        stage.tap("Permitir sempre")
+        assertTrue(stage.asking())
+        assertTrue(stage.texts().toString(), stage.texts().any { "outras conversas" in it && "bun test" in it })
+        assertTrue(server.posts("/v1/decision").isEmpty())
+        stage.confirm()
+        stage.until("a decisão chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        assertEquals("allow_always", server.posts("/v1/decision").single().body.getString("option"))
+    }
+
+    @Test
+    fun `a complicação tocada com o app parado lê os PCs antes de escolher para onde ir`() {
+        val stage = stage()
+        val watch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { stage.model.watch() }
+        val read = server.calls.size
+        stage.until("uma leitura com o app aberto") { server.calls.size > read && stage.model.state.value.fresh }
+        kotlinx.coroutines.runBlocking { watch.cancelAndJoin() }
+        // Com o app fechado, chega um pedido. O que ele guardava dizia que ninguém esperava.
+        desk.sessions = listOf(row("s1", "permission", 5))
+        desk.pending = listOf(allow("bun test"))
+        stage.link.value = Glance.NEEDS
+        stage.settle()
+        assertFalse(stage.texts().toString(), stage.shows("Esperam você"))
+        stage.refresh()
+        assertTrue("abre direto no pedido: " + stage.texts(), stage.shows("bun test") && stage.shows("Permitir"))
+    }
+
+    @Test
+    fun `em várias escolhas também dá para escrever a resposta`() {
+        desk.sessions = listOf(row("s1", "question", 5))
+        desk.pending = listOf(many("Postgres", "SQLite"))
+        val stage = stage()
+        stage.link.value = Glance.NEEDS
+        stage.settle()
+        stage.tap("Teclado")
+        stage.say("Redis")
+        stage.see("“Redis”")
+        stage.tap("Enviar")
+        stage.until("a resposta chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        assertEquals("""["Redis"]""", server.posts("/v1/decision").single().body.getJSONObject("answers").get("Qual banco usar?").toString())
+    }
+
+    @Test
+    fun `o plano e as mudanças de arquivo abrem em telas próprias`() {
+        val patch = "@@ -12,3 +12,4 @@\n     const a = 1\n-    const b = 2\n+    const b = 3\n+    const c = 4"
+        val tool = json("sequence" to 2, "role" to "tool", "text" to "", "tool" to json("title" to "relay.ts", "state" to "done", "diff" to list(json("path" to "src/relay.ts", "added" to 2, "removed" to 1, "patch" to patch))))
+        desk.sessions = listOf(row("s2", "done", 9))
+        desk.details["s2"] = json(
+            "session" to row("s2", "done", 9), "messages" to list(json("sequence" to 1, "role" to "user", "text" to "corrija"), tool, json("sequence" to 3, "role" to "assistant", "text" to "Pronto")),
+            "todos" to list(json("text" to "Reproduzir a queda", "state" to "completed"), json("text" to "Confirmar entregas", "state" to "in_progress"), json("text" to "Medir em rede móvel", "state" to "pending")),
+        )
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.shows("Pronto") }
+        stage.see("1 de 3 · Confirmar entregas")
+        stage.tap("Plano", exact = true)
+        stage.see("Plano · 1 de 3")
+        for (said in listOf("Feita", "Fazendo agora", "Falta")) stage.see(said)
+        assertEquals(emptyList<String>(), stage.broken())
+        stage.back()
+        stage.until("voltar à conversa") { stage.shows("Falar") }
+        while (!stage.shows("1 arquivo mudado")) stage.drag(-40f)
+        assertTrue("a área de toque", stage.target("1 arquivo mudado").height >= 44f)
+        stage.tap("1 arquivo mudado")
+        stage.see("relay.ts", exact = true)
+        stage.see("src", exact = true)
+        stage.see("2 linhas a mais, 1 a menos")
+        stage.see("Linha 12")
+        stage.see("const b = 3", exact = true)
+        assertEquals(emptyList<String>(), stage.broken())
+        stage.tap("Ver tudo no celular")
+        assertEquals(listOf(Links.session("casa", "s2")), stage.phone)
     }
 
     private fun talk(range: IntRange, before: Long? = null, situation: String = "done") = json(

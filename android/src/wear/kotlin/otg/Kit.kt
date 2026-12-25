@@ -1,7 +1,9 @@
 package otg
 
+import android.Manifest
 import android.app.Activity
 import android.app.RemoteInput
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.speech.RecognizerIntent
@@ -27,9 +29,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -52,12 +56,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -123,14 +130,20 @@ internal fun Tone.color() = Color(dark)
 internal val LocalCompact = staticCompositionLocalOf { false }
 
 /** Itens de uma lista. Botões e cartões acompanham a curva da tela redonda; texto solto mantém a altura inteira. */
-internal class Rows(private val scope: TransformingLazyColumnScope, private val spec: TransformationSpec, val compact: Boolean) {
+internal class Rows(private val scope: TransformingLazyColumnScope, private val spec: TransformationSpec, val compact: Boolean, val tight: Boolean) {
     fun row(key: Any? = null, content: @Composable TransformingLazyColumnItemScope.(Modifier, SurfaceTransformation) -> Unit) =
         scope.item(key) { content(Modifier.fillMaxWidth().transformedHeight(this, spec), SurfaceTransformation(spec)) }
 
     /** Sem a altura reduzida dos botões: aplicada a um texto alto, ela deixava o item seguinte por cima dele. */
     fun plain(key: Any? = null, content: @Composable (Modifier) -> Unit) = scope.item(key) { content(Modifier.fillMaxWidth()) }
 
-    fun title(text: String) = row { modifier, shape -> ListHeader(modifier, transformation = shape) { Text(text, textAlign = TextAlign.Center, maxLines = 2) } }
+    /** Na tela pequena o cabeçalho comum ocupava um terço dela e empurrava o primeiro item para trás do botão principal. */
+    fun title(text: String) = if (compact) {
+        // A lista corta o item em cápsula: com menos margem, a primeira letra de um título largo perdia a ponta.
+        plain { modifier -> Text(text, modifier.padding(horizontal = 18.dp).padding(top = 2.dp).semantics { heading() }, textAlign = TextAlign.Center, maxLines = 2, style = MaterialTheme.typography.titleSmall) }
+    } else {
+        row { modifier, shape -> ListHeader(modifier, transformation = shape) { Text(text, textAlign = TextAlign.Center, maxLines = 2) } }
+    }
 
     fun note(text: String, key: Any? = null, color: @Composable () -> Color = { MaterialTheme.colorScheme.onSurfaceVariant }) = plain(key) { modifier ->
         Text(text, modifier.padding(horizontal = 8.dp, vertical = 4.dp), color(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
@@ -139,17 +152,17 @@ internal class Rows(private val scope: TransformingLazyColumnScope, private val 
     fun button(
         label: String, @DrawableRes icon: Int? = null, second: String? = null, enabled: Boolean = true, key: Any? = null,
         colors: @Composable () -> ButtonColors = { ButtonDefaults.filledTonalButtonColors() }, click: () -> Unit,
-    ) = entry(label, second, key, enabled, colors, icon?.let { { Icon(painterResource(it), null, Modifier.size(ButtonDefaults.IconSize)) } }, click)
+    ) = entry(label, second, key, enabled, colors, icon?.let { { Icon(painterResource(it), null, Modifier.size(ButtonDefaults.IconSize)) } }, click = click)
 
     /** Botão de lista com um sinal próprio na frente: ícone de estado ou anel de andamento. */
     fun entry(
         label: String, second: String?, key: Any? = null, enabled: Boolean = true, colors: @Composable () -> ButtonColors = { ButtonDefaults.filledTonalButtonColors() },
-        lead: (@Composable BoxScope.() -> Unit)?, click: () -> Unit,
+        lead: (@Composable BoxScope.() -> Unit)?, lines: Int = 2, click: () -> Unit,
     ) = row(key) { modifier, shape ->
         Button(
             click, modifier, enabled = enabled, colors = colors(), transformation = shape, icon = lead,
             secondaryLabel = second?.takeIf { it.isNotBlank() }?.let { { Text(it, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis) } },
-        ) { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        ) { Text(label, maxLines = lines, overflow = TextOverflow.Ellipsis) }
     }
 
     fun loading() = plain { modifier -> Box(modifier.heightIn(min = 48.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) } }
@@ -160,14 +173,18 @@ internal class Rows(private val scope: TransformingLazyColumnScope, private val 
  * lista rola por trás: no relógio ela precisa estar à mão sem rolar até o fim.
  */
 @Composable
-internal fun Screen(edge: (@Composable () -> Unit)? = null, follow: Follow? = null, content: Rows.() -> Unit) = key(follow?.id) { Frame(edge, follow, content) }
+internal fun Screen(edge: (@Composable () -> Unit)? = null, follow: Follow? = null, top: String = "", content: Rows.() -> Unit) = key(follow?.id) { Frame(edge, follow, top, content) }
 
 @Composable
-private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, content: Rows.() -> Unit) {
+private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, top: String, content: Rows.() -> Unit) {
     val state = rememberTransformingLazyColumnState()
     val spec = rememberTransformationSpec()
     val compact = LocalCompact.current
+    val setup = LocalConfiguration.current
+    val tight = setup.screenWidthDp < 210 && setup.fontScale > 1.15f
     val news = follow?.let { track(it, state) }
+    // Com um `top` novo, como o texto que acabou de ser dito, a lista volta ao começo, onde ele está para conferir.
+    LaunchedEffect(top) { if (top.isNotEmpty()) state.scrollToItem(0) }
     val guard = remember { Guard() }
     ScreenScaffold(scrollState = state) { padding ->
         val side = padding.calculateStartPadding(LocalLayoutDirection.current)
@@ -176,7 +193,7 @@ private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, content: Row
         TransformingLazyColumn(
             contentPadding = PaddingValues(side, maxOf(padding.calculateTopPadding(), clock), side, if (edge == null) padding.calculateBottomPadding() else edgeRoom(compact) + 6.dp),
             state = state, verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) { Rows(this, spec, compact).content() }
+        ) { Rows(this, spec, compact, tight).content() }
         if (edge != null || news != null) {
             // O dedo que começa a rolar em cima do botão também rola a lista.
             Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
@@ -277,7 +294,8 @@ internal fun Edge(label: String, @DrawableRes icon: Int, enabled: Boolean = true
     // O ícone só entra quando sobra lugar: o texto diz mais do que ele.
     val room = label.length <= if (compact) 5 else 7
     Button(
-        { if (guard.ready) click() }, Modifier.padding(bottom = edgeRoom(compact) - EDGE_HEIGHT).fillMaxWidth(if (compact) 0.64f else 0.58f).height(EDGE_HEIGHT), enabled = enabled, colors = colors,
+        // Desligado, o botão é translúcido: sem o fundo preto a linha da lista atrás dele se misturava ao texto.
+        { if (guard.ready) click() }, Modifier.padding(bottom = edgeRoom(compact) - EDGE_HEIGHT).fillMaxWidth(if (compact) 0.64f else 0.58f).height(EDGE_HEIGHT).background(Color.Black, CircleShape), enabled = enabled, colors = colors,
         contentPadding = PaddingValues(horizontal = 10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
@@ -352,39 +370,93 @@ internal fun Confirmation(ask: Confirm?, close: () -> Unit) {
 
 internal class Input(val speak: () -> Unit, val type: () -> Unit)
 
-/** Fala ou teclado do sistema. Falar abre direto o reconhecimento de voz; em aparelho sem ele, abre a entrada de texto. */
+/**
+ * Fala ou teclado do sistema. Falar usa primeiro o reconhecimento do relógio: o serviço dele, com a tela daqui, ou a tela de
+ * voz do sistema, quando só ela existe. Se nenhum resolver, grava e o PC transcreve ([Speech]). O que foi dito aparece para
+ * conferir antes de seguir; `review` desligado: a tela que pediu já mostra o texto e tem o próprio botão de enviar.
+ */
 @Composable
-internal fun rememberInput(label: String, done: (String) -> Unit): Input {
+internal fun rememberInput(model: WearModel, label: String, review: Boolean = true, done: (String) -> Unit): Input {
     val result by rememberUpdatedState(done)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
-        if (answer.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-        val text = answer.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            ?: RemoteInput.getResultsFromIntent(answer.data)?.getCharSequence("text")?.toString()
-        text?.trim()?.takeIf { it.isNotEmpty() }?.let(result)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var heard by remember { mutableStateOf<Heard?>(null) }
+    // Guardado: com a tela de voz do sistema na frente, o app pode ser encerrado antes de a resposta chegar.
+    var spoken by rememberSaveable { mutableStateOf(false) }
+    val speech = remember {
+        Speech(context.applicationContext, scope, model) { next ->
+            if (next is Heard.Done && !review) {
+                heard = null
+                result(next.text)
+            } else {
+                heard = next
+            }
+        }
     }
-    return remember(label) {
-        val type = {
-            val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
-            RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(RemoteInput.Builder("text").setLabel(label).build()))
-            runCatching { launcher.launch(intent) }
+    val close = {
+        speech.cancel()
+        heard = null
+    }
+    DisposableEffect(Unit) { onDispose(speech::cancel) }
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) speech.start() else heard = Heard.Failed("Sem acesso ao microfone. Libere nas permissões do app.", { heard = null }, "Fechar", R.drawable.otg_x)
+    }
+    val listen = { if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) speech.start() else microphone.launch(Manifest.permission.RECORD_AUDIO) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
+        val text = answer.data?.takeIf { answer.resultCode == Activity.RESULT_OK }?.let { data ->
+            data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: RemoteInput.getResultsFromIntent(data)?.getCharSequence("text")?.toString()
+        }?.trim().orEmpty()
+        when {
+            text.isNotEmpty() && spoken && review -> heard = Heard.Done(text)
+            text.isNotEmpty() -> result(text)
+            // A tela de voz do sistema fechou sem texto: pode não ter entendido português ou nem ter respondido.
+            spoken && model.transcriber() != null -> heard = Heard.Offer {
+                model.speechByPc(true)
+                listen()
+            }
+        }
+    }
+    val type = {
+        val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
+        RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(RemoteInput.Builder("text").setLabel(label).build()))
+        spoken = false
+        close()
+        runCatching { launcher.launch(intent) }
+        Unit
+    }
+    val speak = {
+        if (Dictation.available(context) || model.state.value.byPc && model.transcriber() != null) {
+            listen()
+        } else {
+            spoken = true
+            runCatching { launcher.launch(Dictation.intent().putExtra(RecognizerIntent.EXTRA_PROMPT, label)) }.onFailure { if (model.transcriber() != null) listen() else type() }
             Unit
         }
-        Input({ runCatching { launcher.launch(Dictation.intent().putExtra(RecognizerIntent.EXTRA_PROMPT, label)) }.onFailure { type() } }, type)
     }
+    SpeechScreen(
+        heard, speech,
+        send = { text ->
+            close()
+            result(text)
+        },
+        type, close,
+    )
+    return Input(speak, type)
 }
 
 @Composable
 internal fun Notice(text: String?, seen: () -> Unit) {
     if (text == null) return
     LaunchedEffect(text) {
-        delay(2600)
+        // Um aviso comprido, como o que diz o que configurar no PC, precisa de mais tempo de leitura.
+        delay(2600L + 45L * (text.length - 40).coerceIn(0, 100))
         seen()
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 26.dp).padding(top = 30.dp), Alignment.TopCenter) {
         Text(
             text, Modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 8.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.bodyMedium,
+            MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center, maxLines = 7, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
         )
     }
 }

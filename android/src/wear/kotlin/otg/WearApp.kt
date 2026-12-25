@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +40,7 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
     val nav = rememberSwipeDismissableNavController()
     val target by link.collectAsState()
     var speak by remember { mutableStateOf(false) }
-    LaunchedEffect(target, state.loaded) {
+    LaunchedEffect(target, state.fresh) {
         val address = target ?: return@LaunchedEffect
         val path = address.removePrefix("otg://").split("/")
         fun go(route: String) = nav.navigate(route) {
@@ -55,7 +56,7 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
             }
             "needs" -> {
                 // Só depois de ler os PCs dá para saber o que espera: um pedido só abre direto na resposta.
-                if (!state.loaded && state.machines.isNotEmpty()) return@LaunchedEffect
+                if (!state.fresh && state.machines.isNotEmpty()) return@LaunchedEffect
                 when (val only = Overview.needs(state).singleOrNull()) {
                     is Need.Asked -> {
                         model.answer(only.ask.pending.id)
@@ -95,6 +96,8 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
                 composable("ask") { AskScreen(state, model, nav, phone) }
                 composable("talks") { Talks(state, model, nav, phone) }
                 composable("chat") { ChatScreen(state, model, nav, phone) }
+                composable("plan") { PlanScreen(state, nav) }
+                composable("changes") { ChangesScreen(state, nav, phone) }
                 composable("shot") { ShotScreen(state, model, nav) }
                 composable("board") { Board(state, model, nav, phone) }
                 composable("card") { CardScreen(state, model, nav, phone) }
@@ -154,14 +157,16 @@ internal fun said(situation: Situation, text: String, compact: Boolean = false) 
 
 internal fun Rows.needRow(need: Need, model: WearModel, nav: NavHostController) {
     val situation = need.situation
+    // Tela pequena com letra grande: uma linha para quem e outra para o quê. Com duas de título, a segunda sumia atrás do botão principal.
+    val lines = if (tight) 1 else 2
     when (need) {
-        is Need.Asked -> entry(need.ask.session?.title ?: need.ask.machine.name, said(situation, need.ask.pending.body, compact), "ask" + need.ask.pending.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) {
+        is Need.Asked -> entry(need.ask.session?.title ?: need.ask.machine.name, said(situation, need.ask.pending.body, compact), "ask" + need.ask.pending.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }, lines = lines) {
             nav.ask(model, need.ask.pending.id)
         }
-        is Need.Stuck -> entry(need.talk.session.title, said(situation, need.talk.session.headline, compact), "stuck" + need.talk.machine.id + need.talk.session.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) {
+        is Need.Stuck -> entry(need.talk.session.title, said(situation, need.talk.session.headline, compact), "stuck" + need.talk.machine.id + need.talk.session.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }, lines = lines) {
             nav.chat(model, need.talk.machine, need.talk.session.id)
         }
-        is Need.Held -> entry(need.card.name, said(situation, need.card.headline, compact), "held" + need.card.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) {
+        is Need.Held -> entry(need.card.name, said(situation, need.card.headline, compact), "held" + need.card.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }, lines = lines) {
             nav.card(model, need.card.id)
         }
     }
@@ -184,7 +189,7 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, pho
     val needs = remember(state.asks, state.sessions, state.cards) { Overview.needs(state) }
     val works = remember(state.sessions, state.cards) { Overview.works(state) }
     val off = Overview.voiceOff(state)
-    val voice = rememberInput("Diga o que fazer") { text ->
+    val voice = rememberInput(model, "Diga o que fazer") { text ->
         model.command(text) { to ->
             when (to) {
                 is Destination.Needs -> nav.to("needs")
@@ -209,7 +214,8 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, pho
     }
     val running = state.sessions.count { it.session.running }
     val moving = state.cards.count { it.situation == Situation.WORKING }
-    Screen(edge = { Edge("Falar", R.drawable.otg_mic, !state.busy, if (off == null) primary() else ButtonDefaults.filledTonalButtonColors(), click = talk) }) {
+    // Uma lista para a espera e outra para o que chegou: na mesma, os itens novos entravam por cima e ela abria já rolada.
+    key(state.loaded) { Screen(edge = { Edge(if (state.busy) "Aguarde…" else "Falar", R.drawable.otg_mic, !state.busy, if (off == null) primary() else ButtonDefaults.filledTonalButtonColors(), click = talk) }) {
         title(
             when {
                 // Sem resposta de um PC não dá para afirmar que nada espera.
@@ -241,7 +247,7 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, pho
         } else {
             button("Ajustes", R.drawable.otg_settings, state.machines.joinToString { it.name }) { nav.to("connect") }
         }
-    }
+    } }
 }
 
 /** Os PCs que não respondem, em um item só: cada um com o seu motivo enchia a tela pequena antes do que importa. */
@@ -271,7 +277,7 @@ private fun Needs(state: WearState, model: WearModel, nav: NavHostController) {
     }
 }
 
-/** Um pedido da IA por tela, com todas as respostas que cabem no relógio. "Permitir sempre" fica de fora, de propósito. */
+/** Um pedido da IA por tela, com todas as respostas. "Permitir sempre" grava uma regra no PC, então pergunta antes. */
 @Composable
 private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val ask = state.ask()
@@ -288,7 +294,7 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
     // Guardado: enquanto o dono fala, o app está atrás da tela de voz e o sistema pode encerrá-lo.
     var chosen by rememberSaveable(pending.id) { mutableStateOf(mapOf<String, List<String>>()) }
     var asked by rememberSaveable { mutableStateOf("") }
-    val voice = rememberInput("Sua resposta") { text ->
+    val voice = rememberInput(model, "Sua resposta") { text ->
         if (simple != null) {
             pending.answerBody(text)?.let { model.decide(ask, it, "Resposta enviada") }
         } else {
@@ -316,7 +322,7 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
     }
     Screen(edge) {
         // Estado, depois o que foi pedido, depois de quem: na tela pequena o comando precisa aparecer antes de "Permitir".
-        plain("state") { modifier -> Tag(situation.icon, situation.label, situation.tone.color(), modifier.padding(horizontal = HEAD)) }
+        plain("state") { modifier -> Tag(situation.icon, situation.label, situation.tone.color(), modifier.padding(horizontal = 10.dp)) }
         val about: Rows.() -> Unit = {
             plain("about") { modifier ->
                 Column(modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
@@ -342,6 +348,13 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
             if (risk != null && !readable) button("Ler no celular", R.drawable.otg_phone, colors = { primary() }) { phone(link) }
             if (risk == null && pending.allowSession != null) {
                 button("Nesta conversa", R.drawable.otg_check, "Não pergunta de novo até ela acabar", enabled) { model.decide(ask, pending.sessionBody()!!, "Permitido nesta conversa") }
+            }
+            val always = pending.allowAlways
+            if (risk == null && always != null) {
+                val label = always.label.ifBlank { "Permitir sempre" }
+                button("Permitir sempre", R.drawable.otg_shield, "Também nas próximas conversas", enabled) {
+                    confirm = Confirm("$label?", "A IA não pede mais, nem em outras conversas: " + pending.summary.take(120)) { model.decide(ask, pending.alwaysBody()!!, "Permitido sempre") }
+                }
             }
             button("Negar", R.drawable.otg_x, enabled = enabled, colors = { danger() }) { model.decide(ask, pending.denyBody(), "Negado") }
         } else if (pending.kind == "question" && pending.questions.isNotEmpty()) {
@@ -377,7 +390,7 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
                     for (text in own) row("own" + question.question + text) { modifier, shape ->
                         CheckboxButton(true, { chosen = chosen + (question.question to picked - text) }, modifier, transformation = shape) { Text("“$text”", maxLines = 3, overflow = TextOverflow.Ellipsis) }
                     }
-                    button("Outra resposta", R.drawable.otg_mic, if (own.isEmpty()) null else "Somar mais uma", enabled, "v" + question.question) {
+                    button("Outra resposta", R.drawable.otg_mic, if (own.isEmpty()) "Falar" else "Falar mais uma", enabled, "v" + question.question) {
                         asked = question.question
                         voice.speak()
                     }
@@ -385,6 +398,12 @@ private fun AskScreen(state: WearState, model: WearModel, nav: NavHostController
                     button(if (own.isEmpty()) "Outra resposta" else "“" + own.first() + "”", R.drawable.otg_mic, if (own.isEmpty()) null else "Tocar para falar de novo", enabled, "v" + question.question) {
                         asked = question.question
                         voice.speak()
+                    }
+                }
+                if (simple == null) {
+                    button("Teclado", R.drawable.otg_keyboard, "Escrever a resposta", enabled, "k" + question.question) {
+                        asked = question.question
+                        voice.type()
                     }
                 }
             }

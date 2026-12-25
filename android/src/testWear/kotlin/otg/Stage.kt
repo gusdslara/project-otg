@@ -55,6 +55,8 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         model.open = { link.value = it }
         activity = screen.setup().get()
         activity.setContent { WearApp(model, link) { phone += it } }
+        // Como no relógio, a tela aparece antes de o PC responder.
+        settle()
         refresh()
     }
 
@@ -101,6 +103,13 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     }
 
     private fun find(text: String, exact: Boolean): SemanticsNode? = nodes().firstOrNull { node -> inside(node) && words(node).any { if (exact) it == text else text in it } }
+
+    /** O item que tem este texto também tem um ícone com esta descrição. */
+    fun icon(node: SemanticsNode, label: String): Boolean {
+        val item = generateSequence(node) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null }
+        fun has(at: SemanticsNode): Boolean = at.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains(label) || at.children.any(::has)
+        return has(item)
+    }
 
     fun shows(text: String) = find(text, false) != null
 
@@ -149,6 +158,13 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         settle(times)
     }
 
+    /** O gesto de voltar, na janela de cima. */
+    fun back() {
+        val dialog = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }
+        if (dialog == null) activity.onBackPressedDispatcher.onBackPressed() else (dialog as? androidx.activity.ComponentDialog)?.onBackPressedDispatcher?.onBackPressed() ?: dialog.cancel()
+        settle()
+    }
+
     /** Escreve no campo que tem o rótulo. */
     fun write(label: String, text: String) {
         val field = generateSequence(see(label)) { it.parent }.firstOrNull { it.config.getOrNull(SemanticsActions.SetText) != null }
@@ -195,8 +211,12 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     fun enabled(text: String): Boolean = generateSequence(see(text)) { it.parent }.none { it.config.getOrNull(SemanticsProperties.Disabled) != null }
 
     /** A área de toque do que tem o texto, em dp. */
-    fun target(text: String): Rect {
-        val node = generateSequence(see(text)) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null }
+    fun target(text: String): Rect = area(generateSequence(see(text)) { it.parent }.first { it.config.getOrNull(SemanticsActions.OnClick) != null })
+
+    /** Onde o texto está na tela, em dp, sem rolar até ele. */
+    fun place(text: String): Rect = area(checkNotNull(find(text, false)) { "não está à vista: $text em " + texts() })
+
+    private fun area(node: SemanticsNode): Rect {
         return node.boundsInRoot.let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }
     }
 
@@ -216,11 +236,24 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
      * Desmonta a tela e deixa a thread principal terminar o que ficou marcado. Sem isso o Robolectric apaga a fila com
      * um despacho do Compose pendente, e no teste seguinte nenhuma tela se atualiza mais.
      */
-    override fun close() {
+    /** O app sai da frente: a tela apagou ou outro app abriu. */
+    fun leave() {
+        screen.pause().stop()
+        settle()
+    }
+
+    fun comeBack() {
+        screen.start().resume()
+        settle()
+    }
+
+    override fun close() = close(true)
+
+    fun close(server: Boolean) {
         screen.pause().stop().destroy()
         repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
         shadowOf(Looper.getMainLooper()).idle()
-        server.close()
+        if (server) this.server.close()
     }
 }
 
@@ -230,6 +263,9 @@ class Desk(private val server: FakeServer) {
     var pending = listOf<JSONObject>()
     var cards = listOf<JSONObject>()
     var paused = false
+
+    /** O PC tem quem transcreva a fala gravada. */
+    var transcribes = false
     val details = HashMap<String, JSONObject>()
     val pages = HashMap<String, JSONObject>()
     var reply: (FakeServer.Call) -> mockwebserver3.MockResponse? = { null }
@@ -241,7 +277,7 @@ class Desk(private val server: FakeServer) {
                 path.endsWith("/v1/inventory") -> FakeServer.ok(
                     json(
                         "machine" to json("id" to "casa", "name" to "Casa"), "now" to 1_000_000,
-                        "capabilities" to json("command" to json("ready" to true), "images" to json("ready" to true)),
+                        "capabilities" to json("command" to json("ready" to true), "images" to json("ready" to true), "transcription" to json("ready" to transcribes)),
                         "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true), json("id" to "codex", "name" to "Codex", "available" to true),
                             json("id" to "agy", "name" to "Antigravity", "available" to false)),
                         "projects" to list(json("id" to "otg", "name" to "Project OTG", "available" to true), json("id" to "loja", "name" to "Loja", "available" to true)),
