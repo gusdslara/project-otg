@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -293,7 +294,8 @@ internal fun Edge(label: String, @DrawableRes icon: Int, enabled: Boolean = true
     // O ícone só entra quando sobra lugar: o texto diz mais do que ele.
     val room = label.length <= if (compact) 5 else 7
     Button(
-        { if (guard.ready) click() }, Modifier.padding(bottom = edgeRoom(compact) - EDGE_HEIGHT).fillMaxWidth(if (compact) 0.64f else 0.58f).height(EDGE_HEIGHT), enabled = enabled, colors = colors,
+        // Desligado, o botão é translúcido: sem o fundo preto a linha da lista atrás dele se misturava ao texto.
+        { if (guard.ready) click() }, Modifier.padding(bottom = edgeRoom(compact) - EDGE_HEIGHT).fillMaxWidth(if (compact) 0.64f else 0.58f).height(EDGE_HEIGHT).background(Color.Black, CircleShape), enabled = enabled, colors = colors,
         contentPadding = PaddingValues(horizontal = 10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
