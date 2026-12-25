@@ -54,7 +54,11 @@ test('uma prova só vale se o teste passa inteiro e cai sem o comportamento, e o
     ] }))
     // The runner of this file must not be taken for the one of the small project.
     const { NODE_TEST_CONTEXT: _, ...env } = process.env
-    const run = () => { const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/provas.ts'], { cwd: dir, env, encoding: 'utf8' }); return { status, output: stdout + stderr } }
+    const run = () => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/provas.ts'], { cwd: dir, env, encoding: 'utf8' })
+      // The syntax error of R03 is expected: it must not look like one of this file when this test fails.
+      return { status, output: (stdout + stderr).replaceAll('SyntaxError', 'erro de sintaxe') }
+    }
     const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.invalid', ...args], { cwd: dir, stdio: 'ignore' })
     git('init', '-q')
     const refused = run()
