@@ -40,6 +40,12 @@ test('o teste de cada suíte do console roda no programa dela: vitest, contrato 
   assert.throws(() => line('docs/soma.md'), /Teste fora das suítes/)
 })
 
+test('o teste do relógio roda na suíte dele, em todos os tamanhos de tela; o comum e o do celular, na do celular', () => {
+  const line = (path: string) => { const { cwd, line } = command({ test: path, name: 'soma', platform: 'R' }); return [cwd, line.join(' ')] }
+  assert.deepEqual(line('android/src/testWear/kotlin/otg/SomaTest.kt'), ['android', 'gradle --no-daemon -q testWearDebugUnitTest --tests otg.SomaTest.soma --tests otg.SomaTest.soma[*'])
+  for (const suite of ['test', 'testPhone']) assert.deepEqual(line(`android/src/${suite}/kotlin/otg/SomaTest.kt`), ['android', 'gradle --no-daemon -q testPhoneDebugUnitTest --tests otg.SomaTest.soma --tests otg.SomaTest.soma[*'])
+})
+
 test('cada item de docs/requisitos.md é lido com as plataformas dele, marcado ou não', () => {
   assert.deepEqual(requirements('## Parte\n- [ ] R01 (S W) Um\n  - Situação: falta.\n- [x] R02 (R) Dois\n'),
     [{ id: 'R01', platforms: ['S', 'W'], done: false }, { id: 'R02', platforms: ['R'], done: true }])
