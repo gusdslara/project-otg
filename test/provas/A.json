@@ -152,8 +152,8 @@
       "test": "android/src/testPhone/kotlin/otg/VoiceTest.kt",
       "name": "parcial e final chegam com o id de quem pediu",
       "file": "android/src/phone/kotlin/otg/Voice.kt",
-      "remove": "if (granted) dictation.start() else report(",
-      "put": "if (granted) Unit else report("
+      "remove": "report(state, text)",
+      "put": "Unit"
     },
     {
       "req": "R06",
