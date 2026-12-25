@@ -63,8 +63,11 @@ export function MicButton({ field, value, onChange, device, transcription, disab
     const last = spoken.current
     // Se a pessoa mexeu no trecho ditado, o texto novo entra no cursor em vez de sobrescrever o que ela digitou.
     const kept = last && current.slice(last.start, last.start + last.text.length) === last.text
-    const start = kept ? last.start : (behind ? caret.current : input?.selectionStart) ?? current.length
-    const end = kept ? last.start + last.text.length : (behind ? caret.current : input?.selectionEnd) ?? current.length
+    // Num campo que ninguém tocou ainda, com texto guardado ou de um card, o navegador põe o cursor no começo: a fala entra no fim.
+    const untouched = input && input !== document.activeElement && !input.selectionStart && !input.selectionEnd
+    const at = (side: 'selectionStart' | 'selectionEnd') => (behind ? caret.current : untouched ? null : input?.[side]) ?? current.length
+    const start = kept ? last.start : at('selectionStart')
+    const end = kept ? last.start + last.text.length : at('selectionEnd')
     const next = insertSpoken(current, start, end, text)
     spoken.current = final ? null : { start, text: next.inserted }
     if (next.value === current) input?.setSelectionRange(next.caret, next.caret)
@@ -94,7 +97,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         disabled={disabled} aria-disabled={!support.via || state === 'transcribing' || undefined} data-tone={listening ? 'danger' : undefined} data-state={state}
         variant={listening ? 'outline' : 'ghost'} className={cn(listening && 'border-tone bg-tone-soft text-tone-ink hover:bg-tone-soft', state === 'transcribing' && '[&_svg]:animate-spin')}
         onClick={() => { if (listening) running.current?.stop(); else if (state !== 'transcribing') start() }} />
-      <span role="status" className={cn('min-w-0 truncate text-xs', state === 'error' ? 'text-danger' : 'text-muted')}>
+      <span role="status" className={cn('min-w-0 text-xs', state === 'error' ? 'text-danger' : 'truncate text-muted')}>
         {listening ? message || 'Ouvindo…' : state === 'transcribing' ? 'Transcrevendo…' : state === 'error' ? message : ''}
       </span>
     </span>

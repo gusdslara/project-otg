@@ -112,24 +112,32 @@ class ConsoleTest {
         }
     }
 
-    @Test
-    fun o_ditado_chega_a_pagina_aos_poucos_e_inteiro() {
+    private fun dictated(service: String, last: String): String {
         test.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.RECORD_AUDIO")
         val before = shell("settings get secure voice_recognition_service")
-        shell("settings put secure voice_recognition_service ${test.context.packageName}/otg.FakeSpeech")
+        shell("settings put secure voice_recognition_service ${test.context.packageName}/otg.$service")
         try {
             open().use { app ->
                 app.ready()
                 app.page("OtgNative.dictate('m-1')")
-                until("o texto final") { "final" in app.page("said.join('|')") }
-                assertEquals(
-                    "\"m-1 listening |m-1 partial rode os testes|m-1 partial rode os testes de novo pt-BR|m-1 final rode os testes de novo pt-BR\"", app.page("said.join('|')"),
-                )
+                until("m-1 $last") { "m-1 $last" in app.page("said.join('|')") }
+                return app.page("said.join('|')").trim('"')
             }
         } finally {
             if (before == "null") shell("settings delete secure voice_recognition_service") else shell("settings put secure voice_recognition_service $before")
         }
     }
+
+    @Test
+    fun o_ditado_chega_a_pagina_aos_poucos_e_inteiro() = assertEquals(
+        "m-1 listening |m-1 partial rode os testes|m-1 partial rode os testes de novo pt-BR|m-1 final rode os testes de novo pt-BR", dictated("FakeSpeech", "final"),
+    )
+
+    @Test
+    fun servico_de_voz_que_nunca_responde_deixa_a_pagina_gravar() = assertEquals(
+        "m-1 listening |m-1 unavailable O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android.",
+        dictated("MuteSpeech", "unavailable"),
+    )
 
     @Test
     fun o_que_outro_app_compartilha_chega_com_arquivo_e_texto() {

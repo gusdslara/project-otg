@@ -52,6 +52,14 @@ it('troca só o trecho selecionado, e um segundo ditado entra depois do primeiro
   await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
   expect(box()).toHaveValue('Use o banco novo de testes hoje')
 })
+it('num campo já preenchido que ninguém tocou, a fala entra no fim', async () => {
+  render(<Field start="Descrição antiga." />)
+  box().setSelectionRange(0, 0)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  FakeRecognition.last.say('Rode')
+  FakeRecognition.last.say('Rode os testes')
+  expect(box()).toHaveValue('Descrição antiga. Rode os testes')
+})
 it('se a pessoa digita no meio do ditado, a fala seguinte não sobrescreve o que ela digitou', async () => {
   render(<Field />)
   await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
