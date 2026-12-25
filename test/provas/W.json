@@ -68,6 +68,22 @@
       "put": "{false ? <Suspense"
     },
     {
+      "req": "R02",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "as ações da IA aparecem na conversa, entre as mensagens, e abrem com a saída",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "item.kind === 'tools' ? <ToolGroup key={item.key} messages={item.messages} nested={children} pc={pc} device={device} live={live} />",
+      "put": "item.kind === 'tools' ? null"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "as ações da IA aparecem na conversa, entre as mensagens, e abrem com a saída",
+      "file": "webapp/src/features/chat/ToolView.tsx",
+      "remove": "{output ? <Block label=\"Saída\"",
+      "put": "{false ? <Block label=\"Saída\""
+    },
+    {
       "req": "R03",
       "test": "webapp/src/features/sessions/StartComposer.test.tsx",
       "name": "começa a conversa com o projeto, o agente, o modelo e o esforço escolhidos, e abre a conversa criada",
@@ -238,7 +254,7 @@
     {
       "req": "R06",
       "test": "webapp/src/features/shell/CommandDialog.test.tsx",
-      "name": "mostra o que a IA entendeu e só executa depois de confirmado; tem microfone para ditar o comando",
+      "name": "o comando pode ser ditado: a fala entra no campo e é ela que a IA interpreta",
       "file": "webapp/src/features/shell/CommandDialog.tsx",
       "remove": "<MicButton field={field} value={text} onChange={setText} device={voice.device} transcription={voice.transcription} className=\"flex-auto\" />",
       "put": ""
@@ -249,6 +265,14 @@
       "name": "envia o áudio, pede POST /v1/transcribe com o anexo e entrega o texto",
       "file": "webapp/src/lib/dictation.ts",
       "remove": "handlers.onFinal(text)",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/features/shell/CommandDialog.test.tsx",
+      "name": "mostra o que a IA entendeu e só executa depois de confirmado; tem microfone para ditar o comando",
+      "file": "webapp/src/features/shell/CommandDialog.tsx",
+      "remove": "if (text.trim() && !busy) void understand()",
       "put": ""
     },
     {
@@ -348,6 +372,38 @@
       "put": "{}"
     },
     {
+      "req": "R09",
+      "test": "webapp/src/features/chat/FilesPanel.test.tsx",
+      "name": "sem SSH: abre a pasta, lê o arquivo, edita e salva por cima da versão que foi lida",
+      "file": "webapp/src/features/chat/FilesPanel.tsx",
+      "remove": "enabled: open === null",
+      "put": "enabled: false"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/FilesPanel.test.tsx",
+      "name": "sem SSH: abre a pasta, lê o arquivo, edita e salva por cima da versão que foi lida",
+      "file": "webapp/src/features/chat/FilesPanel.tsx",
+      "remove": "enabled: open !== null",
+      "put": "enabled: false"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/GitPanel.test.tsx",
+      "name": "sem SSH: vê a mudança, prepara o arquivo e cria o commit com a mensagem",
+      "file": "webapp/src/features/chat/GitPanel.tsx",
+      "remove": "diff.data ? diff.data.files.map(f => <Patch key={f.path} patch={f.patch} />) : ",
+      "put": ""
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/GitPanel.test.tsx",
+      "name": "sem SSH: vê a mudança, prepara o arquivo e cria o commit com a mensagem",
+      "file": "webapp/src/features/chat/GitPanel.tsx",
+      "remove": "onClick={() => void act(staged ? 'unstage' : 'stage', { path: file.path })}",
+      "put": "onClick={() => {}}"
+    },
+    {
       "req": "R10",
       "test": "webapp/src/lib/situations.test.ts",
       "name": "usa situation quando o servidor manda",
@@ -378,6 +434,14 @@
       "file": "webapp/src/features/sessions/view.ts",
       "remove": "const own = sessionSituation(session, options.pending)",
       "put": "const own = sessionSituation(session, options.pending) === 'working' ? 'working' : 'idle'"
+    },
+    {
+      "req": "R10",
+      "test": "webapp/src/lib/situations.test.ts",
+      "name": "rótulo, tom e urgência vêm da tabela, sem cópia no código",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "id, label: row.label, short: row.short",
+      "put": "id, label: id, short: id"
     },
     {
       "req": "R11",
@@ -460,6 +524,54 @@
       "put": "return self.clients.openWindow('/')"
     },
     {
+      "req": "R12",
+      "test": "webapp/src/features/shell/notices.test.ts",
+      "name": "avisa quando a conversa passa a precisar do dono, termina, falha ou para sozinha",
+      "file": "webapp/src/features/shell/notices.ts",
+      "remove": "situationInfo(situation).needsYou || ",
+      "put": ""
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/notices.test.ts",
+      "name": "card avisa quando espera revisão ou publicação, é entregue ou falha; pausa e fila não",
+      "file": "webapp/src/features/shell/notices.ts",
+      "remove": "return info.needsYou || situation === 'done' || situation === 'delivered' || situation === 'error' || stoppedAlone(situation, card.stoppedBy)",
+      "put": "return false"
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/notices.test.ts",
+      "name": "conversa com card: o pedido aberto avisa pela conversa e o resto pelo card, uma vez só",
+      "file": "webapp/src/features/shell/notices.ts",
+      "remove": "return worth && (asks || !(session.cardRef ?? session.card))",
+      "put": "return worth"
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/notices.test.ts",
+      "name": "em primeiro plano a tela avisa e dispensa o push daquela novidade, uma vez, e de nenhuma outra",
+      "file": "webapp/src/features/shell/notices.ts",
+      "remove": "if (!watching) toast(",
+      "put": "if (false) toast("
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/sw.test.ts",
+      "name": "console escondido: ninguém é consultado e o aviso do sistema sai na hora",
+      "file": "webapp/public/sw.js",
+      "remove": ".then(seen => seen ? undefined : show(data.silent === true))",
+      "put": ".then(() => undefined)"
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/sw.test.ts",
+      "name": "console à vista e avisando por conta própria: o push de conversa ou de card não vira um segundo aviso",
+      "file": "webapp/public/sw.js",
+      "remove": ".then(seen => seen ? undefined : show(data.silent === true))",
+      "put": ".then(() => show(data.silent === true))"
+    },
+    {
       "req": "R14",
       "test": "webapp/src/lib/agents.test.ts",
       "name": "agente sem login fica desligado com o motivo e não é o escolhido de início",
@@ -492,6 +604,22 @@
       "put": "return"
     },
     {
+      "req": "R14",
+      "test": "webapp/src/features/kanban/CardForm.test.tsx",
+      "name": "quem não pode programar ou revisar aparece desligado na escolha, com o motivo que o PC deu",
+      "file": "webapp/src/features/kanban/AgentPicker.tsx",
+      "remove": "disabled={!c.enabled}>",
+      "put": "disabled={false}>"
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/features/kanban/CardForm.test.tsx",
+      "name": "quem não pode programar ou revisar aparece desligado na escolha, com o motivo que o PC deu",
+      "file": "webapp/src/features/kanban/AgentPicker.tsx",
+      "remove": ": {c.reason}</li>",
+      "put": "</li>"
+    },
+    {
       "req": "R15",
       "test": "webapp/src/features/shell/sw.test.ts",
       "name": "\"clear\" com o console à vista: o aviso daquele tag sai da tela, nada entra no lugar e os outros ficam",
@@ -514,6 +642,14 @@
       "file": "webapp/src/features/sessions/view.ts",
       "remove": "LIVE.has(situation) ? 'offline' : situation",
       "put": "situation"
+    },
+    {
+      "req": "R15",
+      "test": "webapp/src/features/shell/sw.test.ts",
+      "name": "\"clear\" com o console à vista: o aviso daquele tag sai da tela, nada entra no lugar e os outros ficam",
+      "file": "webapp/public/sw.js",
+      "remove": ".then(seen => seen ? undefined : show(data.silent === true))",
+      "put": ".then(() => undefined)"
     },
     {
       "req": "R16",
@@ -668,6 +804,22 @@
       "put": "to=\"/\""
     },
     {
+      "req": "R25",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "o andamento da conversa traz o progresso com a tarefa atual, os testes e o card",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "<CardLink card={card} compact className=\"ml-auto @lg:hidden\" /><CardLink card={card} className=\"ml-auto hidden max-w-80 @lg:inline-flex\" />",
+      "put": ""
+    },
+    {
+      "req": "R25",
+      "test": "webapp/src/features/kanban/CardDialog.test.tsx",
+      "name": "o card que a IA desenvolve traz Abrir conversa, que leva à conversa dela",
+      "file": "webapp/src/features/kanban/CardDialog.tsx",
+      "remove": "{card.session ? <SessionLink pc={card.session.host} session={card.session.id} className=\"border border-line-strong text-[0.82rem]\" /> : null}",
+      "put": ""
+    },
+    {
       "req": "R26",
       "test": "webapp/src/features/kanban/Timeline.test.tsx",
       "name": "atividades, comentários, decisões, bloqueios e prints da IA e do dono ficam no card, com o autor e o tipo",
@@ -797,8 +949,8 @@
     },
     {
       "req": "R41",
-      "test": "webapp/src/components/MicButton.test.tsx",
-      "name": "o botão tem alvo de 44 px no toque",
+      "test": "webapp/e2e/base/components.spec.ts",
+      "name": "no toque, todo link e botão da base tem pelo menos 44 px",
       "file": "webapp/src/components/ui/button.tsx",
       "remove": "icon: 'size-9 pointer-coarse:size-11'",
       "put": "icon: 'size-9'"
@@ -826,6 +978,14 @@
       "file": "webapp/src/index.css",
       "remove": ":focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
       "put": ":focus-visible { outline: none; }"
+    },
+    {
+      "req": "R41",
+      "test": "webapp/src/lib/tones.test.ts",
+      "name": "texto, texto secundário e cores de ação sobre todos os fundos",
+      "file": "webapp/src/index.css",
+      "remove": "oklch(0.47 0.02 200), oklch(0.72 0.02 185)",
+      "put": "oklch(0.47 0.02 200), oklch(0.45 0.02 185)"
     },
     {
       "req": "R44",
