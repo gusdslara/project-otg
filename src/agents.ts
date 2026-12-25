@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { probeCodex, type CodexProbe } from './codex.ts'
 import { HttpError, type Data } from './common.ts'
 import type { Outcome, ToolImage } from './contract.ts'
-import { ASKED, claudeTool, closeTool, finishTool, isTaskTool, resultImages, TodoTracker, type Todo, type Tool } from './messages.ts'
+import { ASKED, claudeTool, closeTool, finishTool, isTaskTool, ownerText, resultImages, TodoTracker, type Todo, type Tool } from './messages.ts'
 import type { Policy } from './policy.ts'
 import { brief, failure } from './situation.ts'
 
@@ -478,8 +478,9 @@ export async function claudeMessages(cwd: string, session: string) {
   for (const row of rows as Data[]) {
     const content = row.message?.content
     const at = new Date(row.timestamp ?? NaN).getTime() || undefined
-    const text = typeof content === 'string' ? content
+    const written = typeof content === 'string' ? content
       : Array.isArray(content) ? content.filter(item => item.type === 'text').map(item => item.text).join('\n') : ''
+    const text = row.type === 'user' ? ownerText(row, written) : written
     if (text) messages.push({ role: row.type as string, text, ...(at ? { at } : {}) })
     if (!Array.isArray(content)) continue
     for (const block of content) {

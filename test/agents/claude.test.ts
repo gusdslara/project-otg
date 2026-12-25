@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { claudeFailure, claudeOutcome, claudeTurn, claudeUpdates, limitText, usableTitle, type Extra } from '../../src/agents.ts'
 import type { Data } from '../../src/common.ts'
-import { finishTool, resultImages, TodoTracker } from '../../src/messages.ts'
+import { ownerText, finishTool, resultImages, TodoTracker } from '../../src/messages.ts'
 import { workingText } from '../../src/situation.ts'
 
 // The SDK is replaced before the first turn asks for it; each test says what the agent does.
@@ -190,4 +190,12 @@ test('comando negado não conta como comando que falhou', async () => {
   }, { onToolUpdate: (_at, tool) => states.push(tool) }, null, undefined, async data => { asked = data; return { option: 'deny' } })
   assert.equal(asked.toolUse, 'a')
   assert.deepEqual(states.map(tool => [tool.state, Boolean(tool.unfinished)]), [['error', true], ['error', true], ['error', false]])
+})
+
+test('o que o próprio Claude Code escreve não passa por fala do dono', () => {
+  const notice = '<task-notification>\n<task-id>a1</task-id>\n</task-notification>'
+  assert.deepEqual([ownerText({}, notice), ownerText({ isCompactSummary: true }, 'This session is being continued'), ownerText({ is_meta: true }, 'oi'), ownerText({}, '<local-command-stdout>ok</local-command-stdout>')], ['', '', '', ''])
+  assert.equal(ownerText({}, '<command-message>ship</command-message>\n<command-name>/ship</command-name>\n<command-args>agora</command-args>'), '/ship agora')
+  assert.equal(ownerText({}, '<command-name>/clear</command-name>'), '/clear')
+  assert.equal(ownerText({}, '<div> não fecha, arrume'), '<div> não fecha, arrume')
 })

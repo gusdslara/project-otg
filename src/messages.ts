@@ -17,6 +17,17 @@ export type Tool = {
 const MAX_TEXT = 20_000
 const MAX_PATCH = 60_000
 
+/** What Claude Code itself writes in the name of the user: notices of tasks, of other agents and of its own commands. */
+const AUTOMATIC = /^\s*<(?:task-notification|agent-message|teammate-message|system-reminder|local-command-[a-z]+|bash-std(?:out|err))\b/
+
+/** The words of the owner in a "user" row of Claude Code, or '' when the program wrote it, as the summary of a long conversation. */
+export function ownerText(row: Data, text: string): string {
+  if (row.isMeta || row.is_meta || row.isCompactSummary || AUTOMATIC.test(text)) return ''
+  const command = /<command-name>\s*([^<]+?)\s*<\/command-name>/.exec(text)
+  if (!command || !/^\s*<command-/.test(text)) return text
+  return (command[1] + ' ' + (/<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1] ?? '')).trim()
+}
+
 export function clip(text: string, max = MAX_TEXT): { text: string; truncated: boolean } {
   if (text.length <= max) return { text, truncated: false }
   const half = Math.floor(max / 2)

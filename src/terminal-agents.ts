@@ -87,7 +87,8 @@ function transcriptOf(cwd: string, id: string): string | undefined {
 
 /** The text of a request the owner typed; what Claude Code itself adds to the conversation is not one. */
 function typed(row: Data): string {
-  if (row.type !== 'user' || row.isMeta || row.isSidechain) return ''
+  // The summary that opens a conversation continued from another one is long and was not written by the owner.
+  if (row.type !== 'user' || row.isMeta || row.isSidechain || row.isCompactSummary) return ''
   const { content } = row.message ?? {}
   const text = typeof content === 'string' ? content : Array.isArray(content) && !content.some(block => block?.type === 'tool_result') ? content.map(block => block?.type === 'text' ? block.text : '').join('\n') : ''
   return /^\s*(<|\[Request interrupted)/.test(text) ? '' : text.trim()

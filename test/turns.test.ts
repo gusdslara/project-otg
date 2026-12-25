@@ -105,6 +105,8 @@ test('status e state antigos dizem o mesmo que a situação, e um fato vira um e
     const say = (row: Data) => appendFileSync(file, JSON.stringify({ sessionId: id, cwd, timestamp: new Date().toISOString(), uuid: randomUUID(), ...row }) + '\n')
     const use = (tool: string, name: string, input: Data) => say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: tool, name, input }] } })
     const result = (tool: string, content: string, more: Data = {}) => say({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content, ...more }] }, toolUseResult: more.detail, tool_use_result: more.detail })
+    // A long conversation goes on in a new file, which begins with a summary written by Claude Code.
+    say({ type: 'user', isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context.' } })
     say({ type: 'user', message: { role: 'user', content: 'Arrume a soma dos pedidos e rode os testes' } })
     use('c1', 'TaskCreate', { subject: 'Somar' }); result('c1', 'Task #1 created successfully: Somar', { detail: { task: { id: '1' } } })
     use('c2', 'TaskCreate', { subject: 'Testar' }); result('c2', 'Task #2 created successfully: Testar', { detail: { task: { id: '2' } } })
