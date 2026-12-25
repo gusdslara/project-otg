@@ -24,10 +24,10 @@ Claude Desktop e um Kanban em que a IA programa, testa, revisa, faz merge e publ
 - [x] 0. Correções: reconexão sem perda, inventário grande, permissões longas, estado "esperando", modelos, DNS, erros de tela
 - [x] 1. Tempo real (servidor): eventos com retomada, fila de mensagens, turno que continua após reinício
 - [x] 1b. Avisos cifrados no navegador (Android usa o fluxo de eventos em primeiro plano)
-- [ ] 2. Chat: web em React, ferramentas, diffs, planos, subagentes, painéis
+- [x] 2. Chat: web em React, ferramentas, diffs, planos, subagentes, painéis
 - [x] 3. Anexos (servidor): imagem, áudio, vídeo e arquivos com envio retomável
 - [x] 4. Kanban assistido (servidor): repos, worktree, testes, PR, review, comentários, URL
 - [x] 5. Sem SSH (servidor): terminal, arquivos e git
 - [x] 6. Automático (servidor): merge, publicação, limites e parada geral
-- [ ] Android e Wear OS acompanham cada fase
+- [x] Android e Wear OS acompanham cada fase (o que falta provar em aparelho está em [requisitos.md](requisitos.md))
 - [ ] Produção: só depois do ok do dono, pelo passo a passo de [implantacao-v2.md](implantacao-v2.md)
