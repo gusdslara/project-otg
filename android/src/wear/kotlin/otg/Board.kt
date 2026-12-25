@@ -123,7 +123,7 @@ private fun warning(action: CardAction) = when (action) {
 internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val page = state.card?.takeIf { it.card.id == state.cardId }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
-    val comment = rememberInput("Comentário") { text -> page?.let { model.comment(it.card.id, text) } }
+    val comment = rememberInput(model, "Comentário") { text -> page?.let { model.comment(it.card.id, text) } }
     if (page == null) {
         if (state.cardId.isEmpty()) LaunchedEffect(Unit) { nav.popBackStack() }
         return Screen {
@@ -280,7 +280,7 @@ private fun Happened(event: CardEvent, modifier: Modifier) = Column(modifier.pad
 internal fun NewCard(state: WearState, model: WearModel, nav: NavHostController) {
     val draft = state.draft
     val repo = state.repos.firstOrNull { it.id == draft.repo }
-    val input = rememberInput("O que deve ser feito?") { text -> model.compose(state.draft.copy(text = text)) }
+    val input = rememberInput(model, "O que deve ser feito?", review = false) { text -> model.compose(state.draft.copy(text = text)) }
     val ready = repo != null && draft.text.isNotBlank()
     Screen(edge = {
         if (ready) Edge("Criar", R.drawable.otg_check, !state.busy) { model.createCard(draft) } else Edge("Falar", R.drawable.otg_mic, repo != null && !state.busy, click = input.speak)

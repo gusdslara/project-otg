@@ -79,6 +79,11 @@ object Peer {
         if (before != counts) refreshGlances(context)
     }
 
+    /** A fala vai gravada para o PC transcrever, em vez do reconhecimento de voz do relógio. */
+    fun byPc(context: Context) = file(context).getBoolean("byPc", false)
+
+    fun setByPc(context: Context, on: Boolean) = file(context).edit { putBoolean("byPc", on) }
+
     /** Avisos na hora quando o relógio está sem o celular. Ligado de fábrica; o dono desliga nos Ajustes. */
     fun immediate(context: Context) = file(context).getBoolean("immediate", true)
 

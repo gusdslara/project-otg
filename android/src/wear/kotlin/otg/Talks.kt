@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
+import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.Icon
@@ -92,7 +93,7 @@ private fun Rows.talkRow(talk: Talk, all: WearState, model: WearModel, nav: NavH
 internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val chat = state.chat
     var confirm by remember { mutableStateOf<Confirm?>(null) }
-    val write = rememberInput("Mensagem") { text -> chat?.let { model.message(it.machine, it.id, text) } }
+    val write = rememberInput(model, "Mensagem") { text -> chat?.let { model.message(it.machine, it.id, text) } }
     // O PC da conversa saiu do relógio enquanto o app estava fechado.
     if (chat == null) return LaunchedEffect(Unit) { nav.popBackStack() }
     if (!chat.loaded) {
@@ -107,17 +108,23 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
     val card = session?.cardRef
     val stopped = session?.situation == Situation.INTERRUPTED || session?.situation == Situation.ERROR
     val edge: (@Composable () -> Unit)? = if (chat.external) null else ({ Edge("Falar", R.drawable.otg_mic, enabled, click = write.speak) })
+    val load: (Picture) -> Bitmap = { model.pictures.attachment(chat.machine, it.id) }
+    val changed: (Changes) -> Unit = {
+        model.show(it)
+        nav.to("changes")
+    }
     // A conversa abre na última mensagem; o que vem antes dela na lista é o cabeçalho, o erro e "Mais antigas".
     val first = 1 + (if (chat.error != null) 1 else 0) + (if (chat.before != null) 1 else 0)
     Screen(edge, Follow(chat.machine.id + chat.id, first, chat.lines.map { it.sequence }, chat.lines.lastOrNull()?.role == "user")) {
         plain("head") { modifier -> ChatHead(chat, pace, modifier) }
         chat.error?.let { note(it, "error") { MaterialTheme.colorScheme.error } }
         if (chat.before != null) button("Mais antigas", R.drawable.otg_history, enabled = enabled, key = "older") { model.older() }
-        for (line in chat.lines) plain("line" + line.sequence) { modifier -> Said(line, modifier, { model.pictures.attachment(chat.machine, it.id) }) { model.show(Shot(chat.machine, it)); nav.to("shot") } }
+        for (line in chat.lines) plain("line" + line.sequence) { modifier -> Said(line, modifier, load, changed) { model.show(Shot(chat.machine, it)); nav.to("shot") } }
         if (chat.lines.isEmpty() && chat.error == null) note("Ainda sem mensagens.")
-        chat.steps?.let { steps -> plain("steps") { modifier -> Used(steps, modifier, { model.pictures.attachment(chat.machine, it.id) }) { model.show(Shot(chat.machine, it)); nav.to("shot") } } }
+        chat.steps?.let { steps -> plain("steps") { modifier -> Used(steps, modifier, load, changed) { model.show(Shot(chat.machine, it)); nav.to("shot") } } }
         if (chat.draft.isNotBlank()) note("…" + chat.draft.takeLast(240), "draft")
         if (session?.running == true && (pace.percent != null || pace.tasks.isNotEmpty() || session.tests != null)) plain("pace") { modifier -> PaceLine(session, pace, modifier.padding(horizontal = 10.dp, vertical = 2.dp)) }
+        if (chat.todos.isNotEmpty()) button("Plano", R.drawable.otg_list_checks, "${chat.todos.count { it.done }} de ${chat.todos.size}" + (chat.todos.firstOrNull { it.doing }?.let { " · " + it.text } ?: " tarefas"), key = "plan") { nav.to("plan") }
         if (chat.lines.any { it.truncated }) button("Mensagem longa", R.drawable.otg_phone, "O resto está no celular", key = "long") { phone(Links.session(chat.machine.id, chat.id)) }
         for (pending in chat.pending) {
             val situation = if (pending.permission) Situation.PERMISSION else Situation.QUESTION
@@ -184,12 +191,12 @@ private fun PaceLine(session: Session, pace: Pace, modifier: Modifier) = Column(
 
 /** Uma fala, com as ferramentas usadas antes dela em uma linha e as imagens em miniatura. */
 @Composable
-private fun Said(line: Line, modifier: Modifier, load: (Picture) -> Bitmap, open: (Picture) -> Unit) {
+private fun Said(line: Line, modifier: Modifier, load: (Picture) -> Bitmap, changed: (Changes) -> Unit, open: (Picture) -> Unit) {
     val mine = line.role == "user"
     val code = SpanStyle(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.secondary)
     val text = remember(line.text) { Markdown.render(line.text, code) }
     Column(modifier, Arrangement.spacedBy(4.dp), if (mine) Alignment.End else Alignment.Start) {
-        line.steps?.let { Used(it, Modifier.fillMaxWidth(), load, open) }
+        line.steps?.let { Used(it, Modifier.fillMaxWidth(), load, changed, open) }
         if (line.images.isNotEmpty()) Thumbs(line.images, Modifier.fillMaxWidth(), load, open)
         if (text.isNotEmpty()) {
             Text(
@@ -203,10 +210,16 @@ private fun Said(line: Line, modifier: Modifier, load: (Picture) -> Bitmap, open
 }
 
 @Composable
-private fun Used(steps: Steps, modifier: Modifier, load: (Picture) -> Bitmap, open: (Picture) -> Unit) = Column(modifier, Arrangement.spacedBy(4.dp)) {
+private fun Used(steps: Steps, modifier: Modifier, load: (Picture) -> Bitmap, changed: (Changes) -> Unit, open: (Picture) -> Unit) = Column(modifier, Arrangement.spacedBy(4.dp)) {
     Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.otg_tool), null, Modifier.size(14.dp), if (steps.failed > 0) Tone.DANGER.color() else MaterialTheme.colorScheme.onSurfaceVariant)
         Text(steps.text, Modifier.padding(start = 5.dp), MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+    }
+    steps.changes?.let { changes ->
+        Button(
+            { changed(changes) }, Modifier.fillMaxWidth(), colors = ButtonDefaults.filledTonalButtonColors(), icon = { Icon(painterResource(R.drawable.otg_file_diff), null, Modifier.size(ButtonDefaults.IconSize)) },
+            secondaryLabel = { Text(changes.lines + " · " + changes.items.joinToString { it.name }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        ) { Text(changes.text, maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
     if (steps.images.isNotEmpty()) Thumbs(steps.images, Modifier.fillMaxWidth(), load, open)
 }

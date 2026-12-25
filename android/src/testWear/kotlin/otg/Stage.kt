@@ -149,6 +149,13 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         settle(times)
     }
 
+    /** O gesto de voltar, na janela de cima. */
+    fun back() {
+        val dialog = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }
+        if (dialog == null) activity.onBackPressedDispatcher.onBackPressed() else (dialog as? androidx.activity.ComponentDialog)?.onBackPressedDispatcher?.onBackPressed() ?: dialog.cancel()
+        settle()
+    }
+
     /** Escreve no campo que tem o rótulo. */
     fun write(label: String, text: String) {
         val field = generateSequence(see(label)) { it.parent }.firstOrNull { it.config.getOrNull(SemanticsActions.SetText) != null }
@@ -216,11 +223,13 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
      * Desmonta a tela e deixa a thread principal terminar o que ficou marcado. Sem isso o Robolectric apaga a fila com
      * um despacho do Compose pendente, e no teste seguinte nenhuma tela se atualiza mais.
      */
-    override fun close() {
+    override fun close() = close(true)
+
+    fun close(server: Boolean) {
         screen.pause().stop().destroy()
         repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)) }
         shadowOf(Looper.getMainLooper()).idle()
-        server.close()
+        if (server) this.server.close()
     }
 }
 
@@ -230,6 +239,9 @@ class Desk(private val server: FakeServer) {
     var pending = listOf<JSONObject>()
     var cards = listOf<JSONObject>()
     var paused = false
+
+    /** O PC tem quem transcreva a fala gravada. */
+    var transcribes = false
     val details = HashMap<String, JSONObject>()
     val pages = HashMap<String, JSONObject>()
     var reply: (FakeServer.Call) -> mockwebserver3.MockResponse? = { null }
@@ -241,7 +253,7 @@ class Desk(private val server: FakeServer) {
                 path.endsWith("/v1/inventory") -> FakeServer.ok(
                     json(
                         "machine" to json("id" to "casa", "name" to "Casa"), "now" to 1_000_000,
-                        "capabilities" to json("command" to json("ready" to true), "images" to json("ready" to true)),
+                        "capabilities" to json("command" to json("ready" to true), "images" to json("ready" to true), "transcription" to json("ready" to transcribes)),
                         "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true), json("id" to "codex", "name" to "Codex", "available" to true),
                             json("id" to "agy", "name" to "Antigravity", "available" to false)),
                         "projects" to list(json("id" to "otg", "name" to "Project OTG", "available" to true), json("id" to "loja", "name" to "Loja", "available" to true)),

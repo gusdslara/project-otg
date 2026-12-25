@@ -1,6 +1,7 @@
 package otg
 
 import android.content.Context
+import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 data class Ask(val machine: Machine, val pending: Pending, val session: Session?) {
     val situation get() = if (pending.permission) Situation.PERMISSION else Situation.QUESTION
@@ -26,12 +28,36 @@ data class Talk(val machine: Machine, override val session: Session, val project
     override val pc get() = machine.id
 }
 
-/** Ferramentas usadas antes de uma fala, resumidas em uma linha, com as imagens que produziram. */
-data class Steps(val count: Int, val failed: Int, val last: String, val images: List<Picture>) {
+/** Um arquivo mudado: linhas a mais e a menos e um trecho curto. `more`: mudou mais do que o trecho mostra. */
+data class Edited(val path: String, val added: Int, val removed: Int, val patch: String, val more: Boolean) {
+    val name get() = path.substringAfterLast('/')
+    val folder get() = path.substringBeforeLast('/', "")
+}
+
+/** Os arquivos que a IA mudou antes de uma fala. `files` conta também os que não couberam em `items`. */
+data class Changes(val files: Int, val added: Int, val removed: Int, val items: List<Edited>) {
+    val text get() = plural(files, "arquivo mudado", "arquivos mudados")
+    val lines get() = "+$added −$removed"
+
+    companion object {
+        fun of(row: JSONObject?): Changes? = row?.let { data ->
+            Changes(data.optInt("files"), data.optInt("added"), data.optInt("removed"), data.optJSONArray("items").objects().map { Edited(it.text("path"), it.optInt("added"), it.optInt("removed"), it.text("patch"), it.optBoolean("more")) })
+        }
+    }
+}
+
+/** Uma tarefa do plano da IA. */
+data class Todo(val text: String, val state: String) {
+    val done get() = state == "completed"
+    val doing get() = state == "in_progress"
+}
+
+/** Ferramentas usadas antes de uma fala, resumidas em uma linha, com as imagens que produziram e os arquivos que mudaram. */
+data class Steps(val count: Int, val failed: Int, val last: String, val images: List<Picture>, val changes: Changes? = null) {
     val text get() = listOf(if (count == 1) "1 ferramenta" else "$count ferramentas", if (failed > 0) "$failed com erro" else "", last).filter { it.isNotEmpty() }.joinToString(" · ")
 
     companion object {
-        fun of(row: JSONObject?): Steps? = row?.let { Steps(it.optInt("count"), it.optInt("failed"), it.text("last"), Picture.attached(it.optJSONArray("images"))) }
+        fun of(row: JSONObject?): Steps? = row?.let { Steps(it.optInt("count"), it.optInt("failed"), it.text("last"), Picture.attached(it.optJSONArray("images")), Changes.of(it.optJSONObject("changes"))) }
     }
 }
 
@@ -45,6 +71,8 @@ data class Chat(
     val running: Boolean = false, val draft: String = "", val pending: List<Pending> = emptyList(), val queue: List<Queued> = emptyList(),
     /** Ferramentas usadas depois da última fala. */
     val steps: Steps? = null,
+    /** O plano da IA, com o estado de cada tarefa agora. */
+    val todos: List<Todo> = emptyList(),
     val loaded: Boolean = false, val error: String? = null,
 ) {
     val external get() = session?.external == true
@@ -85,6 +113,8 @@ data class WearState(
     val asking: String = "",
     val draft: Draft = Draft(),
     val shot: Shot? = null,
+    /** Mudanças de arquivo abertas em uma tela própria. */
+    val changes: Changes? = null,
     /** PC aberto nos ajustes. */
     val pc: String = "",
     val busy: Boolean = false,
@@ -95,6 +125,8 @@ data class WearState(
     /** O celular não está por perto: os avisos dependem só do relógio. */
     val alone: Boolean = false,
     val immediate: Boolean = true,
+    /** A fala é gravada aqui e escrita pelo PC, mesmo havendo reconhecimento de voz no relógio. */
+    val byPc: Boolean = false,
     /** A conexão que avisa na hora está de pé. */
     val live: Boolean = false,
     /** O relógio tem o que avisar, mas o Android não deixa: a permissão não foi dada ou foi tirada. */
@@ -108,7 +140,7 @@ data class WearState(
 
 /** Estado das telas do relógio. Consulta só enquanto o app está aberto; fora dele, valem os avisos. */
 class WearModel(private val context: Context, private val api: Api, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
-    val state = MutableStateFlow(WearState(machines = api.vault.machines(), immediate = Peer.immediate(context), blocked = AlertCenter.blocked(context)))
+    val state = MutableStateFlow(WearState(machines = api.vault.machines(), immediate = Peer.immediate(context), byPc = Peer.byPc(context), blocked = AlertCenter.blocked(context)))
     val pictures = Pictures(api)
 
     /** Vibração: true para aceito, false para recusado. */
@@ -234,6 +266,8 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     fun show(shot: Shot?) = state.update { it.copy(shot = shot) }
 
+    fun show(changes: Changes) = state.update { it.copy(changes = changes) }
+
     fun about(pc: String) = state.update { it.copy(pc = pc) }
 
     fun say(text: String) = state.update { it.copy(notice = text) }
@@ -272,7 +306,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
             },
             if (data.isNull("before")) null else data.optLong("before"), data.optBoolean("running"), data.text("draft").takeLast(600),
             data.optJSONArray("pending").objects().mapNotNull(Pending::of), data.optJSONArray("queue").objects().map { Queued(it.text("id"), it.text("text")) },
-            Steps.of(data.optJSONObject("tools")), loaded = true,
+            Steps.of(data.optJSONObject("tools")), data.optJSONArray("todos").objects().map { Todo(it.text("text"), it.text("state")) }, loaded = true,
         )
     }
 
@@ -388,6 +422,42 @@ class WearModel(private val context: Context, private val api: Api, private val 
             val destination = Command.resolve(api.post(machine, "/v1/command", json("text" to text)), state.value)
             if (destination is Destination.Unknown) say(destination.reason) else scope.launch(Dispatchers.Main) { go(destination) }
         }
+    }
+
+    /** O PC que transcreve a fala gravada: o da conversa aberta, se ele puder, ou qualquer outro que possa. */
+    fun transcriber(): Machine? = state.value.let { now ->
+        val able = now.machines.filter { it.name !in now.errors && now.pcs[it.id]?.transcription?.ready == true }
+        able.firstOrNull { it.id == now.chat?.machine?.id } ?: able.firstOrNull()
+    }
+
+    /** Uma fala gravada e, depois do primeiro envio, o anexo dela no PC. */
+    class Recording(val machine: Machine, val audio: File) {
+        var upload = ""
+    }
+
+    /** Manda a gravação e devolve o que foi dito. Bloqueia; repetir com a mesma gravação aproveita o que já chegou. */
+    fun transcribe(recording: Recording): String {
+        val machine = recording.machine
+        if (recording.upload.isEmpty()) {
+            val bytes = recording.audio.readBytes()
+            val id = api.post(machine, "/v1/uploads", json("name" to recording.audio.name, "size" to bytes.size, "mime" to if (recording.audio.extension == "ogg") "audio/ogg" else "audio/mp4")).text("id")
+            if (!ID.matches(id)) throw Failure(502, "O PC não aceitou a gravação.")
+            api.post(machine, "/v1/uploads/$id/part", json("index" to 0, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP)))
+            api.post(machine, "/v1/uploads/$id/complete", json())
+            recording.upload = id
+        }
+        return api.post(machine, "/v1/transcribe", json("upload" to recording.upload)).text("text").trim()
+    }
+
+    /** Só o texto interessa: a gravação sai daqui e do PC. */
+    fun discard(recording: Recording) {
+        recording.audio.delete()
+        if (recording.upload.isNotEmpty()) scope.launch { runCatching { api.post(recording.machine, "/v1/uploads/${recording.upload}/cancel", json()) } }
+    }
+
+    fun speechByPc(on: Boolean) {
+        Peer.setByPc(context, on)
+        state.update { it.copy(byPc = on) }
     }
 
     fun login(address: String, password: String) = act("Pronto") {
