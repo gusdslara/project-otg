@@ -114,6 +114,8 @@ class ConsoleTest {
 
     private fun dictated(service: String, last: String): String {
         test.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.RECORD_AUDIO")
+        // O serviço de voz de mentira mora no APK de teste: sem o microfone liberado também para ele, o Android responde "sem permissão" no lugar dele.
+        test.uiAutomation.grantRuntimePermission(test.context.packageName, "android.permission.RECORD_AUDIO")
         val before = shell("settings get secure voice_recognition_service")
         shell("settings put secure voice_recognition_service ${test.context.packageName}/otg.$service")
         try {
