@@ -86,6 +86,8 @@ test('o progresso segue as etapas e junta tarefas da IA com critérios', () => {
   assert.equal(at({ column: 'coding', stage: 'coding' }), 5)
   assert.equal(at({ column: 'coding', stage: 'coding', tasks }), 30)
   assert.equal(at({ column: 'coding', stage: 'coding', tasks, acceptance: [{ text: 'a', done: true }] }), 37)
+  const review = { state: 'approved', summary: '', sha }
+  assert.equal(at({ column: 'review', stage: 'reviewing', tests: { state: 'passed', summary: '', sha } as Card['tests'], review }), 88, 'a review aprovada já conta')
   assert.deepEqual((['testing', 'opening_pr', 'waiting_review', 'reviewing', 'merging', 'waiting_publish', 'publishing', 'checking'] as const).map(stage => at({ column: 'review', stage })), [60, 70, 73, 80, 88, 94, 96, 98])
 })
 

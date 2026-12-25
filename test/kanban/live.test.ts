@@ -226,6 +226,25 @@ test('imagem da IA exige a reserva do card, e um PC não lê imagem de outro', {
   await w.service.close()
 })
 
+test('o card guarda plano, decisão, comentário, atividade, bloqueio e print, com quem registrou', { skip }, async () => {
+  const w = await kanban()
+  const { id, job, report } = await coding(w)
+  const start = (await w.events(id)).length
+  await report({ events: [['coder', 'plan', 'Vou criar a soma.'], ['coder', 'decision', 'Sem números negativos.'], ['coder', 'comment', 'Falta o módulo.'], ['system', 'state', 'Pasta preparada.']]
+    .map(([author, kind, text]) => ({ key: text, author, kind, text })) })
+  await w.host('evidence', { card: id, fence: job.fence, data: dot.toString('base64'), caption: 'Tela da IA' })
+  await w.client('POST', '/cards/' + id + '/comment', { text: 'Use azul' })
+  await w.client('POST', '/cards/' + id + '/evidence', { name: 'b.gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', caption: 'Tela do dono' })
+  await report({ flag: 'needs_you', hold: 'other', flagReason: 'Falta o comando de testes.' })
+  const events = (await w.events(id)).slice(start)
+  assert.deepEqual(events.map(item => [item.author, item.kind, item.text]), [
+    ['coder', 'plan', 'Vou criar a soma.'], ['coder', 'decision', 'Sem números negativos.'], ['coder', 'comment', 'Falta o módulo.'], ['system', 'state', 'Pasta preparada.'],
+    ['coder', 'evidence', 'Tela da IA'], ['user', 'comment', 'Use azul'], ['user', 'evidence', 'Tela do dono'], ['system', 'blocker', 'Falta o comando de testes.'],
+  ])
+  assert.deepEqual(events.filter(item => item.kind === 'evidence').map(item => item.images.length), [1, 1])
+  await w.service.close()
+})
+
 test('leitura das medidas de PNG, JPEG, WebP e GIF; arquivo quebrado é recusado', { skip: hasFfmpeg ? false : 'sem ffmpeg' }, async () => {
   for (const [format, mime] of [['png', 'png'], ['mjpeg', 'jpeg'], ['gif', 'gif'], ['libwebp', 'webp']]) {
     let data: Buffer

@@ -1,6 +1,456 @@
 {
-  "waived": {},
+  "waived": {
+    "R45": "A entrega é instalar e pôr no ar na VPS, nos PCs e nos aparelhos do dono, com o OK dele: isso se confere no lugar, não em teste automatizado."
+  },
   "proofs": [
+    {
+      "req": "R10",
+      "test": "test/kanban/state.test.ts",
+      "name": "cada fato do card vira um estado só, com o motivo escrito",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.hold === 'question') return is('question', card.flagReason)",
+      "put": ""
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "cada fim de turno tem o estado certo: concluída só quando a IA respondeu",
+      "file": "src/host.ts",
+      "remove": "outcome = spoke || !input ? { situation: 'done' } : { situation: 'error', reason: 'A IA terminou sem responder.' }",
+      "put": "outcome = { situation: 'done' }"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "cada fim de turno tem o estado certo: concluída só quando a IA respondeu",
+      "file": "src/situation.ts",
+      "remove": "if (reason === 'refusal') return { situation: 'blocked',",
+      "put": "if (reason === 'refusal') return { situation: 'error',"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "permissão mostra o pedido, e responder volta a trabalhar",
+      "file": "src/situation.ts",
+      "remove": "if (data.kind === 'permission') return",
+      "put": "if (false) return"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "interromper diz quem foi, e fecha as ferramentas abertas",
+      "file": "src/host.ts",
+      "remove": "outcome = { situation: 'interrupted', by, reason:",
+      "put": "outcome = { situation: 'error', by, reason:"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "permissão mostra o pedido, e responder volta a trabalhar",
+      "file": "src/host.ts",
+      "remove": ": { situation: 'working', text: workingText(activity.get(row.id)), at: since }",
+      "put": ": { situation: 'idle', text: workingText(activity.get(row.id)), at: since }"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "cada fim de turno tem o estado certo: concluída só quando a IA respondeu",
+      "file": "src/host.ts",
+      "remove": "outcome = spoke || !input ? { situation: 'done' }",
+      "put": "outcome = false ? { situation: 'done' }"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "cada fim de turno tem o estado certo: concluída só quando a IA respondeu",
+      "file": "src/host.ts",
+      "remove": "store.situate(sessionId, 'idle', null) }",
+      "put": "store.situate(sessionId, 'done', null) }"
+    },
+    {
+      "req": "R14",
+      "test": "test/agents/abilities.test.ts",
+      "name": "capacidades dizem quem pode trabalhar e por que não",
+      "file": "src/agents.ts",
+      "remove": "!(spec.id === 'codex' ? codex?.signedIn : signedIn) ?",
+      "put": "false ?"
+    },
+    {
+      "req": "R14",
+      "test": "test/host.test.ts",
+      "name": "capacidades explicam o que falta, transcrição sem provedor pede configuração, e cartões automáticos têm ajuste",
+      "file": "src/host.ts",
+      "remove": "when(transcription(true), store.setting",
+      "put": "when(true, store.setting"
+    },
+    {
+      "req": "R14",
+      "test": "test/agents/codex.test.ts",
+      "name": "o Codex só pode cuidar de cards depois que o isolamento é provado",
+      "file": "src/agents.ts",
+      "remove": "spec.id === 'codex' && !codex?.sandbox ?",
+      "put": "false ?"
+    },
+    {
+      "req": "R15",
+      "test": "test/push.test.ts",
+      "name": "sem ajuste nenhum, o PC só é dado como fora do ar depois de cinco minutos, e uma vez",
+      "file": "src/relay.ts",
+      "remove": "timing.away ?? 300_000",
+      "put": "timing.away ?? 60_000"
+    },
+    {
+      "req": "R15",
+      "test": "test/push.test.ts",
+      "name": "sem ajuste nenhum, o PC só é dado como fora do ar depois de cinco minutos, e uma vez",
+      "file": "src/relay.ts",
+      "remove": "machine.away || isOnline(machine, now)",
+      "put": "isOnline(machine, now)"
+    },
+    {
+      "req": "R15",
+      "test": "test/push.test.ts",
+      "name": "PC fora do ar responde na hora com desde quando, avisa uma vez e retira o aviso na volta",
+      "file": "src/relay.ts",
+      "remove": "push?.notify({ title: called(machine.name) + ' saiu do ar'",
+      "put": "false && push?.notify({ title: called(machine.name) + ' saiu do ar'"
+    },
+    {
+      "req": "R15",
+      "test": "test/push.test.ts",
+      "name": "PC fora do ar responde na hora com desde quando, avisa uma vez e retira o aviso na volta",
+      "file": "src/relay.ts",
+      "remove": "if (machine.away) push?.notify(",
+      "put": "if (false) push?.notify("
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/domain.test.ts",
+      "name": "reserva respeita início automático, liberação e publicação",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.column === 'todo') return card.released || project.autoStart\n",
+      "put": "if (card.column === 'todo') return false\n"
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/engine.test.ts",
+      "name": "teste vermelho volta para a IA com o erro e nunca é mesclado",
+      "file": "src/engine/index.ts",
+      "remove": "if (failed) return rework(",
+      "put": "if (false) return rework("
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/engine.test.ts",
+      "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
+      "file": "src/engine/index.ts",
+      "remove": "await github.create(repo, {",
+      "put": "(repo as never, {"
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/engine.test.ts",
+      "name": "review reprovada volta para a IA com os achados, em commit novo e review nova",
+      "file": "src/engine/index.ts",
+      "remove": "if (state === 'rejected') return rework(",
+      "put": "if (false) return rework("
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/domain.test.ts",
+      "name": "merge exige testes e review do mesmo commit",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (!ok) throw",
+      "put": "if (false) throw"
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/engine.test.ts",
+      "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
+      "file": "src/engine/index.ts",
+      "remove": "await github.merge(repo, pr.number, sha)",
+      "put": ""
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/engine.test.ts",
+      "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
+      "file": "src/engine/index.ts",
+      "remove": "await deployer.publish({ cwd: dir, command: project.deployCommand, sha, signal: run.cancel.signal })",
+      "put": "{ ok: true, output: '' }"
+    },
+    {
+      "req": "R21",
+      "test": "test/kanban/engine.test.ts",
+      "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
+      "file": "src/engine/index.ts",
+      "remove": "const answer = await converse(run, 'turn', { role: 'coder', cwd: dir, text: d.turn.text, whole: () => whole(d.turn.message), sessionKey: ['c', run.id, run.card.round].join(':'), known: d.session })",
+      "put": "const answer = ''"
+    },
+    {
+      "req": "R22",
+      "test": "test/kanban/control.test.ts",
+      "name": "programa e revisa quem o card escolheu, entre Claude Code, Antigravity e Codex",
+      "file": "src/kanban/domain.ts",
+      "remove": "const AGENTS = ['claude', 'antigravity', 'codex'] as const",
+      "put": "const AGENTS = ['claude', 'codex'] as const"
+    },
+    {
+      "req": "R22",
+      "test": "test/kanban/control.test.ts",
+      "name": "programa e revisa quem o card escolheu, entre Claude Code, Antigravity e Codex",
+      "file": "src/engine/index.ts",
+      "remove": "const agent = run.card.snapshot[input.role]",
+      "put": "const agent = run.card.snapshot.coder"
+    },
+    {
+      "req": "R22",
+      "test": "test/automation.test.ts",
+      "name": "Antigravity usa as ferramentas do próprio card sem pedir, e só elas",
+      "file": "src/policy.ts",
+      "remove": "if (mcp && tool === 'execute' &&",
+      "put": "if (false &&"
+    },
+    {
+      "req": "R22",
+      "test": "test/agents/codex.test.ts",
+      "name": "em card o revisor só lê, o MCP do card entra e os pessoais ficam de fora",
+      "file": "src/codex.ts",
+      "remove": "sandbox: extra.policy === 'review' ? 'read-only' : 'workspace-write'",
+      "put": "sandbox: 'workspace-write'"
+    },
+    {
+      "req": "R23",
+      "test": "test/kanban/state.test.ts",
+      "name": "o progresso segue as etapas e junta tarefas da IA com critérios",
+      "file": "src/kanban/domain.ts",
+      "remove": "return STAGE_PERCENT[card.stage] ?? 0",
+      "put": "return 0"
+    },
+    {
+      "req": "R23",
+      "test": "test/kanban/state.test.ts",
+      "name": "o progresso segue as etapas e junta tarefas da IA com critérios",
+      "file": "src/kanban/domain.ts",
+      "remove": "tasks * 0.7 + criteria * 0.3",
+      "put": "tasks"
+    },
+    {
+      "req": "R23",
+      "test": "test/kanban/state.test.ts",
+      "name": "o progresso segue as etapas e junta tarefas da IA com critérios",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.stage === 'reviewing' && card.review?.state === 'approved' && card.review.sha === card.tests?.sha) return 88",
+      "put": ""
+    },
+    {
+      "req": "R23",
+      "test": "test/kanban/state.test.ts",
+      "name": "propriedade: o progresso nunca diminui na mesma rodada e só chega a 100 em Entregue",
+      "file": "src/kanban/domain.ts",
+      "remove": "Math.max(next.percent ?? 0, now)",
+      "put": "now"
+    },
+    {
+      "req": "R23",
+      "test": "test/kanban/control.test.ts",
+      "name": "tarefas da IA viram progresso, contagem de testes e nomes das falhas aparecem no card",
+      "file": "src/engine/index.ts",
+      "remove": "run.live.progress = { ...progress, label: clean(progress.label) }",
+      "put": ""
+    },
+    {
+      "req": "R23",
+      "test": "test/kanban/state.test.ts",
+      "name": "propriedade: o progresso nunca diminui na mesma rodada e só chega a 100 em Entregue",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.column === 'delivered') return 100",
+      "put": ""
+    },
+    {
+      "req": "R24",
+      "test": "test/kanban/control.test.ts",
+      "name": "o card mostra os testes rodando, depois a falha com o resumo e os nomes, e no fim quantos passaram",
+      "file": "src/engine/index.ts",
+      "remove": "await tell(run, { patch: { tests: { ...parseTests(command, '', null, { source: 'engine', startedAt, at: startedAt }), sha: head } } })",
+      "put": ""
+    },
+    {
+      "req": "R24",
+      "test": "test/kanban/control.test.ts",
+      "name": "o card mostra os testes rodando, depois a falha com o resumo e os nomes, e no fim quantos passaram",
+      "file": "src/tests-report.ts",
+      "remove": "failures: failed ? failures : [] }",
+      "put": "failures: [] }"
+    },
+    {
+      "req": "R24",
+      "test": "test/kanban/tests-report.test.ts",
+      "name": "veredito: no motor vale o código de saída; na conversa, um pipe não esconde a falha",
+      "file": "src/tests-report.ts",
+      "remove": "exit !== 0 || (source === 'agent' && counts.failed) ? 'failed' : 'passed'",
+      "put": "'passed'"
+    },
+    {
+      "req": "R24",
+      "test": "test/kanban/tests-report.test.ts",
+      "name": "contagem lida dos formatos conhecidos, e nula quando não dá para saber",
+      "file": "src/tests-report.ts",
+      "remove": "if (!suites.length) return { ...none, failures }",
+      "put": "return { ...none, failures }"
+    },
+    {
+      "req": "R26",
+      "test": "test/kanban/control.test.ts",
+      "name": "o revisor e o card_get conhecem o que o dono disse, as decisões e a review anterior",
+      "file": "src/engine/index.ts",
+      "remove": "await add(input.kind, words(input.text, 4000), { important: ['decision', 'blocker'].includes(input.kind) })",
+      "put": ""
+    },
+    {
+      "req": "R26",
+      "test": "test/kanban/live.test.ts",
+      "name": "o card guarda plano, decisão, comentário, atividade, bloqueio e print, com quem registrou",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.flag && card.flag !== before.flag) {",
+      "put": "if (false) {"
+    },
+    {
+      "req": "R26",
+      "test": "test/kanban/live.test.ts",
+      "name": "o card guarda plano, decisão, comentário, atividade, bloqueio e print, com quem registrou",
+      "file": "src/kanban/index.ts",
+      "remove": "events: [{ author: 'user', kind: 'comment', text, url: body.url ? webUrl(body.url) : null, images }]",
+      "put": "events: []"
+    },
+    {
+      "req": "R26",
+      "test": "test/kanban/live.test.ts",
+      "name": "o card guarda plano, decisão, comentário, atividade, bloqueio e print, com quem registrou",
+      "file": "src/kanban/index.ts",
+      "remove": "if (fresh) repo.record(",
+      "put": "if (false) repo.record("
+    },
+    {
+      "req": "R26",
+      "test": "test/kanban/live.test.ts",
+      "name": "o card guarda plano, decisão, comentário, atividade, bloqueio e print, com quem registrou",
+      "file": "src/kanban/domain.ts",
+      "remove": "const events = [...report.events ?? []]",
+      "put": "const events: Entry[] = []"
+    },
+    {
+      "req": "R27",
+      "test": "test/kanban/session-cards.test.ts",
+      "name": "conversa iniciada sem falar de card ganha um, com nome da IA, atividades, testes e conclusão",
+      "file": "src/session-cards.ts",
+      "remove": "const stop = host.automation.onSession(heard)",
+      "put": "const stop = () => {}"
+    },
+    {
+      "req": "R27",
+      "test": "test/kanban/session-cards.test.ts",
+      "name": "conversa iniciada sem falar de card ganha um, com nome da IA, atividades, testes e conclusão",
+      "file": "src/session-cards.ts",
+      "remove": "if (!own && !answer.body.archived) name(id, request)",
+      "put": ""
+    },
+    {
+      "req": "R27",
+      "test": "test/agents/abilities.test.ts",
+      "name": "título e comando de voz usam o Claude do PC quando não há outro provedor",
+      "file": "src/agents.ts",
+      "remove": "return cleanTitle((await askHaiku(TITLE_RULES, text, { apiKey })).result) || null",
+      "put": "return null"
+    },
+    {
+      "req": "R27",
+      "test": "test/agents/claude.test.ts",
+      "name": "título só é aceito em português e quando não repete o pedido",
+      "file": "src/agents.ts",
+      "remove": "(firstPrompt && plain(firstPrompt).startsWith(plain(title)))",
+      "put": "false"
+    },
+    {
+      "req": "R28",
+      "test": "test/kanban/state.test.ts",
+      "name": "card de conversa: acompanha, espera o dono concluir e volta quando a conversa continua",
+      "file": "src/kanban/domain.ts",
+      "remove": "card.tasks = report.progress?.total && !old ? report.progress : null",
+      "put": "card.tasks = null"
+    },
+    {
+      "req": "R28",
+      "test": "test/kanban/state.test.ts",
+      "name": "card de conversa: acompanha, espera o dono concluir e volta quando a conversa continua",
+      "file": "src/kanban/domain.ts",
+      "remove": "card.signal = signal\n",
+      "put": "\n"
+    },
+    {
+      "req": "R28",
+      "test": "test/kanban/live.test.ts",
+      "name": "conversa sem card vira card uma vez, no projeto certo, e guarda atividades sem repetir",
+      "file": "src/kanban/index.ts",
+      "remove": "events: [...input.events, ...change.events]",
+      "put": "events: change.events"
+    },
+    {
+      "req": "R28",
+      "test": "test/kanban/session-cards.test.ts",
+      "name": "comentário no card chega à conversa uma vez só, e a resposta volta para o card",
+      "file": "src/session-cards.ts",
+      "remove": "round = deliver().catch(report)",
+      "put": "round = Promise.resolve()"
+    },
+    {
+      "req": "R28",
+      "test": "test/kanban/session-cards.test.ts",
+      "name": "conversa iniciada sem falar de card ganha um, com nome da IA, atividades, testes e conclusão",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (report.tests) card.tests = report.tests",
+      "put": ""
+    },
+    {
+      "req": "R28",
+      "test": "test/kanban/state.test.ts",
+      "name": "card de conversa: só acompanha, nunca é assumido, e o título do dono vale para sempre",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.origin !== 'board' || card.archivedAt ||",
+      "put": "if (card.archivedAt ||"
+    },
+    {
+      "req": "R29",
+      "test": "test/kanban/engine.test.ts",
+      "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
+      "file": "src/kanban/domain.ts",
+      "remove": "card.environment = project.devEnabled ? 'dev' : 'main'",
+      "put": "card.environment = 'dev'"
+    },
+    {
+      "req": "R29",
+      "test": "test/kanban/live.test.ts",
+      "name": "ambiente de dev pela tela: incompleto é recusado e o card nasce na branch de dev",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (dev.enabled !== undefined) out.devEnabled",
+      "put": "if (false) out.devEnabled"
+    },
+    {
+      "req": "R29",
+      "test": "test/kanban/control.test.ts",
+      "name": "ambiente de dev: merge e publicação só no dev; a produção não muda",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.environment !== 'dev') return project",
+      "put": "return project"
+    },
+    {
+      "req": "R30",
+      "test": "test/kanban/engine.test.ts",
+      "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
+      "file": "src/kanban/domain.ts",
+      "remove": "url: card.deployment?.url ?? card.url ?? project.url ?? project.detectedUrl,",
+      "put": "url: null,"
+    },
     {
       "req": "R30",
       "test": "test/dns.test.ts",
@@ -8,6 +458,70 @@
       "file": "src/kanban/names.ts",
       "remove": "if (other) throw new HttpError(409,",
       "put": "if (false) throw new HttpError(409,"
+    },
+    {
+      "req": "R30",
+      "test": "test/dns.test.ts",
+      "name": "Endereço de projeto criado pelo PC: só com token e IP salvos, só se estiver livre",
+      "file": "src/kanban/names.ts",
+      "remove": "await port.create({ ...record, ttl })",
+      "put": ""
+    },
+    {
+      "req": "R30",
+      "test": "test/kanban/domain.test.ts",
+      "name": "DNS só cria endereço livre e recua de 60 para 300",
+      "file": "src/kanban/names.ts",
+      "remove": "data.ttl ?? 60",
+      "put": "data.ttl ?? 3600"
+    },
+    {
+      "req": "R30",
+      "test": "test/kanban/relay.test.ts",
+      "name": "DNS de projeto novo: 503 sem provedor; repetir não cria de novo",
+      "file": "src/kanban/index.ts",
+      "remove": "await repo.saveProject(projectId, { url })",
+      "put": ""
+    },
+    {
+      "req": "R40",
+      "test": "test/host.test.ts",
+      "name": "projeto com problema fica de fora com o motivo, os outros funcionam, e ele volta quando a pasta volta",
+      "file": "src/host.ts",
+      "remove": "const reason = folderProblem(wanted)",
+      "put": "const reason = undefined"
+    },
+    {
+      "req": "R40",
+      "test": "test/host.test.ts",
+      "name": "agente que não está no PC não derruba o inventário nem os outros agentes",
+      "file": "src/agents.ts",
+      "remove": "return { available: false, version: null }",
+      "put": "throw new Error('sem agente')"
+    },
+    {
+      "req": "R40",
+      "test": "test/reliability.test.ts",
+      "name": "queda do intermediador: o PC se conecta sozinho quando ele volta",
+      "file": "src/relay.ts",
+      "remove": "if (signal.aborted) break\n      if (connected",
+      "put": "break\n      if (connected"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.test.ts",
+      "name": "uma prova só vale se o teste passa inteiro e cai sem o comportamento, e o arquivo volta ao que era",
+      "file": "scripts/provas.ts",
+      "remove": "return without.ok ? 'o teste passa mesmo sem o comportamento.' : null",
+      "put": "return null"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.test.ts",
+      "name": "cada item de docs/requisitos.md é lido com as plataformas dele, marcado ou não",
+      "file": "scripts/provas.ts",
+      "remove": "\\[([ x])\\]",
+      "put": "\\[(x)\\]"
     }
   ]
 }

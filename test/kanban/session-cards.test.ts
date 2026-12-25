@@ -48,7 +48,7 @@ test('conversa iniciada sem falar de card ganha um, com nome da IA, atividades, 
     assert.equal((await s.app.line(session.id)).title, 'Cria tela de vendas')
     s.allow()
     const done = await s.found(card => card.situation === 'done')
-    assert.deepEqual([done.column, done.tests.state, done.tests.passed, done.id, done.edited], ['ready', 'passed', 12, working.id, false])
+    assert.deepEqual([done.column, done.tests?.state, done.tests?.passed, done.id, done.edited], ['ready', 'passed', 12, working.id, false])
     const events = await until(async () => { const list = await s.events(done.id); return list.some(item => item.author === 'coder' && /Feito/.test(item.text)) && list })
     assert.ok(events.some(item => item.author === 'user' && /crie a tela de vendas/.test(item.text)))
     assert.ok(events.some(item => item.kind === 'tests'))
