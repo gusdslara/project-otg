@@ -28,6 +28,12 @@ object AlertCenter {
     /** O console está aberto na frente do usuário: o que apenas informa não precisa de notificação. */
     @Volatile var visible = false
 
+    /** Endereço da tela aberta no console, que diz qual conversa ou card está à vista. */
+    @Volatile var page = ""
+
+    /** O pedido já está na frente de quem usa: tocar por cima dele só cobriria a conversa. */
+    private fun seen(alert: Alert) = visible && listOf(alert.session, alert.card).any { it.isNotEmpty() && it in page }
+
     private var book: AlertBook? = null
 
     /** Qual ocorrência está em cada etiqueta da bandeja, para a resposta a uma não cobrir nem levar embora a seguinte. */
@@ -182,7 +188,7 @@ object AlertCenter {
         if (enabled(app)) {
             for (change in changes) {
                 when (change) {
-                    is Change.Show -> if (!visible || change.alert.channel != Channel.DONE) show(app, change.alert, quiet = change.quiet)
+                    is Change.Show -> if (!visible || change.alert.channel != Channel.DONE) show(app, change.alert, quiet = change.quiet || seen(change.alert))
                     is Change.Cancel -> cancel(app, change.tag)
                 }
             }

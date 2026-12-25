@@ -302,6 +302,10 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             }
         }
 
+        override fun doUpdateVisitedHistory(web: WebView, url: String, reload: Boolean) {
+            AlertCenter.page = Uri.parse(url).fragment.orEmpty()
+        }
+
         override fun onPageFinished(web: WebView, url: String) {
             if (failed) return
             opened = true

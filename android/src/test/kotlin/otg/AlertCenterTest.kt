@@ -19,6 +19,7 @@ class AlertCenterTest {
     @Before
     fun start() {
         AlertCenter.visible = false
+        AlertCenter.page = ""
         AlertCenter.configure(context, enabled = false, live = false)
         AlertCenter.configure(context, enabled = true, live = false)
     }
@@ -192,6 +193,19 @@ class AlertCenterTest {
         event(row("s2", "working", 10))
         event(row("s2", "error", 20))
         assertEquals(setOf("s/casa/s2"), shown().keys)
+    }
+
+    @Test
+    fun `pedido da conversa que está na tela não toca por cima dela`() {
+        AlertCenter.page = "/sessao/casa/s1"
+        AlertCenter.visible = true
+        pending(question("q1", "s1"))
+        pending(question("q2", "s2"))
+        assertEquals("fica na bandeja, sem tocar", true, shown().getValue("p/casa/q1").silent())
+        assertEquals("a de outra conversa toca", false, shown().getValue("p/casa/q2").silent())
+        AlertCenter.visible = false
+        pending(question("q3", "s1"))
+        assertEquals("com o app fechado toca", false, shown().getValue("p/casa/q3").silent())
     }
 
     @Test
