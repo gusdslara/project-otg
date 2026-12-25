@@ -137,7 +137,7 @@ export function Composer(props: ComposerProps) {
   const finishRecording = async () => { const rec = recording; setRecording(null); if (rec) try { take([await rec.stop()]) } catch (failure) { toast(errorText(failure), 'error') } }
 
   return (
-    <form aria-label={label} className={cn('relative rounded-2xl border border-line-strong bg-surface transition-colors focus-within:border-accent', over && 'border-accent bg-accent-soft')}
+    <form aria-label={label} className={cn('relative rounded-2xl border border-control bg-surface transition-colors focus-within:border-accent has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:-outline-offset-1 has-[textarea:focus-visible]:outline-accent', over && 'border-accent bg-accent-soft')}
       onSubmit={event => { event.preventDefault(); void send() }}
       onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setOver(true) } }}
       onDragLeave={() => setOver(false)}
@@ -157,7 +157,7 @@ export function Composer(props: ComposerProps) {
       {problem ? <p role="alert" className="flex items-start gap-2 px-3.5 pt-3 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{problem}</p> : null}
       <textarea ref={area} rows={minRows} value={text} aria-label={label} placeholder={placeholder} autoFocus={props.autoFocus && fine()} enterKeyHint={sendWith === 'enter' ? 'send' : 'enter'}
         aria-autocomplete="list" aria-controls={trigger && options.length ? listId : undefined} aria-activedescendant={trigger && options.length ? listId + current : undefined}
-        className="block w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 outline-none pointer-coarse:text-base"
+        className="block w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
         onChange={event => { write(event.target.value); setActive(0); setTrigger(findTrigger(event.target.value, event.target.selectionStart)) }}
         onBlur={() => setTrigger(null)}
         onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); take(event.clipboardData.files) } }}

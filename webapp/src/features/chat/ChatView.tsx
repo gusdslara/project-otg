@@ -75,6 +75,9 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
   const projectName = useProjectName(pc)
   const skew = liveFor(pc)?.skew ?? 0
   const [panel, setPanel] = useState<PanelTab | null>(null)
+  // Fechar o painel devolve o foco ao botão que o abre: o painel some da tela e o foco não pode ficar no vazio.
+  const panelToggle = useRef<HTMLButtonElement>(null)
+  const closePanel = useCallback(() => { setPanel(null); panelToggle.current?.focus() }, [])
   const [optimistic, setOptimistic] = useState<Optimistic | null>(null)
   const addFiles = useRef<((files: Iterable<File>, text?: string) => void) | null>(null)
   const onReady = useCallback((add: (files: Iterable<File>, text?: string) => void) => { addFiles.current = add }, [])
@@ -166,7 +169,7 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
           </p>
         </div>
         {canStop ? <Button size="sm" variant="danger" icon={Square} className="hidden @md:inline-flex" onClick={() => void interrupt(pc, id)}>Interromper</Button> : null}
-        <IconButton icon={PanelRight} label={panel ? 'Fechar painel' : 'Abrir painel'} aria-pressed={Boolean(panel)} disabled={offline && !panel} onClick={() => setPanel(panel ? null : 'changes')} />
+        <IconButton ref={panelToggle} icon={PanelRight} label={panel ? 'Fechar painel' : 'Abrir painel'} aria-pressed={Boolean(panel)} disabled={offline && !panel} onClick={() => setPanel(panel ? null : 'changes')} />
         <Menu label="Ações da conversa" trigger={<IconButton icon={Ellipsis} label="Ações da conversa" />}>
           {panelTabs.map(t => <MenuItem key={t.id} icon={t.icon} disabled={offline} onSelect={() => setPanel(t.id)}>{t.label}</MenuItem>)}
           <MenuSeparator />
@@ -181,7 +184,8 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
       </header>
       <Progress view={view} session={shown} card={card} shown={progress} />
       <div className="relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        {/* Na tela estreita o painel cobre a conversa: o que ficou por baixo sai do teclado e do leitor de tela. */}
+        <div className={cn('flex min-w-0 flex-1 flex-col', panel && '@max-3xl:invisible')}>
           <Feed pc={pc} id={id} device={device} data={data} view={view} optimistic={shownOptimistic} skew={skew} stopReason={stopReason} />
           <div className="mx-auto grid max-h-[70%] w-full max-w-3xl shrink-0 gap-2 overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] short:max-h-1/2 short:pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:px-4 [&:has([role=listbox])]:overflow-visible">
             {data.pending.map(item => <PendingCard key={item.id} item={item} pc={pc} offline={offline} />)}
@@ -201,7 +205,7 @@ function Conversation({ pc, id, device, data, failure, several, onClose, onRepla
             )}
           </div>
         </div>
-        {panel ? <Suspense fallback={<div className="absolute inset-0 bg-bg p-4 @3xl:static @3xl:w-96"><Skeletons /></div>}><SidePanel tab={panel} onTab={setPanel} onClose={() => setPanel(null)} pc={pc} device={device} data={data} /></Suspense> : null}
+        {panel ? <Suspense fallback={<div className="absolute inset-0 bg-bg p-4 @3xl:static @3xl:w-96"><Skeletons /></div>}><SidePanel tab={panel} onTab={setPanel} onClose={closePanel} pc={pc} device={device} data={data} /></Suspense> : null}
       </div>
     </div>
   )

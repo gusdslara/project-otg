@@ -14,6 +14,8 @@
   --surface-2: light-dark(oklch(0.94 0.008 170), oklch(0.265 0.016 200));
   --border: light-dark(oklch(0.89 0.01 170), oklch(0.31 0.018 195));
   --border-strong: light-dark(oklch(0.78 0.015 170), oklch(0.4 0.02 195));
+  /* Contorno que identifica um controle (campo, seletor, chave): 3:1 sobre todos os fundos, inclusive os tingidos. */
+  --control: light-dark(oklch(0.57 0.02 185), oklch(0.64 0.02 190));
   --text: light-dark(oklch(0.23 0.02 200), oklch(0.95 0.008 170));
   --muted: light-dark(oklch(0.47 0.02 200), oklch(0.72 0.02 185));
   --accent: light-dark(oklch(0.48 0.11 165), oklch(0.84 0.11 165));
@@ -54,6 +56,7 @@
   --color-surface-2: var(--surface-2);
   --color-line: var(--border);
   --color-line-strong: var(--border-strong);
+  --color-control: var(--control);
   --color-ink: var(--text);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
@@ -109,7 +112,7 @@
 @utility field {
   width: 100%;
   min-height: 2.5rem;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--control);
   border-radius: 0.5rem;
   background: var(--bg);
   padding: 0.45rem 0.7rem;
@@ -126,12 +129,12 @@
   animation: shimmer 1.4s linear infinite;
 }
 @utility tap { @media (pointer: coarse) { min-height: 2.75rem; min-width: 2.75rem; } }
-/* Links e ações pequenas dentro de texto: no toque a área útil chega a 44 px sem mexer no desenho. */
+/* Links e ações pequenas dentro de texto: a área útil chega a 24 px com o mouse e a 44 px no toque, sem mexer no desenho.
+   Não use em quem corta o próprio conteúdo (truncate): o corte leva a área junto. Corte o texto num elemento de dentro. */
 @utility hit {
   position: relative;
-  @media (pointer: coarse) {
-    &::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 2.75rem); height: max(100%, 2.75rem); transform: translate(-50%, -50%); }
-  }
+  &::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 1.5rem); height: max(100%, 1.5rem); transform: translate(-50%, -50%); }
+  @media (pointer: coarse) { &::after { width: max(100%, 2.75rem); height: max(100%, 2.75rem); } }
 }
 
 /* ---------- texto rico ---------- */

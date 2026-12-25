@@ -52,7 +52,8 @@ describe('tons de estado', () => {
 describe('tokens da base', () => {
   it.each(themes)('contraste AA no tema %s: texto, texto secundário e cores de ação sobre todos os fundos', theme => {
     const token = tokens(css, theme)
-    for (const name of ['text', 'muted', 'accent', 'warn', 'busy', 'danger']) for (const surface of surfaces) {
+    // tok-*: cores do código e, com as de ação, as 16 cores do terminal.
+    for (const name of ['text', 'muted', 'accent', 'warn', 'busy', 'danger', 'tok-key', 'tok-str', 'tok-num', 'tok-fn']) for (const surface of surfaces) {
       expect(contrast(token[name]!.rgb, token[surface]!.rgb), name + ' sobre ' + surface).toBeGreaterThanOrEqual(4.5)
     }
     expect(contrast(token['accent-ink']!.rgb, token.accent!.rgb), 'botão principal').toBeGreaterThanOrEqual(4.5)
@@ -66,6 +67,16 @@ describe('tokens da base', () => {
       expect(contrast(text, paint('accent-soft', paint('warn-soft', token[surface]!.rgb))), 'sobre aviso em ' + surface).toBeGreaterThanOrEqual(4.5)
       expect(contrast(text, paint('accent-soft', token[surface]!.rgb)), 'sobre ' + surface).toBeGreaterThanOrEqual(4.5)
     }
+  })
+  it.each(themes)('no tema %s o contorno de campo se distingue de todos os fundos, inclusive os tingidos (3:1; era 1,6 a 2,1)', theme => {
+    const token = tokens(css, theme)
+    const paint = (name: string, under: Rgb) => tint(token[name]!.rgb, token[name]!.alpha, under)
+    for (const surface of surfaces) {
+      expect(contrast(token.control!.rgb, token[surface]!.rgb), 'sobre ' + surface).toBeGreaterThanOrEqual(3)
+      for (const soft of ['warn-soft', 'danger-soft', 'accent-soft', 'busy-soft']) expect(contrast(token.control!.rgb, paint(soft, token[surface]!.rgb)), 'sobre ' + soft + ' em ' + surface).toBeGreaterThanOrEqual(3)
+    }
+    // O campo usa este contorno, e não a linha comum da interface.
+    expect(css).toMatch(/@utility field \{[^}]*border: 1px solid var\(--control\)/)
   })
   it.each(themes)('no tema %s o ponto de sessão parada se distingue do fundo (3:1)', theme => {
     const token = tokens(css, theme)

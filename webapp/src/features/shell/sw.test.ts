@@ -1,8 +1,8 @@
-import { expect, it, vi, type Mock } from 'vitest'
+import { afterEach, expect, it, vi, type Mock } from 'vitest'
 import source from '../../../public/sw.js?raw'
 
 /** Roda o service worker de verdade (public/sw.js) com um navegador de mentira e devolve como entregar um push a ele. */
-function worker(visible: boolean) {
+function worker(visible: boolean, page: 'avisa' | 'calada' = 'calada') {
   const listeners = new Map<string, (event: { data?: { json(): unknown }; waitUntil(work: Promise<unknown>): void }) => void>()
   const shown: { title: string; tag?: string; silent?: boolean; body?: string; close: Mock<() => void> }[] = []
   const open = () => shown.filter(item => !item.close.mock.calls.length)
@@ -14,14 +14,22 @@ function worker(visible: boolean) {
     }),
     getNotifications: vi.fn(async ({ tag }: { tag?: string }) => open().filter(item => item.tag === tag)),
   }
-  const clients = { matchAll: async () => [{ visibilityState: visible ? 'visible' : 'hidden' }] }
+  // A página de verdade (usePush) responde se já contou aquela novidade; a tela de senha não responde.
+  const asked: string[] = []
+  const postMessage = (message: { type: string; tag: string; title: string }, [port]: MessagePort[]) => {
+    asked.push(message.tag + ' ' + message.title)
+    if (page === 'avisa') port!.postMessage(/^(session|card):/.test(message.tag)); else port!.close()
+  }
+  const clients = { matchAll: async () => [{ visibilityState: visible ? 'visible' : 'hidden', postMessage }] }
   const self = { location: { origin: 'https://otg.exemplo' }, registration, clients, addEventListener: (type: string, listener: never) => listeners.set(type, listener), skipWaiting() {} }
   new Function('self', 'caches', source)(self, {})
   const push = async (data: object) => { let work: Promise<unknown> = Promise.resolve(); listeners.get('push')!({ data: { json: () => data }, waitUntil: promise => { work = promise } }); await work }
-  return { push, shown, open }
+  return { push, shown, open, asked }
 }
+afterEach(() => { vi.useRealTimers() })
 const away = { title: 'Casa saiu do ar', body: 'Sem contato há mais de 5 minutos.', tag: 'host:casa', hash: '#/' }
 const back = { title: 'Casa voltou', body: 'O PC está conectado de novo.', tag: 'host:casa', hash: '#/', clear: true, silent: true }
+const paused = { title: 'Projeto pausado', body: 'Loja: limite de uso', tag: 'project:p1', hash: '#/kanban' }
 const asks = { title: 'Claude precisa de você', body: 'Permissão', tag: 'session:casa:s1', hash: '#/s/s1?pc=casa' }
 
 it('aviso comum toca; "silent" aparece calado', async () => {
@@ -31,12 +39,12 @@ it('aviso comum toca; "silent" aparece calado', async () => {
   expect(shown.map(item => [item.title, item.silent])).toEqual([['Claude precisa de você', false], ['Terminou', true]])
 })
 it('"clear" com o console à vista: o aviso daquele tag sai da tela, nada entra no lugar e os outros ficam', async () => {
-  const { push, open, shown } = worker(true)
+  const { push, open, shown } = worker(true, 'avisa')
   await push(away)
-  await push(asks)
-  expect(open().map(item => item.title)).toEqual(['Casa saiu do ar', 'Claude precisa de você'])
+  await push(paused)
+  expect(open().map(item => item.title)).toEqual(['Casa saiu do ar', 'Projeto pausado'])
   await push(back)
-  expect(open().map(item => item.title)).toEqual(['Claude precisa de você'])
+  expect(open().map(item => item.title)).toEqual(['Projeto pausado'])
   expect(shown).toHaveLength(2)
 })
 it('"clear" sem o console à vista: o navegador exige um aviso, então o "voltou" troca o "saiu do ar", sem som', async () => {
@@ -44,4 +52,25 @@ it('"clear" sem o console à vista: o navegador exige um aviso, então o "voltou
   await push(away)
   await push(back)
   expect(open().map(item => [item.title, item.silent])).toEqual([['Casa voltou', true]])
+})
+it('console à vista e avisando por conta própria: o push de conversa ou de card não vira um segundo aviso', async () => {
+  const { push, shown, asked } = worker(true, 'avisa')
+  await push(asks)
+  await push({ title: 'Aguarda revisão', body: '#7 Card', tag: 'card:c7', hash: '#/kanban/c7' })
+  expect(asked).toEqual(['session:casa:s1 Claude precisa de você', 'card:c7 Aguarda revisão'])
+  expect(shown).toEqual([])
+})
+it('janela à vista que não responde (tela de senha, página travada): o aviso do sistema sai', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] })
+  const { push, shown } = worker(true)
+  const done = push(asks)
+  await vi.advanceTimersByTimeAsync(1000)
+  await done
+  expect(shown.map(item => item.title)).toEqual(['Claude precisa de você'])
+})
+it('console escondido: ninguém é consultado e o aviso do sistema sai na hora', async () => {
+  const { push, shown, asked } = worker(false, 'avisa')
+  await push(asks)
+  expect(asked).toEqual([])
+  expect(shown.map(item => item.title)).toEqual(['Claude precisa de você'])
 })

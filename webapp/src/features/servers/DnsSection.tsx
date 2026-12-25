@@ -129,7 +129,7 @@ function Credentials({ state, configured, save }: { state?: Dns; configured: Set
   const [busy, setBusy] = useState(false)
   return (
     <details className="group border-t pt-3">
-      <summary className="flex min-h-10 flex-wrap items-center gap-2 text-sm font-medium"><ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" aria-hidden />Credenciais DNS
+      <summary className="flex min-h-11 flex-wrap items-center gap-2 text-sm font-medium"><ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" aria-hidden />Credenciais DNS
         {configured.has('hostingerToken') ? <Badge tone="done">Hostinger</Badge> : null}{configured.has('cloudflareToken') ? <Badge tone="done">Cloudflare</Badge> : null}{configured.has('webhookUrl') ? <Badge tone="done">Webhook</Badge> : null}{configured.size ? null : <span className="font-normal text-muted">nenhum provedor salvo</span>}</summary>
       <form className="grid gap-3 pt-3" onSubmit={event => {
         event.preventDefault()

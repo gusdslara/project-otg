@@ -26,6 +26,19 @@ describe('tabela única de estados', () => {
     expect(SITUATIONS.working.spin).toBe(true)
     expect(SITUATIONS.done.spin).toBe(false)
   })
+  it('só lib/situations lê a tabela, e nenhum arquivo do console repete à mão uma cor de estado', () => {
+    const sources = import.meta.glob<string>(['/src/**/*.{ts,tsx,css}', '!/src/**/*.test.*', '!/src/test/**'], { query: '?raw', import: 'default', eager: true })
+    expect(Object.keys(sources).length).toBeGreaterThan(80)
+    const colors = Object.values(table.tones).flatMap(tone => [tone.light, tone.dark]).map(color => color.toLowerCase())
+    const readers: string[] = [], copies: string[] = []
+    for (const [path, text] of Object.entries(sources)) {
+      // "import type" só empresta os nomes dos estados (lib/types); quem lê rótulo, tom e ícone é lib/situations.
+      if (/^import (?!type )[^\n]*shared\/situations\.json/m.test(text)) readers.push(path)
+      for (const color of colors) if (text.toLowerCase().includes(color)) copies.push(path + ' ' + color)
+    }
+    expect(readers).toEqual(['/src/lib/situations.ts'])
+    expect(copies).toEqual([])
+  })
   it('um valor desconhecido aparece como parado e não precisa do dono', () => {
     expect(situationInfo('novidade').id).toBe('idle')
     expect(situationInfo(undefined).id).toBe('idle')

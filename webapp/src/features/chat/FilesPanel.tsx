@@ -12,11 +12,20 @@ import { CodeBlock } from './CodeBlock'
 interface Entry { name: string; path?: string; kind?: string; type?: string; dir?: boolean; size?: number }
 interface Content { text: string; hash: string; truncated?: boolean; binary?: boolean }
 
+/**
+ * O arquivo em edição de cada conversa, enquanto não é salvo: fechar o painel, trocar de aba ou sair da conversa não apaga
+ * o que foi escrito. Só na memória da página, porque o arquivo pode ter segredos.
+ */
+const unsaved = new Map<string, { path: string; text: string; hash: string }>()
+
 export default function FilesPanel({ device, target, root }: { device: Device; target: object; root?: string }) {
   const queries = useQueryClient()
-  const [dir, setDir] = useState('')
-  const [open, setOpen] = useState<string | null>(null)
-  const [edited, setEdited] = useState<{ text: string; hash: string } | null>(null)
+  const editKey = device.id + JSON.stringify(target)
+  const [kept] = useState(() => unsaved.get(editKey))
+  const [dir, setDir] = useState(() => kept?.path.split('/').slice(0, -1).join('/') ?? '')
+  const [open, setOpen] = useState<string | null>(kept?.path ?? null)
+  const [edited, show] = useState<{ text: string; hash: string } | null>(kept ?? null)
+  const setEdited = (next: { text: string; hash: string } | null) => { show(next); if (next && open !== null) unsaved.set(editKey, { path: open, text: next.text, hash: next.hash }); else unsaved.delete(editKey) }
   const [saving, setSaving] = useState(false)
   const list = useQuery({ queryKey: ['files', device.id, target, dir], retry: false, enabled: open === null, queryFn: ({ signal }) => request<{ items?: Entry[] }>(device, 'files', { target, action: 'list', path: dir || '.' }, { signal }) })
   const contentKey = ['file', device.id, target, open]

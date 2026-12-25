@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Badge, Empty, Skeletons, Tabs } from '@/components/ui/basics'
 import { IconButton } from '@/components/ui/button'
 import { Splitter } from '@/components/ui/split'
@@ -19,10 +19,21 @@ const TerminalPanel = lazy(() => import('./TerminalPanel'))
 export default function SidePanel({ tab, onTab, onClose, pc, device, data }: { tab: PanelTab; onTab(tab: PanelTab): void; onClose(): void; pc: string; device: Device; data: SessionDetail }) {
   const [width, setWidth] = useState(() => Number(saved.get('otg-panel')) || 440)
   const target = { session: data.session.id }
+  // Na tela estreita o painel cobre a conversa inteira (position: absolute) e se comporta como uma camada:
+  // recebe o foco de quem ficou por baixo e fecha com o Esc. Ao lado da conversa, é só mais uma região da página.
+  const aside = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const covering = () => aside.current !== null && getComputedStyle(aside.current).position === 'absolute'
+    if (covering() && !document.activeElement?.checkVisibility?.({ visibilityProperty: true })) aside.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus()
+    // Quem trata o Esc antes (menu, diálogo, sugestão do campo, terminal) marca ou segura o evento, e o painel fica.
+    const listen = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && covering()) onClose() }
+    document.addEventListener('keydown', listen)
+    return () => document.removeEventListener('keydown', listen)
+  }, [onClose])
   return (
     <>
       <div className="hidden @3xl:contents"><Splitter label="Largura do painel" value={width} min={300} max={760} invert onChange={value => { setWidth(value); saved.set('otg-panel', String(value)) }} /></div>
-      <aside aria-label="Painel da conversa" className="absolute inset-0 z-20 flex w-full! min-w-0 flex-col bg-bg @3xl:static @3xl:w-(--panel)! @3xl:max-w-[60%] @3xl:shrink-0" style={{ '--panel': width + 'px' } as React.CSSProperties}>
+      <aside ref={aside} aria-label="Painel da conversa" className="absolute inset-0 z-20 flex w-full! min-w-0 flex-col bg-bg @3xl:static @3xl:w-(--panel)! @3xl:max-w-[60%] @3xl:shrink-0" style={{ '--panel': width + 'px' } as React.CSSProperties}>
         <div className="flex items-center gap-1 border-b p-1.5">
           <Tabs label="Painel" className="min-w-0 flex-1 bg-transparent" value={tab} onChange={onTab} items={panelTabs.map(({ id, label, icon: Icon }) => ({ id, name: label, label: <><Icon aria-hidden />{id === tab ? label : null}</> }))} />
           <IconButton data-back icon={X} label="Fechar painel" onClick={onClose} />

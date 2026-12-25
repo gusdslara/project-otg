@@ -127,7 +127,7 @@ export function Shell() {
           </div>
           <nav className="grid gap-px px-2 pt-3" aria-label="Seções">
             {navItems.map(({ to, label, icon: Icon }) => (
-              <NavLink key={to} to={to} end={to === '/'} className="flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink">
+              <NavLink key={to} to={to} end={to === '/'} className="flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-muted pointer-coarse:min-h-11 transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink">
                 <Icon className="size-4" aria-hidden /><span className="flex-1">{label}</span>{counts[to] ? <Badge tone="warn" aria-label={counts[to] + ' precisam de você'}>{counts[to]}</Badge> : null}
               </NavLink>
             ))}

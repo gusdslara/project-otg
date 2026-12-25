@@ -17,8 +17,8 @@ const buttonVariants = cva(
         link: 'border-transparent bg-transparent px-1 text-accent hover:underline',
       },
       size: {
-        md: 'min-h-10 px-3.5 text-sm pointer-coarse:min-h-11',
-        sm: 'min-h-8 px-2.5 text-[0.82rem] pointer-coarse:min-h-11 pointer-coarse:px-3',
+        md: 'min-h-10 px-3.5 text-sm pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+        sm: 'min-h-8 px-2.5 text-[0.82rem] pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-3',
         icon: 'size-9 pointer-coarse:size-11',
       },
     },

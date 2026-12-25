@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { defineConfig } from '@playwright/test'
 
 // Contra o servidor de src/, sem simulador: bun run e2e:real. Precisa de Linux com /dev/shm.
-const port = 4875
+const port = Number(process.env.OTG_E2E_REAL_PORT ?? 4875)
 const temporary = '/dev/shm/otg-web-real'
 mkdirSync(join(temporary, 'home'), { recursive: true, mode: 0o700 })
 export default defineConfig({

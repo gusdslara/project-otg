@@ -20,3 +20,12 @@ export function withAdoptedStyles<T>(run: () => T): T {
   document.createElement = patched as typeof document.createElement
   try { return run() } finally { Reflect.deleteProperty(document, 'createElement') }
 }
+
+/**
+ * As cores que não estão no tema (as de 24 bits e as ajustadas para dar leitura) o xterm põe com setAttribute('style') em
+ * cada trecho, e a CSP também bloqueia. Pela propriedade style o efeito é o mesmo, e ela permite.
+ */
+HTMLSpanElement.prototype.setAttribute = function (name, value) {
+  if (name === 'style') this.style.cssText = value
+  else Element.prototype.setAttribute.call(this, name, value)
+}

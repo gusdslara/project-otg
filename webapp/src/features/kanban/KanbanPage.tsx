@@ -3,13 +3,14 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities'
 import { CircleAlert, DatabaseZap, ListFilter, Plus, SlidersHorizontal, SquareKanban } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { Badge, Empty, Mono, Select, Skeletons } from '@/components/ui/basics'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { kanbanLive } from '@/features/auth/access'
 import { toast } from '@/features/shell/feedback'
+import { useAddressParams } from '@/features/shell/nav'
 import { useScrollMemory } from '@/features/shell/scroll'
 import { createStore, useStore } from '@/lib/store'
 import type { Card, Column } from '@/lib/types'
@@ -47,7 +48,7 @@ function Counts({ cards }: { cards: Card[] }) {
 
 export default function KanbanPage() {
   const { card: openId } = useParams()
-  const [params, setParams] = useSearchParams()
+  const [params, setParam] = useAddressParams()
   const navigate = useNavigate()
   const location = useLocation()
   const board = useBoard()
@@ -60,7 +61,6 @@ export default function KanbanPage() {
   const project = params.get('projeto') ?? '', situation = params.get('situacao') ?? '', origin = params.get('origem') ?? ''
   const creating = params.get('novo') !== null
   const settings = params.get('ajustes')
-  const setParam = (key: string, value: string | null) => setParams(current => { const next = new URLSearchParams(current); if (value === null || value === '') next.delete(key); else next.set(key, value); return next }, { replace: true })
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 260, tolerance: 8 } }),
@@ -137,7 +137,7 @@ export default function KanbanPage() {
           <MenuSeparator /><MenuLabel>Origem</MenuLabel>
           {origins.map(item => <MenuItem key={item.id} checked={origin === item.id} onSelect={() => setParam('origem', origin === item.id ? null : item.id)}>{item.label}</MenuItem>)}
         </Menu>
-        <Link to="/quadro" className="hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">Quadro GitHub</Link>
+        <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">Quadro GitHub</Link>
         <div className="ml-auto flex items-center gap-2">
           <IconButton icon={SlidersHorizontal} label="Ajustes do projeto" variant="outline" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
@@ -147,7 +147,7 @@ export default function KanbanPage() {
       </header>
       {controls.paused ? <p role="status" className="bg-warn-soft px-4 py-1.5 text-center text-sm">Automação parada{controls.reason ? ': ' + controls.reason : ''}. Nenhum card novo começa até você retomar.</p> : null}
       {off.length && !controls.paused ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b bg-side px-4 py-1 text-sm text-muted">{project ? 'A automação deste projeto está desligada: a IA não pega cards dele.' : 'Nenhum projeto está com a automação ligada: a IA não pega cards.'}<Button size="sm" variant="link" onClick={() => setParam('ajustes', project || '1')}>Configurar</Button></div> : null}
-      {filters ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 border-b bg-side px-4 py-1 text-sm text-muted">Mostrando {cards.length} de {plural(inScope, 'card', 'cards')}.<Button size="sm" variant="link" onClick={() => setParams(current => { const next = new URLSearchParams(current); next.delete('situacao'); next.delete('origem'); return next }, { replace: true })}>Limpar filtros</Button></div> : null}
+      {filters ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 border-b bg-side px-4 py-1 text-sm text-muted">Mostrando {cards.length} de {plural(inScope, 'card', 'cards')}.<Button size="sm" variant="link" onClick={() => { setParam('situacao', null); setParam('origem', null) }}>Limpar filtros</Button></div> : null}
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={event => setDragged(byId.get(String(event.active.id)) ?? null)} onDragCancel={() => setDragged(null)} onDragEnd={onDragEnd}
         accessibility={{ announcements, screenReaderInstructions: { draggable: 'Aperte espaço para pegar o card, use as setas para mover e espaço para soltar. Esc cancela. O botão Mover para faz o mesmo sem arrastar.' } }}>
         {/* Tablet: duas ou três colunas por vez; esta faixa leva direto a qualquer uma. De 1280 px para cima as seis cabem. */}

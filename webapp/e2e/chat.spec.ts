@@ -166,6 +166,29 @@ test('terminal legível também com movimento reduzido', async ({ page }) => {
   expect(Math.abs(luminance[0]! - luminance[1]!), 'texto ' + luminance[0] + ', fundo ' + luminance[1]).toBeGreaterThan(0.4)
 })
 
+for (const colorScheme of ['light', 'dark'] as const) test('terminal: texto sobre fundo colorido continua legível, tema ' + colorScheme, async ({ page }) => {
+  await page.emulateMedia({ colorScheme })
+  await login(page, '#/s/casa/s-relay')
+  await page.getByRole('button', { name: 'Ações da conversa' }).click()
+  await page.getByRole('menuitem', { name: 'Terminal' }).click()
+  await page.getByRole('button', { name: 'Confirmar senha' }).click()
+  await page.getByLabel('Senha do site').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  await page.getByRole('button', { name: 'Abrir terminal' }).click()
+  await expect(page.locator('.xterm-rows')).toContainText('demo@casa')
+  await page.locator('.xterm').click()
+  // Como a barra do tmux e do htop (preto no verde), uma pasta do ls (azul no verde), o erro em destaque (branco no vermelho)
+  // e um programa com cores próprias de 24 bits.
+  for (const [code, text] of [['30;42', 'BAR'], ['34;42', 'PST'], ['37;41', 'ERR'], ['38;2;90;90;90;48;2;20;30;60', 'COR']]) { await page.keyboard.press('Escape'); await page.keyboard.type('[' + code + 'm' + text) }
+  const ratio = (text: string) => page.locator('.xterm-rows span', { hasText: text }).last().evaluate(node => {
+    const light = (value: string) => { const [r, g, b] = value.match(/[\d.]+/g)!.slice(0, 3).map(v => { const c = Number(v) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
+    const cs = getComputedStyle(node), [a, b] = [light(cs.color), light(cs.backgroundColor)]
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })
+  await expect(page.locator('.xterm-rows span', { hasText: 'COR' }).last()).toHaveCSS('background-color', 'rgb(20, 30, 60)')
+  for (const text of ['BAR', 'PST', 'ERR', 'COR']) { await expect(page.locator('.xterm-rows')).toContainText(text); expect(await ratio(text), text).toBeGreaterThanOrEqual(4.45) }
+})
+
 test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', async ({ page }) => {
   await login(page, '#/s/casa/s-relay')
   await page.getByRole('button', { name: 'Abrir painel' }).click()
@@ -182,6 +205,30 @@ test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', asy
   await panel.getByRole('textbox').fill('# Novo título')
   await panel.getByRole('button', { name: 'Salvar' }).click()
   await expect(page.getByText('Arquivo salvo.')).toBeVisible()
+})
+
+test('fechar o painel ou trocar de aba não apaga o arquivo em edição nem a mensagem do commit', async ({ page, isMobile }) => {
+  await login(page, '#/s/casa/s-relay')
+  const toggle = page.getByRole('button', { name: 'Abrir painel' }), panel = page.getByRole('complementary', { name: 'Painel da conversa' })
+  // Na tela estreita o painel é uma camada e o Esc também o fecha.
+  const close = async () => { if (isMobile) await page.keyboard.press('Escape'); else await panel.getByRole('button', { name: 'Fechar painel' }).click(); await expect(panel).toBeHidden() }
+  await toggle.click()
+  await panel.getByLabel('Mensagem do commit').fill('fix: texto pela metade')
+  await close(); await toggle.click()
+  await expect(panel.getByLabel('Mensagem do commit')).toHaveValue('fix: texto pela metade')
+  await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
+  await panel.getByRole('button', { name: /README\.md/ }).click()
+  await panel.getByRole('button', { name: 'Editar' }).click()
+  await panel.getByRole('textbox').fill('# Texto que não pode sumir')
+  await close(); await toggle.click()
+  await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
+  await expect(panel.getByRole('textbox', { name: 'Conteúdo de README.md' })).toHaveValue('# Texto que não pode sumir')
+  await panel.getByRole('button', { name: 'Salvar' }).click()
+  await expect(page.getByText('Arquivo salvo.')).toBeVisible()
+  // Salvo, o arquivo deixa de estar em edição.
+  await close(); await toggle.click()
+  await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
+  await expect(panel.getByRole('button', { name: /README\.md/ })).toBeVisible()
 })
 
 test('começa uma conversa nova e @ sugere arquivos do projeto', async ({ page, isMobile }) => {

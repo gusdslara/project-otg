@@ -48,7 +48,7 @@ export function PendingCard({ item, pc, caption, card, offline, className }: { i
     <article aria-label={heading} aria-busy={sending} className={cn('grid content-start gap-3 rounded-xl border border-warn/45 bg-warn-soft p-3.5', className)}>
       <header className="flex items-start gap-2.5">
         <SituationIcon value={permission ? 'permission' : 'question'} decorative className="mt-0.5" />
-        <div className="min-w-0 flex-1"><h3>{heading}</h3>{caption ? <Link to={chatPath(pc, item.session)} className="hit block truncate text-sm text-muted hover:text-ink hover:underline">{caption.title} · {caption.where}</Link> : null}</div>
+        <div className="min-w-0 flex-1"><h3>{heading}</h3>{caption ? <Link to={chatPath(pc, item.session)} className="hit block text-sm text-muted hover:text-ink hover:underline"><span className="block truncate">{caption.title} · {caption.where}</span></Link> : null}</div>
         <div className="grid shrink-0 justify-items-end gap-0.5">{item.expiry ? <Expires until={item.expiry} skew={liveFor(pc)?.skew} /> : null}<CardLink card={card} compact className="-mr-2 min-h-7" /></div>
       </header>
       {offline ? <p role="status" className="text-sm font-medium">O PC está desligado. Dá para responder quando ele ligar.</p> : null}

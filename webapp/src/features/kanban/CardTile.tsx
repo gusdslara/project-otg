@@ -27,7 +27,7 @@ export function MoveMenu({ card, onMove, lane, trigger }: { card: Card; onMove(c
 }
 
 const mark = 'inline-flex min-w-0 items-center gap-1 [&_svg]:size-3.5 [&_svg]:shrink-0'
-const out = 'hit relative z-1 inline-flex min-w-0 items-center gap-1 rounded hover:underline [&_svg]:size-3.5 [&_svg]:shrink-0'
+const out = 'hit relative z-1 inline-flex min-w-0 items-center gap-1 rounded hover:underline pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0'
 
 /**
  * Um card no quadro, para ler num relance: o estado (ícone, texto e cor da tabela única), quanto falta,
@@ -54,7 +54,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
         <SituationChip value={situation} short solid={info.needsYou} detail={card.situationText} className="min-w-0 shrink" />
         {handle ? <button type="button" {...handle} aria-label={'Arrastar card ' + card.number} className="absolute right-1 top-1.5 z-1 hidden size-7 cursor-grab place-items-center rounded-lg bg-surface text-muted opacity-0 hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 sm:grid"><GripVertical className="size-4" aria-hidden /></button> : null}
       </div>
-      <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl">{card.title}</button>
+      <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl pointer-coarse:min-h-11">{card.title}</button>
       {line && line !== info.label ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
       {started && (percent !== null || working) ? (
         <div className="flex min-w-0 items-center gap-2">
@@ -64,7 +64,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
       ) : null}
       {card.tests ? <TestsChip tests={card.tests} short className="xl:max-2xl:gap-1 xl:max-2xl:px-1.5" /> : null}
       <div className="flex min-w-0 items-end gap-1">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-muted">
           <span className="shrink-0 font-mono">#{card.number}</span>
           <span className="min-w-0 truncate font-mono">{card.project.name}</span>
           {agent ? <span className={mark} title={reviewing ? 'Quem revisa' : 'Quem programa'}>{reviewing ? <Eye aria-hidden /> : <Bot aria-hidden />}<span className="sr-only">{reviewing ? 'Revisa: ' : 'Programa: '}</span>{agentNames[agent] ?? agent}</span> : null}
