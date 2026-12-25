@@ -163,7 +163,9 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
 // Um teste só: quando um falha o Playwright troca de processo, e a medida inteira rodaria de novo para cada largura.
 test('todas as telas de 360 a 1920 px, no claro e no escuro: contraste AA, alvos de 44 px, sem rolagem lateral e tudo pelo teclado', async ({ browser }) => {
   test.setTimeout(900_000)
-  const reports = await Promise.all(groups.map(group => audit(browser, group)))
+  // Espera os três grupos mesmo quando um quebra: sair antes deixaria os simuladores dos outros rodando.
+  const runs = await Promise.allSettled(groups.map(group => audit(browser, group)))
+  const reports = runs.map(run => { if (run.status === 'rejected') throw run.reason; return run.value })
   for (const [index, group] of groups.entries()) for (const [width] of group.sizes) {
     const report = reports[index]!, keyboard = group.keyboard && width === group.sizes[0]![0]
     const name = width + ' px, ' + (group.touch ? 'toque' : 'mouse')
