@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import type { Message } from '@/lib/types'
@@ -26,4 +27,17 @@ it('as imagens que as ações produziram ficam à vista como miniaturas, mesmo c
   expect(screen.getByRole('button', { name: /2 ações/ })).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getByRole('list', { name: 'Imagens da IA' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Ampliar: tela-inicial.png' })).toBeVisible()
+})
+it('o plano da IA abre com cada tarefa e o estado dela', async () => {
+  const todos = [{ text: 'Ler o relay', state: 'completed' as const }, { text: 'Corrigir a fila', state: 'in_progress' as const }, { text: 'Rodar os testes', state: 'pending' as const }]
+  mount(<ToolGroup messages={[tool(1, { name: 'TodoWrite', kind: 'plan', title: 'Plano de 3 tarefas', state: 'done', todos })]} nested={new Map()} pc="casa" device={device} live={false} />)
+  await userEvent.click(screen.getByRole('button', { name: /Plano de 3 tarefas/ }))
+  expect(screen.getAllByRole('listitem').map(item => [within(item).getByRole('img').getAttribute('aria-label'), item.textContent])).toEqual([['Feito', 'Ler o relay'], ['Em andamento', 'Corrigir a fila'], ['A fazer', 'Rodar os testes']])
+})
+it('a mudança de arquivo abre com o nome do arquivo e as linhas que saíram e entraram', async () => {
+  const diff = [{ path: 'src/fila.ts', added: 1, removed: 1, patch: '@@ -1,2 +1,2 @@\n import fila\n-const limite = 1\n+const limite = 20\n' }]
+  const { container } = mount(<ToolGroup messages={[tool(1, { name: 'Edit', kind: 'edit', title: 'Editar fila.ts', state: 'done', diff })]} nested={new Map()} pc="casa" device={device} live={false} />)
+  await userEvent.click(screen.getByRole('button', { name: /Editar fila.ts/ }))
+  expect(await screen.findByText(/src\/fila\.ts/, undefined, { timeout: 5000 })).toBeVisible()
+  await waitFor(() => { expect(container).toHaveTextContent('const limite = 1'); expect(container).toHaveTextContent('const limite = 20') })
 })

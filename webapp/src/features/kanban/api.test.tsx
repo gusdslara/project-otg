@@ -86,3 +86,12 @@ it('endereço ocupado não é tentado de novo pelo PC', async () => {
   await expect(kanban().domain('p1', { domain: 'exemplo.com.br', name: 'app' }, site)).rejects.toThrow('já está em uso')
   expect(pc).not.toHaveBeenCalled()
 })
+it('criar manda o card inteiro ao relay; editar manda só a mudança, com a versão que a tela tinha', async () => {
+  access.set(signedIn)
+  const request = vi.spyOn(api, 'rootRequest').mockResolvedValue({ card: card({ id: 'c9' }) } as never)
+  const { create, update } = kanban()
+  await create({ title: 'Exportar a conversa', project: 'p1', column: 'ideas', priority: 'high' })
+  expect(request).toHaveBeenLastCalledWith(site, 'kanban/cards', { title: 'Exportar a conversa', project: 'p1', column: 'ideas', priority: 'high' }, {})
+  await update(card({ id: 'c9', version: 4 }), { title: 'Exportar em PDF', priority: 'low' })
+  expect(request).toHaveBeenLastCalledWith(site, 'kanban/cards/c9', { version: 4, title: 'Exportar em PDF', priority: 'low' }, { method: 'PATCH' })
+})

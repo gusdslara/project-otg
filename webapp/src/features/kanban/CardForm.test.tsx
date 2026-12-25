@@ -1,10 +1,20 @@
-import { screen } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
+import { access } from '@/features/auth/access'
+import { keys } from '@/live/live'
 import { card } from '@/test/helpers'
 import { mount } from '@/test/render'
 import { CardForm } from './CardForm'
 
+class FakeRecognition {
+  static last: FakeRecognition
+  lang = ''; continuous = false; interimResults = false
+  onstart: (() => void) | null = null; onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+  start = vi.fn(() => this.onstart?.()); abort = vi.fn(); stop = vi.fn(() => this.onend?.())
+  constructor() { FakeRecognition.last = this }
+  say(text: string) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] })) }
+}
 const projects = [{ id: 'k1', name: 'Project OTG' }]
 const form = (onSubmit = vi.fn(async () => {}), onCancel = vi.fn()) => mount(<CardForm projects={projects} submitLabel="Criar card" onSubmit={onSubmit} onCancel={onCancel} />)
 const title = () => screen.getByRole('textbox', { name: 'Título' })
@@ -56,4 +66,69 @@ it('editar um card: o rascunho é daquela versão do card, e sem mudança nada f
   edit()
   expect(spec()).toHaveValue('Gráficos no tema escuro. E nas tabelas.')
   expect(title()).toHaveValue('Tema escuro')
+})
+it('o nome e os detalhes do card podem ser ditados, cada um no seu campo', async () => {
+  Object.assign(window, { webkitSpeechRecognition: FakeRecognition })
+  try {
+    form()
+    await userEvent.click(within(screen.getByRole('group', { name: 'Falar o nome do card' })).getByRole('button', { name: /^Dita/ }))
+    FakeRecognition.last.say('exportar a conversa')
+    expect(title()).toHaveValue('exportar a conversa')
+    await userEvent.click(within(screen.getByRole('group', { name: 'Falar os detalhes do card' })).getByRole('button', { name: /^Dita/ }))
+    FakeRecognition.last.say('gerar um arquivo por conversa')
+    expect(spec()).toHaveValue('gerar um arquivo por conversa')
+    expect(title()).toHaveValue('exportar a conversa')
+  } finally { Reflect.deleteProperty(window, 'webkitSpeechRecognition') }
+})
+it('a prioridade escolhida vai com o card, ao criar e ao editar', async () => {
+  const onSubmit = vi.fn(async () => {})
+  form(onSubmit).unmount()
+  const created = form(onSubmit)
+  await userEvent.type(title(), 'Exportar a conversa')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Prioridade' }), 'Alta')
+  await userEvent.click(screen.getByRole('button', { name: 'Criar card' }))
+  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ priority: 'high', project: 'k1' }))
+  created.unmount()
+  mount(<CardForm card={card({ id: 'c7', title: 'Tema escuro', priority: 'high' })} projects={projects} submitLabel="Salvar" onSubmit={onSubmit} onCancel={vi.fn()} />)
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Prioridade' }), 'Baixa')
+  await userEvent.click(screen.getByRole('button', { name: 'Salvar' }))
+  expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ priority: 'low' }))
+})
+it('programador e revisor podem ser Claude Code, Antigravity ou Codex, e a escolha vai com o card', async () => {
+  access.set(current => ({ ...current, devices: [{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' }] }))
+  const capabilities = { ready: true, reason: null, modes: [], attachments: [], questions: true, plan: true, cards: { coder: true, reviewer: true, reason: null } }
+  const inventory = { machine: { id: 'casa', name: 'Casa' }, projects: [], sessions: [], pending: [], agents: ['claude', 'antigravity', 'codex'].map(id => ({ id, available: true, capabilities })) }
+  try {
+    const onSubmit = vi.fn(async () => {})
+    mount(<CardForm projects={[{ id: 'k1', name: 'Project OTG', host: 'casa' }]} submitLabel="Criar card" onSubmit={onSubmit} onCancel={vi.fn()} />, '/', queries => { queries.setQueryData(keys.inventory('casa'), inventory) })
+    const agent = (role: string) => within(screen.getByRole('group', { name: role })).getByRole('combobox', { name: 'Agente' })
+    for (const role of ['Quem programa', 'Quem revisa'])
+      expect(within(agent(role)).getAllByRole<HTMLOptionElement>('option').map(option => [option.textContent, option.disabled])).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity', false], ['Codex', false]])
+    await userEvent.type(title(), 'Exportar a conversa')
+    await userEvent.selectOptions(agent('Quem programa'), 'Codex')
+    await userEvent.selectOptions(agent('Quem revisa'), 'Antigravity')
+    await userEvent.click(screen.getByRole('button', { name: 'Criar card' }))
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ coder: expect.objectContaining({ agent: 'codex' }), reviewer: expect.objectContaining({ agent: 'antigravity' }) }))
+  } finally { access.set(current => ({ ...current, devices: [] })) }
+})
+it('quem não pode programar ou revisar aparece desligado na escolha, com o motivo que o PC deu', () => {
+  access.set(current => ({ ...current, devices: [{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' }] }))
+  const ready = { ready: true, reason: null, modes: [], attachments: [], questions: true, plan: true, cards: { coder: true, reviewer: true, reason: null } }
+  const inventory = { machine: { id: 'casa', name: 'Casa' }, projects: [], sessions: [], pending: [], agents: [
+    { id: 'claude', available: true, capabilities: ready },
+    { id: 'antigravity', available: true, capabilities: { ...ready, ready: false, reason: 'Faça login no Antigravity neste PC.' } },
+    { id: 'codex', available: true, capabilities: { ...ready, cards: { coder: false, reviewer: true, reason: 'O sandbox do Codex não funciona neste PC.' } } },
+  ] }
+  try {
+    mount(<CardForm projects={[{ id: 'k1', name: 'Project OTG', host: 'casa' }]} submitLabel="Criar card" onSubmit={vi.fn(async () => {})} onCancel={vi.fn()} />, '/', queries => { queries.setQueryData(keys.inventory('casa'), inventory) })
+    const role = (name: string) => within(screen.getByRole('group', { name }))
+    const options = (name: string) => within(role(name).getByRole('combobox', { name: 'Agente' })).getAllByRole<HTMLOptionElement>('option').map(option => [option.textContent, option.disabled])
+    expect(options('Quem programa')).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity (indisponível)', true], ['Codex (indisponível)', true]])
+    const off = role('Quem programa').getByRole('list', { name: 'Indisponíveis em quem programa' })
+    expect(off).toHaveTextContent('Antigravity indisponível: Faça login no Antigravity neste PC.')
+    expect(off).toHaveTextContent('Codex indisponível: O sandbox do Codex não funciona neste PC.')
+    // Revisar o Codex pode: ali ele aparece ligado, e só o agente sem login fica de fora.
+    expect(options('Quem revisa')).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity (indisponível)', true], ['Codex', false]])
+    expect(role('Quem revisa').getByRole('list', { name: 'Indisponíveis em quem revisa' })).not.toHaveTextContent('Codex')
+  } finally { access.set(current => ({ ...current, devices: [] })) }
 })

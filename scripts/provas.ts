@@ -38,7 +38,7 @@ export function command({ test, name, platform }: Pick<Proof, 'test' | 'name' | 
   if (test.startsWith('webapp/src/')) return { cwd: 'webapp', line: ['bunx', 'vitest', 'run', test.slice(7), '-t', escaped(name)] }
   if (test.startsWith('webapp/e2e/')) {
     const kind = /^webapp\/e2e\/(real|base|voz)\//.exec(test)?.[1]
-    return { cwd: 'webapp', build: true, line: ['bunx', 'playwright', 'test', ...(kind ? ['-c', `playwright.${kind}.config.ts`] : /a11y/.test(test) ? [] : ['--project', platform === 'A' ? 'celular' : 'desktop']), test.slice(7), '-g', escaped(name)] }
+    return { cwd: 'webapp', build: true, line: ['bunx', 'playwright', 'test', ...(kind ? ['-c', `playwright.${kind}.config.ts`] : /a11y/.test(test) ? [] : ['--project=' + (platform === 'A' ? 'celular' : 'desktop')]), test.slice(7), '-g', escaped(name)] }
   }
   const type = test.split('/').at(-1)!.replace('.kt', '')
   if (test.startsWith('android/src/test')) return { cwd: 'android', line: ['gradle', '--no-daemon', '-q', test.includes('/testWear/') ? 'testWearDebugUnitTest' : 'testPhoneDebugUnitTest', '--tests', `otg.${type}.${name}`] }

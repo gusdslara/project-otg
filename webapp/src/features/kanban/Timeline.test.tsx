@@ -1,7 +1,8 @@
-import { act, screen } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { access } from '@/features/auth/access'
 import * as api from '@/lib/api'
 import type { CardEvent } from '@/lib/types'
 import { card } from '@/test/helpers'
@@ -79,4 +80,29 @@ it('a saída dos testes fica recolhida e com as linhas do terminal, sem virar Ma
   await userEvent.click(screen.getByText('Ver a saída dos testes'))
   expect(row.querySelector('details')).toHaveAttribute('open')
   expect(row.querySelector('pre')!.textContent).toBe(output)
+})
+it('atividades, comentários, decisões, bloqueios e prints da IA e do dono ficam no card, com o autor e o tipo', async () => {
+  access.set(current => ({ ...current, devices: [{ id: 'site', name: 'Site', prefix: '', token: 't' }] }))
+  const event = (seq: number, author: CardEvent['author'], kind: CardEvent['kind'], text: string, change: Partial<CardEvent> = {}): CardEvent => ({ seq, card: 'c1', at: seq, author, kind, text, important: false, ...change })
+  try {
+    mount(<Host events={[
+      event(1, 'coder', 'state', 'Começou a programar.'), event(2, 'user', 'comment', 'Use o limite de 20.'), event(3, 'coder', 'decision', 'Fila guardada no SQLite.', { important: true }),
+      event(4, 'coder', 'blocker', 'Falta a chave de teste.', { important: true }), event(5, 'coder', 'evidence', 'Tela pronta.', { images: [{ id: 'e1', width: 4, height: 4, mime: 'image/png', caption: 'Fila cheia' }] }),
+    ]} />)
+    const rows = () => within(screen.getByRole('region', { name: 'Linha do tempo' })).getAllByRole('listitem').flatMap(item => item.dataset.kind ? [item] : [])
+    // Importantes esconde só o passo sem marca.
+    expect(rows().map(row => row.dataset.kind)).toEqual(['comment', 'decision', 'blocker', 'evidence'])
+    await userEvent.click(screen.getByRole('tab', { name: 'Tudo' }))
+    const all = rows()
+    for (const [index, words] of [['IA programadora', 'Atividade', 'Começou a programar.'], ['Você', 'Comentário', 'Use o limite de 20.'], ['IA programadora', 'Decisão', 'Fila guardada no SQLite.'], ['IA programadora', 'Bloqueio', 'Falta a chave de teste.'], ['IA programadora', 'Print', 'Tela pronta.']].entries())
+      for (const word of words) expect(all[index]).toHaveTextContent(word)
+    expect(within(all[4]!).getByRole('button', { name: /^Ampliar: Fila cheia/ })).toBeVisible()
+  } finally { access.set(current => ({ ...current, devices: [] })) }
+})
+it('o comentário do dono vai para o card e, marcado, também para a IA', async () => {
+  mount(<Host />)
+  await userEvent.type(box(), 'Use o limite de 20')
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  expect(api.rootRequest).toHaveBeenCalledWith(undefined, 'kanban/cards/c1/comment', { text: 'Use o limite de 20', toSession: true }, {})
+  await act(async () => { settle.resolve({ delivered: 'now' }) })
 })

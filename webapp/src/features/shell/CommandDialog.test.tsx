@@ -23,6 +23,33 @@ it('mostra o que a IA entendeu e só executa depois de confirmado; tem microfone
   expect(run).toHaveBeenCalledOnce()
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+it('o comando pode ser ditado: a fala entra no campo e é ela que a IA interpreta', async () => {
+  class FakeRecognition {
+    static last: FakeRecognition
+    lang = ''; continuous = false; interimResults = false
+    onstart: (() => void) | null = null; onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+    start = vi.fn(() => this.onstart?.()); abort = vi.fn(); stop = vi.fn(() => this.onend?.())
+    constructor() { FakeRecognition.last = this }
+    say(text: string) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] })) }
+  }
+  Object.assign(window, { webkitSpeechRecognition: FakeRecognition })
+  try {
+    const interpret = vi.spyOn(command, 'interpret').mockResolvedValue({ title: 'Criar um card', confirm: 'Criar card', facts: [['Projeto', 'Project OTG']], run: vi.fn(async () => {}) })
+    mount(<CommandHost />)
+    act(() => openCommand())
+    await screen.findByRole('dialog', { name: 'Comando rápido' })
+    await userEvent.click(screen.getByRole('button', { name: /^Dita/ }))
+    FakeRecognition.last.say('criar card no otg: exportar a conversa')
+    expect(screen.getByRole('textbox', { name: 'O que você quer fazer?' })).toHaveValue('criar card no otg: exportar a conversa')
+    await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Interpretar' }))
+    expect(interpret).toHaveBeenCalledWith('criar card no otg: exportar a conversa', expect.any(Function))
+    expect(await screen.findByRole('heading', { name: 'Criar um card' })).toBeVisible()
+    // Confirmar fecha o diálogo, que é um só para a tela inteira.
+    await userEvent.click(screen.getByRole('button', { name: 'Criar card' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  } finally { Reflect.deleteProperty(window, 'webkitSpeechRecognition') }
+})
 it('Voltar deixa corrigir o comando; um erro aparece no diálogo e nada é fechado', async () => {
   const interpret = vi.spyOn(command, 'interpret').mockRejectedValueOnce(new Error('Não entendi o comando.')).mockResolvedValue({ title: 'Criar um card', confirm: 'Criar card', facts: [], run: async () => {} })
   mount(<CommandHost />)

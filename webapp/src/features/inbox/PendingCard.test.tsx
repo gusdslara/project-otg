@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import * as access from '@/features/auth/access'
@@ -21,10 +21,26 @@ it('com o PC desligado o pedido fica à vista, mas sem botões que não teriam e
   expect(screen.getByRole('button', { name: 'Permitir' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Negar' })).toBeDisabled()
 })
-it('a outra resposta de uma pergunta pode ser ditada', () => {
-  mount(<PendingCard item={question} pc="casa" />)
-  expect(screen.getByRole('textbox', { name: 'Outra resposta' })).toBeVisible()
-  expect(screen.getByRole('button', { name: /^Dita/ })).toBeVisible()
+class FakeRecognition {
+  static last: FakeRecognition
+  lang = ''; continuous = false; interimResults = false
+  onstart: (() => void) | null = null; onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+  start = vi.fn(() => this.onstart?.()); abort = vi.fn(); stop = vi.fn(() => this.onend?.())
+  constructor() { FakeRecognition.last = this }
+  say(text: string) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] })) }
+}
+it('a outra resposta de uma pergunta pode ser ditada', async () => {
+  Object.assign(window, { webkitSpeechRecognition: FakeRecognition })
+  try {
+    const request = answering()
+    mount(<PendingCard item={question} pc="casa" />)
+    await userEvent.click(screen.getByRole('button', { name: /^Dita/ }))
+    FakeRecognition.last.say('planilha do Excel')
+    expect(screen.getByRole('textbox', { name: 'Outra resposta' })).toHaveValue('planilha do Excel')
+    await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }))
+    expect(request).toHaveBeenCalledWith(expect.anything(), 'decision', { pending: 'pd-2', answers: { 'Formato do relatório?': 'planilha do Excel' } })
+  } finally { Reflect.deleteProperty(window, 'webkitSpeechRecognition') }
 })
 
 const several: Pending = { id: 'pd-3', session: 's1', kind: 'question', questions: [
@@ -76,4 +92,30 @@ it('escolha única: escrever outra resposta desmarca a opção à vista, e marca
   await userEvent.type(bank, 'MariaDB')
   await userEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }))
   expect(request).toHaveBeenCalledWith(expect.anything(), 'decision', { pending: 'pd-3', answers: { 'Quais telas entram?': ['Entrada'], 'Qual banco?': 'MariaDB' } })
+})
+it('escolha única responde no primeiro toque, com a opção tocada', async () => {
+  const request = answering()
+  mount(<PendingCard item={question} pc="casa" />)
+  await userEvent.click(screen.getByRole('button', { name: 'CSV' }))
+  expect(request).toHaveBeenCalledWith(expect.anything(), 'decision', { pending: 'pd-2', answers: { 'Formato do relatório?': 'CSV' } })
+})
+it('resposta escrita: o texto livre vai como a resposta da pergunta', async () => {
+  const request = answering()
+  mount(<PendingCard item={question} pc="casa" />)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Outra resposta' }), 'Planilha do Excel')
+  await userEvent.click(screen.getByRole('button', { name: 'Enviar resposta' }))
+  expect(request).toHaveBeenCalledWith(expect.anything(), 'decision', { pending: 'pd-2', answers: { 'Formato do relatório?': 'Planilha do Excel' } })
+})
+it('permitir nesta conversa e negar vão na hora, cada um com a sua opção; sem opção de negar, o botão Negar continua lá', async () => {
+  const request = answering()
+  const options = [{ id: 'allow', label: 'Permitir', kind: 'once' }, { id: 'conversa', label: 'Permitir nesta conversa', kind: 'session' }]
+  const first = mount(<PendingCard item={{ ...permission, options: [...options, { id: 'deny', label: 'Negar', kind: 'deny' }] }} pc="casa" />)
+  await userEvent.click(screen.getByRole('button', { name: 'Permitir nesta conversa' }))
+  expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-1', option: 'conversa' })
+  await userEvent.click(screen.getByRole('button', { name: 'Negar' }))
+  expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-1', option: 'deny' })
+  first.unmount()
+  mount(<PendingCard item={{ ...permission, options }} pc="casa" />)
+  await userEvent.click(screen.getByRole('button', { name: 'Negar' }))
+  expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-1', cancelled: true })
 })
