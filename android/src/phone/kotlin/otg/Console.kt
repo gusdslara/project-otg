@@ -116,7 +116,7 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
 
     /** O tema entra em `session()` e também no prefers-color-scheme da página. */
     private fun describe(): String {
-        val pcs = Otg.api(activity).vault.machines().filter { Origin.of(it) == origin }.map {
+        val pcs = Otg.api(activity).vault.machines().filter { Origin.of(it) == origin }.sortedBy { it.limited }.map {
             json("id" to it.id, "name" to it.name, "prefix" to origin.prefix(it), "token" to it.token)
         }
         val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES

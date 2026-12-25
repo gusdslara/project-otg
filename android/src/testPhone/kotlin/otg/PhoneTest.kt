@@ -1,5 +1,6 @@
 package otg
 
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -7,7 +8,18 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.Looper
 import android.text.SpannableString
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ActivityScenario
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -22,8 +34,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLooper
 import org.xmlpull.v1.XmlPullParser
+import java.time.Duration
 import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,6 +48,8 @@ class PhoneTest {
     fun start() {
         Otg.sealer = TestSealer
         AlertCenter.configure(context, enabled = false, live = false)
+        // Cada teste é um processo novo: o anterior pode ter deixado o app recém-desbloqueado.
+        OtgActivity::class.java.getDeclaredField("lastSeen").apply { isAccessible = true }.setLong(null, 0)
     }
 
     @After
@@ -105,6 +121,170 @@ class PhoneTest {
             ShadowLooper.idleMainLooper()
             assertTrue(app.refused.isEmpty())
         }
+    }
+
+    /** O app como veio da loja: ninguém escolheu nada sobre avisos. */
+    private fun fresh() = context.getSharedPreferences("sessionAlerts", 0).edit().clear().commit()
+
+    private fun link(address: String) = Intent(context, OtgActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(address))
+
+    @Test
+    fun `quem entra vê a escolha dos avisos, já ligados, e um link no meio não a pula`() {
+        fresh()
+        vault().save(server.machine())
+        ActivityScenario.launch<OtgActivity>(link("otg://session/casa/s1")).use { scenario ->
+            scenario.onActivity { app ->
+                assertEquals("um login que caiu antes da escolha volta a ela", OtgActivity.Screen.ALERTS, app.screen)
+                assertTrue(AlertCenter.enabled(context) && AlertCenter.live(context))
+            }
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            scenario.onActivity { assertEquals(OtgActivity.Screen.ALERTS, it.screen) }
+        }
+        // Fechado sem escolher: continua ligado e a pergunta volta.
+        assertTrue(AlertCenter.enabled(context))
+        open { app ->
+            assertEquals(OtgActivity.Screen.ALERTS, app.screen)
+            app.alerts(enabled = false, live = false)
+            app.openConsole()
+            assertEquals(OtgActivity.Screen.CONSOLE, app.screen)
+        }
+        assertFalse("desligado só porque o dono escolheu", AlertCenter.enabled(context))
+        open { assertEquals(OtgActivity.Screen.CONSOLE, it.screen) }
+    }
+
+    @Test
+    fun `o pedido de notificar interrompido por um link volta`() {
+        shadowOf(manager).setNotificationsEnabled(false)
+        try {
+            ActivityScenario.launch(OtgActivity::class.java).use { scenario ->
+                scenario.onActivity { app ->
+                    app.alerts(enabled = true, live = true)
+                    val first = shadowOf(app).lastRequestedPermission
+                    // Sem dados: é como o Android cancela um pedido.
+                    val method = Activity::class.java.declaredMethods.single { it.name == "dispatchRequestPermissionsResult" }.apply { isAccessible = true }
+                    method.invoke(app, *listOf(first.requestCode, null, 0).take(method.parameterCount).toTypedArray())
+                }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+                scenario.onActivity { asked = shadowOf(it).lastRequestedPermission }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                scenario.onActivity { assertTrue("pediu outra vez", shadowOf(it).lastRequestedPermission !== asked) }
+            }
+        } finally {
+            shadowOf(manager).setNotificationsEnabled(true)
+        }
+    }
+
+    private var asked: Any? = null
+
+    @Test
+    fun `a tela de avisos pede a permissão do Android sem esperar o Continuar, uma vez só`() {
+        fresh()
+        vault().save(server.machine())
+        ActivityScenario.launch(OtgActivity::class.java).use { scenario ->
+            scenario.onActivity { app ->
+                assertEquals(OtgActivity.Screen.ALERTS, app.screen)
+                nodes(app)
+                val first = shadowOf(app).lastRequestedPermission
+                // A tela diz "Já estão ligados": sem a permissão, o Android 13 ou mais novo não mostraria aviso nenhum a quem saísse dela.
+                assertTrue("pediu ao abrir a tela", first?.requestedPermissions?.contains("android.permission.POST_NOTIFICATIONS") == true)
+                asked = first
+            }
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            scenario.onActivity { app ->
+                nodes(app)
+                assertTrue("voltar ao app não pergunta de novo", shadowOf(app).lastRequestedPermission === asked)
+            }
+        }
+    }
+
+    @Test
+    fun `sessão expirada leva ao login com o motivo`() {
+        vault().saveAccount(Vault.Account(server.address, "vencida", listOf("casa"), false))
+        server.answer = { FakeServer.status(401, "Sessão expirada. Entre de novo.") }
+        ActivityScenario.launch(OtgActivity::class.java).use { scenario ->
+            scenario.onActivity { app ->
+                assertEquals(OtgActivity.Screen.CONSOLE, app.screen)
+                app.expired("casa")
+            }
+            wait("o login abrir") {
+                ShadowLooper.idleMainLooper()
+                var shown = false
+                scenario.onActivity { shown = it.screen == OtgActivity.Screen.LOGIN }
+                shown
+            }
+            scenario.onActivity { assertEquals("Sessão expirada. Entre de novo." to server.address, it.error to it.server) }
+        }
+        val login = context.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("otg://login")).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName), 0)
+        assertEquals("o relógio também chega lá", OtgActivity::class.java.name, login?.activityInfo?.name)
+    }
+
+    @Test
+    fun `pareado com código, o quadro diz de que PC são os cards até o dono dispensar`() {
+        vault().save(server.machine().copy(limited = true))
+        open { app ->
+            assertEquals("Casa", app.narrow)
+            app.dismissNarrow()
+            assertNull(app.narrow)
+        }
+        open { assertNull(it.narrow) }
+        context.getSharedPreferences("app", 0).edit().clear().commit()
+        vault().save(server.machine())
+        open { assertNull("a da senha vê todos", it.narrow) }
+    }
+
+    private fun roots(view: View): List<ViewRootForTest> =
+        if (view is ViewRootForTest) listOf(view) else (view as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { roots(group.getChildAt(it)) } }.orEmpty()
+
+    private fun nodes(app: OtgActivity): List<SemanticsNode> {
+        repeat(6) {
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        }
+        return roots(app.window.decorView).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
+    }
+
+    private fun words(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.text)
+
+    private fun texts(app: OtgActivity) = nodes(app).flatMap(::words)
+
+    private fun tap(app: OtgActivity, text: String) = generateSequence(nodes(app).first { text in words(it) }) { it.parent }
+        .firstNotNullOf { it.config.getOrNull(SemanticsActions.OnClick) }.action!!.invoke()
+
+    private fun write(app: OtgActivity, label: String, text: String) {
+        val all = nodes(app)
+        val field = generateSequence(all.first { label in words(it) }) { it.parent }.firstOrNull { it.config.getOrNull(SemanticsActions.SetText) != null }
+            ?: all.first { it.config.getOrNull(SemanticsActions.SetText) != null }
+        field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+        nodes(app)
+    }
+
+    @Test
+    fun `o servidor digitado sobrevive à senha errada e ao app reaberto`() {
+        vault().server = "https://velho.test"
+        server.answer = { FakeServer.status(401, "Senha incorreta.") }
+        open { app ->
+            // Sem um intervalo entre os quadros, o giro de espera prende a thread principal.
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            assertTrue(texts(app).toString(), texts(app).any { "velho.test" in it })
+            tap(app, "Trocar")
+            write(app, "Servidor", server.address)
+            assertEquals("guardado antes de entrar", server.address, vault().server)
+            write(app, "Senha do console", "errada")
+            val secret = nodes(app).filter { node -> node.config.getOrNull(SemanticsActions.SetText) != null && "errada" in words(node) }
+            assertTrue("o campo é de senha: o leitor de tela não a diz", secret.isNotEmpty() && secret.all { SemanticsProperties.Password in it.config })
+            tap(app, "Entrar")
+            wait("a recusa") {
+                nodes(app)
+                app.error == "Senha incorreta."
+            }
+            assertEquals("errada", server.posts("/v1/login").single().body.getString("password"))
+        }
+        ShadowChoreographer.setPaused(false)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        open { app -> assertTrue(texts(app).toString(), texts(app).any { server.address in it }) }
     }
 
     @Test

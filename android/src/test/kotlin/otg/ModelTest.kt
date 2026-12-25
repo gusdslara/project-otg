@@ -65,6 +65,22 @@ class ModelTest {
     }
 
     @Test
+    fun `testes da tentativa anterior dizem de quando são e perdem a cor`() {
+        val tests = Tests.of(json("state" to "failed", "total" to 9, "failed" to 1, "previous" to true))!!
+        assertEquals("Tentativa anterior: 1 de 9 falhou" to Tone.MUTED, tests.text to tests.tone)
+        assertEquals("Tentativa anterior: testes passaram", Tests.of(json("state" to "passed", "previous" to true))!!.text)
+        assertEquals(TestState.FAILED.tone, Tests.of(json("state" to "failed"))!!.tone)
+    }
+
+    @Test
+    fun `custo que a IA não informa não vira zero`() {
+        assertEquals("não informado", of("costUsd" to null).price)
+        assertEquals("não informado", of().price)
+        assertEquals("US$ 0,42", of("costUsd" to 0.42).price)
+        assertEquals("US$ 0,00", of("costUsd" to 0).price)
+    }
+
+    @Test
     fun `card traz agentes, critérios e o que a IA faz agora`() {
         val card = of(
             "now" to "Rodando bun test", "coder" to json("agent" to "claude", "model" to "opus", "effort" to "high"), "reviewer" to json("agent" to "antigravity"),
@@ -107,6 +123,8 @@ class ModelTest {
         val card = of("version" to 9)
         val (path, body) = CardAction.REVIEW.request(card)
         assertEquals("/cards/c1/move" to """{"column":"review","version":9}""", path to body.toString())
+        assertEquals("""{"action":"conclude","force":true}""", CardAction.CONCLUDE.request(card, force = true).second.toString())
+        assertFalse(CardAction.CONCLUDE.request(card).second.has("force"))
         assertEquals("/cards/c1/action" to """{"action":"resume"}""", CardAction.APPROVE.request(card).let { it.first to it.second.toString() })
         assertTrue(CardAction.REVIEW.confirm && CardAction.PUBLISH.confirm && CardAction.CANCEL.confirm)
         assertFalse(CardAction.PAUSE.confirm)

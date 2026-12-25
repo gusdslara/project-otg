@@ -62,6 +62,8 @@ class BridgeServer(private val api: Api) {
         when (payload.text("operation")) {
             "machines" -> return json(
                 "machines" to JSONArray(api.vault.machines().filter { !it.viaPhone }.map { json("id" to it.id, "name" to it.name) }),
+                // Para o relógio já abrir o formulário dele no mesmo servidor.
+                "server" to api.vault.server,
             )
             "kanban" -> {
                 val path = payload.getString("path")

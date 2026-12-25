@@ -121,6 +121,18 @@ class TrimTest {
     }
 
     @Test
+    fun `o custo, os testes da tentativa anterior e o limite do quadro chegam ao relógio`() {
+        val source = card("c1", "working", 1, "costUsd" to 0.42, "tests" to json("state" to "failed", "previous" to true))
+        val board = Trim.board(json("cards" to list(source), "limited" to true))
+        assertTrue(board.getBoolean("limited"))
+        for (row in listOf(board.getJSONArray("cards").getJSONObject(0), Trim.card(json("card" to source)).getJSONObject("card"))) {
+            assertTrue(Card.of(row)!!.tests!!.previous)
+        }
+        assertEquals(0.42, Card.of(Trim.card(json("card" to source)).getJSONObject("card"))!!.cost!!, 0.0)
+        assertEquals(null, Card.of(Trim.card(json("card" to source.put("costUsd", null as Any?))).getJSONObject("card"))!!.cost)
+    }
+
+    @Test
     fun `pedido longo cortado continua proibido de aprovar`() {
         val pending = permission("p1", "s1").put("detail", "a".repeat(5000))
         val cut = Trim.inventory(json("pending" to list(pending))).getJSONArray("pending").objects().single()

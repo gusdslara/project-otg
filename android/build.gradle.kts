@@ -157,6 +157,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coroutines.android)
     implementation(libs.play.wearable)
+    // Vem só de carona (play-services, complicações) e antiga demais para o pedido de permissão da activity.
+    constraints { implementation(libs.fragment) }
 
     "phoneImplementation"(libs.compose.material3)
     "phoneImplementation"(libs.webkit)

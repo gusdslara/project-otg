@@ -15,17 +15,21 @@ class Enrollment(private val api: Api, private val device: String) {
     fun login(address: String, password: String, terminal: Boolean, renew: Set<String> = emptySet()): Result {
         val remote = Vault.endpoint(address)
         if (remote.isEmpty() || password.isEmpty()) throw Failure(400, "Informe o servidor e a senha.")
+        vault.server = remote
         val session = call("$remote/v1/login", "", json("password" to password))
         val token = session.getString("token")
         val pcs = session.getJSONArray("machines").objects()
         val online = pcs.filter { it.optBoolean("online") }.map { it.getString("id") }.toSet()
+        val own = vault.machines().filter { !it.viaPhone && !it.account && it.remote == remote }
         // A tela pode ainda não saber de uma recusa: quem diz se a credencial vale é o próprio PC.
-        val known = vault.machines().filter { !it.viaPhone && !it.account && it.remote == remote && it.id !in renew && (it.id !in online || api.authorized(it)) }
-            .map { it.id }.toSet()
+        val good = own.filter { it.id !in renew && (it.id !in online || api.authorized(it)) }
+        // A de um pareamento com código funciona, mas não vê o quadro dos outros PCs: a senha a troca por uma que vê.
+        // Marcar o terminal vale também para os PCs que já estavam aqui: só uma credencial nova o libera, e só com o PC ligado.
+        val known = good.filter { !it.limited && !(terminal && it.id in online) }.map { it.id }.toSet()
         val wanted = pcs.map { it.getString("id") }.filter { ID.matches(it) && it !in known }
         if (pcs.isEmpty()) throw Failure(404, "Nenhum PC cadastrado neste servidor.")
         // Credenciais recusadas dão lugar às novas; as que funcionam ficam.
-        for (id in wanted) if (vault.machine(id)?.let { !it.account && it.remote == remote } == true) vault.forget(id)
+        for (machine in own - good.toSet()) if (machine.id in wanted) vault.forget(machine.id)
         vault.saveAccount(Vault.Account(remote, token, wanted, terminal))
         if (wanted.isEmpty()) {
             close(remote, token)
@@ -36,7 +40,9 @@ class Enrollment(private val api: Api, private val device: String) {
         } catch (error: Failure) {
             // Servidor antigo: segue com a sessão da senha, como nas versões anteriores do app.
             if (error.status != 404) throw error
-            return Result(emptyList(), wanted)
+            val kept = good.map { it.id }.toSet()
+            vault.saveAccount(vault.account()?.let { it.copy(pcs = it.pcs - kept) })
+            return Result(emptyList(), wanted - kept)
         }
         return complete { it in online }
     }
@@ -52,7 +58,10 @@ class Enrollment(private val api: Api, private val device: String) {
                 val reply = call(route, account.token, json("action" to "create", "name" to device), "enroll-" + digest(account.token + id).take(40))
                 val identity = reply.optJSONObject("machine") ?: JSONObject()
                 val name = identity.text("name").ifEmpty { id }
-                vault.save(Machine(id, name, account.remote, token = reply.getString("token")))
+                val old = vault.machine(id)?.takeIf { !it.viaPhone && !it.account && it.remote == account.remote }
+                // O caminho pela rede local continua o mesmo; só a credencial muda.
+                vault.save((old ?: Machine(id, name, account.remote)).copy(name = name, token = reply.getString("token"), limited = false))
+                if (old != null) runCatching { api.post(old, "/v1/revoke", json()) }
                 added += name
                 vault.saveAccount(vault.account()?.let { it.copy(pcs = it.pcs - id) })
                 if (account.terminal) {

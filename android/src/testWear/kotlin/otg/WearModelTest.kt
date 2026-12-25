@@ -147,6 +147,30 @@ class WearModelTest {
     }
 
     @Test
+    fun `um 409 de outro motivo mostra o que o servidor disse, sem oferecer forçar`() {
+        val card = Card.of(card("c1", "working", 5, "origin" to "session"))!!
+        desk.pages["c1"] = json("card" to card("c1", "working", 5, "origin" to "session"))
+        desk.reply = { call -> if (call.path.endsWith("/action")) FakeServer.status(409, "A IA ainda está trabalhando.") else null }
+        model.state.value = model.state.value.copy(card = CardPage(card))
+        model.cardAction(card, CardAction.CONCLUDE)
+        done()
+        assertEquals("A IA ainda está trabalhando." to "", model.state.value.notice to model.state.value.concluding)
+    }
+
+    @Test
+    fun `login que caiu no meio não deixa os avisos desligados, e quem desligou fica como escolheu`() {
+        assertTrue(!AlertCenter.decided(context))
+        val asked = mutableListOf<Boolean>()
+        model.permit = { asked += it }
+        runBlocking { model.refresh() }
+        assertTrue(AlertCenter.enabled(context))
+        assertEquals(listOf(false), asked)
+        AlertCenter.configure(context, enabled = false, live = false)
+        runBlocking { model.refresh() }
+        assertTrue("a escolha do dono vale", !AlertCenter.enabled(context))
+    }
+
+    @Test
     fun `o bloco recebe a contagem da tela mesmo com um PC fora do ar, e não com todos`() {
         vault().save(Machine("longe", "Longe", "http://localhost:9", token = "t"))
         desk.sessions = listOf(row("s1", "question", 5), row("s2", "working", 9))

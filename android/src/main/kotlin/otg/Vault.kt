@@ -26,11 +26,16 @@ data class Machine(
     val viaPhone: Boolean = false,
     /** Usa a sessão de 8 horas da senha, porque o PC ainda não emitiu credencial própria. */
     val account: Boolean = false,
+    /** Pareado com código: no quadro, esta credencial só alcança os cards deste PC. A criada com a senha alcança os de todos. */
+    val limited: Boolean = false,
 ) {
     val route get() = if (remote.isEmpty()) "" else "$remote/pc/$id"
 
     override fun toString() = "Machine($id)"
 }
+
+/** As credenciais que servem ao quadro, primeiro a que vê os cards de todos os PCs. */
+fun List<Machine>.forBoard() = filter { !it.viaPhone && it.remote.isNotEmpty() }.sortedWith(compareBy({ it.limited }, { it.account }))
 
 /** Cifra usada para guardar credenciais. Trocável nos testes; o formato "iv.dados" é o mesmo desde a versão 0.1. */
 abstract class Sealer {
@@ -86,6 +91,8 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
                 Machine(
                     data.getString("id"), data.getString("name"), data.getString("remote"), data.getString("local"),
                     data.getString("pin"), data.getString("token"), data.optBoolean("viaPhone"),
+                    // O servidor só passou a separar os cards por PC depois das credenciais gravadas sem esta marca: para ele, são de um PC só.
+                    limited = data.optBoolean("limited", true),
                 )
             }.getOrNull()
         }.toMutableList()
@@ -105,12 +112,14 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
     fun save(machine: Machine) {
         val data = json(
             "id" to machine.id, "name" to machine.name, "remote" to machine.remote, "local" to machine.local,
-            "pin" to machine.pin, "token" to machine.token, "viaPhone" to machine.viaPhone,
+            "pin" to machine.pin, "token" to machine.token, "viaPhone" to machine.viaPhone, "limited" to machine.limited,
         )
         if (!saved.edit().putString(machine.id, sealer.seal(data.toString())).commit()) throw IOException("Não foi possível salvar o pareamento.")
     }
 
     fun forget(id: String) {
+        // Sem PC nenhum, o formulário voltaria sozinho ao endereço de fábrica.
+        machine(id)?.remote?.let(::suggest)
         saved.edit().remove(id).commit()
         account()?.let { session -> if (id in session.pcs) saveAccount(session.copy(pcs = session.pcs - id)) }
     }
@@ -141,8 +150,18 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
         if (!edit.commit()) throw IOException("Não foi possível salvar a sessão.")
     }
 
-    /** O último servidor usado: o do login ou o de um PC pareado. */
-    val server: String get() = login.getString("server", null) ?: machines().firstOrNull { it.remote.isNotEmpty() }?.remote ?: DEFAULT_SERVER
+    /**
+     * O servidor do formulário: o último que o dono digitou ou usou, mesmo que o login não tenha dado certo. O endereço de
+     * fábrica só aparece enquanto não houver nenhum outro.
+     */
+    var server: String
+        get() = login.getString("server", null) ?: machines().firstOrNull { it.remote.isNotEmpty() }?.remote ?: DEFAULT_SERVER
+        set(value) = login.edit().putString("server", value.trim()).apply()
+
+    /** Guarda o servidor só se o dono ainda não usou nenhum. */
+    fun suggest(server: String) {
+        if (server.isNotEmpty() && !login.contains("server")) this.server = server
+    }
 
     companion object {
         const val DEFAULT_SERVER = "https://projetos.gustavolara.pro"

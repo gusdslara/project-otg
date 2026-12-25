@@ -82,12 +82,16 @@ sealed interface Change {
 }
 
 /** Uma linha para o bloco e a complicação do relógio. */
-data class Brief(val situation: Situation, val title: String, val text: String, val percent: Int?, val link: String) {
+data class Brief(
+    val situation: Situation, val title: String, val text: String, val percent: Int?, val link: String,
+    /** "5 de 8 tarefas", quando a conversa é de um card: o percentual é o dele, e as tarefas da IA ficam por escrito. */
+    val tasks: String = "",
+) {
     /** Do telefone para o relógio, pela ponte. */
-    fun save() = json("situation" to situation.id, "title" to title, "text" to text, "percent" to percent, "link" to link)
+    fun save() = json("situation" to situation.id, "title" to title, "text" to text, "percent" to percent, "link" to link, "tasks" to tasks)
 
     companion object {
-        fun load(row: JSONObject): Brief? = Situation.of(row.text("situation"))?.let { Brief(it, row.text("title"), row.text("text"), row.number("percent"), row.text("link")) }
+        fun load(row: JSONObject): Brief? = Situation.of(row.text("situation"))?.let { Brief(it, row.text("title"), row.text("text"), row.number("percent"), row.text("link"), row.text("tasks")) }
     }
 }
 
@@ -104,8 +108,10 @@ data class Counts(
         else -> (if (needs == 1) "1 espera" else "$needs esperam") + ", $running rodando"
     }
 
-    /** Igual, sem olhar o que muda a toda hora: porcentagem e texto do momento. */
-    fun alike(other: Counts) = copy(active = active?.copy(text = "", percent = null)) == other.copy(active = other.active?.copy(text = "", percent = null))
+    /** Igual, sem olhar o que muda a toda hora: porcentagem, tarefas e texto do momento. */
+    fun alike(other: Counts) = copy(active = active?.still()) == other.copy(active = other.active?.still())
+
+    private fun Brief.still() = copy(text = "", percent = null, tasks = "")
 }
 
 /**
@@ -273,8 +279,8 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
         val tag = if (machine.account) "x/conta" else "x/" + machine.id
         if (tag in expired) return emptyList()
         val alert = Alert(
-            tag, Channel.RESULTS, if (machine.account) "Sua sessão no OTG expirou" else "Acesso a ${machine.name} recusado",
-            "", "Os avisos pararam. Toque para entrar de novo.", Links.LOGIN, pc = machine.id,
+            tag, Channel.RESULTS, if (machine.account) "Sessão expirada" else "Acesso a ${machine.name} recusado",
+            "", "Entre de novo: os avisos pararam.", Links.LOGIN, pc = machine.id,
         )
         expired[tag] = alert
         return listOf(Change.Show(alert))

@@ -75,6 +75,15 @@ class GlanceTest {
     }
 
     @Test
+    fun `no trabalho de um card, o bloco e a complicação dão o percentual do card e as tarefas por escrito`() {
+        val counts = Counts(0, 1, null, active.copy(percent = 40, tasks = "5 de 8 tarefas"))
+        assertEquals(listOf(Glance.Row("40% · #5 Fila de mensagens", Tone.BUSY, true), Glance.Row("5 de 8 tarefas · Rodando os testes")), Glance.rows(counts, now, now))
+        assertEquals("5 de 8 tarefas", Glance.above(counts))
+        assertEquals("quem espera vem antes", "2 esperam, 1 rodando", Glance.above(counts.copy(needs = 2, urgent = urgent)))
+        assertEquals("o número de uma tarefa a mais não é aviso novo", true, counts.alike(counts.copy(active = counts.active!!.copy(tasks = "6 de 8 tarefas"))))
+    }
+
+    @Test
     fun `o que o app grava é o que o bloco lê, e com o app aberto os avisos não trocam a contagem dele`() {
         Peer.store(context, Counts(2, 1, urgent, active), now)
         assertEquals(Counts(2, 1, urgent, active) to now, Peer.glance(context))

@@ -67,7 +67,8 @@ object Glance {
             urgent?.let { Row(it.situation.short, it.situation.tone, strong = true) },
             urgent?.let { Row(it.title) },
             active?.let { Row(listOfNotNull(it.percent?.let { percent -> "$percent%" }, it.title).joinToString(" · "), Tone.BUSY.takeIf { urgent == null }, strong = urgent == null) },
-            active?.takeIf { urgent == null && it.text.isNotBlank() && it.text != it.situation.label }?.let { Row(it.text) },
+            active?.takeIf { urgent == null }?.let { listOf(it.tasks, it.text.takeIf { text -> text != active.situation.label }.orEmpty()).filter(String::isNotBlank).joinToString(" · ") }
+                ?.takeIf { it.isNotEmpty() }?.let { Row(it) },
             Row(if (counts.running == 1) "1 rodando" else "${counts.running} rodando").takeIf { counts.running > 0 && active == null },
         )
         return rows.take(if (old == null) ROWS else ROWS - 1) + listOfNotNull(old)
@@ -102,6 +103,9 @@ object Glance {
             else -> counts.text
         }
     }
+
+    /** A linha de cima da complicação longa: as tarefas do card que anda ou, sem elas, a contagem. */
+    fun above(counts: Counts): String = counts.active?.takeIf { counts.needs == 0 && counts.running > 0 }?.tasks?.ifEmpty { null } ?: counts.text
 
     /** O andamento do que roda, de 0 a 100; zero quando nada roda ou ainda não há tarefas. */
     fun percent(counts: Counts): Int = counts.active?.takeIf { counts.running > 0 }?.percent ?: 0
@@ -184,7 +188,7 @@ class OtgComplication : ComplicationDataSourceService() {
             ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(Glance.percent(counts).toFloat(), 0f, 100f, about).setText(text).setTitle(title)
                 .setMonochromaticImage(icon).setTapAction(tap).build()
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(PlainComplicationText.Builder(Glance.long(counts)).build(), about)
-                .setTitle(PlainComplicationText.Builder(counts.text).build()).setMonochromaticImage(icon).setTapAction(tap).build()
+                .setTitle(PlainComplicationText.Builder(Glance.above(counts)).build()).setMonochromaticImage(icon).setTapAction(tap).build()
             else -> null
         }
     }

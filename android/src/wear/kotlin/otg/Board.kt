@@ -32,16 +32,25 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Onde nenhuma IA trabalhou ainda: não há custo a mostrar. */
+private val UNSTARTED = setOf("ideas", "todo")
+
 private val COLUMNS = listOf("coding", "ready", "review", "todo", "ideas", "delivered")
 
 /** O quadro em seções, de cima para baixo: o que espera o dono primeiro, depois cada coluna. */
 @Composable
-internal fun Board(state: WearState, model: WearModel, nav: NavHostController) {
+internal fun Board(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     val waiting = state.cards.filter { it.situation.needsYou }.sortedWith(compareBy<Card> { it.situation.rank }.thenBy { it.number })
     Screen {
         title("Kanban")
         state.boardError?.let { note(it) { MaterialTheme.colorScheme.error } }
+        val own = state.machines.any { !it.viaPhone }
+        if (state.boardError != null && state.refused.isNotEmpty()) {
+            enter("Entrar de novo", state.refused.joinToString { it.name }, own, nav, phone)
+        } else if (state.limited) {
+            enter("Ver todos os PCs", "Pede entrar com a senha", own, nav, phone)
+        }
         if (state.paused == true) {
             note("Tudo pausado: nenhuma IA pega card.") { Tone.WARN.color() }
             button("Retomar tudo", R.drawable.otg_play, enabled = !state.busy, colors = { primary() }) { model.pauseAll(false) }
@@ -130,8 +139,11 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
     val enabled = !state.busy
     val machine = state.machines.firstOrNull { it.id == card.sessionHost }
     val ask = state.asks.firstOrNull { it.machine.id == card.sessionHost && it.pending.session == card.session && card.session.isNotEmpty() }
+    val anyway = Confirm("Concluir mesmo assim?", "A IA ainda espera a sua resposta. Concluir não responde o pedido.") { model.cardAction(card, CardAction.CONCLUDE, force = true) }
     val run: (CardAction) -> Unit = { action ->
-        if (action.confirm) {
+        if (action == CardAction.CONCLUDE && (ask != null || card.waiting)) {
+            confirm = anyway
+        } else if (action.confirm) {
             confirm = Confirm(action.label + "?", warning(action)) { model.cardAction(card, action) }
         } else {
             model.cardAction(card, action)
@@ -165,6 +177,7 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
             card.coder?.let { note("Programa: " + it.text, "coder") }
             card.reviewer?.takeIf { !card.ofSession }?.let { note("Revisa: " + it.text, "reviewer") }
         }
+        if (card.column !in UNSTARTED) note("Custo: " + card.price, "cost")
         if (page.evidence.isNotEmpty()) {
             title("Prints")
             plain("prints") { modifier ->
@@ -184,7 +197,10 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
         for ((index, event) in page.events.withIndex()) plain("e$index") { modifier -> Happened(event, modifier) }
         button("Abrir no celular", R.drawable.otg_phone, key = "phone") { phone(Links.card(card.id)) }
     }
-    Confirmation(confirm) { confirm = null }
+    Confirmation(confirm ?: anyway.takeIf { state.concluding == card.id }) {
+        confirm = null
+        model.concluded()
+    }
 }
 
 /** Anel com a porcentagem no centro, o nome do card, o estado com ícone e cor, e o que a IA faz agora. */
@@ -214,7 +230,7 @@ private fun CardHead(card: Card, modifier: Modifier) {
 /** Resultado dos testes: quantos, de quem (motor ou conversa) e, quando falham, quais. */
 @Composable
 private fun TestsLine(tests: Tests, modifier: Modifier) = Column(modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
-    Tag(tests.state.icon, tests.text, tests.state.tone.color())
+    Tag(tests.state.icon, tests.text, tests.tone.color())
     if (!tests.official) Text("Vistos na conversa; o motor ainda não rodou.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
     for (name in tests.failures.take(4)) Text("• $name", Modifier.fillMaxWidth(), MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
     if (tests.state == TestState.FAILED && tests.failures.isEmpty() && tests.summary.isNotBlank()) Text(tests.summary, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)

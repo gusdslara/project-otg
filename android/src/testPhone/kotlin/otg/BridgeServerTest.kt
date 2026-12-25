@@ -50,6 +50,13 @@ class BridgeServerTest {
     }
 
     @Test
+    fun `o relógio recebe os PCs e o servidor do dono`() {
+        val (status, body) = ask("operation" to "machines")
+        assertEquals(200, status)
+        assertEquals("casa" to server.address, body.getJSONArray("machines").getJSONObject(0).getString("id") to body.getString("server"))
+    }
+
+    @Test
     fun `o que não está na lista não passa`() {
         for (path in listOf("settings", "github", "terminal", "files", "git", "devices", "elevate", "revoke", "uploads/a-1/../../settings", "start?x=1")) {
             assertEquals(path, 404, pc("/v1/$path", json()).first)

@@ -130,9 +130,12 @@ class OtgActivity : ComponentActivity() {
         if (!granted) say("Sem acesso ao microfone.", "Abrir ajustes") { system(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) }
     }
 
-    private val noticePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    /** O pedido de notificar sumiu sem resposta: um link abriu o app por cima dele. */
+    private var unanswered = false
+    private val noticePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
+        unanswered = answer.isEmpty()
         // O que já esperava resposta ainda não tinha como aparecer.
-        if (granted) AlertCenter.restore(this) else say("As notificações estão bloqueadas no Android.", "Abrir ajustes", ::openNotices)
+        if (answer.values.any { it }) AlertCenter.restore(this) else if (!unanswered) say("As notificações estão bloqueadas no Android.", "Abrir ajustes", ::openNotices)
     }
 
     override fun onCreate(state: Bundle?) {
@@ -143,7 +146,7 @@ class OtgActivity : ComponentActivity() {
         locked = lockEnabled && !recentlyUnlocked()
         protect()
         reload()
-        screen = if (machines.isEmpty()) Screen.LOGIN else Screen.CONSOLE
+        screen = if (machines.isEmpty()) Screen.LOGIN else landing()
         // Recriada pelo sistema, volta para onde estava; o pedido que a abriu da primeira vez já foi atendido.
         if (state == null) receive(intent) else pendingHash = state.getString(ROUTE)
         lifecycleScope.launch { AlertCenter.refusals.collect { mark() } }
@@ -177,6 +180,7 @@ class OtgActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         AlertCenter.visible = !locked
+        if (unanswered) askNotices()
         console?.view?.onResume()
         // O componente que mostra páginas pode ter sido atualizado enquanto o app esperava.
         if (screen == Screen.CONSOLE && console == null && !locked) show()
@@ -293,9 +297,34 @@ class OtgActivity : ComponentActivity() {
     private fun mark() {
         refused.clear()
         refused += machines.filter { AlertCenter.isRefused(this, if (it.account) "conta" else it.id) }.map { it.id }
+        narrow = machines.forBoard().firstOrNull()?.takeIf { it.limited && prefs.getBoolean("boardHint", true) }?.name
     }
 
-    val server get() = api.vault.server
+    var server: String
+        get() = api.vault.server
+        set(value) {
+            api.vault.server = value
+        }
+
+    /** Por que é preciso entrar de novo, ou nulo quando nenhum PC recusou este aparelho. */
+    val refusal: String? get() {
+        val gone = machines.filter { it.id in refused }
+        return when {
+            gone.isEmpty() -> null
+            gone.any { it.account } -> Api.EXPIRED
+            else -> "O acesso a ${gone.joinToString { it.name }} expirou ou foi revogado. Entre de novo."
+        }
+    }
+
+    /** O PC a que o quadro se limita, quando este aparelho entrou só com código. Nulo também depois de o dono dispensar o aviso. */
+    var narrow by mutableStateOf<String?>(null)
+        private set
+
+    fun dismissNarrow() {
+        prefs.edit { putBoolean("boardHint", false) }
+        narrow = null
+    }
+
     val waiting get() = machines.filter { it.account }
 
     private fun work(task: () -> String?, done: (String?) -> Unit) {
@@ -330,9 +359,20 @@ class OtgActivity : ComponentActivity() {
         for (id in refused.toList()) AlertCenter.forget(this, id)
         AlertCenter.forget(this, "conta")
         changed(message)
-        screen = if (prefs.getBoolean("alertsAsked", false) || AlertCenter.enabled(this)) Screen.CONSOLE else Screen.ALERTS
+        screen = landing()
         if (screen == Screen.CONSOLE) show()
         lifecycleScope.launch { findWatch() }
+    }
+
+    /**
+     * A tela de quem já entrou: a dos avisos até o dono escolher, depois o console. Enquanto ele não escolhe os avisos ficam
+     * ligados, para um link, uma queda ou o voltar no meio do caminho não os deixar desligados sem ninguém ter pedido.
+     */
+    private fun landing(): Screen {
+        if (prefs.getBoolean("alertsAsked", AlertCenter.decided(this))) return Screen.CONSOLE
+        prefs.edit { putBoolean("alertsAsked", false) }
+        if (!AlertCenter.decided(this)) AlertCenter.configure(this, enabled = true, live = true)
+        return Screen.ALERTS
     }
 
     /** As credenciais mudaram: serviço, console e telas passam a usar as novas. */
@@ -368,8 +408,26 @@ class OtgActivity : ComponentActivity() {
     fun alerts(enabled: Boolean, live: Boolean) {
         prefs.edit { putBoolean("alertsAsked", true) }
         AlertCenter.configure(this, enabled, live)
-        if (enabled && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        askNotices()
+    }
+
+    /** A tela de avisos pediu a permissão nesta abertura do app. */
+    private var offered = false
+
+    /**
+     * A tela de avisos já os mostra ligados. No Android 13 ou mais novo nada aparece sem a permissão, então ela é pedida ao
+     * abrir a tela, e não só no Continuar: quem sai dali por um link, pelo voltar ou fechando o app também é avisado.
+     */
+    fun offerNotices() {
+        if (offered) return
+        offered = true
+        askNotices()
+    }
+
+    private fun askNotices() {
+        unanswered = false
+        if (AlertCenter.enabled(this) && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            noticePermission.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         }
     }
 
@@ -403,7 +461,7 @@ class OtgActivity : ComponentActivity() {
     // ---------- Navegação ----------
 
     fun openLogin() {
-        error = null
+        error = refusal
         screen = Screen.LOGIN
     }
 
@@ -413,7 +471,7 @@ class OtgActivity : ComponentActivity() {
 
     fun openConsole() {
         screen = Screen.CONSOLE
-        if (console == null) show()
+        if (console == null) show() else deliver()
     }
 
     /** Abre o console do servidor certo, no endereço pedido. */
@@ -471,11 +529,12 @@ class OtgActivity : ComponentActivity() {
                     hash != null -> {
                         pendingHash = hash
                         // A conversa pode estar em outro servidor que não o aberto agora.
-                        if (link.host == "session" || link.scheme == "otg-session") {
+                        if (screen != Screen.ALERTS && (link.host == "session" || link.scheme == "otg-session")) {
                             val target = machines.firstOrNull { it.id == link.pathSegments[0] }?.let(Origin::of)
                             if (target != null && console != null && console?.origin != target && !locked) return show(target)
                         }
-                        if (machines.isNotEmpty()) screen = Screen.CONSOLE
+                        // A escolha dos avisos vem antes; o endereço espera e abre logo depois dela.
+                        if (machines.isNotEmpty() && screen != Screen.ALERTS) screen = Screen.CONSOLE
                     }
                     link.scheme != "otg" -> Unit
                     link.host == "pair" -> invite = link
@@ -490,7 +549,7 @@ class OtgActivity : ComponentActivity() {
     }
 
     private fun deliver() {
-        if (machines.isEmpty() || locked) return
+        if (machines.isEmpty() || locked || screen == Screen.ALERTS) return
         val open = console ?: return
         pendingHash?.let(open::open)
         pendingHash = null
@@ -558,6 +617,9 @@ class OtgActivity : ComponentActivity() {
         lifecycleScope.launch {
             if (withContext(Dispatchers.IO) { runCatching { api.authorized(machine) }.getOrDefault(true) }) return@launch
             AlertCenter.refused(this@OtgActivity, machine)
+            mark()
+            // Nenhum PC aceita mais este aparelho: no console não há o que fazer.
+            if (screen == Screen.CONSOLE && refused.size == machines.size) openLogin()
         }
     }
 

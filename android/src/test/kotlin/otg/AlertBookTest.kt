@@ -302,6 +302,22 @@ class AlertBookTest {
     }
 
     @Test
+    fun `sessão da senha vencida diz para entrar de novo`() {
+        val alert = book.refused(Machine("casa", "Casa", "https://a.test", token = "t", account = true)).alert()
+        assertEquals("Sessão expirada" to "Entre de novo: os avisos pararam.", alert.title to alert.body)
+        assertEquals("otg://login", alert.link)
+    }
+
+    @Test
+    fun `a conversa de um card usa o percentual dele e as tarefas ficam por escrito`() {
+        session(row("s1", "working", 10, "card" to "c1", "progress" to json("percent" to 63, "done" to 5, "total" to 8)))
+        assertEquals("sem o card ainda, nenhum número errado", null, book.counts.active!!.percent)
+        boardCard(card("c1", "working", 9, "session" to json("id" to "s1", "host" to "casa"), "progress" to json("percent" to 40)))
+        assertEquals(40 to "5 de 8 tarefas", book.counts.active!!.let { it.percent to it.tasks })
+        assertEquals(book.counts.active, Brief.load(JSONObject(book.counts.active!!.save().toString())))
+    }
+
+    @Test
     fun `o mais urgente e o que anda vão para o relógio`() {
         session(row("s1", "working", 10, "progress" to json("percent" to 40, "done" to 2, "total" to 5, "label" to "Testes"), "situationText" to "Executando bun test"))
         assertEquals(Brief(Situation.WORKING, "Conversa s1", "Executando bun test", 40, "otg://session/casa/s1"), book.counts.active)

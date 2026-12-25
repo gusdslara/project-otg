@@ -29,8 +29,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
@@ -48,6 +51,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,8 +72,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -156,20 +159,21 @@ private fun LoginScreen(app: OtgActivity) {
 
 @Composable
 private fun PasswordForm(app: OtgActivity) {
-    var server by rememberSaveable { mutableStateOf(app.server) }
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var password by remember { mutableStateOf("") }
+    var server by rememberServer(app)
+    var editing by rememberSaveable { mutableStateOf(server.isEmpty()) }
+    // Só na memória: a senha não vai para o estado que o sistema guarda.
+    val password = remember { TextFieldState() }
     var reveal by remember { mutableStateOf(false) }
     var terminal by rememberSaveable { mutableStateOf(false) }
     val submit = {
-        val typed = password
-        password = ""
+        val typed = password.text.toString()
+        password.clearText()
         app.login(server, typed, terminal)
     }
     if (editing) {
         OutlinedTextField(
             server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Servidor") }, singleLine = true, enabled = !app.busy,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
         )
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -177,15 +181,23 @@ private fun PasswordForm(app: OtgActivity) {
             TextButton({ editing = true }, Modifier.heightIn(min = 48.dp), enabled = !app.busy) { Text("Trocar") }
         }
     }
-    OutlinedTextField(
-        password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Senha do console") }, singleLine = true, enabled = !app.busy,
-        visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+    OutlinedSecureTextField(
+        password, Modifier.fillMaxWidth(), label = { Text("Senha do console") }, enabled = !app.busy,
+        textObfuscationMode = if (reveal) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
         trailingIcon = { TextButton({ reveal = !reveal }) { Text(if (reveal) "Ocultar" else "Mostrar") } },
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = { if (password.isNotEmpty()) submit() }),
+        onKeyboardAction = { if (password.text.isNotEmpty()) submit() },
     )
     Toggle("Liberar o terminal neste aparelho", "Permite abrir um terminal dos PCs por aqui, sem pedir a senha.", terminal) { terminal = it }
-    Button(submit, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = password.isNotEmpty() && !app.busy) { Waiting(app.busy, "Entrar") }
+    Button(submit, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = password.text.isNotEmpty() && !app.busy) { Waiting(app.busy, "Entrar") }
+}
+
+/** O endereço digitado fica guardado a cada letra: trocar de formulário, bloquear ou fechar o app não traz de volta o de fábrica. */
+@Composable
+private fun rememberServer(app: OtgActivity): MutableState<String> {
+    val state = rememberSaveable { mutableStateOf(app.server) }
+    LaunchedEffect(state.value) { if (state.value != app.server) app.server = state.value }
+    return state
 }
 
 @Composable
@@ -195,7 +207,7 @@ private fun Waiting(busy: Boolean, label: String) {
 
 @Composable
 private fun CodeForm(app: OtgActivity) {
-    var server by rememberSaveable { mutableStateOf(app.server) }
+    var server by rememberServer(app)
     var pc by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     val pasted = code.trim().startsWith("otg://")
@@ -273,9 +285,10 @@ fun AlertChoice(mode: Int, change: (Int) -> Unit) = Column(Modifier.selectableGr
 private fun AlertsScreen(app: OtgActivity) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var watch by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) { app.offerNotices() }
     Page("Avisos") {
         Text(
-            "Saiba quando um agente precisa de você e responda direto da notificação. Com o celular bloqueado, mostrar ou esconder o conteúdo segue a escolha do Android; em Ajustes você confere.",
+            "Já estão ligados: você sabe quando a IA termina, pergunta, trava ou é interrompida e responde direto da notificação. Escolha como receber. Com o celular bloqueado, mostrar ou esconder o conteúdo segue a escolha do Android; em Ajustes você confere.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AlertChoice(mode) { mode = it }
@@ -315,9 +328,13 @@ private fun ConsoleScreen(app: OtgActivity) = Column(Modifier.fillMaxSize()) {
         )
         return@Column
     }
-    if (app.refused.isNotEmpty()) {
-        val names = app.machines.filter { it.id in app.refused }.joinToString { it.name }
-        Banner(R.drawable.otg_lock, "O acesso a $names expirou ou foi revogado.", "Entrar", app::openLogin)
+    val refusal = app.refusal
+    if (refusal != null) {
+        Banner(R.drawable.otg_lock, refusal, "Entrar", app::openLogin)
+    } else if (app.route.startsWith("#/kanban")) {
+        app.narrow?.let { name ->
+            Banner(R.drawable.otg_kanban, "Aqui só aparecem os cards de $name. O quadro de todos os PCs pede entrar com a senha.", "Entrar", app::openLogin, app::dismissNarrow)
+        }
     }
     if (app.watch) Banner(R.drawable.otg_watch, "Relógio conectado. Ver e responder os agentes por ele?", "Ligar", { app.share(true) }) { app.share(false) }
     // O console ainda não conhece os ajustes do aparelho: a entrada para eles aparece junto dos ajustes dele.

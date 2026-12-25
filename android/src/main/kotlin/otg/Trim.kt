@@ -106,7 +106,7 @@ object Trim {
         // Se nem tudo couber, fica o que é mais urgente.
         val cards = (open + delivered).sortedBy { (Situation.of(it.text("situation")) ?: Situation.IDLE).rank }
         json(
-            "controls" to source.opt("controls"),
+            "controls" to source.opt("controls"), "limited" to source.opt("limited"),
             "projects" to JSONArray(source.optJSONArray("projects").objects().map { JSONObject(it, REPO) }),
             "cards" to fit(cards.map { row -> JSONObject(row, CARD).put("excerpt", row.text("excerpt").take(200)).put("tests", tests(row, 80)) }),
         )
@@ -159,10 +159,10 @@ object Trim {
     private val PENDING = arrayOf("id", "session", "kind", "title", "tool", "options", "questions", "schema", "expiry")
     private val CARD = arrayOf(
         "id", "number", "version", "title", "column", "stage", "flag", "flagReason", "hold", "project", "session", "url", "pr", "deployment", "updatedAt",
-        "situation", "situationText", "situationAt", "stoppedBy", "progress", "now", "origin", "priority", "coder", "reviewer", "environment",
+        "situation", "situationText", "situationAt", "stoppedBy", "progress", "now", "origin", "priority", "coder", "reviewer", "environment", "costUsd",
     )
     private val EVENT = arrayOf("author", "kind", "text", "url", "at", "important", "images")
-    private val TESTS = arrayOf("state", "total", "passed", "failed", "failures", "at", "source")
+    private val TESTS = arrayOf("state", "total", "passed", "failed", "failures", "at", "source", "previous")
     private val IMAGE = arrayOf("id", "name", "kind", "width", "height")
     private val AGENT = arrayOf("id", "name", "available", "capabilities")
     private val PROJECT = arrayOf("id", "name", "available", "reason")

@@ -73,7 +73,7 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
                     null -> go("needs")
                 }
             }
-            "login" -> go("connect")
+            "login" -> go(if (state.machines.any { !it.viaPhone }) "login" else "connect")
             "card" -> path.getOrNull(1)?.let {
                 model.openCard(it)
                 go("card")
@@ -90,13 +90,13 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
     CompositionLocalProvider(LocalCompact provides (setup.screenWidthDp < 210 || setup.fontScale > 1.15f)) {
         AppScaffold {
             SwipeDismissableNavHost(nav, "home") {
-                composable("home") { Home(state, model, nav, speak) { speak = false } }
+                composable("home") { Home(state, model, nav, phone, speak) { speak = false } }
                 composable("needs") { Needs(state, model, nav) }
                 composable("ask") { AskScreen(state, model, nav, phone) }
-                composable("talks") { Talks(state, model, nav) }
+                composable("talks") { Talks(state, model, nav, phone) }
                 composable("chat") { ChatScreen(state, model, nav, phone) }
                 composable("shot") { ShotScreen(state, model, nav) }
-                composable("board") { Board(state, model, nav) }
+                composable("board") { Board(state, model, nav, phone) }
                 composable("card") { CardScreen(state, model, nav, phone) }
                 composable("newSession") { NewSession(state, model, nav) }
                 composable("newCard") { NewCard(state, model, nav) }
@@ -104,6 +104,7 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
                 composable("pickAgent") { PickAgent(state, model, nav) }
                 composable("pickRepo") { PickRepo(state, model, nav) }
                 composable("connect") { Connect(state, model, nav) }
+                composable("login") { Connect(state, model, nav, "login") }
                 composable("pc") { PcScreen(state, model) }
             }
             Notice(state.notice, model::seen)
@@ -170,7 +171,7 @@ internal fun Rows.needRow(need: Need, model: WearModel, nav: NavHostController) 
 internal fun Rows.workRow(work: Work, model: WearModel, nav: NavHostController) {
     val card = work.card
     val talk = work.talk
-    val second = listOfNotNull(work.percent?.let { "$it%" }, work.text.takeIf { it.isNotBlank() }, seal(work.tests)).joinToString(" · ")
+    val second = listOfNotNull(work.percent?.let { "$it%" }, work.tasks.ifEmpty { null }, work.text.takeIf { it.isNotBlank() }, seal(work.tests)).joinToString(" · ")
     entry(work.title, second, "work" + (card?.id ?: talk?.let { it.machine.id + it.session.id }), lead = { Ring(work.percent, Tone.BUSY) }) {
         // O card criado para uma conversa não tem o que mostrar além dela.
         if (talk != null && card?.ofSession != false) nav.chat(model, talk.machine, talk.session.id) else if (card != null) nav.card(model, card.id)
@@ -178,7 +179,7 @@ internal fun Rows.workRow(work: Work, model: WearModel, nav: NavHostController) 
 }
 
 @Composable
-private fun Home(state: WearState, model: WearModel, nav: NavHostController, speakNow: Boolean, spoken: () -> Unit) {
+private fun Home(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit, speakNow: Boolean, spoken: () -> Unit) {
     if (state.machines.isEmpty()) return Connect(state, model, nav)
     val needs = remember(state.asks, state.sessions, state.cards) { Overview.needs(state) }
     val works = remember(state.sessions, state.cards) { Overview.works(state) }
@@ -221,12 +222,12 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, spe
         if (!state.loaded) loading()
         // Sem nenhum PC, o motivo é a notícia. Com os outros respondendo, o que eles pedem vem antes.
         val none = state.loaded && state.errors.size == state.machines.size
-        if (none) trouble(state)
+        if (none) trouble(state, nav, phone)
         if (state.loaded) {
             for (need in needs.take(2)) needRow(need, model, nav)
             if (needs.size > 2) button("Mais ${needs.size - 2}", R.drawable.otg_bell, "Ver tudo o que espera", colors = { toned(Tone.WARN) }) { nav.to("needs") }
             for (work in works.take(3)) workRow(work, model, nav)
-            if (!none) trouble(state)
+            if (!none) trouble(state, nav, phone)
             button("Novo card", R.drawable.otg_plus) { nav.newCard(model, state) }
             button("Nova sessão", R.drawable.otg_plus) { nav.newSession(model, state) }
             button("Conversas", R.drawable.otg_message, if (running > 0) "$running rodando" else plural(state.sessions.size, "conversa", "conversas")) { nav.to("talks") }
@@ -244,12 +245,19 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, spe
 }
 
 /** Os PCs que não respondem, em um item só: cada um com o seu motivo enchia a tela pequena antes do que importa. */
-internal fun Rows.trouble(state: WearState) {
-    val errors = state.errors
+internal fun Rows.trouble(state: WearState, nav: NavHostController, phone: (String) -> Unit) {
+    if (state.refused.isNotEmpty()) {
+        enter("Entrar de novo", state.refused.joinToString { it.name } + ": " + state.errors[state.refused.first().name].orEmpty(), state.refused.any { !it.viaPhone }, nav, phone)
+    }
+    val errors = state.errors - state.refused.map { it.name }.toSet()
     if (errors.isEmpty()) return
     val reason = errors.values.distinct().singleOrNull()
     note(if (errors.size > 1 && reason == null) "Sem resposta: " + errors.keys.joinToString() else errors.keys.joinToString() + ": " + reason, "trouble") { MaterialTheme.colorScheme.error }
 }
+
+/** Leva à entrada com a senha: aqui, com credencial própria, ou no celular, quando é a dele que o relógio usa. */
+internal fun Rows.enter(label: String, second: String, own: Boolean, nav: NavHostController, phone: (String) -> Unit) =
+    button(label, if (own) R.drawable.otg_log_in else R.drawable.otg_phone, second, key = "enter", colors = { toned(Tone.WARN) }) { if (own) nav.to("login") else phone(Links.LOGIN) }
 
 internal fun plural(count: Int, one: String, many: String) = if (count == 1) "1 $one" else "$count $many"
 

@@ -438,4 +438,4 @@ internal fun seal(tests: Tests?): String? = when (tests?.state) {
     TestState.RUNNING -> "testando"
     TestState.PASSED -> "testes ok"
     TestState.FAILED -> tests.failed?.takeIf { it > 0 }?.let { if (it == 1) "1 teste falhou" else "$it testes falharam" } ?: "testes falharam"
-}
+}?.let { if (tests?.previous == true) "antes: $it" else it }

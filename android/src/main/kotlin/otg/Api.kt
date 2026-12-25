@@ -52,7 +52,7 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
         try {
             return fetch(shared, machine.route + path, machine.token, if (body == null) "GET" else "POST", body, key)
         } catch (error: Failure) {
-            if (error.status == 401 && machine.account) throw Failure(401, "Sessão expirada. Entre de novo com a senha.")
+            if (error.status == 401 && machine.account) throw Failure(401, EXPIRED)
             throw error
         } catch (error: IOException) {
             throw lost(error, "Sem conexão com o servidor.", body != null)
@@ -62,19 +62,21 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
     /** Kanban: responde o relay, com qualquer credencial aceita por ele. */
     fun kanban(path: String, body: JSONObject? = null, method: String = if (body == null) "GET" else "POST", key: String = UUID.randomUUID().toString()): JSONObject {
         val machines = vault.machines()
-        val direct = machines.filter { !it.viaPhone && it.remote.isNotEmpty() }
+        val direct = machines.forBoard()
         if (direct.isEmpty()) {
             if (machines.none { it.viaPhone } || bridge == null) throw Failure(503, "O Kanban precisa do endereço da VPS.")
             return bridge.call(json("operation" to "kanban", "path" to path, "method" to method, "body" to body, "requestId" to key))
         }
         var denied: Failure? = null
         // Uma credencial revogada em um PC não pode derrubar o quadro inteiro.
-        for (machine in direct.sortedBy { it.account }) {
+        for (machine in direct) {
             try {
-                return fetch(shared, machine.remote + "/v1/kanban" + path, machine.token, method, body, if (body == null) null else key)
+                val result = fetch(shared, machine.remote + "/v1/kanban" + path, machine.token, method, body, if (body == null) null else key)
+                // A tela avisa que faltam os cards dos outros PCs.
+                return if (path == "/board") result.put("limited", machine.limited) else result
             } catch (error: Failure) {
                 if (error.status != 401) throw error
-                denied = error
+                denied = if (machine.account) Failure(401, EXPIRED) else error
             } catch (error: IOException) {
                 throw lost(error, "Sem conexão com o servidor.", body != null)
             }
@@ -100,11 +102,13 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
         if (!ID.matches(id) || !Regex("[a-fA-F0-9]{12}").matches(code) || remote.isEmpty() && local.isEmpty() || local.isNotEmpty() && !pinned) {
             throw Failure(400, "Confira o PC, o endereço e o código de pareamento.")
         }
-        val unpaired = Machine(id, id, remote, local, if (pinned) pin else "")
+        val unpaired = Machine(id, id, remote, local, if (pinned) pin else "", limited = true)
         val result = request(unpaired, "/v1/pair", json("code" to code, "name" to device), null)
         val identity = result.getJSONObject("machine")
         if (identity.getString("id") != id) throw Failure(401, "A identidade do PC não corresponde ao pareamento.")
-        return unpaired.copy(name = identity.text("name").ifEmpty { id }, token = result.getString("token")).also(vault::save)
+        return unpaired.copy(name = identity.text("name").ifEmpty { id }, token = result.getString("token")).also(vault::save).also {
+            if (remote.isNotEmpty()) vault.server = remote
+        }
     }
 
     /** Conferência rápida da credencial: o relay valida o acesso antes de qualquer outra coisa quando o PC está ligado. */
@@ -117,6 +121,9 @@ class Api(val vault: Vault, private val bridge: Bridge? = null) {
 
     companion object {
         const val SILENCE = 40L
+
+        /** O mesmo texto do servidor, também quando ele já esqueceu a sessão. */
+        const val EXPIRED = "Sessão expirada. Entre de novo."
         private val JSON = "application/json".toMediaType()
 
         /** Endereço descoberto na rede local nesta execução, por PC. */

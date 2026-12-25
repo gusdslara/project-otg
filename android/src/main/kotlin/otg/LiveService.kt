@@ -168,7 +168,7 @@ class LiveService : Service() {
             override suspend fun item(item: JSONObject) = AlertCenter.boardEvent(this@LiveService, item)
         }
         // Qualquer credencial do servidor serve: se uma foi revogada, segue com a próxima.
-        for (machine in machines.sortedBy { it.account }) {
+        for (machine in machines.forBoard()) {
             stream(Api.shared, machine.remote + "/v1/kanban/events", machine.token, "kanban:" + machine.remote, feed)
         }
     }

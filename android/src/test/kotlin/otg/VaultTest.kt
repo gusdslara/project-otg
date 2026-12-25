@@ -35,6 +35,33 @@ class VaultTest {
     }
 
     @Test
+    fun `o servidor digitado fica, e o de fábrica só aparece enquanto não há outro`() {
+        assertEquals(Vault.DEFAULT_SERVER, vault.server)
+        vault.save(casa)
+        assertEquals(casa.remote, vault.server)
+        // Tirar o último PC não traz o endereço de fábrica de volta.
+        vault.forget("casa")
+        assertEquals(casa.remote, vault().server)
+        vault.server = " https://meu.test "
+        vault.suggest("https://outro.test")
+        assertEquals("o app reaberto lê o que o dono digitou", "https://meu.test", vault().server)
+        vault.saveAccount(Vault.Account("https://conta.test", "t", listOf("casa"), false))
+        vault.saveAccount(null)
+        assertEquals("a sessão acaba, o servidor fica", "https://conta.test", vault().server)
+        vault.server = ""
+        assertEquals("campo apagado continua vazio", "", vault().server)
+    }
+
+    @Test
+    fun `credencial gravada antes de os cards serem separados por PC conta como de um PC só`() {
+        val old = """{"id":"casa","name":"Casa","remote":"https://a.test","local":"","pin":"","token":"t1"}"""
+        context.getSharedPreferences("machines", Context.MODE_PRIVATE).edit().putString("casa", TestSealer.seal(old)).commit()
+        vault.save(Machine("notebook", "Notebook", "https://a.test", token = "t2"))
+        assertEquals(mapOf("casa" to true, "notebook" to false), vault().machines().associate { it.id to it.limited })
+        assertEquals("o quadro usa a que vê todos os PCs", "notebook", vault.machines().forBoard().first().id)
+    }
+
+    @Test
     fun `uma linha ilegível não esconde as outras`() {
         vault.save(casa)
         context.getSharedPreferences("machines", Context.MODE_PRIVATE).edit().putString("ruim", "lixo").commit()

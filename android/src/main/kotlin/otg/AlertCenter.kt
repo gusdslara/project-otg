@@ -56,6 +56,9 @@ object AlertCenter {
 
     fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
 
+    /** Os avisos já foram ligados ou desligados alguma vez. Sem isso, estar desligado não é uma escolha do dono. */
+    fun decided(context: Context) = prefs(context).contains("enabled")
+
     /** Os avisos estão ligados aqui, mas o Android não mostra nada: falta a permissão. */
     fun blocked(context: Context) = enabled(context) && !manager(context).areNotificationsEnabled()
 

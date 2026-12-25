@@ -27,6 +27,7 @@
                 <data android:host="card"/>
                 <data android:host="kanban"/>
                 <data android:host="home"/>
+                <data android:host="login"/>
             </intent-filter>
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND"/>

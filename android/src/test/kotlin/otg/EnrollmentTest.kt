@@ -88,6 +88,18 @@ class EnrollmentTest {
     }
 
     @Test
+    fun `entrar de novo marcando o terminal libera o terminal nos PCs que já estavam no aparelho`() {
+        vault.save(server.machine("casa", "boa"))
+        vault.save(server.machine("notebook", "boa-também"))
+        valid += setOf("boa", "boa-também")
+        online = setOf("casa")
+        enrollment.login(server.address, "senha", true)
+        assertEquals(listOf("create", "terminal"), server.posts("/pc/casa/v1/devices").map { it.body["action"] })
+        assertEquals("o desligado segue com a credencial que funciona", mapOf("casa" to "nova-casa", "notebook" to "boa-também"), tokens())
+        assertEquals("a antiga sai do PC", listOf("boa"), server.posts("/pc/casa/v1/revoke").map { it.token })
+    }
+
+    @Test
     fun `servidor antigo segue com a sessão da senha`() {
         elevate = { FakeServer.status(404) }
         assertEquals(listOf("casa", "notebook"), enrollment.login(server.address, "senha", false).waiting)
@@ -100,5 +112,73 @@ class EnrollmentTest {
         server.answer = { FakeServer.status(401, "Senha incorreta.") }
         assertEquals("Senha incorreta.", assertThrows(Failure::class.java) { enrollment.login(server.address, "errada", false) }.message)
         assertEquals(mapOf("casa" to "vencida"), tokens())
+        assertEquals("e o servidor digitado fica", server.address, vault().server)
+    }
+
+    @Test
+    fun `sem PC nenhum, a senha errada também não traz o endereço de fábrica de volta`() {
+        server.answer = { FakeServer.status(401, "Senha incorreta.") }
+        assertThrows(Failure::class.java) { enrollment.login(server.address, "errada", false) }
+        assertEquals(server.address, vault().server)
+    }
+
+    @Test
+    fun `trocar de conta passa o formulário para o servidor novo`() {
+        vault.save(casa)
+        vault.server = casa.remote
+        enrollment.login(server.address, "senha", false)
+        assertEquals(server.address, vault().server)
+    }
+
+    @Test
+    fun `a senha troca a credencial do código por uma que vê todos os PCs, sem perder a rede local`() {
+        vault.save(server.machine("casa", "do-codigo").copy(local = "https://192.168.0.2:8443", pin = "ab".repeat(32), limited = true))
+        vault.save(server.machine("notebook", "boa"))
+        valid += listOf("do-codigo", "boa")
+        online = setOf("notebook")
+        assertEquals("o PC desligado espera com a credencial que tem", listOf("casa"), enrollment.login(server.address, "senha", false).waiting)
+        assertEquals("do-codigo", tokens()["casa"])
+        online = setOf("casa", "notebook")
+        enrollment.complete()
+        val home = vault.machine("casa")!!
+        assertEquals(listOf("nova-casa", "https://192.168.0.2:8443", false), listOf(home.token, home.local, home.limited))
+        assertEquals("a antiga é revogada no PC", listOf("do-codigo"), server.posts("/v1/revoke").map { it.token })
+        assertEquals("boa", tokens()["notebook"])
+    }
+
+    @Test
+    fun `servidor antigo não chama de desligado o PC pareado com código`() {
+        vault.save(server.machine("casa", "do-codigo").copy(limited = true))
+        valid += "do-codigo"
+        elevate = { FakeServer.status(404) }
+        assertEquals(listOf("notebook"), enrollment.login(server.address, "senha", false).waiting)
+        assertEquals("do-codigo", tokens()["casa"])
+    }
+
+    @Test
+    fun `parear com código marca a credencial como de um PC só e guarda o servidor`() {
+        server.answer = { FakeServer.ok(json("token" to "novo", "machine" to json("id" to "casa", "name" to "Casa")), 201) }
+        val link = android.net.Uri.Builder().scheme("otg").authority("pair").appendQueryParameter("remote", server.address).appendQueryParameter("id", "casa").appendQueryParameter("code", "abcdef012345").build()
+        assertTrue(api.pair(link, "Android de teste").limited)
+        assertTrue(vault().machine("casa")!!.limited)
+        assertEquals(server.address, vault().server)
+    }
+
+    @Test
+    fun `o quadro usa a credencial que vê todos os PCs e diz quando não vê`() {
+        vault.save(server.machine("casa", "do-codigo").copy(limited = true))
+        server.answer = { FakeServer.ok(json("cards" to list())) }
+        assertTrue(api.kanban("/board").getBoolean("limited"))
+        vault.save(server.machine("notebook", "da-senha"))
+        assertEquals(false, api.kanban("/board").getBoolean("limited"))
+        assertEquals("da-senha", server.calls.last().token)
+    }
+
+    @Test
+    fun `sessão da senha vencida pede para entrar de novo`() {
+        vault.saveAccount(Vault.Account(server.address, "vencida", listOf("casa"), false))
+        server.answer = { FakeServer.status(401, "Dispositivo não pareado.") }
+        assertEquals("Sessão expirada. Entre de novo.", assertThrows(Failure::class.java) { api.get(vault.machine("casa")!!, "/v1/inventory") }.message)
+        assertEquals("Sessão expirada. Entre de novo.", assertThrows(Failure::class.java) { api.kanban("/board") }.message)
     }
 }

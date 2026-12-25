@@ -18,7 +18,7 @@ sealed interface Need {
     data class Stuck(val talk: Talk) : Need {
         override val situation get() = talk.session.situation
         override val at get() = talk.session.situationAt
-        override val brief get() = Tally.brief(talk)
+        override val brief get() = Tally.brief(talk, emptyList())
     }
 
     data class Held(val card: Card) : Need {
@@ -28,8 +28,8 @@ sealed interface Need {
     }
 }
 
-/** Trabalho em andamento: um card ou uma conversa sem card. */
-data class Work(val title: String, val text: String, val percent: Int?, val tests: Tests?, val at: Long, val card: Card?, val talk: Talk?)
+/** Trabalho em andamento: um card ou uma conversa sem card. `tasks`: as tarefas da IA por escrito, quando o percentual é o do card. */
+data class Work(val title: String, val text: String, val percent: Int?, val tasks: String, val tests: Tests?, val at: Long, val card: Card?, val talk: Talk?)
 
 /** Pasta de um PC onde dá para começar uma sessão. */
 data class Folder(val machine: Machine, val project: ProjectFolder, val last: Long)
@@ -44,8 +44,11 @@ object Overview {
     }
 
     fun works(state: WearState): List<Work> {
-        val list = Tally.moving(state.cards).map { card -> Work(card.name, card.headline, card.progress?.percent, card.tests, card.situationAt, card, state.talk(card.sessionHost, card.session)) } +
-            Tally.talking(state.sessions, state.cards).map { Work(it.session.title, it.session.headline, it.session.progress?.percent, it.session.tests, it.session.updated, null, it) }
+        val list = Tally.moving(state.cards).map { card -> Work(card.name, card.headline, card.progress?.percent, Tally.tasks(card, state.sessions, state.cards), card.tests, card.situationAt, card, state.talk(card.sessionHost, card.session)) } +
+            Tally.talking(state.sessions, state.cards).map {
+                val pace = Tally.pace(it, state.cards)
+                Work(it.session.title, it.session.headline, pace.percent, pace.tasks, it.session.tests, it.session.updated, null, it)
+            }
         return list.sortedByDescending { it.at }
     }
 

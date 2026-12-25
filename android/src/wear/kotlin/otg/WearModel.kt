@@ -69,6 +69,12 @@ data class WearState(
     val paused: Boolean? = null,
     val errors: Map<String, String> = emptyMap(),
     val boardError: String? = null,
+    /** O quadro só traz os cards do PC pareado com código: o de todos pede a senha. */
+    val limited: Boolean = false,
+    /** PCs que não aceitam mais a credencial: é preciso entrar de novo. */
+    val refused: List<Machine> = emptyList(),
+    /** Card que o servidor não concluiu porque a IA ainda espera uma resposta: a tela pergunta se é para concluir assim mesmo. */
+    val concluding: String = "",
     val loaded: Boolean = false,
     val chat: Chat? = null,
     val card: CardPage? = null,
@@ -117,7 +123,11 @@ class WearModel(private val context: Context, private val api: Api, private val 
     /** Um PC acabou de entrar: o formulário pode fechar. */
     val entered = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    val server get() = api.vault.server
+    var server: String
+        get() = api.vault.server
+        set(value) {
+            api.vault.server = value
+        }
 
     suspend fun watch() {
         while (true) {
@@ -131,6 +141,8 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     suspend fun refresh() {
         val machines = api.vault.machines()
+        // Um login que caiu no meio já deixou o PC aqui, e ninguém escolheu ficar sem avisos.
+        if (machines.any { !it.viaPhone } && !AlertCenter.decided(context)) turnOn(false)
         val results = machines.map { machine ->
             scope.async {
                 machine to runCatching { api.get(machine, "/v1/inventory").also { AlertCenter.inventory(context, machine, it) } }
@@ -164,12 +176,13 @@ class WearModel(private val context: Context, private val api: Api, private val 
                 asks += snapshot.optJSONArray("pending").objects().mapNotNull(Pending::of).map { ask -> Ask(machine, ask, rows.firstOrNull { it.id == ask.session }) }
             }
             val data = board.getOrNull()
+            val refused = results.filter { (_, result) -> (result.exceptionOrNull() as? Failure)?.status == 401 }.map { it.first }
             old.copy(
                 machines = machines, asks = asks, sessions = sessions, errors = errors, pcs = pcs, loaded = true, alone = Peer.alone, immediate = Peer.immediate(context),
                 cards = data?.optJSONArray("cards")?.objects()?.mapNotNull(Card::of)?.filter { !it.archived } ?: old.cards,
                 repos = data?.optJSONArray("projects")?.objects()?.mapNotNull(Repo::of) ?: old.repos,
                 paused = data?.optJSONObject("controls")?.optBoolean("paused") ?: old.paused,
-                boardError = board.exceptionOrNull()?.let { it.message ?: "Kanban indisponível" },
+                boardError = board.exceptionOrNull()?.let { it.message ?: "Kanban indisponível" }, limited = data?.optBoolean("limited") ?: old.limited, refused = refused,
             )
         }
         // O bloco e a complicação mostram o mesmo que a tela inicial. Sem resposta de nenhum PC, fica o último número conhecido.
@@ -336,9 +349,18 @@ class WearModel(private val context: Context, private val api: Api, private val 
         }
     }
 
-    fun cardAction(card: Card, action: CardAction) = act(done(action)) {
-        val (path, body) = action.request(card)
-        api.kanban(path, body)
+    fun cardAction(card: Card, action: CardAction, force: Boolean = false) = act(done(action)) {
+        val (path, body) = action.request(card, force)
+        try {
+            api.kanban(path, body)
+        } catch (error: Failure) {
+            if (action == CardAction.CONCLUDE && !force && error.status == 409) {
+                // A pergunta pode ter chegado depois de a tela ser lida: só ela dá para passar por cima.
+                loadCard(card.id)
+                if (state.value.card?.card?.let { it.id == card.id && it.waiting } == true) state.update { it.copy(concluding = card.id) }
+            }
+            throw error
+        }
         if (action == CardAction.ARCHIVE) {
             state.update { old -> old.copy(card = null, cards = old.cards.filter { it.id != card.id }) }
             open(BACK)
@@ -346,6 +368,8 @@ class WearModel(private val context: Context, private val api: Api, private val 
             loadCard(card.id)
         }
     }
+
+    fun concluded() = state.update { it.copy(concluding = "") }
 
     /** O servidor diz quando a IA vai ler: agora, na próxima rodada ou reabrindo o card. */
     fun comment(id: String, text: String) = act("Enviado à IA") {
@@ -373,10 +397,14 @@ class WearModel(private val context: Context, private val api: Api, private val 
     }
 
     private suspend fun entered() {
-        AlertCenter.configure(context, enabled = true, live = AlertCenter.live(context))
-        permit(false)
+        turnOn(AlertCenter.live(context))
         refresh()
         entered.emit(Unit)
+    }
+
+    private fun turnOn(live: Boolean) {
+        AlertCenter.configure(context, enabled = true, live = live)
+        permit(false)
     }
 
     fun pair(server: String, pc: String, code: String) = act("Pareado") {
@@ -388,7 +416,9 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     /** Usa os PCs do telefone pareado. Um PC com credencial própria do relógio continua direto. */
     fun usePhone() = act("Conectado pelo celular") {
-        val found = Peer.bridge(context)!!.call(json("operation" to "machines")).optJSONArray("machines").objects()
+        val answer = Peer.bridge(context)!!.call(json("operation" to "machines"))
+        val found = answer.optJSONArray("machines").objects()
+        api.vault.suggest(answer.text("server"))
         if (found.isEmpty()) throw Failure(404, "Entre primeiro no Project OTG do celular.")
         val direct = api.vault.machines().filter { !it.viaPhone }.map { it.id }
         for (row in found) if (ID.matches(row.text("id")) && row.text("id") !in direct) api.vault.save(Machine(row.text("id"), row.text("name"), viaPhone = true))

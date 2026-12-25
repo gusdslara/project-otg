@@ -2,6 +2,7 @@ package otg
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Falha com o status HTTP do servidor (0 quando a rede nem respondeu). `data` é o corpo que veio junto. `unsure`: o pedido
@@ -53,9 +54,15 @@ data class Tests(
     val at: Long,
     /** Rodados pelo motor do Kanban; os outros foram só vistos na conversa. */
     val official: Boolean,
+    /** Sobrou da tentativa anterior: não diz nada sobre o que a IA faz agora. */
+    val previous: Boolean = false,
 ) {
+    val tone get() = if (previous) Tone.MUTED else state.tone
+
     /** "128 passaram", "2 de 130 falharam" ou só o estado, quando não há números. */
-    val text: String get() {
+    val text: String get() = if (previous) "Tentativa anterior: " + result.replaceFirstChar { it.lowercase() } else result
+
+    private val result: String get() {
         val count = if (state == TestState.PASSED) passed ?: total else failed
         return when {
             state == TestState.RUNNING || count == null || count == 0 -> state.label
@@ -70,7 +77,7 @@ data class Tests(
             val state = TestState.of(row?.text("state").orEmpty()) ?: return null
             return Tests(
                 state, row!!.number("total"), row.number("passed"), row.number("failed"), row.optJSONArray("failures").texts(), row.text("summary"),
-                row.optLong("at"), row.text("source") == "engine",
+                row.optLong("at"), row.text("source") == "engine", row.optBoolean("previous"),
             )
         }
     }
@@ -290,7 +297,12 @@ data class Card(
     val merged: Boolean,
     /** Quem interrompeu: `user` é o dono, que não precisa ser avisado do que ele mesmo fez. */
     val stoppedBy: String,
+    /** Quanto já custou, em dólares; nulo quando a IA não informa. */
+    val cost: Double?,
 ) {
+    /** A IA espera uma resposta do dono. */
+    val waiting get() = situation == Situation.QUESTION || situation == Situation.PERMISSION
+    val price get() = cost?.let { String.format(Locale.forLanguageTag("pt-BR"), "US$ %.2f", it) } ?: "não informado"
     val name get() = "#$number $title"
     val working get() = stage in WORKING && flag.isEmpty()
     val headline get() = now.ifBlank { situationText }.ifBlank { situation.label }
@@ -345,6 +357,7 @@ data class Card(
                 Progress.of(row.optJSONObject("progress")), row.text("now"), Tests.of(row.optJSONObject("tests")), row.text("origin") == "session",
                 row.optJSONArray("acceptance").objects().map { Criterion(it.text("text"), it.optBoolean("done")) },
                 Worker.of(row.optJSONObject("coder")), Worker.of(row.optJSONObject("reviewer")), pr.text("state") == "merged", row.text("stoppedBy"),
+                if (row.isNull("costUsd")) null else (row.opt("costUsd") as? Number)?.toDouble(),
             )
         }
 
@@ -404,10 +417,10 @@ enum class CardAction(private val action: String, val label: String, val confirm
     ARCHIVE("archive", "Arquivar", true),
     ;
 
-    /** Caminho e corpo do pedido ao Kanban. */
-    fun request(card: Card): Pair<String, JSONObject> = when (this) {
+    /** Caminho e corpo do pedido ao Kanban. `force`: o dono confirmou depois de saber que a IA ainda espera uma resposta. */
+    fun request(card: Card, force: Boolean = false): Pair<String, JSONObject> = when (this) {
         REVIEW, PLAN -> "/cards/${card.id}/move" to json("column" to action, "version" to card.version)
-        else -> "/cards/${card.id}/action" to json("action" to action)
+        else -> "/cards/${card.id}/action" to json("action" to action).apply { if (force) put("force", true) }
     }
 }
 

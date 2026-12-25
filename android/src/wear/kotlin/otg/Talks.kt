@@ -56,35 +56,35 @@ import otg.project.R
 
 /** Todas as conversas dos PCs, em três grupos: o que espera o dono, o que roda e o resto, do mais novo para o mais antigo. */
 @Composable
-internal fun Talks(state: WearState, model: WearModel, nav: NavHostController) {
+internal fun Talks(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val waiting = state.sessions.filter { it.session.situation.needsYou }.sortedWith(compareBy<Talk> { it.session.situation.rank }.thenByDescending { it.session.updated })
     val running = state.sessions.filter { it.session.running }.sortedByDescending { it.session.updated }
     val recent = state.sessions.filter { !it.session.situation.needsYou && !it.session.running }.sortedByDescending { it.session.updated }
-    val several = state.machines.size > 1
     Screen {
         title("Conversas")
         button("Nova sessão", R.drawable.otg_plus, colors = { primary() }) { nav.newSession(model, state) }
-        trouble(state)
+        trouble(state, nav, phone)
         if (state.sessions.isEmpty()) note(if (state.loaded) "Nenhuma conversa ainda." else "Carregando…")
         if (waiting.isNotEmpty()) title("Precisam de você")
-        for (talk in waiting) talkRow(talk, several, model, nav)
+        for (talk in waiting) talkRow(talk, state, model, nav)
         if (running.isNotEmpty()) title("Rodando")
-        for (talk in running) talkRow(talk, several, model, nav)
+        for (talk in running) talkRow(talk, state, model, nav)
         if (recent.isNotEmpty()) title("Recentes")
-        for (talk in recent) talkRow(talk, several, model, nav)
+        for (talk in recent) talkRow(talk, state, model, nav)
     }
 }
 
 /** Ícone e cor do estado, depois quem e onde: "Falhou · Antigravity · API de preços · há 3 h". */
-private fun Rows.talkRow(talk: Talk, several: Boolean, model: WearModel, nav: NavHostController) {
+private fun Rows.talkRow(talk: Talk, all: WearState, model: WearModel, nav: NavHostController) {
     val session = talk.session
     val situation = session.situation
+    val pace = Tally.pace(talk, all.cards)
     // Na linha única da tela pequena o ícone já diz o estado: sobra lugar para quem e onde.
-    val state = if (session.running) session.progress?.percent?.let { "$it%" } else situation.short.takeIf { !compact }
-    val second = listOfNotNull(state, seal(session.tests), short(session.agent), talk.project, talk.machine.name.takeIf { several }, age(session.updated).ifEmpty { null })
+    val state = if (session.running) listOfNotNull(pace.percent?.let { "$it%" }, pace.tasks.ifEmpty { null }).joinToString(" · ").ifEmpty { null } else situation.short.takeIf { !compact }
+    val second = listOfNotNull(state, seal(session.tests), short(session.agent), talk.project, talk.machine.name.takeIf { all.machines.size > 1 }, age(session.updated).ifEmpty { null })
     entry(
         session.title, second.joinToString(" · "), "t" + talk.machine.id + session.id, colors = { if (situation.needsYou) toned(situation.tone) else ButtonDefaults.filledTonalButtonColors() },
-        lead = { if (session.running) Ring(session.progress?.percent, situation.tone) else Sign(situation) },
+        lead = { if (session.running) Ring(pace.percent, situation.tone) else Sign(situation) },
     ) { nav.chat(model, talk.machine, session.id) }
 }
 
@@ -102,6 +102,7 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
         }
     }
     val session = chat.session
+    val pace = session?.let { Tally.pace(Talk(chat.machine, it, ""), state.cards) } ?: Pace(null)
     val enabled = !state.busy
     val card = session?.cardRef
     val stopped = session?.situation == Situation.INTERRUPTED || session?.situation == Situation.ERROR
@@ -109,14 +110,14 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
     // A conversa abre na última mensagem; o que vem antes dela na lista é o cabeçalho, o erro e "Mais antigas".
     val first = 1 + (if (chat.error != null) 1 else 0) + (if (chat.before != null) 1 else 0)
     Screen(edge, Follow(chat.machine.id + chat.id, first, chat.lines.map { it.sequence }, chat.lines.lastOrNull()?.role == "user")) {
-        plain("head") { modifier -> ChatHead(chat, modifier) }
+        plain("head") { modifier -> ChatHead(chat, pace, modifier) }
         chat.error?.let { note(it, "error") { MaterialTheme.colorScheme.error } }
         if (chat.before != null) button("Mais antigas", R.drawable.otg_history, enabled = enabled, key = "older") { model.older() }
         for (line in chat.lines) plain("line" + line.sequence) { modifier -> Said(line, modifier, { model.pictures.attachment(chat.machine, it.id) }) { model.show(Shot(chat.machine, it)); nav.to("shot") } }
         if (chat.lines.isEmpty() && chat.error == null) note("Ainda sem mensagens.")
         chat.steps?.let { steps -> plain("steps") { modifier -> Used(steps, modifier, { model.pictures.attachment(chat.machine, it.id) }) { model.show(Shot(chat.machine, it)); nav.to("shot") } } }
         if (chat.draft.isNotBlank()) note("…" + chat.draft.takeLast(240), "draft")
-        if (session?.running == true && (session.progress?.percent != null || session.tests != null)) plain("pace") { modifier -> Pace(session, modifier.padding(horizontal = 10.dp, vertical = 2.dp)) }
+        if (session?.running == true && (pace.percent != null || pace.tasks.isNotEmpty() || session.tests != null)) plain("pace") { modifier -> PaceLine(session, pace, modifier.padding(horizontal = 10.dp, vertical = 2.dp)) }
         if (chat.lines.any { it.truncated }) button("Mensagem longa", R.drawable.otg_phone, "O resto está no celular", key = "long") { phone(Links.session(chat.machine.id, chat.id)) }
         for (pending in chat.pending) {
             val situation = if (pending.permission) Situation.PERMISSION else Situation.QUESTION
@@ -152,7 +153,7 @@ private const val CONTINUE = "Continue de onde parou."
 
 /** Topo da conversa: estado com ícone e cor, o que está acontecendo, andamento e testes. */
 @Composable
-private fun ChatHead(chat: Chat, modifier: Modifier) = Column(modifier.padding(horizontal = HEAD), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
+private fun ChatHead(chat: Chat, pace: Pace, modifier: Modifier) = Column(modifier.padding(horizontal = HEAD), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
     Text(chat.title, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
     val session = chat.session ?: return@Column
     val situation = session.situation
@@ -161,22 +162,24 @@ private fun ChatHead(chat: Chat, modifier: Modifier) = Column(modifier.padding(h
         Text(session.headline, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
     }
     // Parada, o andamento e os testes ficam aqui; rodando, vão para junto da última mensagem, onde a conversa abre.
-    if (!session.running) Pace(session, Modifier)
+    if (!session.running) PaceLine(session, pace, Modifier)
 }
 
-/** Andamento em anel com a porcentagem escrita, e o resultado dos testes. */
+/** Andamento em anel com a porcentagem escrita, e o resultado dos testes. Na conversa de um card, o número é o do card. */
 @Composable
-private fun Pace(session: Session, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
-    session.progress?.takeIf { it.percent != null }?.let { progress ->
-        Row(Modifier.semantics(true) { stateDescription = "${progress.percent}%" }, Arrangement.Center, Alignment.CenterVertically) {
-            Ring(progress.percent, Tone.BUSY, Modifier.size(18.dp), 2.5.dp)
+private fun PaceLine(session: Session, pace: Pace, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
+    val progress = session.progress
+    val tasks = if (pace.ofCard) pace.tasks else progress?.takeIf { it.percent != null }?.let { "${it.done} de ${it.total}" }.orEmpty()
+    if (pace.percent != null || tasks.isNotEmpty()) {
+        Row(if (pace.percent == null) Modifier else Modifier.semantics(true) { stateDescription = "${pace.percent}%" }, Arrangement.Center, Alignment.CenterVertically) {
+            if (pace.percent != null) Ring(pace.percent, Tone.BUSY, Modifier.size(18.dp), 2.5.dp)
             Text(
-                listOf("${progress.percent}%", "${progress.done} de ${progress.total}", progress.label).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(start = 6.dp),
+                listOf(pace.percent?.let { if (pace.ofCard) "$it% do card" else "$it%" }.orEmpty(), tasks, progress?.label.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(start = 6.dp),
                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
             )
         }
     }
-    session.tests?.let { Tag(it.state.icon, it.text, it.state.tone.color()) }
+    session.tests?.let { Tag(it.state.icon, it.text, it.tone.color()) }
 }
 
 /** Uma fala, com as ferramentas usadas antes dela em uma linha e as imagens em miniatura. */

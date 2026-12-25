@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,21 +100,22 @@ internal fun PickAgent(state: WearState, model: WearModel, nav: NavHostControlle
     }
 }
 
-/** Ajustes: os PCs, os avisos sem o celular e as formas de entrar. Com nenhum PC, é a tela de entrada. */
+/** Ajustes: os PCs, os avisos sem o celular e as formas de entrar. Com nenhum PC, é a tela de entrada. `start`: abre direto nesse formulário. */
 @Composable
-internal fun Connect(state: WearState, model: WearModel, nav: NavHostController) {
-    var mode by rememberSaveable { mutableStateOf("") }
+internal fun Connect(state: WearState, model: WearModel, nav: NavHostController, start: String = "") {
+    var mode by rememberSaveable { mutableStateOf(start) }
     val server = rememberTextFieldState(model.server)
+    // Guardado a cada letra: fechar o app não traz de volta o endereço de fábrica.
+    LaunchedEffect(server) { snapshotFlow { server.text.toString() }.collect { if (it != model.server) model.server = it } }
     val pc = rememberTextFieldState()
     // A senha fica só na memória: não vai para o estado que o sistema guarda.
     val secret = remember { TextFieldState() }
     // Fecha só quando entrou. Com a senha errada, o que foi digitado continua aqui para corrigir.
-    LaunchedEffect(Unit) {
-        model.entered.collect {
-            mode = ""
-            secret.clearText()
-        }
+    val leave = {
+        secret.clearText()
+        if (start.isEmpty()) mode = "" else nav.popBackStack()
     }
+    LaunchedEffect(Unit) { model.entered.collect { leave() } }
     val direct = state.machines.any { !it.viaPhone }
     // Cada passo é uma lista própria: o formulário abre do começo, não na altura em que o botão estava.
     key(mode) {
@@ -151,6 +153,7 @@ internal fun Connect(state: WearState, model: WearModel, nav: NavHostController)
                 button("Entrar com a senha", R.drawable.otg_log_in, "Funciona sem o celular") { mode = "login" }
                 button("Parear com código", R.drawable.otg_plus) { mode = "pair" }
             } else {
+                if (state.refused.isNotEmpty()) note(Api.EXPIRED, "why") { Tone.WARN.color() } else if (state.limited && mode == "login") note("Com a senha, o quadro mostra os cards de todos os PCs.", "why")
                 plain { modifier -> Field("Servidor", server, modifier, KeyboardType.Uri) }
                 if (mode == "pair") plain { modifier -> Field("ID do PC", pc, modifier) }
                 plain { modifier -> Field(if (mode == "pair") "Código" else "Senha do console", secret, modifier, if (mode == "pair") KeyboardType.Text else KeyboardType.Password) }
@@ -158,10 +161,7 @@ internal fun Connect(state: WearState, model: WearModel, nav: NavHostController)
                     val typed = secret.text.toString()
                     if (mode == "pair") model.pair(server.text.toString(), pc.text.trim().toString(), typed.trim()) else model.login(server.text.toString(), typed)
                 }
-                button("Voltar", R.drawable.otg_back) {
-                    mode = ""
-                    secret.clearText()
-                }
+                button("Voltar", R.drawable.otg_back) { leave() }
             }
             if (state.busy) plain { modifier -> Box(modifier, Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
         }

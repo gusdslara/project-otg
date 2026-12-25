@@ -443,6 +443,131 @@ class ScreensTest(private val dp: Int) {
         stage.until("o card") { stage.shows("Tela de login") }
     }
 
+    @Test
+    fun `o servidor digitado sobrevive à senha errada, ao voltar e ao app reaberto`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/login")) FakeServer.status(401, "Senha incorreta.") else null }
+        val stage = stage()
+        stage.model.server = "https://velho.test"
+        stage.tap("Ajustes")
+        stage.tap("Entrar com a senha")
+        stage.see("https://velho.test")
+        stage.write("Servidor", server.address)
+        assertEquals("guardado antes de qualquer resposta", server.address, vault().server)
+        stage.write("Senha do console", "errada")
+        stage.tap("Entrar", exact = true)
+        stage.until("a recusa") { stage.model.state.value.notice == "Senha incorreta." }
+        stage.idle()
+        stage.see(server.address)
+        stage.tap("Voltar")
+        stage.tap("Entrar com a senha")
+        stage.see(server.address)
+        // Sem PC nenhum e com outro modelo, como no app aberto do zero.
+        vault().forget("casa")
+        assertEquals(server.address, WearModel(context, Api(vault())).server)
+    }
+
+    @Test
+    fun `sessão expirada leva direto ao formulário da senha`() {
+        desk.reply = { call -> if (call.path.endsWith("/v1/login")) null else FakeServer.status(401, "Sessão expirada. Entre de novo.") }
+        val stage = stage()
+        stage.see("Sessão expirada. Entre de novo.")
+        assertEquals(emptyList<String>(), stage.broken())
+        stage.tap("Entrar de novo")
+        stage.see("Senha do console")
+        assertEquals(emptyList<String>(), stage.broken())
+        assertTrue("nada foi mandado ao celular", stage.phone.isEmpty())
+        stage.tap("Voltar")
+        stage.see("Entrar de novo")
+    }
+
+    @Test
+    fun `com a credencial do celular, entrar de novo abre o celular`() {
+        val stage = stage()
+        stage.model.state.value = WearState(loaded = true, machines = listOf(casa.copy(viaPhone = true)), errors = mapOf("Casa" to Api.EXPIRED), refused = listOf(casa.copy(viaPhone = true)))
+        stage.settle()
+        stage.tap("Entrar de novo")
+        assertEquals(listOf("otg://login"), stage.phone)
+    }
+
+    @Test
+    fun `pareado com código, o quadro avisa que o de todos os PCs pede a senha`() {
+        val stage = stage()
+        stage.tap("Kanban")
+        stage.settle()
+        assertFalse(stage.texts().any { "Ver todos os PCs" in it })
+        vault().save(server.machine().copy(limited = true))
+        stage.refresh()
+        stage.see("Pede entrar com a senha")
+        assertEquals(emptyList<String>(), stage.broken())
+        stage.tap("Ver todos os PCs")
+        stage.see("Senha do console")
+    }
+
+    @Test
+    fun `na conversa de um card, o número é o do card e as tarefas vão por escrito`() {
+        val session = row("s2", "working", 9, "updated" to 9, "progress" to json("percent" to 63, "done" to 5, "total" to 8, "label" to "Testes"), "cardRef" to json("id" to "c1", "number" to 7, "title" to "Fila"))
+        desk.sessions = listOf(session)
+        desk.cards = listOf(card("c1", "working", 5, "number" to 7, "title" to "Fila", "progress" to json("percent" to 40), "session" to json("id" to "s2", "host" to "casa")))
+        desk.details["s2"] = json("session" to session, "running" to true, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "oi")))
+        val stage = stage()
+        stage.see("40% · 5 de 8 tarefas")
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa carregar") { stage.model.state.value.chat?.loaded == true }
+        stage.see("40% do card · 5 de 8 tarefas · Testes")
+        assertFalse(stage.texts().toString(), stage.texts().any { "63%" in it })
+        assertEquals(emptyList<String>(), stage.broken())
+    }
+
+    @Test
+    fun `o card diz de quando são os testes antigos e que o custo não foi informado`() {
+        val old = card("c1", "working", 5, "tests" to json("state" to "failed", "failed" to 2, "total" to 9, "previous" to true), "costUsd" to null, "coder" to json("agent" to "codex"))
+        desk.cards = listOf(old)
+        desk.pages["c1"] = json("card" to old)
+        val stage = stage()
+        stage.link.value = Links.card("c1")
+        stage.until("o card carregar") { stage.shows("Tela de login") }
+        stage.see("Tentativa anterior: 2 de 9 falharam")
+        stage.see("Custo: não informado")
+        assertEquals(emptyList<String>(), stage.broken())
+    }
+
+    private fun asked(situation: String) = card("c1", situation, 5, "origin" to "session", "column" to "ready")
+
+    @Test
+    fun `concluir com pedido aberto avisa antes e só então força`() {
+        desk.cards = listOf(asked("question"))
+        desk.pages["c1"] = json("card" to asked("question"))
+        val stage = stage()
+        stage.link.value = Links.card("c1")
+        stage.until("o card carregar") { stage.model.state.value.card != null }
+        stage.tap("Concluir")
+        stage.see("Concluir mesmo assim?")
+        assertTrue(server.posts("/cards/c1/action").isEmpty())
+        stage.confirm()
+        stage.until("o card ser concluído") { server.posts("/cards/c1/action").isNotEmpty() }
+        assertEquals("""{"action":"conclude","force":true}""", server.posts("/cards/c1/action").single().body.toString())
+    }
+
+    @Test
+    fun `pergunta que chegou depois de a tela ser lida volta como confirmação`() {
+        desk.cards = listOf(asked("done"))
+        desk.pages["c1"] = json("card" to asked("done"))
+        desk.reply = { call -> if (call.path.endsWith("/action") && !call.body.has("force")) FakeServer.status(409, "A conversa ainda espera a resposta de uma pergunta.", "force" to true) else null }
+        val stage = stage()
+        stage.link.value = Links.card("c1")
+        stage.until("o card carregar") { stage.model.state.value.card != null }
+        desk.pages["c1"] = json("card" to asked("question"))
+        stage.tap("Concluir")
+        if (stage.asking()) stage.confirm()
+        stage.until("a segunda confirmação") { server.posts("/cards/c1/action").size == 1 && stage.asking() && stage.shows("Concluir mesmo assim?") }
+        stage.idle()
+        stage.confirm()
+        stage.until("o card ser concluído") { server.posts("/cards/c1/action").size == 2 }
+        assertTrue(server.posts("/cards/c1/action").last().body.getBoolean("force"))
+        stage.idle()
+        assertFalse("a pergunta não volta", stage.asking())
+    }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0} dp")

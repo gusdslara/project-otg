@@ -35,7 +35,7 @@ class OtgActivity : ComponentActivity() {
         if (state == null) link.value = target(intent) else state.getString(STATE)?.let(model::restore)
         setContent { WearApp(model, link, ::openOnPhone) }
         // Quem já usava o relógio antes de este pedido existir também precisa dele. Depois da primeira vez, só pelos Ajustes.
-        if (AlertCenter.blocked(this) && !asked) permit(false)
+        if (state == null && AlertCenter.blocked(this) && !asked) permit(false)
         lifecycleScope.launch(Dispatchers.IO) {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 launch {
@@ -61,6 +61,7 @@ class OtgActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.permitted()
+        if (unanswered) permit(false)
     }
 
     private val prefs get() = getSharedPreferences("glance", MODE_PRIVATE)
@@ -68,22 +69,33 @@ class OtgActivity : ComponentActivity() {
 
     /** O pedido em curso foi um toque do dono em "Avisos bloqueados". */
     private var insisting = false
-    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+
+    /** O pedido sumiu sem resposta: um link abriu o app por cima dele. Volta assim que a tela aparece. */
+    private var unanswered = false
+
+    /** O pedido está na tela: um segundo por cima dele voltaria vazio e faria perguntar duas vezes. */
+    private var asking = false
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
+        asking = false
+        unanswered = answer.isEmpty()
+        if (unanswered) return@registerForActivityResult
+        prefs.edit { putBoolean("askedNotice", true) }
         model.permitted()
         // Recusado antes, o sistema nem mostra mais o pedido: só nos ajustes dele.
-        if (!granted && insisting) settings()
+        if (answer.values.none { it } && insisting) settings()
     }
 
     /** No Android 13 ou mais novo, um app não avisa nada sem esta permissão. */
     private fun permit(insist: Boolean) {
-        if (!AlertCenter.blocked(this) || !insist && asked && !shouldShowRequestPermissionRationale(NOTIFY)) return
+        unanswered = false
+        if (asking || !AlertCenter.blocked(this) || !insist && asked && !shouldShowRequestPermissionRationale(NOTIFY)) return
         if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(NOTIFY) == PackageManager.PERMISSION_GRANTED) {
             if (insist) settings()
             return
         }
         insisting = insist
-        prefs.edit { putBoolean("askedNotice", true) }
-        permission.launch(NOTIFY)
+        asking = true
+        permission.launch(arrayOf(NOTIFY))
     }
 
     private fun settings() {

@@ -48,7 +48,7 @@ class OverviewTest {
         val now = System.currentTimeMillis()
         val longe = Machine("longe", "Longe", "https://exemplo.test", token = "t")
         val here = listOf(
-            row("s1", "question", now), row("s2", "blocked", now - 1), row("s3", "working", now, "updated" to now), row("s4", "error", now - Tally.WINDOW - 5), row("s5", "error", now - 9, "card" to "c2"),
+            row("s1", "question", now), row("s2", "blocked", now - 1), row("s3", "working", now, "updated" to now, "progress" to json("percent" to 63, "done" to 5, "total" to 8)), row("s4", "error", now - Tally.WINDOW - 5), row("s5", "error", now - 9, "card" to "c2"),
             row("t1", "question", now - 3, "external" to true), row("s6", "working", now, "updated" to now - 5), row("s7", "done", now),
         )
         val far = listOf(row("l1", "working", now, "updated" to now + 9), row("l2", "blocked", now))
@@ -81,6 +81,9 @@ class OverviewTest {
         )
         val work = Overview.works(state).single()
         assertEquals("#5 Tela de login" to 40, work.title to work.percent)
+        val busy = state.copy(sessions = listOf(talk(row("s2", "working", 9, "updated" to 9, "progress" to json("percent" to 63, "done" to 5, "total" to 8)))))
+        assertEquals("o número é o do card; as tarefas vão por escrito", 40 to "5 de 8 tarefas", Overview.works(busy).single().let { it.percent to it.tasks })
+        assertEquals(40 to "5 de 8 tarefas", Overview.counts(busy).active!!.let { it.percent to it.tasks })
         val counts = Overview.counts(state)
         assertEquals("um trabalho só na conta também", 1 to Links.card("c1"), counts.running to counts.active?.link)
     }

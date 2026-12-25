@@ -27,6 +27,18 @@ object Tally {
     /** Cards à espera do dono. O que espera por um pedido já aberto na conversa conta pelo pedido. */
     fun held(cards: List<Card>, asking: Set<Pair<String, String>>): List<Card> = cards.filter { it.situation.needsYou && (it.sessionHost to it.session) !in asking }
 
+    /**
+     * O andamento de uma conversa. Ligada a um card, vale o percentual dele, para a mesma conversa não ter um número em cada
+     * tela; as tarefas da IA vão por escrito.
+     */
+    fun pace(seat: Seat, cards: List<Card>): Pace {
+        val session = seat.session
+        val card = card(cards, seat)
+        // Card do motor que ainda não chegou aqui: melhor nenhum número do que o errado.
+        if (card == null && session.card.isEmpty()) return Pace(session.progress?.percent)
+        return Pace(card?.progress?.percent, session.progress?.takeIf { it.total > 0 }?.let { "${it.done} de ${it.total} " + if (it.total == 1) "tarefa" else "tarefas" }.orEmpty(), true)
+    }
+
     fun moving(cards: List<Card>): List<Card> = cards.filter { it.situation == Situation.WORKING }
 
     /** Conversas trabalhando que não são de um card que também trabalha: esse conta uma vez só. */
@@ -37,13 +49,22 @@ object Tally {
 
     fun counts(asks: List<Asked>, seats: List<Seat>, cards: List<Card>, now: Long): Counts {
         val asking = asks.map { it.pc to it.session }.toSet()
-        val needs = asks.map { it.brief to it.at } + stuck(seats, asking, cards, now).map { brief(it) to it.session.situationAt } + held(cards, asking).map { brief(it) to it.situationAt }
-        val works = moving(cards).map { brief(it) to it.situationAt } + talking(seats, cards).map { brief(it) to it.session.updated }
+        val needs = asks.map { it.brief to it.at } + stuck(seats, asking, cards, now).map { brief(it, cards) to it.session.situationAt } + held(cards, asking).map { brief(it) to it.situationAt }
+        val works = moving(cards).map { brief(it).copy(tasks = tasks(it, seats, cards)) to it.situationAt } + talking(seats, cards).map { brief(it, cards) to it.session.updated }
         val urgent = needs.sortedWith(compareBy<Pair<Brief, Long>> { it.first.situation.rank }.thenByDescending { it.second }).firstOrNull()
         return Counts(needs.size, works.size, urgent?.first, works.maxByOrNull { it.second }?.first)
     }
 
     fun brief(card: Card) = Brief(card.situation, card.name, card.headline, card.progress?.percent, Links.of(card))
 
-    fun brief(seat: Seat) = with(seat.session) { Brief(situation, title, headline, progress?.percent.takeIf { running }, Links.session(seat.pc, id)) }
+    fun brief(seat: Seat, cards: List<Card>): Brief = with(seat.session) {
+        val pace = pace(seat, cards)
+        Brief(situation, title, headline, pace.percent.takeIf { running }, Links.session(seat.pc, id), pace.tasks.takeIf { running }.orEmpty())
+    }
+
+    /** As tarefas da conversa que trabalha neste card. */
+    fun tasks(card: Card, seats: List<Seat>, cards: List<Card>): String = seats.firstOrNull { it.session.running && card(cards, it) == card }?.let { pace(it, cards).tasks }.orEmpty()
 }
+
+/** `tasks`: "5 de 8 tarefas", só quando a conversa é de um card (`ofCard`). */
+data class Pace(val percent: Int?, val tasks: String = "", val ofCard: Boolean = false)
