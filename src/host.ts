@@ -25,7 +25,7 @@ import type { Todo, Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, type Attachment, type LocalAttachment } from './uploads.ts'
 import { branchOf, files, gitAction } from './workspace.ts'
 import { createTerminals } from './terminal.ts'
-import { interpret, transcribe } from './voice.ts'
+import { interpret, localVoice, transcribe, transcribeHere } from './voice.ts'
 import { decide, type Policy } from './policy.ts'
 import { findRepositories } from './repos.ts'
 
@@ -1007,22 +1007,22 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (row.titleBy !== 'user' && row.title !== brief(title, 120)) store.patch(sessionId, { title: brief(title, 120), titleBy: 'ai' })
   }
 
-  /** The sound of an attachment only leaves the PC for the provider the owner chose. Speech the owner dictates may use any saved key, unless it is turned off. */
+  /** Without a choice, this PC itself transcribes when it can. The sound of an attachment only leaves the PC for the provider the owner chose; speech the owner dictates may use any saved key. */
   function transcription(dictation = false) {
-    const kind = store.setting('transcription') ?? (dictation ? ['gemini', 'openai'].find(name => store.setting(name + 'Key')) : undefined)
-    return kind && store.setting(kind + 'Key') ? kind : undefined
+    const kind = store.setting('transcription') ?? (localVoice() ? 'local' : dictation ? ['gemini', 'openai'].find(name => store.setting(name + 'Key')) : undefined)
+    return kind && (kind === 'local' ? localVoice() : store.setting(kind + 'Key')) ? kind : undefined
   }
   function transcriber(dictation = false) {
     const kind = transcription(dictation), key = kind && store.setting(kind + 'Key')
+    if (kind === 'local') return transcribeHere
     return kind && key ? (item: LocalAttachment) => transcribe(kind, key, item, kind === 'gemini' && store.setting('voiceKind') === 'gemini' ? store.setting('voiceModel') : undefined) : undefined
   }
 
   async function dictated(upload: unknown): Promise<string> {
     const [item] = uploads.use([upload])
     if (!['audio', 'video'].includes(item.kind)) throw new HttpError(415, 'Este anexo não tem som para transcrever.')
-    const listen = transcriber(true)
-    if (!listen) throw new HttpError(503, 'Escolha Gemini ou OpenAI para transcrever a fala neste PC.', { setup: true })
-    if (!installed('ffmpeg')) throw new HttpError(503, 'Instale o ffmpeg neste PC para transcrever a fala.', { setup: true })
+    const listen = transcriber(true), { ready, reason } = abilities().transcription
+    if (!listen || !ready) throw new HttpError(503, reason!, { setup: true })
     try { return await listen(item) } catch (error) {
       if (error instanceof HttpError) throw error
       throw new HttpError(422, 'Não foi possível transcrever este áudio.')
@@ -1058,16 +1058,17 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const ffmpeg = installed('ffmpeg')
     return {
       command: when(interpreter() || installed('claude'), 'Instale o Claude Code neste PC, ou salve uma chave e um modelo do Gemini ou da OpenAI.'),
-      transcription: !ffmpeg ? when(false, 'Instale o ffmpeg neste PC para transcrever a fala.') : when(transcriber(true), 'Salve uma chave do Gemini ou da OpenAI em Ajustes.'),
+      transcription: !ffmpeg ? when(false, 'Instale o ffmpeg neste PC para transcrever a fala.') : when(transcription(true), store.setting('transcription') === 'off' ? 'A transcrição está desligada neste PC. Ligue em Ajustes.'
+        : 'Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG deste PC. Ou salve uma chave do Gemini ou da OpenAI em Ajustes.'),
       terminal: when(installed('tmux'), 'Instale o tmux neste PC para usar o terminal.'),
       images: when(ffmpeg, 'Instale o ffmpeg neste PC para ver miniaturas.'),
     }
   }
 
-  /** The choices above as they really are, after what is missing: null is nobody. */
+  /** The choices above as they really are, after what is missing: null is nobody. "local" tells whether the engine of this PC is installed. */
   function inEffect() {
     const sound = installed('ffmpeg')
-    return { transcription: (sound && transcription()) || null, dictation: (sound && transcription(true)) || null, command: interpreter()?.kind ?? (installed('claude') ? 'claude' : null) }
+    return { local: localVoice(), transcription: (sound && transcription()) || null, dictation: (sound && transcription(true)) || null, command: interpreter()?.kind ?? (installed('claude') ? 'claude' : null) }
   }
 
   // Turns cut by a restart continue on their own, at most once every ten minutes per conversation.
@@ -1234,7 +1235,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       const key = String(data.key)
       if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','transcription','autoResume','autoCards'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
       if (key === 'voiceKind' && !['gemini','openai','claude'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
-      if (key === 'transcription' && !['', 'off', 'gemini', 'openai'].includes(data.value)) throw new HttpError(400, 'Transcrição inválida.')
+      if (key === 'transcription' && !['', 'off', 'local', 'gemini', 'openai'].includes(data.value)) throw new HttpError(400, 'Transcrição inválida.')
       if (key === 'autoCards' && !AUTO_CARDS.includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'autoResume' && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'codexPolicy' && !['review','default'].includes(data.value)) throw new HttpError(400,'Política inválida.')
@@ -1539,7 +1540,11 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       if (request.path === '/v1/command') {
         return reply(await interpret(interpreter(), string(data.text, 'Comando', 4000), store.setting('claudeKey')))
       }
-      if (request.path === '/v1/transcribe') return reply({ text: await dictated(data.upload) })
+      if (request.path === '/v1/transcribe') {
+        const listen = async () => reply({ text: await dictated(data.upload) })
+        // The relay gives up on an answer after some seconds: the same request sent again waits for the work already going on.
+        return request.requestId ? await once(request, data, listen) : await listen()
+      }
       if (request.path === '/v1/revoke') {
         store.revoke(request.token)
         return reply({ ok: true })

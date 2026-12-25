@@ -220,19 +220,19 @@ test('o inventário diz quem transcreve e quem interpreta de verdade, e o Claude
   try {
     const effective = async () => (await a.call('GET', 'inventory')).body.settings.effective
     const set = async (key: string, value: string) => assert.equal((await a.call('POST', 'settings', { key, value })).status, 200, key + ' ' + value)
-    assert.deepEqual(await effective(), { transcription: null, dictation: null, command: 'claude' })
+    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: null, command: 'claude' })
     // One key is enough to dictate, but not for the sound of an attachment to leave the PC, nor to interpret without a model.
     await set('openaiKey', 'chave-de-teste')
     await set('voiceKind', 'openai')
-    assert.deepEqual(await effective(), { transcription: null, dictation: 'openai', command: 'claude' })
+    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: 'openai', command: 'claude' })
     await set('voiceModel', 'modelo')
     await set('transcription', 'openai')
-    assert.deepEqual(await effective(), { transcription: 'openai', dictation: 'openai', command: 'openai' })
+    assert.deepEqual(await effective(), { local: false, transcription: 'openai', dictation: 'openai', command: 'openai' })
     // A key of Claude does not make it an outside provider.
     await set('claudeKey', 'chave-de-teste')
     await set('voiceKind', 'claude')
     await set('transcription', 'off')
-    assert.deepEqual(await effective(), { transcription: null, dictation: null, command: 'claude' })
+    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: null, command: 'claude' })
     assert.equal((await a.call('GET', 'inventory')).body.settings.voiceKind, 'claude')
     assert.equal((await a.call('POST', 'settings', { key: 'voiceKind', value: 'outro' })).status, 400)
   } finally { a.close() }

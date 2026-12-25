@@ -1,0 +1,1 @@
+Criar um card no projeto app: exportar a conversa.

@@ -1,10 +1,43 @@
 import { execFile } from 'node:child_process'
-import { readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { askHaiku } from './agents.ts'
 import { HttpError, object, type Data } from './common.ts'
 
 const exec = promisify(execFile)
+const LOCAL_SECONDS = 30 * 60
+
+/** Engine and model of this PC, put there by scripts/install-voice.sh, which writes "pronto" only after checking everything. */
+const localFolder = () => process.env.OTG_VOICE_DIR || join(homedir(), '.local/share/otg-voz')
+export const localVoice = () => existsSync(join(localFolder(), 'pronto'))
+
+let turn: Promise<unknown> = Promise.resolve()
+/** Speech to text on this PC: nothing leaves it. One at a time, in a process with a deadline, so the sessions keep going. Silence gives an empty text. */
+export function transcribeHere(item: { path: string }): Promise<string> {
+  const work = async () => {
+    const track = item.path + '.fala.wav'
+    try {
+      await exec('ffmpeg', ['-v', 'error', '-y', '-i', item.path, '-vn', '-ac', '1', '-ar', '16000', '-t', String(LOCAL_SECONDS + 1), '-c:a', 'pcm_s16le', track], { timeout: 180_000 }).catch(async error => {
+        // A video with no sound track, such as a screen recording, has nothing to hear: the same as silence, not a failure.
+        const { stdout } = await exec('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', item.path], { timeout: 20_000 }).catch(() => ({ stdout: '?' }))
+        if (stdout.trim()) throw error
+      })
+      if (!existsSync(track)) return ''
+      if (statSync(track).size > LOCAL_SECONDS * 32_000 + 1024) throw new HttpError(413, 'Áudio longo demais para transcrever neste PC. O limite é de 30 minutos.')
+      const { stdout } = await exec(process.execPath, [fileURLToPath(new URL('./voice-local.ts', import.meta.url)), localFolder(), track],
+        { timeout: 600_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, env: {} }).catch(error => {
+        throw new HttpError(503, error.killed ? 'A transcrição demorou demais e foi interrompida.' : 'O motor de voz deste PC falhou. Rode scripts/install-voice.sh de novo na pasta do OTG.')
+      })
+      return String((JSON.parse(stdout) as Data).text ?? '').trim()
+    } finally { rmSync(track, { force: true }) }
+  }
+  const result = turn.then(work)
+  turn = result.catch(() => {})
+  return result
+}
 
 /** Speech to text through the provider chosen by the owner. Only the sound track leaves the PC, as compact mono audio. */
 export async function transcribe(kind: string, key: string, item: { path: string }, model?: string): Promise<string> {

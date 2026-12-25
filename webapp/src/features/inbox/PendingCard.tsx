@@ -86,10 +86,10 @@ function PermissionBody({ item, decide }: { item: Pending; decide(values: object
 function OtherAnswer({ value, onChange, placeholder, voice, disabled, submit, onSubmit }: { value: string; onChange(value: string): void; placeholder: string; voice: Voice; disabled?: boolean; submit: boolean; onSubmit(): void }) {
   const field = useRef<HTMLInputElement>(null)
   return (
-    <form className="flex items-center gap-1.5" onSubmit={event => { event.preventDefault(); onSubmit() }}>
-      <input ref={field} className="field" aria-label="Outra resposta" placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} />
-      <MicButton field={field} value={value} onChange={onChange} device={voice.device} transcription={voice.transcription} disabled={disabled} className="shrink-0" />
-      {submit ? <IconButton type="submit" variant="primary" icon={SendHorizontal} label="Enviar resposta" /> : null}
+    <form className="flex flex-wrap items-center gap-1.5" onSubmit={event => { event.preventDefault(); onSubmit() }}>
+      <input ref={field} className="field min-w-[55%] flex-1" aria-label="Outra resposta" placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} />
+      <MicButton field={field} value={value} onChange={onChange} device={voice.device} transcription={voice.transcription} disabled={disabled} className="max-w-full" />
+      {submit ? <IconButton type="submit" className="ml-auto" variant="primary" icon={SendHorizontal} label="Enviar resposta" /> : null}
     </form>
   )
 }

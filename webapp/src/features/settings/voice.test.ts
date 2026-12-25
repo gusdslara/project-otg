@@ -50,6 +50,18 @@ describe('quando o PC diz o que vale (settings.effective), a tela mostra isso e 
   it('ditado: ninguém dita (null) aparece Desligada, mesmo com chave salva e a capacidade antiga dizendo pronta', () => {
     expect(transcriptionVoice(pc({ transcription: 'off', configured: ['geminiKey'], effective: { transcription: null, dictation: null } }))).toMatchObject({ value: 'off', auto: 'Automática (Gemini)' })
   })
+  it('motor instalado no PC: Automática é ele, sem chave, e a escolha salva aparece como Neste PC', () => {
+    const here = { local: true, transcription: 'local', dictation: 'local' }
+    expect(transcriptionVoice(pc({ transcription: 'off', configured: ['openaiKey'], effective: here }))).toMatchObject({ value: 'auto', auto: 'Automática (neste PC)', local: true, hint: expect.stringContaining('o áudio não sai dele') })
+    expect(transcriptionVoice(pc({ transcription: 'local', effective: here }))).toMatchObject({ value: 'local', hint: expect.stringContaining('o áudio não sai dele') })
+    expect(transcriptionVoice(pc({ transcription: 'off', effective: { local: true, transcription: null, dictation: null } })).hint).toContain('Automática transcreve neste PC, sem chave.')
+  })
+  it('sem o motor, a tela diz como instalar; um PC antigo não oferece essa escolha', () => {
+    expect(transcriptionVoice(pc({ transcription: 'off', effective: { local: false, transcription: null, dictation: null } }))).toMatchObject({ value: 'off', local: false, hint: expect.stringContaining('rode scripts/install-voice.sh') })
+    const reason = 'Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG deste PC.'
+    expect(transcriptionVoice(pc({ transcription: 'local', effective: { local: false, transcription: null, dictation: null } }, { transcription: { ready: false, reason } }))).toMatchObject({ value: 'local', local: false, hint: reason })
+    expect(transcriptionVoice(pc({ transcription: 'off', configured: [] })).local).toBeUndefined()
+  })
   it('transcrição escolhida que o PC não consegue usar diz isso em vez do texto de quando funciona', () => {
     expect(transcriptionVoice(pc({ transcription: 'gemini', configured: ['geminiKey'], effective: { transcription: 'gemini', dictation: 'gemini' } })).hint).toContain('Usada no microfone')
     expect(transcriptionVoice(pc({ transcription: 'gemini', configured: [], effective: { transcription: null, dictation: null } }))).toMatchObject({ value: 'gemini', hint: 'O Gemini foi escolhido, mas este PC não consegue transcrever com ele agora. Confira a chave em Integrações.' })

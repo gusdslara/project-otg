@@ -4,20 +4,24 @@ import { useRef, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Textarea } from './ui/basics'
 import { MicButton } from './MicButton'
+import type { Capability, Device } from '@/lib/types'
+
+const { startRecording } = vi.hoisted(() => ({ startRecording: vi.fn(() => Promise.resolve({ stop: vi.fn(), cancel: vi.fn(), startedAt: 0 })) }))
+vi.mock('@/features/chat/recorder', () => ({ startRecording }))
 
 class FakeRecognition {
   static last: FakeRecognition
   lang = ''; continuous = false; interimResults = false
-  onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
-  start = vi.fn(); abort = vi.fn()
+  onstart: (() => void) | null = null; onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+  start = vi.fn(() => this.onstart?.()); abort = vi.fn()
   stop = vi.fn(() => this.onend?.())
   constructor() { FakeRecognition.last = this }
   say(text: string, isFinal = false) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal, 0: { transcript: text } }] })) }
 }
-function Field({ start = '' }: { start?: string }) {
+function Field({ start = '', device, transcription }: { start?: string; device?: Device; transcription?: Capability }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState(start)
-  return <><Textarea ref={field} aria-label="Mensagem" value={text} onChange={event => setText(event.target.value)} /><MicButton field={field} value={text} onChange={setText} /></>
+  return <><Textarea ref={field} aria-label="Mensagem" value={text} onChange={event => setText(event.target.value)} /><MicButton field={field} value={text} onChange={setText} device={device} transcription={transcription} /></>
 }
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Mensagem' })
 beforeEach(() => { Object.assign(window, { webkitSpeechRecognition: FakeRecognition }) })
@@ -69,6 +73,19 @@ it('erro aparece ao lado do botão, não mexe no texto e dá para tentar de novo
   expect(box()).toHaveValue('rascunho')
   await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
   expect(screen.getByRole('status')).toHaveTextContent('Ouvindo…')
+})
+it('microfone tocado antes de o estado do PC chegar: quem assume é decidido na hora da troca', async () => {
+  vi.stubGlobal('MediaRecorder', class {})
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn() } })
+  try {
+    const device = { id: 'casa', name: 'Casa', online: true } as Device
+    const { rerender } = render(<Field transcription={{ ready: false, reason: 'PC offline.' }} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+    rerender(<Field device={device} transcription={{ ready: true, reason: null }} />)
+    act(() => FakeRecognition.last.onerror!({ error: 'network' }))
+    expect(startRecording).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText('Ouvindo…')).toBeInTheDocument()
+  } finally { vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, 'mediaDevices') }
 })
 it('sem ditado possível o botão fica desligado e o toque mostra o motivo', async () => {
   Reflect.deleteProperty(window, 'webkitSpeechRecognition')

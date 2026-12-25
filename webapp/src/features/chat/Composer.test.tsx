@@ -8,8 +8,8 @@ import { Composer } from './Composer'
 class FakeRecognition {
   static last: FakeRecognition
   lang = ''; continuous = false; interimResults = false
-  onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
-  start = vi.fn(); abort = vi.fn()
+  onstart: (() => void) | null = null; onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+  start = vi.fn(() => this.onstart?.()); abort = vi.fn()
   stop = vi.fn(() => this.onend?.())
   constructor() { FakeRecognition.last = this }
   say(text: string, isFinal = false) { act(() => this.onresult?.({ resultIndex: 0, results: [{ isFinal, 0: { transcript: text } }] })) }

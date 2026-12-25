@@ -1,0 +1,1 @@
+Pode usar o banco de dados que já existe, mas não apague nenhuma tabela.

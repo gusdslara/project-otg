@@ -16,7 +16,7 @@ import { IconButton } from './ui/button'
  *
  * No app Android usa o ditado do aparelho; no navegador, o reconhecimento de fala em pt-BR; sem nenhum dos dois,
  * grava e pede a transcrição ao PC (por isso device e transcription). Sem caminho possível, o botão aparece
- * desligado com o motivo. Os estados "Ouvindo…", "Transcrevendo…" e o erro aparecem ao lado do botão.
+ * desligado com o motivo. Os estados "Abrindo o microfone…", "Ouvindo…", "Transcrevendo…" e o erro aparecem ao lado do botão.
  *
  * Passe disabled enquanto o texto é enviado: a escuta em curso termina ali e o que ela ainda entender é ignorado,
  * para a fala não voltar ao campo que acabou de ser limpo (e ser enviada de novo).
@@ -38,6 +38,8 @@ export function MicButton({ field, value, onChange, device, transcription, disab
   const spoken = useRef<{ start: number; text: string } | null>(null)
   const caret = useRef<number | null>(null)
   const support = dictationVia({ device, transcription })
+  const pc = useRef({ device, transcription })
+  useLayoutEffect(() => { pc.current = { device, transcription } }, [device, transcription])
 
   // O campo é controlado: o cursor só pode ser reposto depois de o valor novo chegar a ele.
   useEffect(() => {
@@ -78,9 +80,12 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         if (next === 'error') { setError(message ?? 'O ditado falhou.'); spoken.current = null; tell('haptic', 'error') }
         if (next === 'idle' || next === 'error') running.current = null
       },
-    }, device, { fallback: recordReady({ device, transcription }) })
+    }, device, {
+      get fallback() { return recordReady(pc.current) ? pc.current.device : undefined },
+      get missing() { return pc.current.transcription?.ready === false ? pc.current.transcription.reason : null },
+    })
   }
-  const listening = state === 'listening'
+  const listening = state === 'listening' || state === 'starting'
   const label = !support.via ? 'Ditado indisponível: ' + support.reason : listening ? 'Parar o ditado' : state === 'transcribing' ? 'Transcrevendo' : 'Ditar'
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
@@ -88,8 +93,8 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         disabled={disabled} aria-disabled={!support.via || state === 'transcribing' || undefined} data-tone={listening ? 'danger' : undefined} data-state={state}
         variant={listening ? 'outline' : 'ghost'} className={cn(listening && 'border-tone bg-tone-soft text-tone-ink hover:bg-tone-soft', state === 'transcribing' && '[&_svg]:animate-spin')}
         onClick={() => { if (listening) running.current?.stop(); else if (state !== 'transcribing') start() }} />
-      <span role="status" className={cn('min-w-0 truncate text-xs', state === 'error' ? 'text-danger' : 'text-muted')}>
-        {listening ? 'Ouvindo…' : state === 'transcribing' ? 'Transcrevendo…' : state === 'error' ? error : ''}
+      <span role="status" className={cn('min-w-0 text-xs', state === 'error' ? 'wrap-anywhere text-danger' : 'truncate text-muted')}>
+        {state === 'starting' ? 'Abrindo o microfone…' : listening ? 'Ouvindo…' : state === 'transcribing' ? 'Transcrevendo…' : state === 'error' ? error : ''}
       </span>
     </span>
   )

@@ -62,8 +62,8 @@ function CommandDialog({ initial, go, onClose }: { initial: string; go(path: str
           </div>
           {problem}
           <div className="flex flex-wrap items-center gap-2">
-            <MicButton field={field} value={text} onChange={setText} device={voice.device} transcription={voice.transcription} className="flex-1" />
-            <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+            <MicButton field={field} value={text} onChange={setText} device={voice.device} transcription={voice.transcription} className="flex-auto" />
+            <Button variant="ghost" className="ml-auto" onClick={onClose}>Cancelar</Button>
             <Button type="submit" variant="primary" busy={busy} disabled={!text.trim()}>Interpretar</Button>
           </div>
         </form>

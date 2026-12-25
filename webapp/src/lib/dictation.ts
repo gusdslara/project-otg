@@ -1,6 +1,6 @@
 import { startRecording } from '@/features/chat/recorder'
 import { sendFile } from '@/features/uploads/uploads'
-import { ApiError, errorText, request } from './api'
+import { errorText, request } from './api'
 import { can, native, onDictation, tell } from './native'
 import type { Capability, Device } from './types'
 import { uuid } from './utils'
@@ -12,7 +12,8 @@ import { uuid } from './utils'
  * - record: grava o áudio e pede a transcrição ao PC (POST /v1/transcribe).
  */
 export type DictationVia = 'native' | 'speech' | 'record'
-export type DictationState = 'idle' | 'listening' | 'transcribing' | 'error'
+/** starting: o microfone ainda não abriu, e o que for dito agora se perde. */
+export type DictationState = 'idle' | 'starting' | 'listening' | 'transcribing' | 'error'
 export interface DictationHandlers {
   /** Texto reconhecido até agora; substitui o parcial anterior. */
   onPartial(text: string): void
@@ -26,7 +27,7 @@ interface SpeechResult { isFinal: boolean; 0: { transcript: string } }
 interface SpeechEvent { resultIndex: number; results: ArrayLike<SpeechResult> }
 interface Recognition {
   lang: string; continuous: boolean; interimResults: boolean
-  onresult: ((event: SpeechEvent) => void) | null; onerror: ((event: { error: string }) => void) | null; onend: (() => void) | null
+  onstart: (() => void) | null; onresult: ((event: SpeechEvent) => void) | null; onerror: ((event: { error: string }) => void) | null; onend: (() => void) | null
   start(): void; stop(): void; abort(): void
 }
 const recognition = (): (new () => Recognition) | undefined => {
@@ -38,11 +39,15 @@ const canRecord = () => Boolean(navigator.mediaDevices?.getUserMedia) && typeof 
 /** Dá para gravar aqui e transcrever no PC? É a reserva quando o reconhecedor do navegador fica sem o serviço dele. */
 export const recordReady = (options: { device?: Device; transcription?: Capability } = {}) => canRecord() && Boolean(options.device) && options.transcription?.ready !== false
 
+/** O reconhecedor existe só no nome (Chromium sem o serviço do Google): nunca começa nem dá erro. Descoberto uma vez, os próximos ditados já gravam. */
+let mute = false
+const START_MS = 1500
+
 /** Qual caminho este aparelho oferece. Sem nenhum, vem o motivo para a tela mostrar no botão desligado. */
 export function dictationVia(options: { device?: Device; transcription?: Capability } = {}): { via: DictationVia } | { via: null; reason: string } {
   if (native() && can('dictate')) return { via: 'native' }
   // Dentro da WebView do app o reconhecedor do navegador não funciona; lá só valem a ponte ou a gravação.
-  if (!native() && recognition()) return { via: 'speech' }
+  if (!native() && recognition() && !(mute && recordReady(options))) return { via: 'speech' }
   if (!canRecord()) return { via: null, reason: 'Este navegador não tem ditado nem grava áudio.' }
   if (!options.device) return { via: null, reason: 'Nenhum PC ligado para transcrever o áudio.' }
   if (options.transcription && !options.transcription.ready) return { via: null, reason: options.transcription.reason || 'A transcrição não está configurada neste PC.' }
@@ -93,35 +98,60 @@ export function heardText(results: ArrayLike<SpeechResult>): string {
   return extends_(settled, interim) ? interim : settled + interim
 }
 
-/** record: como passar a gravar e transcrever no PC quando o serviço de voz do navegador não responde. */
-function viaSpeech(handlers: DictationHandlers, record?: () => Dictation): Dictation {
+export interface DictationOptions {
+  /** PC que pode transcrever (recordReady): o ditado do navegador que ficar sem serviço passa a gravar para ele. */
+  fallback?: Device
+  /** Por que o PC não pode assumir. */
+  missing?: string | null
+}
+
+/** options é lido só na hora da troca: quem dita logo ao abrir o app toca no microfone antes de o estado do PC chegar. */
+function viaSpeech(handlers: DictationHandlers, options: DictationOptions): Dictation {
   const engine = new (recognition()!)()
   engine.lang = 'pt-BR'; engine.continuous = true; engine.interimResults = true
-  let heard = '', failed = false, dropped = false
+  let heard = '', failed = false, dropped = false, started = false
   let other: Dictation | undefined
+  const listening = () => { if (started || dropped) return; started = true; clearTimeout(timer); handlers.onState('listening') }
+  /** A mesma escuta segue gravando, para o PC transcrever. */
+  const record = () => {
+    const device = options.fallback
+    if (!device) return false
+    dropped = true; clearTimeout(timer); engine.abort(); other = viaRecord(handlers, device)
+    return true
+  }
+  const because = () => options.missing ? ' ' + options.missing : ''
+  const timer = setTimeout(() => void (async () => {
+    // Sem a permissão dada, o silêncio pode ser só a pergunta do navegador ainda aberta: nada se conclui do reconhecedor.
+    const granted = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).then(status => status.state === 'granted', () => false)
+    if (started || dropped || failed) return
+    if (record()) { mute = Boolean(granted); return }
+    if (!granted) return
+    failed = true; engine.abort()
+    handlers.onState('error', 'O serviço de voz deste navegador não respondeu.' + because())
+  })(), START_MS)
+  engine.onstart = listening
   engine.onresult = event => {
+    listening()
     heard = heardText(event.results)
     if (!dropped) handlers.onPartial(heard)
   }
   engine.onerror = event => {
     if (event.error === 'aborted' || dropped) return
-    // Sem rede ou sem o serviço de voz do navegador, e nada ouvido ainda: a mesma escuta segue gravando para o PC transcrever.
-    if (record && !heard && (event.error === 'network' || event.error === 'service-not-allowed')) { dropped = true; engine.abort(); other = record(); return }
-    failed = true
-    handlers.onState('error', speechErrors[event.error] ?? 'O ditado falhou. Tente de novo.')
+    // Sem rede ou sem o serviço de voz do navegador, e nada ouvido ainda.
+    if (!heard && (event.error === 'network' || event.error === 'service-not-allowed') && record()) return
+    failed = true; clearTimeout(timer)
+    handlers.onState('error', (speechErrors[event.error] ?? 'O ditado falhou. Tente de novo.') + (event.error === 'network' ? because() : ''))
   }
-  engine.onend = () => { if (dropped || failed) return; handlers.onFinal(heard); handlers.onState('idle') }
-  try { engine.start(); handlers.onState('listening') } catch { handlers.onState('error', 'O ditado falhou. Tente de novo.') }
-  return {
-    stop: () => other ? other.stop() : engine.stop(),
-    cancel: () => { if (other) return other.cancel(); dropped = true; engine.abort(); handlers.onState('idle') },
-  }
+  engine.onend = () => { clearTimeout(timer); if (dropped || failed) return; handlers.onFinal(heard); handlers.onState('idle') }
+  try { engine.start(); if (!started) handlers.onState('starting') } catch { clearTimeout(timer); handlers.onState('error', 'O ditado falhou. Tente de novo.') }
+  const cancel = () => { if (other) return other.cancel(); dropped = true; clearTimeout(timer); engine.abort(); handlers.onState('idle') }
+  return { stop: () => other ? other.stop() : started ? engine.stop() : cancel(), cancel }
 }
 
 function viaRecord(handlers: DictationHandlers, device: Device): Dictation {
   const abort = new AbortController()
   const recording = startRecording()
-  const fail = (error: unknown) => { if (!abort.signal.aborted) handlers.onState('error', error instanceof ApiError && error.body.setup === true ? 'A transcrição não está configurada neste PC. Ligue em Ajustes.' : errorText(error)) }
+  const fail = (error: unknown) => { if (!abort.signal.aborted) handlers.onState('error', errorText(error)) }
   recording.then(() => { if (!abort.signal.aborted) handlers.onState('listening') }, fail)
   return {
     cancel() { abort.abort(); void recording.then(r => r.cancel(), () => {}); handlers.onState('idle') },
@@ -130,19 +160,19 @@ function viaRecord(handlers: DictationHandlers, device: Device): Dictation {
         const file = await (await recording).stop()
         handlers.onState('transcribing')
         const upload = await sendFile((path, body, options) => request(device, path, body, options), file, { signal: abort.signal })
-        const { text } = await request<{ text: string }>(device, 'transcribe', { upload: upload.id }, { signal: abort.signal, timeout: 90_000 })
+        const { text } = await request<{ text: string }>(device, 'transcribe', { upload: upload.id }, { signal: abort.signal, timeout: 90_000, patience: 300_000 })
         if (abort.signal.aborted) return
-        handlers.onFinal(String(text ?? ''))
+        if (!text?.trim()) { handlers.onState('error', speechErrors['no-speech']); return }
+        handlers.onFinal(text)
         handlers.onState('idle')
       })().catch(fail)
     },
   }
 }
 
-/** fallback: o PC pode transcrever (recordReady), então o ditado do navegador que ficar sem serviço passa a gravar. */
-export function startDictation(via: DictationVia, handlers: DictationHandlers, device?: Device, options: { fallback?: boolean } = {}): Dictation {
+export function startDictation(via: DictationVia, handlers: DictationHandlers, device?: Device, options: DictationOptions = {}): Dictation {
   if (via === 'native') return viaNative(handlers)
-  if (via === 'speech') return viaSpeech(handlers, options.fallback && device ? () => viaRecord(handlers, device) : undefined)
+  if (via === 'speech') return viaSpeech(handlers, options)
   if (!device) { handlers.onState('error', 'Nenhum PC ligado para transcrever o áudio.'); return { stop() {}, cancel() {} } }
   return viaRecord(handlers, device)
 }

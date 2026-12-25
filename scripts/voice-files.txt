@@ -1,0 +1,10 @@
+# SHA-256, destino e endereço do que scripts/install-voice.sh baixa. Um .tgz vira a pasta do destino.
+# Motor: sherpa-onnx 2.0.4 (Apache-2.0). Modelo: Parakeet Ultra, da Moondream, sobre o parakeet-tdt-0.6b-v3 da NVIDIA (CC-BY-4.0). Detector de voz: Silero VAD (MIT).
+12ea991d3532b9f0780071e52d706ff744b3badacd54600652ea667e9a98c7ab motor/node_modules/sherpa-onnx-linux-x64 https://registry.npmjs.org/sherpa-onnx-linux-x64/-/sherpa-onnx-linux-x64-2.0.4.tgz
+0e843137db4beaf61519041dbb3e319055e1c5e6f89f89f47fe69f8f3a806c8a motor/node_modules/sherpa-onnx-node https://registry.npmjs.org/sherpa-onnx-node/-/sherpa-onnx-node-2.0.4.tgz
+11c856ea0e80397aeff33bdb14ff80e7adf67d331da1797626a9c57b16aa1250 modelo/encoder.int8.onnx https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/encoder.int8.onnx
+1fab98fe6c12aded87d2da66272cc9e148d0a0044ce3850a12fe56302ec4a922 modelo/decoder.int8.onnx https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/decoder.int8.onnx
+8a71aaccfdba3d451775507a889afd2257d2e754463fd81095a8c8f290f924c2 modelo/joiner.int8.onnx https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/joiner.int8.onnx
+d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d modelo/tokens.txt https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/tokens.txt
+41d5e71b3591642eff088151efd7acd4e750124cc0054c8ba9fa3245187a4804 modelo/bpe.vocab https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8/resolve/4b0343cafa24552cee726dedd0c36d7aaf97d87d/bpe.vocab
+9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 modelo/silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
