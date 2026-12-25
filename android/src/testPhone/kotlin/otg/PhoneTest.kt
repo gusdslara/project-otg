@@ -313,6 +313,16 @@ class PhoneTest {
     }
 
     @Test
+    fun `imagem, áudio, vídeo e PDF compartilhados por outro app chegam inteiros, um ou vários`() {
+        val files = listOf("tela.png", "recado.mp3", "erro.mp4", "nota.pdf").map { Uri.parse("content://galeria.exemplo/$it") }
+        for (file in files) {
+            assertEquals(listOf(file), Shared.of(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, file)).files)
+        }
+        val several = Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files)).putExtra(Intent.EXTRA_TEXT, "Veja")
+        assertEquals(Shared(files, "Veja"), Shared.of(several))
+    }
+
+    @Test
     fun `texto com formatação compartilhado por outro app não se perde`() {
         val shared = Shared.of(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_SUBJECT, "Erro").putExtra(Intent.EXTRA_TEXT, SpannableString("ao abrir")))
         assertEquals("Erro\nao abrir", shared.text)

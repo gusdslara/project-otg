@@ -66,7 +66,8 @@ fun wait(what: String, test: () -> Boolean) = wait({ what }, test)
 fun wait(what: () -> String, test: () -> Boolean) {
     val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
     while (!test()) {
-        check(System.nanoTime() < end) { "Tempo esgotado: " + what() }
+        // Esperar é conferir: o que não acontece a tempo é falha do teste, não um erro no meio dele.
+        if (System.nanoTime() >= end) throw AssertionError("Tempo esgotado: " + what())
         Thread.sleep(20)
     }
 }

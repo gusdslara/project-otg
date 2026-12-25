@@ -1,4 +1,759 @@
 {
-  "waived": {},
-  "proofs": []
+  "waived": {
+    "R45": "A entrega depende de publicar o app, instalar nos aparelhos do dono e do OK dele: só se confere no aparelho, nenhum teste automatizado prova isso."
+  },
+  "proofs": [
+    {
+      "req": "R01",
+      "test": "webapp/src/features/sessions/SessionsPage.celular.test.tsx",
+      "name": "mostra as conversas de todos os PCs e agentes, também as abertas direto no terminal",
+      "file": "webapp/src/live/hooks.ts",
+      "remove": "byId.set(row.id, row); sessions.push(row)",
+      "put": "byId.set(row.id, row); if (!row.external) sessions.push(row)"
+    },
+    {
+      "req": "R01",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "sessão do terminal que espera avisa uma vez, conta e some quando volta a trabalhar",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "session.waiting && session.external && !session.hook && !asking",
+      "put": "false"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "acrescenta, reescreve a partir do offset e limpa",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "current.slice(0, event.offset) + event.text || null",
+      "put": "detail.draft"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "atualiza a ferramenta na mesma sequence, sem duplicar",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "index >= 0 && messages[index]!.sequence === message.sequence",
+      "put": "false"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/features/chat/ToolView.celular.test.tsx",
+      "name": "tocar na ação do plano mostra cada tarefa com o estado dela",
+      "file": "webapp/src/features/chat/ToolView.tsx",
+      "remove": "tool.todos?.length ? <TodoList todos={tool.todos} /> : null",
+      "put": "null"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/features/chat/ToolView.celular.test.tsx",
+      "name": "tocar na edição mostra o arquivo mudado, linha por linha",
+      "file": "webapp/src/features/chat/ToolView.tsx",
+      "remove": "<DiffView files={tool.diff} />",
+      "put": "{null}"
+    },
+    {
+      "req": "R03",
+      "test": "webapp/src/features/sessions/StartComposer.celular.test.tsx",
+      "name": "começa a conversa no projeto, com o agente, o modelo e o esforço escolhidos",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "project: project!.id, agent: agent!.id,",
+      "put": "project: projects[0]!.id, agent: agents[0]!.id,"
+    },
+    {
+      "req": "R03",
+      "test": "webapp/src/features/sessions/StartComposer.celular.test.tsx",
+      "name": "começa a conversa no projeto, com o agente, o modelo e o esforço escolhidos",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "model: modelId || undefined, effort: effortId || undefined,",
+      "put": ""
+    },
+    {
+      "req": "R03",
+      "test": "android/src/testPhone/kotlin/otg/PhoneTest.kt",
+      "name": "cada atalho leva a uma tela do console ou do app",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "host == \"new\" -> \"#/nova\"",
+      "put": "host == \"new\" -> null"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.celular.test.tsx",
+      "name": "permissão: uma vez, nesta conversa, sempre e negar mandam cada uma a sua opção",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "decide({ option: option.id })",
+      "put": "decide({ option: options[0]!.id })"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "várias respostas: as opções marcadas e a resposta escrita vão juntas, em qualquer ordem de preenchimento",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "q.multiSelect && chosen.length ? (text ? [...chosen, text] : chosen) : text || chosen[0]",
+      "put": "text || chosen[0]"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.celular.test.tsx",
+      "name": "pergunta de escolha única: um toque responde; texto livre também",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "if (instant) return decide({ answers: { [q.question]: option.label } })",
+      "put": "if (instant) return"
+    },
+    {
+      "req": "R04",
+      "test": "android/src/test/kotlin/otg/ActionReceiverTest.kt",
+      "name": "o toque na notificação chega ao PC com o texto digitado",
+      "file": "android/src/main/kotlin/otg/ActionReceiver.kt",
+      "remove": "RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TEXT)?.toString() ?: intent.getStringExtra(VALUE)",
+      "put": "intent.getStringExtra(VALUE)"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.celular.test.tsx",
+      "name": "pergunta de escolha única: um toque responde; texto livre também",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": " : text || chosen[0]",
+      "put": " : chosen[0]"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
+      "name": "com a IA ocupada a mensagem vai para a fila, e a fila fica à vista",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "const canSend = !sending && !blocked",
+      "put": "const canSend = !busy && !sending && !blocked"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
+      "name": "com a IA ocupada a mensagem vai para a fila, e a fila fica à vista",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "data.queue.length ? <QueueList",
+      "put": "false ? <QueueList"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
+      "name": "interromper para a IA depois de confirmado",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "const canStop = data.running && mode === 'message' && !offline",
+      "put": "const canStop = false"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
+      "name": "conversa interrompida continua com um toque",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "action && message && onAct ?",
+      "put": "false ?"
+    },
+    {
+      "req": "R06",
+      "test": "android/src/testPhone/kotlin/otg/VoiceTest.kt",
+      "name": "parcial e final chegam com o id de quem pediu",
+      "file": "android/src/phone/kotlin/otg/Voice.kt",
+      "remove": "report(state, text)",
+      "put": "Unit"
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/components/MicFields.test.tsx",
+      "name": "no app, a fala do aparelho entra no campo de",
+      "file": "webapp/src/lib/dictation.ts",
+      "remove": "if (via === 'native') return viaNative(handlers, options)",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/components/MicFields.test.tsx",
+      "name": "no app, a fala do aparelho entra no campo de",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "<MicButton field={field} value={value} onChange={onChange} device={voice.device} transcription={voice.transcription} disabled={disabled} className=\"max-w-full\" />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/components/MicFields.test.tsx",
+      "name": "no app, a fala do aparelho entra no campo de",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "<MicButton field={field} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/components/MicFields.test.tsx",
+      "name": "no app, a fala do aparelho entra no campo de",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/components/MicFields.test.tsx",
+      "name": "no app, a fala do aparelho entra no campo de",
+      "file": "webapp/src/features/kanban/CardForm.tsx",
+      "remove": "<MicButton field={titleField} value={title} onChange={setTitle} device={voice.device} transcription={voice.transcription} />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/components/MicFields.test.tsx",
+      "name": "no app, a fala do aparelho entra no campo de",
+      "file": "webapp/src/features/shell/CommandDialog.tsx",
+      "remove": "<MicButton field={field} value={text} onChange={setText} device={voice.device} transcription={voice.transcription} className=\"flex-auto\" />",
+      "put": ""
+    },
+    {
+      "req": "R07",
+      "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
+      "name": "imagem, áudio, vídeo e PDF sobem para o PC e vão na mensagem",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}),",
+      "put": ""
+    },
+    {
+      "req": "R07",
+      "test": "webapp/src/features/uploads/uploads.test.ts",
+      "name": "manda todas as partes, no máximo 4 por vez, e conclui",
+      "file": "webapp/src/features/uploads/uploads.ts",
+      "remove": "await send('uploads/' + info.id + '/part', { index, data }, { signal: options.signal, timeout: 60_000 }); break",
+      "put": "break"
+    },
+    {
+      "req": "R07",
+      "test": "android/src/testPhone/kotlin/otg/PhoneTest.kt",
+      "name": "imagem, áudio, vídeo e PDF compartilhados por outro app chegam inteiros, um ou vários",
+      "file": "android/src/phone/kotlin/otg/OtgActivity.kt",
+      "remove": "listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))",
+      "put": "emptyList()"
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/components/Thumb.test.tsx",
+      "name": "a galeria abre o visualizador na imagem tocada e a mesma miniatura não é baixada de novo",
+      "file": "webapp/src/components/Thumb.tsx",
+      "remove": "onOpen={() => setOpen(index)}",
+      "put": ""
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/components/ImageViewer.test.tsx",
+      "name": "pinça com dois dedos amplia e fecha",
+      "file": "webapp/src/components/ImageViewer.tsx",
+      "remove": "if (was > 0 && is > 0) zoom(",
+      "put": "if (false) zoom("
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/features/chat/ToolView.test.tsx",
+      "name": "as imagens que as ações produziram ficam à vista como miniaturas, mesmo com o grupo recolhido",
+      "file": "webapp/src/features/chat/ToolView.tsx",
+      "remove": "<Attachments items={pictures} device={device} label=\"Imagens da IA\" className=\"pl-8\" />",
+      "put": ""
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/features/kanban/Timeline.celular.test.tsx",
+      "name": "o que a IA e o dono registraram aparece com autor e tipo: atividade, comentário, decisão, bloqueio e print",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "event.images?.length && device ?",
+      "put": "false ?"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/TerminalPanel.test.tsx",
+      "name": "abre o terminal na pasta da conversa, mostra o que o PC mandou e leva o que foi digitado, também pelas teclas do celular",
+      "file": "webapp/src/features/chat/TerminalPanel.tsx",
+      "remove": "await send({ action: 'input', data: bytesToBase64(new TextEncoder().encode(data)) })",
+      "put": ""
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/FilesPanel.celular.test.tsx",
+      "name": "abre a pasta, lê o arquivo, edita e salva por cima da versão que foi lida",
+      "file": "webapp/src/features/chat/FilesPanel.tsx",
+      "remove": "await request<{ hash?: string }>(device, 'files', { target, action: 'write', path: open, content: edited.text, hash: edited.hash })",
+      "put": "{ hash: 'h2' }"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/GitPanel.celular.test.tsx",
+      "name": "prepara o arquivo e cria o commit com a mensagem escrita",
+      "file": "webapp/src/features/chat/GitPanel.tsx",
+      "remove": "void act('commit', { message: message.trim() }, 'Commit criado.').then(ok => { if (ok) setMessage('') })",
+      "put": ""
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/GitPanel.celular.test.tsx",
+      "name": "pull vai direto; push só depois de confirmado",
+      "file": "webapp/src/features/chat/GitPanel.tsx",
+      "remove": "await act('push', { confirm: true }, 'Push feito.')",
+      "put": "return"
+    },
+    {
+      "req": "R10",
+      "test": "android/src/test/kotlin/otg/ModelTest.kt",
+      "name": "sessão traz estado, progresso, testes e card",
+      "file": "android/src/main/kotlin/otg/Model.kt",
+      "remove": "Situation.of(row.text(\"situation\")) ?: legacy(row), row.text(\"situationText\"), row.optLong(\"situationAt\")",
+      "put": "legacy(row), row.text(\"situationText\"), row.optLong(\"situationAt\")"
+    },
+    {
+      "req": "R10",
+      "test": "webapp/src/lib/situations.test.ts",
+      "name": "usa situation quando o servidor manda",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "if (isSituation(session.situation)) return session.situation",
+      "put": ""
+    },
+    {
+      "req": "R10",
+      "test": "android/src/test/kotlin/otg/SituationTest.kt",
+      "name": "todo estado da tabela existe no app com o mesmo rótulo, cor, ícone e regra de aviso",
+      "file": "android/build.gradle.kts",
+      "remove": "listOf(quote(row[\"label\"]), quote(row[\"short\"]), \"Tone.\"",
+      "put": "listOf(quote(row[\"short\"]), quote(row[\"short\"]), \"Tone.\""
+    },
+    {
+      "req": "R11",
+      "test": "android/src/test/kotlin/otg/AlertCenterTest.kt",
+      "name": "o aviso usa o ícone e a cor do estado e não mostra nada na tela de bloqueio",
+      "file": "android/src/main/kotlin/otg/AlertCenter.kt",
+      "remove": "val icon = alert.situation?.icon ?: R.drawable.otg_notification",
+      "put": "val icon = R.drawable.otg_notification"
+    },
+    {
+      "req": "R11",
+      "test": "android/src/test/kotlin/otg/SituationTest.kt",
+      "name": "as cores e os estados de teste seguem a tabela",
+      "file": "android/build.gradle.kts",
+      "remove": "color(row[\"light\"]) + \", \" + color(row[\"dark\"])",
+      "put": "color(row[\"dark\"]) + \", \" + color(row[\"light\"])"
+    },
+    {
+      "req": "R11",
+      "test": "webapp/src/components/Situation.test.tsx",
+      "name": "todo estado da tabela aparece com ícone, texto e o tom da tabela",
+      "file": "webapp/src/components/Situation.tsx",
+      "remove": "<SituationIcon value={info.id} decorative className={cn('size-3.5', solid ? 'text-bg' : 'text-tone-ink')} />",
+      "put": ""
+    },
+    {
+      "req": "R11",
+      "test": "android/src/test/kotlin/otg/SituationTest.kt",
+      "name": "todo estado da tabela existe no app com o mesmo rótulo, cor, ícone e regra de aviso",
+      "file": "android/build.gradle.kts",
+      "remove": "val file = \"otg_\" + value.toString().replace('-', '_')",
+      "put": "val file = \"otg_notification\""
+    },
+    {
+      "req": "R12",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "cada fim de trabalho avisa no canal e com o estado certos",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "val worth = session.situation.needsYou || session.situation == Situation.DONE || session.situation",
+      "put": "val worth = session.situation"
+    },
+    {
+      "req": "R12",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "cada fim de trabalho avisa no canal e com o estado certos",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "Links.session(machine.id, session.id), machine.id, session.id, situation",
+      "put": "Links.HOME, machine.id, session.id, situation"
+    },
+    {
+      "req": "R12",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "lote reenviado e reinício do app não tocam de novo",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "if (item.id in pc.pending) return emptyList()",
+      "put": ""
+    },
+    {
+      "req": "R12",
+      "test": "android/src/test/kotlin/otg/LiveServiceTest.kt",
+      "name": "pergunta que chega pelo fluxo vira aviso",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "if (item.id in pc.pending) return emptyList()",
+      "put": "if (item.id.isNotEmpty()) return emptyList()"
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/lib/agents.test.ts",
+      "name": "agente sem login fica desligado com o motivo e não é o escolhido de início",
+      "file": "webapp/src/lib/agents.ts",
+      "remove": "{ agent, enabled: false, reason: capabilities.reason || 'Indisponível neste PC.' }",
+      "put": "{ agent, enabled: true }"
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/lib/agents.test.ts",
+      "name": "quem pode programar ou revisar um card vem do PC, e o que não pode aparece com o motivo",
+      "file": "webapp/src/lib/agents.ts",
+      "remove": "{ agent, enabled: false, reason: cards.reason || 'Ainda não disponível em cards.' }",
+      "put": "choice"
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/components/MicButton.test.tsx",
+      "name": "sem ditado possível o botão fica desligado e o toque mostra o motivo",
+      "file": "webapp/src/components/MicButton.tsx",
+      "remove": "if (!support.via) { setState('error'); setMessage(support.reason); return }",
+      "put": "if (!support.via) return"
+    },
+    {
+      "req": "R15",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "PC fora do ar avisa uma vez depois de 5 minutos e some na volta",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "now - pc.away < AWAY",
+      "put": "now > 0"
+    },
+    {
+      "req": "R15",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "PC fora do ar avisa uma vez depois de 5 minutos e some na volta",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "listOfNotNull(pc?.gone?.tag, ",
+      "put": "listOfNotNull("
+    },
+    {
+      "req": "R15",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "PC fora do ar avisa uma vez depois de 5 minutos e some na volta",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "pc.gone != null || ",
+      "put": ""
+    },
+    {
+      "req": "R16",
+      "test": "webapp/src/features/sessions/SessionRow.test.tsx",
+      "name": "mostra o estado com ícone e nome, o que a IA faz, o progresso e os testes",
+      "file": "webapp/src/features/sessions/SessionRow.tsx",
+      "remove": "<ProgressBar bare progress={shown.progress} text={progressSaid(shown)} label={'Progresso de ' + row.title} tone={view.info.tone} className=\"max-w-40\" />",
+      "put": ""
+    },
+    {
+      "req": "R16",
+      "test": "webapp/src/features/sessions/SessionRow.test.tsx",
+      "name": "mostra o estado com ícone e nome, o que a IA faz, o progresso e os testes",
+      "file": "webapp/src/features/sessions/SessionRow.tsx",
+      "remove": "<TestsChip tests={row.tests} />",
+      "put": ""
+    },
+    {
+      "req": "R16",
+      "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
+      "name": "a conversa mostra quanto falta, a tarefa de agora e o resultado dos testes",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "<Progress view={view} session={shown} card={card} shown={progress} />",
+      "put": ""
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/KanbanPage.celular.test.tsx",
+      "name": "o quadro do celular junta os cards de todos os repositórios e move um deles pelo menu",
+      "file": "webapp/src/features/kanban/KanbanPage.tsx",
+      "remove": "filterCards(all ?? [], { project, situation, origin })",
+      "put": "filterCards(all ?? [], { project: project || board.data?.projects[0]?.id || '', situation, origin })"
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/KanbanPage.celular.test.tsx",
+      "name": "o quadro do celular junta os cards de todos os repositórios e move um deles pelo menu",
+      "file": "webapp/src/features/kanban/CardTile.tsx",
+      "remove": "onSelect={() => onMove(t.id)}",
+      "put": ""
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/CardForm.celular.test.tsx",
+      "name": "novo card e edição levam a prioridade, a descrição e os critérios escolhidos",
+      "file": "webapp/src/features/kanban/CardForm.tsx",
+      "remove": "done: a.done })), priority,",
+      "put": "done: a.done })),"
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "sem arrastar, o card sobe, desce ou vai para o começo da coluna",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "label: 'Subir', before: column[at - 1]!.id",
+      "put": "label: 'Subir', before: undefined"
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/KanbanPage.celular.test.tsx",
+      "name": "pelo quadro do celular se cria um card, que vai ao relay com o projeto e a coluna escolhidos",
+      "file": "webapp/src/features/kanban/KanbanPage.tsx",
+      "remove": "await actions.create(body); ",
+      "put": ""
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/CardDialog.celular.test.tsx",
+      "name": "editar o card salva o título e a prioridade novos por cima da versão que foi lida",
+      "file": "webapp/src/features/kanban/CardDialog.tsx",
+      "remove": "await actions.update(card, body); ",
+      "put": ""
+    },
+    {
+      "req": "R22",
+      "test": "webapp/src/features/kanban/CardForm.celular.test.tsx",
+      "name": "quem programa e quem revisa podem ser Claude Code, Antigravity ou Codex",
+      "file": "webapp/src/features/kanban/CardForm.tsx",
+      "remove": "coder: pickBody(coder), reviewer: pickBody(reviewer),",
+      "put": ""
+    },
+    {
+      "req": "R22",
+      "test": "webapp/src/features/kanban/CardForm.celular.test.tsx",
+      "name": "quem programa e quem revisa podem ser Claude Code, Antigravity ou Codex",
+      "file": "webapp/src/lib/agents.ts",
+      "remove": "if (cards) return cards[role] ? choice :",
+      "put": "if (cards) return cards[role] && kanbanAgents.includes(agent.id) ? choice :"
+    },
+    {
+      "req": "R23",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "atualiza percentual, tarefa atual, estado e testes sem mexer na versão nem no resto do card",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "index < 0 ? board : { ...board, cards: board.cards.with(index, liveCard(board.cards[index]!, event)) }",
+      "put": "board"
+    },
+    {
+      "req": "R23",
+      "test": "webapp/src/features/kanban/CardTile.test.tsx",
+      "name": "mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente",
+      "file": "webapp/src/features/kanban/CardTile.tsx",
+      "remove": "<ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={'Progresso do card ' + card.number} />",
+      "put": ""
+    },
+    {
+      "req": "R24",
+      "test": "webapp/src/components/TestsChip.test.tsx",
+      "name": "rodando, passou e falhou têm texto à vista, ícone e tom próprios",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "if (tests.state === 'failed' && tests.failed !== null) return",
+      "put": "if (false) return"
+    },
+    {
+      "req": "R24",
+      "test": "webapp/src/components/TestsChip.test.tsx",
+      "name": "com detalhes mostra as falhas, o resumo, o comando e de onde veio o resultado",
+      "file": "webapp/src/components/TestsChip.tsx",
+      "remove": "report?.failures.length ?",
+      "put": "false ?"
+    },
+    {
+      "req": "R24",
+      "test": "webapp/src/features/kanban/CardTile.test.tsx",
+      "name": "mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente",
+      "file": "webapp/src/features/kanban/CardTile.tsx",
+      "remove": "card.tests ? <TestsChip",
+      "put": "false ? <TestsChip"
+    },
+    {
+      "req": "R25",
+      "test": "webapp/src/features/kanban/CardDialog.celular.test.tsx",
+      "name": "do card do motor se abre a conversa da IA que o desenvolve",
+      "file": "webapp/src/features/kanban/CardDialog.tsx",
+      "remove": "card.session ? <SessionLink",
+      "put": "false ? <SessionLink"
+    },
+    {
+      "req": "R25",
+      "test": "webapp/src/components/CardLink.test.tsx",
+      "name": "da conversa abre o card e do card volta para a conversa",
+      "file": "webapp/src/components/CardLink.tsx",
+      "remove": "to={cardPath(card.id)}",
+      "put": "to=\"/kanban\""
+    },
+    {
+      "req": "R25",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "sessão com card avisa pelo card e abre a conversa",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "if (card.ofSession && ID.matches(card.sessionHost) && ID.matches(card.session)) session(card.sessionHost, card.session) else card(card.id)",
+      "put": "card(card.id)"
+    },
+    {
+      "req": "R26",
+      "test": "webapp/src/features/kanban/Timeline.celular.test.tsx",
+      "name": "o que a IA e o dono registraram aparece com autor e tipo: atividade, comentário, decisão, bloqueio e print",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "const merged = mergeEvidence(events)",
+      "put": "const merged = mergeEvidence([])"
+    },
+    {
+      "req": "R26",
+      "test": "android/src/test/kotlin/otg/ActionReceiverTest.kt",
+      "name": "o comentário no card também tem chave por ocorrência e diz quando a IA vai ler",
+      "file": "android/src/main/kotlin/otg/ActionReceiver.kt",
+      "remove": "json(\"text\" to text.trim(), \"toSession\" to true)",
+      "put": "json(\"text\" to \"\", \"toSession\" to true)"
+    },
+    {
+      "req": "R26",
+      "test": "webapp/src/features/kanban/Timeline.celular.test.tsx",
+      "name": "o comentário do dono vai para o card e para a IA; desmarcado, fica só no card",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "if (body) setNote({ ok: true, text: deliveryText(await comment(",
+      "put": "if (false) setNote({ ok: true, text: deliveryText(await comment("
+    },
+    {
+      "req": "R26",
+      "test": "webapp/src/features/kanban/Timeline.celular.test.tsx",
+      "name": "o print do dono sobe para o card e vai junto com o comentário",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "add([...event.target.files ?? []]); ",
+      "put": ""
+    },
+    {
+      "req": "R29",
+      "test": "webapp/src/features/kanban/ProjectSettings.celular.test.tsx",
+      "name": "o merge vai para a main e o ambiente de dev vem desligado; só liga com os três campos e aí vai no pedido",
+      "file": "webapp/src/features/kanban/ProjectSettings.tsx",
+      "remove": "targetBranch: targetBranch || 'main'",
+      "put": "targetBranch"
+    },
+    {
+      "req": "R29",
+      "test": "webapp/src/features/kanban/ProjectSettings.celular.test.tsx",
+      "name": "o merge vai para a main e o ambiente de dev vem desligado; só liga com os três campos e aí vai no pedido",
+      "file": "webapp/src/features/kanban/ProjectSettings.tsx",
+      "remove": "disabled={!dev.enabled && missing.length > 0}",
+      "put": ""
+    },
+    {
+      "req": "R29",
+      "test": "webapp/src/features/kanban/ProjectSettings.celular.test.tsx",
+      "name": "o merge vai para a main e o ambiente de dev vem desligado; só liga com os três campos e aí vai no pedido",
+      "file": "webapp/src/features/kanban/ProjectSettings.tsx",
+      "remove": "...(project.dev ? { dev: {",
+      "put": "...(false ? { dev: {"
+    },
+    {
+      "req": "R30",
+      "test": "webapp/src/features/kanban/CardTile.test.tsx",
+      "name": "card de conversa leva o selo; o endereço só aparece quando é do card",
+      "file": "webapp/src/features/kanban/CardTile.tsx",
+      "remove": "const url = safeUrl(ownUrl(card))",
+      "put": "const url = undefined"
+    },
+    {
+      "req": "R30",
+      "test": "webapp/src/features/kanban/api.test.tsx",
+      "name": "sem credencial de DNS no relay, o PC cria o endereço e o projeto fica com ele",
+      "file": "webapp/src/features/kanban/api.ts",
+      "remove": "!error.body.setup || !device",
+      "put": "true"
+    },
+    {
+      "req": "R30",
+      "test": "webapp/src/features/kanban/ProjectSettings.celular.test.tsx",
+      "name": "o endereço novo do projeto é pedido com o nome, o domínio e o TTL escolhidos, só depois de confirmado",
+      "file": "webapp/src/features/kanban/ProjectSettings.tsx",
+      "remove": ", ttl: Number(ttl) }",
+      "put": " }"
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/StopAll.celular.test.tsx",
+      "name": "a parada geral para a automação depois de confirmada, e o mesmo botão retoma",
+      "file": "webapp/src/features/kanban/StopAll.tsx",
+      "remove": "await save({ paused: !controls.paused })",
+      "put": ""
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/CardDialog.celular.test.tsx",
+      "name": "o botão do card manda a ação ao relay",
+      "file": "webapp/src/features/kanban/CardDialog.tsx",
+      "remove": "await actions.action(card, action, force); return true",
+      "put": "return true"
+    },
+    {
+      "req": "R31",
+      "test": "android/src/test/kotlin/otg/ActionReceiverTest.kt",
+      "name": "card que falhou é tentado de novo pelo aviso",
+      "file": "android/src/main/kotlin/otg/ActionReceiver.kt",
+      "remove": "if (kind == \"retry\") {",
+      "put": "if (kind == \"never\") {"
+    },
+    {
+      "req": "R42",
+      "test": "webapp/src/lib/native.test.ts",
+      "name": "lê os PCs do app e recusa prefixos estranhos",
+      "file": "webapp/src/lib/native.ts",
+      "remove": "const value = JSON.parse(native()!.session()) as Partial<NativeSession>",
+      "put": "const value = {} as Partial<NativeSession>"
+    },
+    {
+      "req": "R42",
+      "test": "android/src/test/kotlin/otg/ActionReceiverTest.kt",
+      "name": "permitir e negar mandam a opção certa e comando perigoso não passa",
+      "file": "android/src/main/kotlin/otg/ActionReceiver.kt",
+      "remove": "kind == \"deny\" -> pending.denyBody()",
+      "put": "kind == \"deny\" -> null"
+    },
+    {
+      "req": "R42",
+      "test": "webapp/src/features/shell/share.test.ts",
+      "name": "pergunta o destino e leva o texto e os arquivos para o campo de mensagem da conversa escolhida, sem enviar",
+      "file": "webapp/src/features/shell/share.ts",
+      "remove": "sharedToChat.set({ ...shared, pc: target.pc, session: target.session })",
+      "put": ""
+    },
+    {
+      "req": "R42",
+      "test": "android/src/testPhone/kotlin/otg/VoiceTest.kt",
+      "name": "sair do app ou pedir outro ditado entrega o que já foi ouvido",
+      "file": "android/src/phone/kotlin/otg/Voice.kt",
+      "remove": "report(Dictation.State.FINAL, heard)",
+      "put": "report(Dictation.State.FINAL, \"\")"
+    },
+    {
+      "req": "R42",
+      "test": "webapp/src/features/shell/bridge.test.tsx",
+      "name": "o Voltar do Android fecha primeiro o diálogo; na tela aberta por um link, troca a tela pela Entrada e depois deixa o app sair",
+      "file": "webapp/src/features/shell/bridge.ts",
+      "remove": "if (document.querySelector(LAYERS)) { escape(); return true }",
+      "put": ""
+    },
+    {
+      "req": "R42",
+      "test": "android/src/testPhone/kotlin/otg/PhoneTest.kt",
+      "name": "imagem, áudio, vídeo e PDF compartilhados por outro app chegam inteiros, um ou vários",
+      "file": "android/src/phone/kotlin/otg/OtgActivity.kt",
+      "remove": "IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()",
+      "put": "emptyList()"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.test.ts",
+      "name": "uma prova só vale se o teste passa inteiro e cai sem o comportamento, e o arquivo volta ao que era",
+      "file": "scripts/provas.ts",
+      "remove": "return without.ok ? 'o teste passa mesmo sem o comportamento.' : null",
+      "put": "return null"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.celular.test.ts",
+      "name": "o teste do app do celular roda no Gradle do celular, e o de navegador, no tamanho de celular",
+      "file": "scripts/provas.ts",
+      "remove": "test.includes('/testWear/') ? 'testWearDebugUnitTest' : 'testPhoneDebugUnitTest'",
+      "put": "'testWearDebugUnitTest'"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.celular.test.ts",
+      "name": "o teste do app do celular roda no Gradle do celular, e o de navegador, no tamanho de celular",
+      "file": "scripts/provas.ts",
+      "remove": "platform === 'A' ? 'celular' : 'desktop'",
+      "put": "'desktop'"
+    }
+  ]
 }

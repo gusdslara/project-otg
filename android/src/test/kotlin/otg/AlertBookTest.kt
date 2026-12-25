@@ -24,7 +24,8 @@ class AlertBookTest {
 
     private fun List<Change>.rang() = filterIsInstance<Change.Show>().filter { !it.quiet }.map { it.alert.tag }
 
-    private fun List<Change>.alert() = filterIsInstance<Change.Show>().single().alert
+    /** O único aviso mostrado: nenhum, ou mais de um, é a falha que o teste quer ver, não um acesso a lista vazia. */
+    private fun List<Change>.alert() = filterIsInstance<Change.Show>().also { assertEquals("avisos mostrados", 1, it.size) }.single().alert
 
     private fun List<Change>.canceled() = filterIsInstance<Change.Cancel>().map { it.tag }
 
