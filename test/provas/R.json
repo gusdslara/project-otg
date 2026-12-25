@@ -304,8 +304,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "em várias escolhas também dá para escrever a resposta",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "voice.type()",
-      "put": ""
+      "remove": "                        asked = question.question\n                        voice.type()",
+      "put": "                        asked = question.question"
     },
     {
       "req": "R06",
