@@ -52,8 +52,9 @@ function run({ cwd, line, build }: Command): { ok: boolean; broken: boolean; out
   }
   if (build) { const built = start(['bunx', 'vite', 'build']); if (!built.ok) return { ...built, broken: true } }
   const { ok, output } = start(line)
-  // Um filtro que não acha nenhum teste também termina bem: só vale quando algum passou.
-  const none = ok && line[0] !== 'gradle' && !/(^|\s)(ℹ|#) pass [1-9]|Tests +[1-9]\d* passed|^ +[1-9]\d* passed/m.test(output)
+  // Um filtro que não acha nenhum teste também termina bem, e o node conta então o próprio arquivo: só vale quando algum teste passou.
+  const empty = line[0] === 'node' && output.includes('✔ ' + line.at(-1) + ' (')
+  const none = ok && line[0] !== 'gradle' && (empty || !/(^|\s)(ℹ|#) pass [1-9]|Tests +[1-9]\d* passed|^ +[1-9]\d* passed/m.test(output))
   return { ok: ok && !none, broken: none || /SyntaxError|Transform failed|Compilation error|compileDebug\w*Kotlin|Kotlin FAILED|ERR_MODULE_NOT_FOUND/.test(output), output }
 }
 

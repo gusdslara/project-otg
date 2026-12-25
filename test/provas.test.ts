@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { command, proofs, read, requirements, root } from '../scripts/provas.ts'
 
@@ -27,4 +29,58 @@ test('as provas apontam para testes e trechos de código que existem', () => {
     return proof.put === proof.remove ? say('a mudança não muda nada') : []
   })
   assert.deepEqual(broken, [])
+})
+
+test('o teste de cada suíte do console roda no programa dela: vitest, contrato ou navegador', () => {
+  const line = (path: string) => { const { cwd, line, build = false } = command({ test: path, name: 'soma (dois)', platform: 'W' }); return [cwd, line.join(' '), build] }
+  assert.deepEqual(line('webapp/src/lib/soma.test.ts'), ['webapp', 'bunx vitest run src/lib/soma.test.ts -t soma \\(dois\\)', false])
+  assert.deepEqual(line('webapp/mock/soma.test.ts'), ['webapp', 'node --test --test-name-pattern soma \\(dois\\) mock/soma.test.ts', false])
+  assert.deepEqual(line('webapp/e2e/soma.spec.ts'), ['webapp', 'bunx playwright test --project desktop e2e/soma.spec.ts -g soma \\(dois\\)', true])
+  assert.deepEqual(line('webapp/e2e/real/soma.spec.ts'), ['webapp', 'bunx playwright test -c playwright.real.config.ts e2e/real/soma.spec.ts -g soma \\(dois\\)', true])
+  assert.throws(() => line('docs/soma.md'), /Teste fora das suítes/)
+})
+
+test('cada item de docs/requisitos.md é lido com as plataformas dele, marcado ou não', () => {
+  assert.deepEqual(requirements('## Parte\n- [ ] R01 (S W) Um\n  - Situação: falta.\n- [x] R02 (R) Dois\n'),
+    [{ id: 'R01', platforms: ['S', 'W'], done: false }, { id: 'R02', platforms: ['R'], done: true }])
+})
+
+test('uma prova só vale se o teste passa inteiro e cai sem o comportamento, e o arquivo volta ao que era', () => {
+  // A small project of its own, so nothing here touches the files of this one.
+  const dir = mkdtempSync(join(tmpdir(), 'otg-provas-'))
+  const put = (path: string, text: string) => { mkdirSync(dirname(join(dir, path)), { recursive: true }); writeFileSync(join(dir, path), text) }
+  const code = "export const soma = (a: number, b: number) => a + b\nexport const nome = 'soma'\n"
+  const proof = (req: string, remove: string, put: string, name = 'soma dois números') => ({ req, test: 'test/soma.test.ts', name, file: 'src/soma.ts', remove, put })
+  try {
+    put('package.json', '{"type":"module"}')
+    put('scripts/provas.ts', read('scripts/provas.ts'))
+    put('webapp/node_modules/vazio', '')
+    put('src/soma.ts', code)
+    put('test/soma.test.ts', "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { soma } from '../src/soma.ts'\ntest('soma dois números', () => assert.equal(soma(2, 3), 5))\n")
+    for (const platform of ['W', 'A', 'R']) put(`test/provas/${platform}.json`, '{"waived":{},"proofs":[]}')
+    put('test/provas/S.json', JSON.stringify({ waived: {}, proofs: [
+      proof('R01', 'a + b', 'a - b'), proof('R02', "'soma'", "'outro'"), proof('R03', 'a + b', 'a + '), proof('R04', 'a + b', 'a - b', 'teste que não existe'),
+    ] }))
+    // The runner of this file must not be taken for the one of the small project.
+    const { NODE_TEST_CONTEXT: _, ...env } = process.env
+    const run = () => {
+      const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/provas.ts'], { cwd: dir, env, encoding: 'utf8' })
+      // The syntax error of R03 is expected: it must not look like one of this file when this test fails.
+      return { status, output: (stdout + stderr).replaceAll('SyntaxError', 'erro de sintaxe') }
+    }
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Teste', '-c', 'user.email=teste@example.invalid', ...args], { cwd: dir, stdio: 'ignore' })
+    git('init', '-q')
+    const refused = run()
+    assert.deepEqual([refused.status, /Faça commit destes arquivos antes/.test(refused.output)], [2, true])
+    git('add', '-A')
+    git('commit', '-qm', 'inicio')
+    const { status, output } = run()
+    assert.equal(status, 1)
+    assert.match(output, /^✔ R01 S /m)
+    assert.match(output, /^✖ R02 S .*\n +o teste passa mesmo sem o comportamento/m)
+    assert.match(output, /^✖ R03 S .*\n +a mudança quebra a compilação/m)
+    assert.match(output, /^✖ R04 S .*\n +o teste já falha \(ou não existe\)/m)
+    assert.match(output, /^1 de 4 provas confirmadas\.$/m)
+    assert.equal(readFileSync(join(dir, 'src/soma.ts'), 'utf8'), code)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
