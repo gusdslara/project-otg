@@ -123,7 +123,7 @@ export function InboxPage() {
 
   return (
     <Page>
-      <PageHead title="Entrada" subtitle={needs ? plural(needs, 'item espera', 'itens esperam') + ' por você' : inbox.working.length ? plural(inbox.working.length, 'IA trabalhando', 'IAs trabalhando') + ', nada depende de você' : 'Nada depende de você agora'}>
+      <PageHead title="Entrada" subtitle={needs ? plural(needs, 'item espera', 'itens esperam') + ' por você' : inbox.working.length ? plural(inbox.working.length, 'IA trabalhando', 'IAs trabalhando') + ', nada depende de você' : loading ? 'Carregando…' : 'Nada depende de você agora'}>
         <div className="lg:hidden"><PcFilter fleet={fleet} /></div>
         {noPc ? null : <Button size="sm" icon={AudioLines} onClick={() => openCommand()}>Comando</Button>}
       </PageHead>

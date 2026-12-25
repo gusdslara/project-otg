@@ -1,6 +1,6 @@
-import { access, queryClient } from '@/features/auth/access'
+import { access, kanbanDevice, queryClient } from '@/features/auth/access'
 import { kanban } from '@/features/kanban/api'
-import { isPicture, MAX_PICTURE, pictureBody } from '@/features/kanban/pictures'
+import { isPicture, pictureBody } from '@/features/kanban/pictures'
 import { newSession } from '@/features/sessions/NewSession'
 import { cardPath } from '@/components/CardLink'
 import { sendMode } from '@/lib/agents'
@@ -42,8 +42,6 @@ export function shareTargets({ hash, sessions, cards, files }: { hash: string; s
 async function toCard({ files, text }: Shared, cards: Card[]) {
   const card = await chooseDialog('Em qual card?', cards.slice(0, 30), item => '#' + item.number + ' ' + item.title)
   if (!card) return
-  const big = files.find(file => file.size > MAX_PICTURE)
-  if (big) throw new Error(big.name + ' passa do limite de 1,5 MB para prints de card.')
   const images: string[] = []
   for (const file of files) images.push((await kanban<{ image: EvidenceImage }>('cards/' + card.id + '/evidence', await pictureBody(file))).image.id)
   if (text) await kanban('cards/' + card.id + '/comment', { text, toSession: false, ...(images.length ? { images } : {}) })
@@ -52,9 +50,24 @@ async function toCard({ files, text }: Shared, cards: Card[]) {
   openHash(cardPath(card.id))
 }
 
+/** Os PCs e o quadro já responderam, com dados ou com erro? */
+function loaded(): boolean {
+  const { ready, devices } = access.get()
+  const answered = (key: readonly unknown[]) => { const query = queryClient.getQueryState(key); return Boolean(query && query.status !== 'pending') }
+  return devices.length ? devices.every(device => answered(keys.inventory(device.id))) && (!kanbanDevice() || answered(keys.board)) : ready
+}
+const LOADING = 10_000
+/** O compartilhar pode ter acabado de abrir o app: sem esperar, só restaria "Nova conversa" como destino. */
+async function untilLoaded() {
+  if (loaded()) return
+  toast('Carregando suas conversas para você escolher o destino…')
+  for (const limit = Date.now() + LOADING; !loaded() && Date.now() < limit;) await new Promise(resolve => setTimeout(resolve, 100))
+}
+
 /** Chega do app Android (Compartilhar com o OTG): pergunta o destino e leva texto e arquivos para lá, sem enviar nada sozinho. */
 export async function receiveShare(shared: Shared) {
   if (!shared.files.length && !shared.text) return
+  await untilLoaded()
   const online = access.get().devices.flatMap(device => { const inventory = queryClient.getQueryData<Inventory>(keys.inventory(device.id)); return inventory && !queryClient.getQueryState(keys.inventory(device.id))?.error ? [{ device, inventory }] : [] })
   const sessions = online.flatMap(({ device, inventory }) => inventory.sessions.map(row => ({ ...row, pc: device.id })))
   // Card parado em Entregue ou arquivado não recebe mais nada.
