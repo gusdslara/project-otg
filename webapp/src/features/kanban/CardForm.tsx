@@ -62,9 +62,10 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
   return (
     <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit() }}>
       {restored ? <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-surface-2 px-3 py-1.5 text-sm">Recuperamos o que você tinha escrito e não salvou.<Button size="sm" variant="link" onClick={discard}>Descartar rascunho</Button></p> : null}
-      <div className="flex min-w-0 items-end gap-1.5">
-        <Field label="Título" className="min-w-0 flex-1"><Input ref={titleField} value={title} onChange={event => setTitle(event.target.value)} required autoFocus maxLength={200} /></Field>
-        <div role="group" aria-label="Falar o nome do card" className="flex max-w-[45%] shrink-0"><MicButton field={titleField} value={title} onChange={setTitle} device={voice.device} transcription={voice.transcription} /></div>
+      {/* O motivo de o ditado não funcionar é longo: desce para a linha de baixo em vez de apertar o campo. */}
+      <div className="flex min-w-0 flex-wrap items-end gap-1.5">
+        <Field label="Título" className="min-w-[55%] flex-1"><Input ref={titleField} value={title} onChange={event => setTitle(event.target.value)} required autoFocus maxLength={200} /></Field>
+        <div role="group" aria-label="Falar o nome do card" className="flex max-w-full"><MicButton field={titleField} value={title} onChange={setTitle} device={voice.device} transcription={voice.transcription} /></div>
       </div>
       {follows ? <Hint>Este card acompanha uma conversa: o agente e o andamento são os dela. Aqui você muda o nome, a descrição, os critérios e a prioridade.</Hint> : null}
       <div className="grid gap-3 sm:grid-cols-3">
@@ -74,9 +75,9 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
       </div>
       <div className="grid gap-1">
         <Field label="Descrição"><Textarea ref={specField} rows={7} value={spec} onChange={event => setSpec(event.target.value)} /></Field>
-        <div className="flex min-w-0 items-center gap-2">
-          <div role="group" aria-label="Falar os detalhes do card" className="flex min-w-0 shrink-0"><MicButton field={specField} value={spec} onChange={setSpec} device={voice.device} transcription={voice.transcription} /></div>
-          <Hint className="min-w-0 text-xs">Explique como para um colega: contexto, o que mudar e o que não mexer.</Hint>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div role="group" aria-label="Falar os detalhes do card" className="flex max-w-full"><MicButton field={specField} value={spec} onChange={setSpec} device={voice.device} transcription={voice.transcription} /></div>
+          <Hint className="min-w-[55%] flex-1 text-xs">Explique como para um colega: contexto, o que mudar e o que não mexer.</Hint>
         </div>
       </div>
       <fieldset className="grid gap-2"><legend className="mb-1 text-sm font-medium text-muted">Critérios de aceite</legend>

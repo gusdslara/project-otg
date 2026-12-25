@@ -6,8 +6,8 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 const fakeSpeech = (page: Page) => page.addInitScript(() => {
   class Recognition {
     lang = ''; continuous = false; interimResults = false
-    onresult: ((event: unknown) => void) | null = null; onend: (() => void) | null = null; onerror: ((event: unknown) => void) | null = null
-    start() { Object.assign(window, { speech: this }) }
+    onstart: (() => void) | null = null; onresult: ((event: unknown) => void) | null = null; onend: (() => void) | null = null; onerror: ((event: unknown) => void) | null = null
+    start() { Object.assign(window, { speech: this }); this.onstart?.() }
     stop() { this.onend?.() }
     abort() {}
     say(text: string) { this.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text } }] }) }

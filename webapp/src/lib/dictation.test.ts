@@ -14,8 +14,8 @@ function handlers() {
 class FakeRecognition {
   static last: FakeRecognition
   lang = ''; continuous = false; interimResults = false
-  onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
-  start = vi.fn(); abort = vi.fn()
+  onstart: (() => void) | null = null; onresult: ((event: unknown) => void) | null = null; onerror: ((event: { error: string }) => void) | null = null; onend: (() => void) | null = null
+  start = vi.fn(() => this.onstart?.()); abort = vi.fn()
   stop = vi.fn(() => this.onend?.())
   constructor() { FakeRecognition.last = this }
   say(results: [string, boolean][], resultIndex = 0) { this.onresult?.({ resultIndex, results: results.map(([transcript, isFinal]) => ({ isFinal, 0: { transcript } })) }) }
@@ -113,6 +113,54 @@ describe('reconhecimento do navegador', () => {
     startDictation('speech', h, device, { missing: 'Para falar sem chave, rode scripts/install-voice.sh.' })
     FakeRecognition.last.onerror!({ error: 'network' })
     expect(h.log).toEqual(['listening', 'error Sem conexão para o ditado. Para falar sem chave, rode scripts/install-voice.sh.'])
+  })
+  describe('reconhecedor que existe só no nome: não começa nem dá erro', () => {
+    beforeEach(() => { vi.resetModules(); vi.useFakeTimers({ shouldAdvanceTime: true }) })
+    afterEach(() => { vi.useRealTimers(); Reflect.deleteProperty(navigator, 'permissions') })
+    class Mute extends FakeRecognition { override start = vi.fn() }
+    it('a gravação assume sozinha, "ouvindo" só aparece quando grava, e o próximo ditado já grava', async () => {
+      Object.assign(window, { webkitSpeechRecognition: Mute })
+      media()
+      stopRecording.mockResolvedValue(new File(['som'], 'gravacao.webm', { type: 'audio/webm' }))
+      vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pelo PC' }) : json({ id: 'up1', received: [0] }))))
+      let state = 'prompt'
+      Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve({ state }) } })
+      const fresh = await import('./dictation'), options = { device, transcription: { ready: true, reason: null } }
+      const first = handlers(), asking = fresh.startDictation('speech', first, device, { fallback: true })
+      await vi.advanceTimersByTimeAsync(1600)
+      expect(first.log).toEqual(['starting', 'listening'])
+      asking.cancel()
+      // Podia ser só a pergunta de permissão: o reconhecedor ganha outra chance.
+      expect(fresh.dictationVia(options)).toEqual({ via: 'speech' })
+      state = 'granted'
+      const h = handlers()
+      const dictation = fresh.startDictation('speech', h, device, { fallback: true })
+      expect(h.log).toEqual(['starting'])
+      await vi.advanceTimersByTimeAsync(1600)
+      expect(FakeRecognition.last.abort).toHaveBeenCalled()
+      expect(h.log).toEqual(['starting', 'listening'])
+      dictation.stop()
+      await vi.waitFor(() => expect(h.log).toEqual(['starting', 'listening', 'transcribing', 'final texto pelo PC', 'idle']))
+      expect(fresh.dictationVia(options)).toEqual({ via: 'record' })
+      // Sem PC que transcreva não há troca.
+      expect(fresh.dictationVia({ device, transcription: { ready: false, reason: 'Sem motor.' } })).toEqual({ via: 'speech' })
+    })
+    it('sem PC que assuma, diz o que fazer; com a permissão ainda aberta na tela, espera', async () => {
+      Object.assign(window, { webkitSpeechRecognition: Mute })
+      let state = 'prompt'
+      Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve({ state }) } })
+      const asking = handlers()
+      startDictation('speech', asking, device, { missing: 'Rode scripts/install-voice.sh.' })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(asking.log).toEqual(['starting'])
+      FakeRecognition.last.onstart!()
+      expect(asking.log).toEqual(['starting', 'listening'])
+      state = 'granted'
+      const h = handlers()
+      startDictation('speech', h, device, { missing: 'Rode scripts/install-voice.sh.' })
+      await vi.advanceTimersByTimeAsync(1600)
+      expect(h.log).toEqual(['starting', 'error O serviço de voz deste navegador não respondeu. Rode scripts/install-voice.sh.'])
+    })
   })
   it('microfone bloqueado vira um erro em português e não entrega texto', () => {
     const h = handlers()
