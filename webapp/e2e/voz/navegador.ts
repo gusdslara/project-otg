@@ -5,7 +5,7 @@ import { chromium, expect, test, type Browser, type Page } from '@playwright/tes
 
 export const speech = (name: string) => join(process.env.OTG_VOICE_SPEECHES!, name + '.ogg')
 export const phrase = (name: string) => readFileSync(join(import.meta.dirname, 'falas', name + '.txt'), 'utf8').trim()
-const words = (text: string): string[] => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[a-z0-9]+/g) ?? []
+export const words = (text: string): string[] => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[a-z0-9]+/g) ?? []
 export const ffmpeg = (...args: string[]) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args])
 
 let browser: Browser | undefined

@@ -1,16 +1,16 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { closeBrowser, login, microphone, same, shot, type Microphone } from './navegador'
+import { closeBrowser, login, microphone, phrase, same, shot, words, type Microphone } from './navegador'
 
 test.afterEach(closeBrowser)
 
 /** Toca o microfone, espera a fala acabar, para e devolve o que ficou no campo. */
-async function dictate({ page, seconds, asked }: Microphone, area: Locator, field: Locator): Promise<string> {
+async function dictate({ page, seconds, asked }: Microphone, area: Locator, field: Locator, patience = 60_000): Promise<string> {
   await area.getByRole('button', { name: 'Ditar', exact: true }).click()
   // O Chromium do Playwright tem o reconhecedor só no nome, sem o serviço do Google: a gravação assume sozinha.
   await expect(area.getByText('Ouvindo…')).toBeVisible()
   await page.waitForTimeout(seconds * 1000 + 500)
   await area.getByRole('button', { name: 'Parar o ditado' }).click()
-  await expect(field).not.toHaveValue('', { timeout: 60_000 })
+  await expect(field).not.toHaveValue('', { timeout: patience })
   await expect(area.getByRole('button', { name: 'Ditar', exact: true })).toBeVisible()
   expect(asked.length, 'quem transcreveu foi o PC').toBeGreaterThan(0)
   return field.inputValue()
@@ -40,12 +40,30 @@ test('ditar uma mensagem, que o agente recebe', async () => {
   await expect(page.getByRole('log')).toContainText('eco: ' + text)
 })
 
+// Numa máquina ocupada a transcrição passa dos 22 s que o relay espera pelo PC: o pedido é repetido e espera o trabalho em andamento.
+test('fala longa chega inteira, mesmo quando a transcrição demora mais que o prazo do relay', async () => {
+  const mic = await microphone('longa'), { page } = mic
+  await login(page, '#/nova')
+  const dialog = page.getByRole('dialog', { name: 'Nova sessão' })
+  const heard = words(await dictate(mic, dialog, dialog.getByRole('textbox'), 200_000)), said = words(phrase('longa'))
+  console.log('longa: ' + mic.asked.length + ' pedido(s) de transcrição, ' + said.filter(word => !heard.includes(word)).length + ' de ' + said.length + ' palavras faltando')
+  // Do começo ao fim, sem trecho perdido no caminho.
+  expect(heard.slice(0, 4)).toEqual(said.slice(0, 4))
+  expect(heard.slice(-3)).toEqual(said.slice(-3))
+  expect(said.filter(word => !heard.includes(word)).length).toBeLessThanOrEqual(said.length * 0.06)
+  expect(Math.abs(heard.length - said.length)).toBeLessThanOrEqual(said.length * 0.06)
+  await shot(page, 'longa')
+})
+
 test('ditar a resposta de uma pergunta da IA', async () => {
   const mic = await microphone('resposta'), { page } = mic
   await login(page, '#/')
   const card = page.getByRole('article').filter({ hasText: 'Qual banco usar?' }).first()
   same(await dictate(mic, card, card.getByLabel('Outra resposta')), 'resposta', 'banco', 'tabela')
   await shot(page, 'resposta')
+  // A resposta ditada é a que vai: o pedido sai da Entrada.
+  await card.getByRole('button', { name: 'Enviar resposta' }).click()
+  await expect(card).toBeHidden()
 })
 
 test('ditar um card novo e um comentário nele', async () => {
