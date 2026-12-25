@@ -35,7 +35,7 @@ class GlanceTest {
         val counts = Counts(2, 1, urgent, active)
         assertEquals("2 esperam você", Glance.title(counts, now))
         assertEquals("2 esperam", Glance.title(counts, now, small = true))
-        assertEquals(listOf(Glance.Row(Situation.QUESTION.short, Situation.QUESTION.tone, true), Glance.Row("Corrigir o login"), Glance.Row("62% · #5 Fila de mensagens")), Glance.rows(counts, now, now))
+        assertEquals(listOf(Glance.Row(Situation.QUESTION.short, Situation.QUESTION.tone, true, Situation.QUESTION), Glance.Row("Corrigir o login"), Glance.Row("62% · #5 Fila de mensagens")), Glance.rows(counts, now, now))
         assertEquals("Responder" to Glance.NEEDS, Glance.door(counts))
         assertEquals("Abrir" to Glance.NEEDS, Glance.door(counts, small = true))
     }
@@ -44,7 +44,7 @@ class GlanceTest {
     fun `sem ninguém esperando, o bloco mostra o trabalho com a porcentagem e oferece falar`() {
         val counts = Counts(0, 2, null, active)
         assertEquals("Nada espera você", Glance.title(counts, now))
-        assertEquals(listOf(Glance.Row("62% · #5 Fila de mensagens", Tone.BUSY, true), Glance.Row("Rodando os testes")), Glance.rows(counts, now, now))
+        assertEquals(listOf(Glance.Row("62% · #5 Fila de mensagens", Tone.BUSY, true, Situation.WORKING), Glance.Row("Rodando os testes")), Glance.rows(counts, now, now))
         assertEquals("Falar" to Glance.SPEAK, Glance.door(counts))
         assertEquals("Tudo parado", Glance.title(Counts(0, 0), now))
         assertEquals(listOf(Glance.Row("3 rodando")), Glance.rows(Counts(0, 3), now, now))
@@ -70,6 +70,7 @@ class GlanceTest {
         assertEquals("0" to "esperam", Glance.short(Counts(0, 0)))
         assertEquals(Situation.QUESTION.short + ": Corrigir o login", Glance.long(Counts(2, 1, urgent, active)))
         assertEquals("62% · #5 Fila de mensagens", Glance.long(Counts(0, 1, null, active)))
+        assertEquals("o ícone acompanha o número", listOf(Situation.QUESTION, Situation.WORKING, null), listOf(Counts(2, 1, urgent, active), Counts(0, 1, null, active), Counts(0, 0)).map(Glance::sign))
         assertEquals(62, Glance.percent(Counts(0, 1, null, active)))
         assertEquals(0, Glance.percent(Counts(0, 0, null, active)))
     }
@@ -77,7 +78,7 @@ class GlanceTest {
     @Test
     fun `no trabalho de um card, o bloco e a complicação dão o percentual do card e as tarefas por escrito`() {
         val counts = Counts(0, 1, null, active.copy(percent = 40, tasks = "5 de 8 tarefas"))
-        assertEquals(listOf(Glance.Row("40% · #5 Fila de mensagens", Tone.BUSY, true), Glance.Row("5 de 8 tarefas · Rodando os testes")), Glance.rows(counts, now, now))
+        assertEquals(listOf(Glance.Row("40% · #5 Fila de mensagens", Tone.BUSY, true, Situation.WORKING), Glance.Row("5 de 8 tarefas · Rodando os testes")), Glance.rows(counts, now, now))
         assertEquals("5 de 8 tarefas", Glance.above(counts))
         assertEquals("quem espera vem antes", "2 esperam, 1 rodando", Glance.above(counts.copy(needs = 2, urgent = urgent)))
         assertEquals("o número de uma tarefa a mais não é aviso novo", true, counts.alike(counts.copy(active = counts.active!!.copy(tasks = "6 de 8 tarefas"))))
