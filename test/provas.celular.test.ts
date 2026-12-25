@@ -7,6 +7,6 @@ test('o teste do app do celular roda no Gradle do celular, e o de navegador, no 
   // O que é do app inteiro (src/test) e o que é só do celular (src/testPhone) rodam na mesma tarefa, cada teste pelo nome.
   assert.deepEqual(line('android/src/test/kotlin/otg/SomaTest.kt'), ['android', 'gradle --no-daemon -q testPhoneDebugUnitTest --tests otg.SomaTest.soma (dois)', false])
   assert.deepEqual(line('android/src/testPhone/kotlin/otg/SomaTest.kt'), ['android', 'gradle --no-daemon -q testPhoneDebugUnitTest --tests otg.SomaTest.soma (dois)', false])
-  assert.deepEqual(line('webapp/e2e/soma.spec.ts'), ['webapp', 'bunx playwright test --project celular e2e/soma.spec.ts -g soma \\(dois\\)', true])
-  assert.deepEqual(line('webapp/e2e/soma.spec.ts', 'W'), ['webapp', 'bunx playwright test --project desktop e2e/soma.spec.ts -g soma \\(dois\\)', true])
+  assert.deepEqual(line('webapp/e2e/soma.spec.ts'), ['webapp', 'bunx playwright test --project=celular e2e/soma.spec.ts -g soma \\(dois\\)', true])
+  assert.deepEqual(line('webapp/e2e/soma.spec.ts', 'W'), ['webapp', 'bunx playwright test --project=desktop e2e/soma.spec.ts -g soma \\(dois\\)', true])
 })
