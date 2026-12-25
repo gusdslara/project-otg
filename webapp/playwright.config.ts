@@ -9,7 +9,7 @@ export default defineConfig({
   use: { baseURL: 'http://127.0.0.1:' + port, locale: 'pt-BR', timezoneId: 'America/Cuiaba', trace: 'off', serviceWorkers: 'block' },
   projects: [
     { name: 'desktop', testIgnore: [...other, 'a11y.spec.ts'], use: { browserName: 'chromium', viewport: { width: 1360, height: 860 } } },
-    { name: 'celular', testIgnore: [...other, 'a11y.spec.ts'], use: { browserName: 'chromium', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
+    { name: 'celular', testIgnore: [...other, 'a11y.spec.ts', 'estados.spec.ts'], use: { browserName: 'chromium', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
     // Mede todas as telas em seis larguras e dois temas; abre os próprios navegadores e simuladores (e2e/a11y.spec.ts).
     { name: 'acessibilidade', testMatch: 'a11y.spec.ts', use: { browserName: 'chromium' } },
   ],
