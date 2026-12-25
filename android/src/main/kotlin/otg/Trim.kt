@@ -26,6 +26,9 @@ object Trim {
     private const val PATCH_LINES = 16
     private const val PATCH_WIDTH = 160
     private const val PATCHES = 4_000
+
+    /** O que as mensagens, o plano e os trechos de uma página da conversa ocupam juntos; o resto dos 85 mil bytes fica para os pedidos e a fila. */
+    private const val PAGE = 70_000
     private const val MARK = "trimmed"
 
     /** Um caractere a mais que o limite do Risk: cortar não pode transformar um comando longo em aprovável. */
@@ -56,12 +59,14 @@ object Trim {
         var kept = readable.takeLast(if (older) OLDER else MESSAGES)
         while (older && kept.size > 1 && kept.sumOf { it.toString().toByteArray().size } > OLDER_ROOM) kept = kept.drop(1)
         val dropped = readable.size - kept.size
-        val todos = source.optJSONArray("todos").objects().take(TODOS)
+        val todos = JSONArray(source.optJSONArray("todos").objects().take(TODOS).map { json("text" to it.text("text").take(160), "state" to it.text("state")) })
+        val last = if (steps.isEmpty()) null else tools(steps)
+        if (numbered) slim(kept.mapNotNull { it.optJSONObject("tools") } + listOfNotNull(last), kept.sumOf(::bytes) + bytes(todos) + (last?.let(::bytes) ?: 0) - PAGE)
         JSONObject(source, DETAIL).apply {
             put("before", if (dropped == 0) source.opt("before") ?: JSONObject.NULL else if (numbered) kept.first().getLong("sequence") else source.optLong("before") + dropped)
             put("messages", JSONArray(if (numbered) kept else kept.map { message(it, emptyList()) }))
-            if (steps.isNotEmpty()) put("tools", tools(steps))
-            if (todos.isNotEmpty()) put("todos", JSONArray(todos.map { json("text" to it.text("text").take(160), "state" to it.text("state")) }))
+            if (last != null) put("tools", last)
+            if (todos.length() > 0) put("todos", todos)
             put("pending", pending(source.optJSONArray("pending")))
             put("queue", JSONArray(source.optJSONArray("queue").objects().map { json("id" to it.text("id"), "text" to it.text("text").take(200)) }))
         }
@@ -106,6 +111,22 @@ object Trim {
             )
         }
         return json("files" to files.size, "added" to edits.sumOf { it.optInt("added") }, "removed" to edits.sumOf { it.optInt("removed") }, "items" to JSONArray(items))
+    }
+
+    private fun bytes(value: Any) = value.toString().toByteArray().size
+
+    /**
+     * Tira os trechos de mudança mais antigos enquanto a resposta passar do espaço em `over` bytes. Com mensagens longas em
+     * letras que ocupam mais de um byte, os trechos somados passavam do que a ponte leva e a conversa inteira deixava de abrir.
+     */
+    private fun slim(groups: List<JSONObject>, over: Int) {
+        var left = over
+        for (item in groups.flatMap { it.optJSONObject("changes")?.optJSONArray("items").objects() }) {
+            if (left <= 0) return
+            val patch = item.text("patch").ifEmpty { continue }
+            left -= bytes(JSONObject.quote(patch))
+            item.put("patch", "").put("more", true)
+        }
     }
 
     /** As linhas que mudaram, com uma de contexto em volta. O segundo valor diz se coube tudo. */
