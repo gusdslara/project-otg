@@ -154,6 +154,24 @@ test('áudio de mais de meia hora é recusado, sem abrir o motor e sem deixar ar
   }
 })
 
+test('vídeo sem trilha de som é silêncio, não falha: o motor nem abre', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'otg-voz-')), saved = process.env.OTG_VOICE_DIR
+  try {
+    const voice = install(home, 'Texto inventado')
+    process.env.OTG_VOICE_DIR = voice.root
+    const path = join(home, 'tela.mp4')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=64x64:d=1', '-pix_fmt', 'yuv420p', path])
+    assert.equal(await transcribeHere({ path }), '')
+    assert.deepEqual([voice.used(), existsSync(path + '.fala.wav')], [[], false])
+    // O que não é áudio nem vídeo continua sendo erro.
+    writeFileSync(path, 'não é vídeo')
+    await assert.rejects(transcribeHere({ path }))
+  } finally {
+    if (saved === undefined) delete process.env.OTG_VOICE_DIR; else process.env.OTG_VOICE_DIR = saved
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('o Claude recebe a transcrição do áudio e do vídeo, e sabe quando ninguém falou', async () => {
   const path = mkdtempSync(join(tmpdir(), 'otg-midia-'))
   try {

@@ -20,7 +20,12 @@ export function transcribeHere(item: { path: string }): Promise<string> {
   const work = async () => {
     const track = item.path + '.fala.wav'
     try {
-      await exec('ffmpeg', ['-v', 'error', '-y', '-i', item.path, '-vn', '-ac', '1', '-ar', '16000', '-t', String(LOCAL_SECONDS + 1), '-c:a', 'pcm_s16le', track], { timeout: 180_000 })
+      await exec('ffmpeg', ['-v', 'error', '-y', '-i', item.path, '-vn', '-ac', '1', '-ar', '16000', '-t', String(LOCAL_SECONDS + 1), '-c:a', 'pcm_s16le', track], { timeout: 180_000 }).catch(async error => {
+        // A video with no sound track, such as a screen recording, has nothing to hear: the same as silence, not a failure.
+        const { stdout } = await exec('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', item.path], { timeout: 20_000 }).catch(() => ({ stdout: '?' }))
+        if (stdout.trim()) throw error
+      })
+      if (!existsSync(track)) return ''
       if (statSync(track).size > LOCAL_SECONDS * 32_000 + 1024) throw new HttpError(413, 'Áudio longo demais para transcrever neste PC. O limite é de 30 minutos.')
       const { stdout } = await exec(process.execPath, [fileURLToPath(new URL('./voice-local.ts', import.meta.url)), localFolder(), track],
         { timeout: 600_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024, env: {} }).catch(error => {
