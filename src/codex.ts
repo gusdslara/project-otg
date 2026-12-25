@@ -190,18 +190,21 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
       const command = method === 'item/commandExecution/requestApproval', line = plainCommand(p.command)
       const files = (changes.get(p.itemId) ?? []).map(change => String(change.path))
-      const signature = command ? 'codex:cmd:' + line : 'codex:file:' + [p.grantRoot, ...files].filter(Boolean).sort().join('\n')
+      // Leaving the isolation is another permission: Codex asks for it with a reason, or again after the same command failed inside.
+      const typing = p.kind === 'writeStdin', again = String(p.approvalId ?? '').startsWith('sandbox-retry'), outside = again || Boolean(p.reason || p.networkApprovalContext)
+      const signature = command ? (outside ? 'codex:fora:' : 'codex:cmd:') + line : 'codex:file:' + [p.grantRoot, ...files].filter(Boolean).sort().join('\n')
       // An edit whose files are unknown is asked every time.
-      const lasting = command ? Boolean(line) : signature !== 'codex:file:'
+      const lasting = command ? Boolean(line) && !typing : signature !== 'codex:file:'
       if (lasting && grants?.has(signature)) return { decision: 'accept' }
-      const amendment = command && Array.isArray(p.proposedExecpolicyAmendment) && p.proposedExecpolicyAmendment.length
+      const amendment = command && !typing && Array.isArray(p.proposedExecpolicyAmendment) && p.proposedExecpolicyAmendment.length
         && p.proposedExecpolicyAmendment.every((part: unknown) => typeof part === 'string') ? p.proposedExecpolicyAmendment as string[] : null
-      const answer = await ask({ kind: 'permission', toolUse: p.itemId, tool: command ? 'Comando' : 'Editar arquivos',
-        title: command ? 'Codex quer executar um comando' : 'Codex quer alterar arquivos',
+      const answer = await ask({ kind: 'permission', toolUse: p.itemId, tool: typing ? 'Terminal' : command ? 'Comando' : 'Editar arquivos',
+        title: typing ? 'Codex quer digitar em um comando aberto' : again ? 'O comando falhou no isolamento. Codex quer repetir fora dele' : command && outside ? 'Codex quer executar um comando fora do isolamento'
+          : command ? 'Codex quer executar um comando' : 'Codex quer alterar arquivos',
         summary: (command ? line : files.join(', ') || String(p.grantRoot ?? p.reason ?? '')).slice(0, 400),
         detail: JSON.stringify({ ...p, ...(command ? { command: line } : { changes: changes.get(p.itemId) }) }, null, 2),
         options: [{ id: 'accept', kind: 'once', label: 'Permitir desta vez' }, ...(lasting ? [{ id: 'acceptForSession', kind: 'session', label: 'Permitir nesta conversa' }] : []),
-          ...(amendment ? [{ id: 'always', kind: 'always', label: ('Permitir sempre ' + amendment.join(' ')).slice(0, 80) }] : []),
+          ...(amendment ? [{ id: 'always', kind: 'always', label: ('Permitir sempre, fora do isolamento: ' + amendment.join(' ')).slice(0, 80) }] : []),
           { id: 'decline', kind: 'deny', label: 'Negar' }] })
       if (answer.option === 'acceptForSession') grants?.add(signature)
       return { decision: answer.option === 'always' && amendment ? { acceptWithExecpolicyAmendment: { execpolicy_amendment: amendment } }

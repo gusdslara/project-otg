@@ -134,6 +134,22 @@ test('permissão mostra o comando sem o shell e a da conversa vale só para ele'
   } finally { codex.close() }
 })
 
+test('sair do isolamento é outra permissão: a da conversa não vale para ela', async () => {
+  const codex = fakeCodex(onTurn(`
+    const request = more => ask('item/commandExecution/requestApproval', { kind: 'command', itemId: 'c', command: "/bin/bash -lc 'npm test'", proposedExecpolicyAmendment: ['npm', 'test'], ...more })
+    const given = [await request({}), await request({ approvalId: 'sandbox-retry:1', reason: 'command failed; retry without sandbox?' }), await request({}), await request({ reason: 'Preciso da rede.' }), await request({ kind: 'writeStdin', approvalId: 'x' })]
+    say(given.map(item => item.decision).join()); end()`))
+  const kept = new Set<string>()
+  try {
+    const seen = await codex.turn({ grants: { has: key => kept.has(key), add: key => void kept.add(key), list: () => [...kept] } }, { ask: async data => ({ option: /fora/.test(data.title) ? 'decline' : data.options.some((item: Data) => item.id === 'acceptForSession') ? 'acceptForSession' : 'accept' }) })
+    assert.deepEqual(seen.asked.map((data: Data) => data.title), ['Codex quer executar um comando', 'O comando falhou no isolamento. Codex quer repetir fora dele', 'Codex quer executar um comando fora do isolamento', 'Codex quer digitar em um comando aberto'])
+    assert.equal(seen.events.at(-1)[1], 'accept,decline,accept,decline,accept')
+    assert.deepEqual([...kept], ['codex:cmd:npm test'])
+    assert.deepEqual(seen.asked.map((data: Data) => [data.tool, data.options.map((item: Data) => item.kind).join()]), [['Comando', 'once,session,always,deny'], ['Comando', 'once,session,always,deny'], ['Comando', 'once,session,always,deny'], ['Terminal', 'once,deny']])
+    assert.equal(seen.asked[0].options[2].label, 'Permitir sempre, fora do isolamento: npm test')
+  } finally { codex.close() }
+})
+
 test('pergunta que não segura o turno espera a resposta e continua a conversa', async () => {
   const codex = fakeCodex(onTurn(`if (turns === 1) { say('Qual banco?', { delivery: 'async', questions: [{ title: 'Qual banco?', options: ['Postgres', 'SQLite'] }] }); end() } else { say('Certo.'); end() }`))
   try {
