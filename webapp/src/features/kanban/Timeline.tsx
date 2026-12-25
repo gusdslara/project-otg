@@ -126,7 +126,7 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
           onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void send() } }} />
         {pictures.length ? <ul aria-label="Prints a enviar" className="flex flex-wrap gap-2">{pictures.map(picture => (
           <li key={picture.key} className="relative"><img src={picture.url} alt={picture.file.name || 'Print colado'} className="size-16 rounded-lg border object-cover" />
-            <IconButton icon={X} label={'Remover ' + (picture.file.name || 'print')} variant="outline" disabled={sending} className="absolute -right-2 -top-2 size-6 rounded-full pointer-coarse:size-8 [&_svg]:size-3.5" onClick={() => remove(picture)} /></li>
+            <IconButton icon={X} label={'Remover ' + (picture.file.name || 'print')} variant="outline" disabled={sending} className="absolute -right-2 -top-2 size-6 rounded-full pointer-coarse:size-8 pointer-coarse:before:absolute pointer-coarse:before:-inset-2 [&_svg]:size-3.5" onClick={() => remove(picture)} /></li>
         ))}</ul> : null}
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <MicButton field={field} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />

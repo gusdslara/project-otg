@@ -137,7 +137,7 @@ export default function KanbanPage() {
           <MenuSeparator /><MenuLabel>Origem</MenuLabel>
           {origins.map(item => <MenuItem key={item.id} checked={origin === item.id} onSelect={() => setParam('origem', origin === item.id ? null : item.id)}>{item.label}</MenuItem>)}
         </Menu>
-        <Link to="/quadro" className="hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">Quadro GitHub</Link>
+        <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">Quadro GitHub</Link>
         <div className="ml-auto flex items-center gap-2">
           <IconButton icon={SlidersHorizontal} label="Ajustes do projeto" variant="outline" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
