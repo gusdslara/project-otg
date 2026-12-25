@@ -35,7 +35,7 @@ test('o teste de cada suíte do console roda no programa dela: vitest, contrato 
   const line = (path: string) => { const { cwd, line, build = false } = command({ test: path, name: 'soma (dois)', platform: 'W' }); return [cwd, line.join(' '), build] }
   assert.deepEqual(line('webapp/src/lib/soma.test.ts'), ['webapp', 'bunx vitest run src/lib/soma.test.ts -t soma \\(dois\\)', false])
   assert.deepEqual(line('webapp/mock/soma.test.ts'), ['webapp', 'node --test --test-name-pattern soma \\(dois\\) mock/soma.test.ts', false])
-  assert.deepEqual(line('webapp/e2e/soma.spec.ts'), ['webapp', 'bunx playwright test --project desktop e2e/soma.spec.ts -g soma \\(dois\\)', true])
+  assert.deepEqual(line('webapp/e2e/soma.spec.ts'), ['webapp', 'bunx playwright test --project=desktop e2e/soma.spec.ts -g soma \\(dois\\)', true])
   assert.deepEqual(line('webapp/e2e/real/soma.spec.ts'), ['webapp', 'bunx playwright test -c playwright.real.config.ts e2e/real/soma.spec.ts -g soma \\(dois\\)', true])
   assert.throws(() => line('docs/soma.md'), /Teste fora das suítes/)
 })
