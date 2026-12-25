@@ -13,6 +13,16 @@ const MAX_FILE = 1024 * 1024
 const PRIVATE = /(^|\/)(\.git|\.ssh|\.gnupg|\.aws)(\/|$)|(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pgpass|id_[a-z0-9]+|credentials(\.json)?)$|\.(pem|key|p12|pfx|jks|keystore|kdbx)$/i
 const isPrivate = (path: string) => PRIVATE.test(path) && !/\.env\.(example|sample|template)$/i.test(path)
 
+/** The refusals a person meets on a phone, in plain words and with the next step; git's own hints are about the command line. */
+const REFUSALS: [RegExp, string][] = [
+  [/\[rejected\]|non-fast-forward|fetch first/i, 'O push foi recusado: o repositório remoto tem commits que esta pasta não tem. Peça à IA para juntar os dois, ou resolva pelo terminal, e envie de novo.'],
+  [/not possible to fast-forward|diverging branches|need to specify how to reconcile/i, 'O pull não juntou nada: esta pasta e o remoto têm commits diferentes. Peça à IA para juntar os dois, ou resolva pelo terminal.'],
+  [/would be overwritten by (merge|checkout)/i, 'O pull mudaria arquivos que você alterou e ainda não estão em um commit. Crie um commit ou descarte as mudanças e tente de novo.'],
+  [/\[remote rejected\]|protected branch/i, 'O repositório remoto não aceitou o push nesta branch. Ela pode ser protegida.'],
+  [/could not read from remote|does not appear to be a git repository|could not resolve host|unable to access|authentication failed|could not read username|permission denied \(publickey/i, 'O PC não conseguiu falar com o repositório remoto. Confira a internet e o acesso dele ao repositório.'],
+  [/no configured push destination|no tracking information|no such remote/i, 'Esta branch não tem um repositório remoto configurado.'],
+]
+
 export async function git(cwd: string, args: string[], options: { timeout?: number; ok?: number[] } = {}): Promise<string> {
   try {
     const { stdout } = await exec('git', ['-C', cwd, ...args], {
@@ -24,6 +34,8 @@ export async function git(cwd: string, args: string[], options: { timeout?: numb
     if (options.ok?.includes(failure.code)) return String(failure.stdout ?? '')
     const text = String(failure.stderr || failure.message || '').replace(/(https?:\/\/)[^@\s/]+@/g, '$1').trim()
     if (/not a git repository/i.test(text)) throw new HttpError(409, 'Esta pasta não é um repositório git.')
+    const refusal = /^(push|pull)$/.test(args[0] ?? '') && REFUSALS.find(([sign]) => sign.test(text))?.[1]
+    if (refusal) throw new HttpError(409, refusal)
     throw new HttpError(409, 'Git: ' + (text.split('\n').slice(-3).join(' ').slice(0, 400) || 'a operação falhou.'))
   }
 }
