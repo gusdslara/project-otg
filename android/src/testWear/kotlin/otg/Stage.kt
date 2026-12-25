@@ -1,7 +1,9 @@
 package otg
 
 import android.app.Activity
+import android.app.RemoteInput
 import android.content.Intent
+import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.speech.RecognizerIntent
@@ -22,6 +24,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -172,6 +175,16 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         val heard = Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, arrayListOf(text))
         shadowOf(activity).receiveResult(asked.intent, Activity.RESULT_OK, heard)
         settle(times)
+    }
+
+    /** Devolve o que o dono escreveu no teclado do sistema à tela que o abriu. A tela de voz no lugar dele não serve. */
+    fun type(text: String) {
+        val asked = shadowOf(activity).nextStartedActivityForResult ?: throw AssertionError("Ninguém abriu o teclado.")
+        if (!RemoteInputIntentHelper.isActionRemoteInput(asked.intent)) throw AssertionError("Abriu outra coisa no lugar do teclado: " + asked.intent.action)
+        val written = Intent()
+        RemoteInput.addResultsToIntent(arrayOf(RemoteInput.Builder("text").build()), written, Bundle().apply { putCharSequence("text", text) })
+        shadowOf(activity).receiveResult(asked.intent, Activity.RESULT_OK, written)
+        settle()
     }
 
     /** O gesto de voltar, na janela de cima. */
