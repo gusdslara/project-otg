@@ -104,6 +104,8 @@ data class WearState(
     /** Card que o servidor não concluiu porque a IA ainda espera uma resposta: a tela pergunta se é para concluir assim mesmo. */
     val concluding: String = "",
     val loaded: Boolean = false,
+    /** O que está aqui foi lido com o app aberto agora. Falso ao voltar: enquanto ele esteve fechado, muita coisa pode ter mudado. */
+    val fresh: Boolean = false,
     val chat: Chat? = null,
     val card: CardPage? = null,
     /** O card pedido, que pode ainda não ter chegado, e por que não chegou. */
@@ -161,7 +163,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
             api.vault.server = value
         }
 
-    suspend fun watch() {
+    suspend fun watch() = try {
         while (true) {
             refresh()
             val now = wake.value
@@ -169,6 +171,8 @@ class WearModel(private val context: Context, private val api: Api, private val 
             val busy = current.asks.isNotEmpty() || current.sessions.any { it.session.running } || current.chat?.running == true
             withTimeoutOrNull(if (busy) 4_000L else 12_000L) { wake.first { it != now } }
         }
+    } finally {
+        state.update { it.copy(fresh = false) }
     }
 
     suspend fun refresh() {
@@ -210,7 +214,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
             val data = board.getOrNull()
             val refused = results.filter { (_, result) -> (result.exceptionOrNull() as? Failure)?.status == 401 }.map { it.first }
             old.copy(
-                machines = machines, asks = asks, sessions = sessions, errors = errors, pcs = pcs, loaded = true, alone = Peer.alone, immediate = Peer.immediate(context),
+                machines = machines, asks = asks, sessions = sessions, errors = errors, pcs = pcs, loaded = true, fresh = true, alone = Peer.alone, immediate = Peer.immediate(context),
                 cards = data?.optJSONArray("cards")?.objects()?.mapNotNull(Card::of)?.filter { !it.archived } ?: old.cards,
                 repos = data?.optJSONArray("projects")?.objects()?.mapNotNull(Repo::of) ?: old.repos,
                 paused = data?.optJSONObject("controls")?.optBoolean("paused") ?: old.paused,

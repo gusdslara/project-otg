@@ -55,6 +55,7 @@ internal fun NewSession(state: WearState, model: WearModel, nav: NavHostControll
         if (able && draft.text.isNotBlank()) Edge("Começar", R.drawable.otg_play, !state.busy) { model.start(draft) } else Edge("Falar", R.drawable.otg_mic, able && !state.busy, click = input.speak)
     }) {
         title("Nova sessão")
+        if (draft.text.isNotBlank()) note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
         if (!state.loaded) loading()
         button(
             folder?.project?.name ?: "Escolher projeto", R.drawable.otg_folder,
@@ -63,7 +64,6 @@ internal fun NewSession(state: WearState, model: WearModel, nav: NavHostControll
         ) { nav.to("pickFolder") }
         button(agent?.name ?: "Escolher agente", R.drawable.otg_bot, agent?.let { it.ability.reason.ifEmpty { "Agente · tocar troca" } } ?: "Nenhum agente pronto neste PC", folder != null) { nav.to("pickAgent") }
         if (draft.text.isNotBlank()) {
-            note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
             button("Falar de novo", R.drawable.otg_mic, enabled = able, click = input.speak)
         }
         button("Teclado", R.drawable.otg_keyboard, enabled = able, click = input.type)

@@ -40,7 +40,7 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
     val nav = rememberSwipeDismissableNavController()
     val target by link.collectAsState()
     var speak by remember { mutableStateOf(false) }
-    LaunchedEffect(target, state.loaded) {
+    LaunchedEffect(target, state.fresh) {
         val address = target ?: return@LaunchedEffect
         val path = address.removePrefix("otg://").split("/")
         fun go(route: String) = nav.navigate(route) {
@@ -56,7 +56,7 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
             }
             "needs" -> {
                 // Só depois de ler os PCs dá para saber o que espera: um pedido só abre direto na resposta.
-                if (!state.loaded && state.machines.isNotEmpty()) return@LaunchedEffect
+                if (!state.fresh && state.machines.isNotEmpty()) return@LaunchedEffect
                 when (val only = Overview.needs(state).singleOrNull()) {
                     is Need.Asked -> {
                         model.answer(only.ask.pending.id)

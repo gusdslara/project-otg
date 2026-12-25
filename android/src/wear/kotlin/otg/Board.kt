@@ -286,10 +286,10 @@ internal fun NewCard(state: WearState, model: WearModel, nav: NavHostController)
         if (ready) Edge("Criar", R.drawable.otg_check, !state.busy) { model.createCard(draft) } else Edge("Falar", R.drawable.otg_mic, repo != null && !state.busy, click = input.speak)
     }) {
         title("Novo card")
+        if (draft.text.isNotBlank()) note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
         state.boardError?.let { note(it) { MaterialTheme.colorScheme.error } }
         button(repo?.name ?: "Escolher projeto", R.drawable.otg_folder, if (repo == null) "Nenhum projeto no quadro" else "Projeto · tocar troca", state.repos.isNotEmpty()) { nav.to("pickRepo") }
         if (draft.text.isNotBlank()) {
-            note("“" + draft.text + "”", "said") { MaterialTheme.colorScheme.onSurface }
             button("Falar de novo", R.drawable.otg_mic, click = input.speak)
         }
         button("Teclado", R.drawable.otg_keyboard, click = input.type)

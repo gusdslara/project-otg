@@ -1,5 +1,7 @@
 package otg
 
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -282,6 +284,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Nova sessão")
         stage.tap("Falar")
         stage.say("Corrija a busca", times = 3)
+        assertTrue("o que foi dito fica à vista para conferir, sem rolar: " + stage.texts(), stage.shows("“Corrija a busca”") && stage.see("“Corrija a busca”").boundsInRoot.bottom < stage.see("Começar").boundsInRoot.top)
         stage.press("Começar")
         stage.settle()
         assertTrue("um toque no mesmo instante da troca não começa nada", server.posts("/v1/start").isEmpty())
@@ -319,6 +322,23 @@ class ScreensTest(private val dp: Int) {
         stage.confirm()
         stage.until("a decisão chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
         assertEquals("allow_always", server.posts("/v1/decision").single().body.getString("option"))
+    }
+
+    @Test
+    fun `a complicação tocada com o app parado lê os PCs antes de escolher para onde ir`() {
+        val stage = stage()
+        val watch = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { stage.model.watch() }
+        val read = server.calls.size
+        stage.until("uma leitura com o app aberto") { server.calls.size > read && stage.model.state.value.fresh }
+        kotlinx.coroutines.runBlocking { watch.cancelAndJoin() }
+        // Com o app fechado, chega um pedido. O que ele guardava dizia que ninguém esperava.
+        desk.sessions = listOf(row("s1", "permission", 5))
+        desk.pending = listOf(allow("bun test"))
+        stage.link.value = Glance.NEEDS
+        stage.settle()
+        assertFalse(stage.texts().toString(), stage.shows("Esperam você"))
+        stage.refresh()
+        assertTrue("abre direto no pedido: " + stage.texts(), stage.shows("bun test") && stage.shows("Permitir"))
     }
 
     @Test
