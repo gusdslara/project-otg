@@ -375,9 +375,10 @@ test('pedido do hook do terminal muda a conversa certa e fica só para leitura d
     const asked = await until(() => a.items.findLast(item => item.type === 'session' && item.session.situation === 'question')?.session)
     assert.deepEqual([asked.id, asked.situationText], [before.id, 'Pergunta: Qual banco usar?'])
     assert.equal((await a.call('GET', 'inventory')).body.sessions.filter((item: Data) => item.providerId === 'term-9').length, 1)
-    // Vence agora, e não por um prazo curto: numa máquina ocupada ele passava antes de a pergunta ser lida.
-    ;(a.store as any).db.prepare('UPDATE hook_requests SET expiry = ?').run(Date.now())
+    // Com a pergunta aberta o Claude Code já diz que espera; só depois disso ela vence. Vence agora, e não por um prazo curto, que numa máquina ocupada passava antes de a pergunta ser lida.
     a.claude([{ pid: 1, cwd: a.project, kind: 'interactive', startedAt: Date.now(), sessionId: 'term-9', name: 'Menu', status: 'waiting' }])
+    await until(async () => (await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.providerId === 'term-9')?.live === 'waiting')
+    ;(a.store as any).db.prepare('UPDATE hook_requests SET expiry = ?').run(Date.now())
     await until(() => a.items.some(item => item.type === 'pending.done' && item.id === 'h1'))
     await wait(200)
     const after = await a.line(before.id)
