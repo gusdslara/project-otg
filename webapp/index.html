@@ -15,7 +15,8 @@
   <link rel="manifest" href="/manifest.webmanifest">
 </head>
 <body>
-  <div id="root"></div>
+  <!-- Some quando o console monta. Se o código não carregar, aparece depois de alguns segundos no lugar da tela em branco. -->
+  <div id="root"><p class="boot">O console não abriu. Confira a conexão e <a href="/">tente de novo</a>.</p></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

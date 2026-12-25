@@ -61,7 +61,7 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
   const blocked = messageBlocked(card)
   const toAgent = wanted && !blocked
   const merged = mergeEvidence(events)
-  const shown = merged.filter(e => filter === 'all' || e.important || e.author === 'user' || e.images?.length)
+  const shown = merged.filter(e => filter === 'all' || e.important || e.author === 'user' || e.kind === 'tests' || e.kind === 'review' || e.images?.length)
   const write = (value: string) => { setText(value); drafts.set(key, value) }
   useEffect(() => { held.current = pictures }, [pictures])
   useEffect(() => () => held.current.forEach(picture => URL.revokeObjectURL(picture.url)), [])

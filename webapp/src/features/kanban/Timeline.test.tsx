@@ -62,6 +62,13 @@ it('comentar com o ditado ouvindo encerra a escuta: a fala atrasada não volta a
   await act(async () => { settle.resolve({ delivered: 'now' }) })
   expect(box()).toHaveValue('')
 })
+it('Importantes conta também o resultado dos testes e o parecer da review, mesmo sem marca', () => {
+  const event = (seq: number, kind: string, text: string) => ({ seq, at: seq, author: 'system', kind, text, important: false }) as CardEvent
+  mount(<Host events={[event(1, 'tests', '1 de 2 testes falharam.'), event(2, 'review', 'Aprovada.'), event(3, 'state', 'Passo sem importância.')]} />)
+  expect(screen.getByText('1 de 2 testes falharam.')).toBeVisible()
+  expect(screen.getByText('Aprovada.')).toBeVisible()
+  expect(screen.queryByText('Passo sem importância.')).toBeNull()
+})
 it('a saída dos testes fica recolhida e com as linhas do terminal, sem virar Markdown', async () => {
   const output = '> test\n> node --test\n\n✔ soma os itens\n✖ desconto\n    at preco.js:4'
   mount(<Host events={[{ seq: 1, at: 1, author: 'system', kind: 'tests', important: true, text: '1 de 2 testes falharam.\nComando: npm test\n\n' + output } as CardEvent]} />)

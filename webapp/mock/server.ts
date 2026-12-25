@@ -679,7 +679,7 @@ const server = Bun.serve({
         if (path === 'kanban/events') { if (kanbanOff) throw new Fail(503, 'O Kanban ainda não foi configurado nesta instalação.'); return boardHub.stream(url, request.signal) }
       }
       const pc = route[1] ? pcs.get(decodeURIComponent(route[1])) : undefined
-      if (route[1] && (!pc || !pc.online) && !(path === 'github' && !body.project)) throw new Fail(503, 'PC offline.')
+      if (route[1] && (!pc || !pc.online) && !(path === 'github' && !body.project)) throw new Fail(503, 'PC offline.', { offline: true, since: null })
       if (pc && path === 'events') return pc.hub.stream(url, request.signal, item => !item.type.startsWith('terminal') || elevated.has(token))
       const key = request.headers.get('idempotency-key')
       if (request.method !== 'GET' && !key) throw new Fail(400, 'Falta Idempotency-Key.')

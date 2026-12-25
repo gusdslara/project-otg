@@ -1,6 +1,16 @@
 import type {} from '../src/lib/native'
 import { expect, login, mock, PASSWORD, sideways, test } from './helpers'
 
+test('console que não carrega diz isso em vez de ficar em branco', async ({ page }) => {
+  await page.route('**/assets/*.js', route => route.fulfill({ status: 404, body: '' }))
+  await page.goto('/')
+  await expect(page.getByText('O console não abriu.')).toBeVisible({ timeout: 9000 })
+  await page.unroute('**/assets/*.js')
+  await page.getByRole('link', { name: 'tente de novo' }).click()
+  await expect(page.getByLabel('Senha de acesso')).toBeVisible()
+  await expect(page.getByText('O console não abriu.')).toHaveCount(0)
+})
+
 test('aparelhos: confirma a senha, libera o terminal e revoga', async ({ page }) => {
   await login(page, '#/ajustes')
   await page.getByRole('button', { name: 'Confirmar senha' }).click()

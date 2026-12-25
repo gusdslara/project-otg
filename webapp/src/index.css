@@ -163,6 +163,10 @@
 .streaming > .rich > :last-child:not(div):not(ul):not(ol)::after, .streaming > .rich > :is(ul, ol):last-child > li:last-child::after { content: ''; display: inline-block; width: 0.5ch; height: 1em; margin-left: 0.15ch; vertical-align: text-bottom; background: var(--accent); animation: pulse-dot 1s steps(2) infinite; }
 .dragging-split, .dragging-split * { cursor: col-resize !important; user-select: none; }
 
+.boot { margin: 0; padding: 30vh 1.5rem 0; text-align: center; animation: boot 0.2s 6s both; }
+.boot a { color: var(--accent); text-decoration: underline; }
+@keyframes boot { from { visibility: hidden; opacity: 0; } to { visibility: visible; opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

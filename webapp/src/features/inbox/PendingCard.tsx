@@ -8,7 +8,7 @@ import { Expires } from '@/components/ui/basics'
 import { Button, IconButton, type ButtonProps } from '@/components/ui/button'
 import { liveFor } from '@/features/auth/access'
 import { chatPath } from '@/features/shell/nav'
-import { toast } from '@/features/shell/feedback'
+import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
 import { errorText, request } from '@/lib/api'
 import type { CardRef, Pending, Question } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -64,13 +64,18 @@ export function PendingCard({ item, pc, caption, card, offline, className }: { i
 
 function PermissionBody({ item, decide }: { item: Pending; decide(values: object): void }) {
   const options = item.options ?? []
+  // Liberar para sempre não tem volta fácil pelo celular: um toque sem querer não pode bastar.
+  const choose = (option: { id: string; label: string; kind?: string }) => attempt(async () => {
+    if (option.kind === 'always' && !await confirmDialog(option.label + '?', 'A IA não vai mais pedir isto' + (item.summary ? ': ' + item.summary.slice(0, 160) : '') + '. Vale também para as próximas conversas.', option.label)) return
+    decide({ option: option.id })
+  })
   return (
     <>
       {item.summary ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-bg px-3 py-2 font-mono text-[0.8rem]">{item.summary}</pre> : null}
       {item.detail && item.detail !== item.summary ? <details><summary className="hit w-fit text-sm font-medium text-muted hover:text-ink">Ver detalhes</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-bg px-3 py-2 font-mono text-[0.78rem]">{item.detail}</pre></details> : null}
       {options.length ? null : <p className="text-sm text-muted">Sem opções de aprovação por aqui. Você pode negar o pedido ou revisar no PC.</p>}
       <div className="flex flex-wrap gap-2">
-        {options.map(option => <Button key={option.id} size="sm" variant={kindVariant[option.kind ?? ''] ?? (isDeny(option) ? 'danger' : isAllow(option) ? 'primary' : 'outline')} onClick={() => decide({ option: option.id })}>{option.label}</Button>)}
+        {options.map(option => <Button key={option.id} size="sm" variant={kindVariant[option.kind ?? ''] ?? (isDeny(option) ? 'danger' : isAllow(option) ? 'primary' : 'outline')} onClick={() => void choose(option)}>{option.label}</Button>)}
         {options.some(isDeny) ? null : <Button size="sm" variant="danger" onClick={() => decide({ cancelled: true })}>Negar</Button>}
       </div>
     </>

@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import * as access from '@/features/auth/access'
+import * as feedback from '@/features/shell/feedback'
 import * as api from '@/lib/api'
 import type { Pending } from '@/lib/types'
 import { mount } from '@/test/render'
@@ -34,6 +35,19 @@ function answering() {
   vi.spyOn(access, 'liveFor').mockReturnValue({ device: { id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' } } as never)
   return vi.spyOn(api, 'request').mockResolvedValue({} as never)
 }
+it('permitir sempre pede confirmação; permitir uma vez, não', async () => {
+  const request = answering()
+  const confirm = vi.spyOn(feedback, 'confirmDialog').mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  mount(<PendingCard item={{ ...permission, options: [...permission.options!, { id: 'forever', label: 'Permitir sempre', kind: 'always' }] }} pc="casa" />)
+  await userEvent.click(screen.getByRole('button', { name: 'Permitir sempre' }))
+  expect(confirm).toHaveBeenCalledWith('Permitir sempre?', expect.stringContaining('bun run migrate'), 'Permitir sempre')
+  expect(request).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Permitir sempre' }))
+  expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-1', option: 'forever' })
+  await userEvent.click(screen.getByRole('button', { name: 'Permitir' }))
+  expect(confirm).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenLastCalledWith(expect.anything(), 'decision', { pending: 'pd-1', option: 'allow' })
+})
 it('várias respostas: as opções marcadas e a resposta escrita vão juntas, em qualquer ordem de preenchimento', async () => {
   const request = answering()
   mount(<PendingCard item={several} pc="casa" />)

@@ -64,6 +64,8 @@ function Screen({ id, pc, device, onClosed }: { id: string; pc: string; device: 
     // O xterm não entende oklch(): o canvas converte para rgb.
     const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
     const probe = document.createElement('span')
+    // Com movimento reduzido toda troca de cor vira uma transição de 0,01 ms, e a leitura traria a cor de antes dela.
+    probe.style.setProperty('transition', 'none', 'important')
     element.append(probe)
     const color = (name: string) => {
       probe.style.color = 'var(' + name + ')'

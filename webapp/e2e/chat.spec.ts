@@ -146,6 +146,26 @@ test('terminal pede a senha, digita e respeita a CSP', async ({ page }) => {
   await expect(screen).toContainText(/funcionou\s*demo@casa|funcionou.*funcionou/)
 })
 
+test('terminal legível também com movimento reduzido', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await login(page, '#/s/casa/s-relay')
+  await page.getByRole('button', { name: 'Ações da conversa' }).click()
+  await page.getByRole('menuitem', { name: 'Terminal' }).click()
+  await page.getByRole('button', { name: 'Confirmar senha' }).click()
+  await page.getByLabel('Senha do site').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  await page.getByRole('button', { name: 'Abrir terminal' }).click()
+  const rows = page.locator('.xterm-rows')
+  await expect(rows).toContainText('demo@casa')
+  // Texto e fundo do terminal nunca podem sair da mesma cor. O xterm pinta o fundo do tema na área de rolagem.
+  const luminance = await rows.evaluate(node => {
+    const light = (value: string) => { const [r, g, b] = value.match(/[\d.]+/g)!.map(Number); return (0.2126 * r! + 0.7152 * g! + 0.0722 * b!) / 255 }
+    const area = node.closest('.xterm')!.querySelector('.xterm-scrollable-element')!
+    return [light(getComputedStyle(node).color), light(getComputedStyle(area).backgroundColor)]
+  })
+  expect(Math.abs(luminance[0]! - luminance[1]!), 'texto ' + luminance[0] + ', fundo ' + luminance[1]).toBeGreaterThan(0.4)
+})
+
 test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', async ({ page }) => {
   await login(page, '#/s/casa/s-relay')
   await page.getByRole('button', { name: 'Abrir painel' }).click()
