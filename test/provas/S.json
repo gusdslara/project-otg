@@ -44,6 +44,30 @@
       "put": "outcome = { situation: 'error', by, reason:"
     },
     {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "permissão mostra o pedido, e responder volta a trabalhar",
+      "file": "src/host.ts",
+      "remove": ": { situation: 'working', text: workingText(activity.get(row.id)), at: since }",
+      "put": ": { situation: 'idle', text: workingText(activity.get(row.id)), at: since }"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "cada fim de turno tem o estado certo: concluída só quando a IA respondeu",
+      "file": "src/host.ts",
+      "remove": "outcome = spoke || !input ? { situation: 'done' }",
+      "put": "outcome = false ? { situation: 'done' }"
+    },
+    {
+      "req": "R10",
+      "test": "test/host.test.ts",
+      "name": "cada fim de turno tem o estado certo: concluída só quando a IA respondeu",
+      "file": "src/host.ts",
+      "remove": "store.situate(sessionId, 'idle', null) }",
+      "put": "store.situate(sessionId, 'done', null) }"
+    },
+    {
       "req": "R14",
       "test": "test/agents/abilities.test.ts",
       "name": "capacidades dizem quem pode trabalhar e por que não",
@@ -156,6 +180,14 @@
       "put": "{ ok: true, output: '' }"
     },
     {
+      "req": "R21",
+      "test": "test/kanban/engine.test.ts",
+      "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
+      "file": "src/engine/index.ts",
+      "remove": "const answer = await converse(run, 'turn', { role: 'coder', cwd: dir, text: d.turn.text, whole: () => whole(d.turn.message), sessionKey: ['c', run.id, run.card.round].join(':'), known: d.session })",
+      "put": "const answer = ''"
+    },
+    {
       "req": "R22",
       "test": "test/kanban/control.test.ts",
       "name": "programa e revisa quem o card escolheu, entre Claude Code, Antigravity e Codex",
@@ -228,6 +260,14 @@
       "put": ""
     },
     {
+      "req": "R23",
+      "test": "test/kanban/state.test.ts",
+      "name": "propriedade: o progresso nunca diminui na mesma rodada e só chega a 100 em Entregue",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.column === 'delivered') return 100",
+      "put": ""
+    },
+    {
       "req": "R24",
       "test": "test/kanban/control.test.ts",
       "name": "o card mostra os testes rodando, depois a falha com o resumo e os nomes, e no fim quantos passaram",
@@ -290,6 +330,14 @@
       "file": "src/kanban/index.ts",
       "remove": "if (fresh) repo.record(",
       "put": "if (false) repo.record("
+    },
+    {
+      "req": "R26",
+      "test": "test/kanban/live.test.ts",
+      "name": "o card guarda plano, decisão, comentário, atividade, bloqueio e print, com quem registrou",
+      "file": "src/kanban/domain.ts",
+      "remove": "const events = [...report.events ?? []]",
+      "put": "const events: Entry[] = []"
     },
     {
       "req": "R27",
