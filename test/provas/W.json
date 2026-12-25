@@ -1,6 +1,704 @@
 {
-  "waived": {},
+  "waived": {
+    "R45": "A entrega é instalar e pôr no ar na VPS, nos PCs e nos aparelhos do dono, com o OK dele: isso se confere no lugar, não em teste automatizado."
+  },
   "proofs": [
+    {
+      "req": "R01",
+      "test": "webapp/src/features/sessions/SessionsPage.test.tsx",
+      "name": "a lista traz as conversas de Claude, Antigravity e Codex de todos os PCs, abertas pelo OTG ou direto no PC",
+      "file": "webapp/src/features/sessions/SessionsPage.tsx",
+      "remove": "const rows = fleet.sessions.filter(row => (",
+      "put": "const rows = fleet.sessions.filter(row => row.agent === 'claude' && ("
+    },
+    {
+      "req": "R01",
+      "test": "webapp/src/features/sessions/SessionsPage.test.tsx",
+      "name": "a lista traz as conversas de Claude, Antigravity e Codex de todos os PCs, abertas pelo OTG ou direto no PC",
+      "file": "webapp/src/live/hooks.ts",
+      "remove": "byId.set(row.id, row); sessions.push(row)",
+      "put": "byId.set(row.id, row); if (!row.external) sessions.push(row)"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "a conversa traz o que o dono e a IA escreveram e o texto que ainda está chegando",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{data.draft ? <div className=\"streaming",
+      "put": "{false ? <div className=\"streaming"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "acrescenta, reescreve a partir do offset e limpa",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "draft: current.slice(0, event.offset) + event.text || null",
+      "put": "draft: detail.draft"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "atualiza a ferramenta na mesma sequence, sem duplicar",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "if (index >= 0 && messages[index]!.sequence === message.sequence) return messages.with(index, { ...messages[index]!, ...message })",
+      "put": ""
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "junta a página anterior sem repetir",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "messages: [...page.messages.filter(message => message.sequence < first), ...detail.messages]",
+      "put": "messages: detail.messages"
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/features/chat/ToolView.test.tsx",
+      "name": "o plano da IA abre com cada tarefa e o estado dela",
+      "file": "webapp/src/features/chat/ToolView.tsx",
+      "remove": "{tool.todos?.length ? <TodoList todos={tool.todos} /> : null}",
+      "put": ""
+    },
+    {
+      "req": "R02",
+      "test": "webapp/src/features/chat/ToolView.test.tsx",
+      "name": "a mudança de arquivo abre com o nome do arquivo e as linhas que saíram e entraram",
+      "file": "webapp/src/features/chat/ToolView.tsx",
+      "remove": "{tool.diff?.length ? <Suspense",
+      "put": "{false ? <Suspense"
+    },
+    {
+      "req": "R03",
+      "test": "webapp/src/features/sessions/StartComposer.test.tsx",
+      "name": "começa a conversa com o projeto, o agente, o modelo e o esforço escolhidos, e abre a conversa criada",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "project: project!.id, agent: agent!.id, text: prompt",
+      "put": "project: projects[0]!.id, agent: agents[0]!.id, text: prompt"
+    },
+    {
+      "req": "R03",
+      "test": "webapp/src/features/sessions/StartComposer.test.tsx",
+      "name": "começa a conversa com o projeto, o agente, o modelo e o esforço escolhidos, e abre a conversa criada",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "model: modelId || undefined, effort: effortId || undefined,",
+      "put": ""
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "escolha única responde no primeiro toque, com a opção tocada",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "if (instant) return decide({ answers: { [q.question]: option.label } })",
+      "put": "if (instant) return"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "várias respostas: as opções marcadas e a resposta escrita vão juntas, em qualquer ordem de preenchimento",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "q.multiSelect ? [...list, option.label] : [option.label]",
+      "put": "[option.label]"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "resposta escrita: o texto livre vai como a resposta da pergunta",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "(text ? [...chosen, text] : chosen) : text || chosen[0]",
+      "put": "(text ? [...chosen, text] : chosen) : chosen[0]"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "permitir sempre pede confirmação; permitir uma vez, não",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "decide({ option: option.id })",
+      "put": ""
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "permitir sempre pede confirmação; permitir uma vez, não",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "if (option.kind === 'always' && !await",
+      "put": "if (false && !await"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "permitir nesta conversa e negar vão na hora, cada um com a sua opção; sem opção de negar, o botão Negar continua lá",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "{options.map(option =>",
+      "put": "{options.filter(option => option.kind !== 'session').map(option =>"
+    },
+    {
+      "req": "R04",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "permitir nesta conversa e negar vão na hora, cada um com a sua opção; sem opção de negar, o botão Negar continua lá",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "{options.some(isDeny) ? null :",
+      "put": "{true ? null :"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/Composer.test.tsx",
+      "name": "com a IA ocupada a mensagem entra na fila, ou interrompe e vai agora",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "const canSend = !sending && !blocked",
+      "put": "const canSend = !sending && !busy && !blocked"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/Composer.test.tsx",
+      "name": "com a IA ocupada a mensagem entra na fila, ou interrompe e vai agora",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "onClick={() => void send(true)}",
+      "put": "onClick={() => void send()}"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/Composer.test.tsx",
+      "name": "com a IA ocupada e o campo vazio, o botão principal interrompe",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "{busy && empty && props.onStop ?",
+      "put": "{false ?"
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/sessions/actions.test.ts",
+      "name": "interromper pede confirmação e manda o PC parar aquela conversa; desistir não para nada",
+      "file": "webapp/src/features/sessions/actions.ts",
+      "remove": "await request(device, 'interrupt', { session: id })",
+      "put": ""
+    },
+    {
+      "req": "R05",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "conversa interrompida: o aviso diz o motivo e Continuar manda a IA seguir de onde parou",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{action && message && onAct ?",
+      "put": "{false ?"
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/components/MicButton.test.tsx",
+      "name": "dita no cursor sem apagar o que estava escrito, mostra o parcial e deixa o cursor depois do texto",
+      "file": "webapp/src/components/MicButton.tsx",
+      "remove": "onPartial: text => write(text, false),",
+      "put": "onPartial: () => {},"
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/features/chat/Composer.test.tsx",
+      "name": "enviar com o ditado ouvindo encerra a escuta: a fala que chega depois não volta ao campo nem é enviada de novo",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/features/inbox/PendingCard.test.tsx",
+      "name": "a outra resposta de uma pergunta pode ser ditada",
+      "file": "webapp/src/features/inbox/PendingCard.tsx",
+      "remove": "<MicButton field={field} value={value} onChange={onChange} device={voice.device} transcription={voice.transcription} disabled={disabled} className=\"max-w-full\" />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/features/kanban/CardForm.test.tsx",
+      "name": "o nome e os detalhes do card podem ser ditados, cada um no seu campo",
+      "file": "webapp/src/features/kanban/CardForm.tsx",
+      "remove": "<MicButton field={titleField} value={title} onChange={setTitle} device={voice.device} transcription={voice.transcription} />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/features/kanban/CardForm.test.tsx",
+      "name": "o nome e os detalhes do card podem ser ditados, cada um no seu campo",
+      "file": "webapp/src/features/kanban/CardForm.tsx",
+      "remove": "<MicButton field={specField} value={spec} onChange={setSpec} device={voice.device} transcription={voice.transcription} />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/features/kanban/Timeline.test.tsx",
+      "name": "comentar com o ditado ouvindo encerra a escuta: a fala atrasada não volta ao campo",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "<MicButton field={field} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/features/shell/CommandDialog.test.tsx",
+      "name": "mostra o que a IA entendeu e só executa depois de confirmado; tem microfone para ditar o comando",
+      "file": "webapp/src/features/shell/CommandDialog.tsx",
+      "remove": "<MicButton field={field} value={text} onChange={setText} device={voice.device} transcription={voice.transcription} className=\"flex-auto\" />",
+      "put": ""
+    },
+    {
+      "req": "R06",
+      "test": "webapp/src/lib/dictation.test.ts",
+      "name": "envia o áudio, pede POST /v1/transcribe com o anexo e entrega o texto",
+      "file": "webapp/src/lib/dictation.ts",
+      "remove": "handlers.onFinal(text)",
+      "put": ""
+    },
+    {
+      "req": "R07",
+      "test": "webapp/src/features/chat/Composer.test.tsx",
+      "name": "imagem, áudio, vídeo e arquivo sobem para o PC e vão com a mensagem, cada um com o seu tipo",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "const attachments = uploads.attachments",
+      "put": "const attachments: Attachment[] = []"
+    },
+    {
+      "req": "R07",
+      "test": "webapp/src/features/chat/Composer.test.tsx",
+      "name": "imagem, áudio, vídeo e arquivo sobem para o PC e vão com a mensagem, cada um com o seu tipo",
+      "file": "webapp/src/features/uploads/uploads.ts",
+      "remove": "mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : ",
+      "put": ""
+    },
+    {
+      "req": "R07",
+      "test": "webapp/src/features/uploads/uploads.test.ts",
+      "name": "manda todas as partes, no máximo 4 por vez, e conclui",
+      "file": "webapp/src/features/uploads/uploads.ts",
+      "remove": "await send('uploads/' + info.id + '/part', { index, data }, { signal: options.signal, timeout: 60_000 }); break",
+      "put": "break"
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/features/chat/ToolView.test.tsx",
+      "name": "as imagens que as ações produziram ficam à vista como miniaturas, mesmo com o grupo recolhido",
+      "file": "webapp/src/features/chat/ToolView.tsx",
+      "remove": "<Attachments items={pictures} device={device} label=\"Imagens da IA\" className=\"pl-8\" />",
+      "put": ""
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/features/kanban/Timeline.test.tsx",
+      "name": "atividades, comentários, decisões, bloqueios e prints da IA e do dono ficam no card, com o autor e o tipo",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "{event.images?.length && device ? <Gallery",
+      "put": "{false ? <Gallery"
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/components/Thumb.test.tsx",
+      "name": "a galeria abre o visualizador na imagem tocada e a mesma miniatura não é baixada de novo",
+      "file": "webapp/src/components/Thumb.tsx",
+      "remove": "onOpen={() => setOpen(index)}",
+      "put": ""
+    },
+    {
+      "req": "R08",
+      "test": "webapp/src/components/ImageViewer.test.tsx",
+      "name": "botões e teclado ampliam, afastam e ajustam; trocar de imagem volta ao ajuste",
+      "file": "webapp/src/components/ImageViewer.tsx",
+      "remove": "if (full.data) change(current => zoomAt(current, factor, point))",
+      "put": ""
+    },
+    {
+      "req": "R09",
+      "test": "webapp/e2e/chat.spec.ts",
+      "name": "terminal pede a senha, digita e respeita a CSP",
+      "file": "webapp/src/features/chat/TerminalPanel.tsx",
+      "remove": "const typed = terminal.onData(data => { pending += data; void pump() })",
+      "put": "const typed = terminal.onData(() => {})"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/FilesPanel.test.tsx",
+      "name": "sem SSH: abre a pasta, lê o arquivo, edita e salva por cima da versão que foi lida",
+      "file": "webapp/src/features/chat/FilesPanel.tsx",
+      "remove": "const result = await request<{ hash?: string }>(device, 'files', { target, action: 'write', path: open, content: edited.text, hash: edited.hash })",
+      "put": "const result = { hash: edited.hash }"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/GitPanel.test.tsx",
+      "name": "sem SSH: vê a mudança, prepara o arquivo e cria o commit com a mensagem",
+      "file": "webapp/src/features/chat/GitPanel.tsx",
+      "remove": "void act('commit', { message: message.trim() }, 'Commit criado.')",
+      "put": "void Promise.resolve(true)"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/GitPanel.test.tsx",
+      "name": "pull vai direto; push só depois de confirmar",
+      "file": "webapp/src/features/chat/GitPanel.tsx",
+      "remove": "void act('pull', {}, 'Atualizado.')",
+      "put": "undefined"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/GitPanel.test.tsx",
+      "name": "pull vai direto; push só depois de confirmar",
+      "file": "webapp/src/features/chat/GitPanel.tsx",
+      "remove": "await act('push', { confirm: true }, 'Push feito.')",
+      "put": ""
+    },
+    {
+      "req": "R10",
+      "test": "webapp/src/lib/situations.test.ts",
+      "name": "usa situation quando o servidor manda",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "if (isSituation(session.situation)) return session.situation",
+      "put": ""
+    },
+    {
+      "req": "R10",
+      "test": "webapp/src/lib/situations.test.ts",
+      "name": "usa situation quando o servidor manda",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "if (isSituation(card.situation)) return card.situation",
+      "put": ""
+    },
+    {
+      "req": "R10",
+      "test": "webapp/src/features/sessions/view.test.ts",
+      "name": "pergunta e permissão são estados diferentes, também em PC que ainda não manda situation",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "pending.some(item => item.kind === 'permission') ? 'permission' : 'question'",
+      "put": "'question'"
+    },
+    {
+      "req": "R10",
+      "test": "webapp/src/features/sessions/view.test.ts",
+      "name": "impedida, falhou e interrompida trazem o motivo e a hora em que pararam",
+      "file": "webapp/src/features/sessions/view.ts",
+      "remove": "const own = sessionSituation(session, options.pending)",
+      "put": "const own = sessionSituation(session, options.pending) === 'working' ? 'working' : 'idle'"
+    },
+    {
+      "req": "R11",
+      "test": "webapp/src/lib/situations.test.ts",
+      "name": "todo estado e todo resultado de teste tem o ícone Lucide que a tabela manda",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "'circle-x': CircleX,",
+      "put": "'circle-x': CircleStop,"
+    },
+    {
+      "req": "R11",
+      "test": "webapp/src/lib/tones.test.ts",
+      "name": "o CSS gerado tem uma regra por tom, com a cor clara e a escura da tabela",
+      "file": "webapp/src/lib/tones.ts",
+      "remove": "color.light + ',' + color.dark + ')}'",
+      "put": "color.light + ',' + color.light + ')}'"
+    },
+    {
+      "req": "R11",
+      "test": "webapp/src/components/Situation.test.tsx",
+      "name": "todo estado da tabela aparece com ícone, texto e o tom da tabela",
+      "file": "webapp/src/components/Situation.tsx",
+      "remove": "<SituationIcon value={info.id} decorative className={cn('size-3.5', solid ? 'text-bg' : 'text-tone-ink')} />",
+      "put": ""
+    },
+    {
+      "req": "R11",
+      "test": "webapp/src/components/Situation.test.tsx",
+      "name": "o ícone solto tem nome acessível; só \"trabalhando\" gira",
+      "file": "webapp/src/components/Situation.tsx",
+      "remove": "{ role: 'img', 'aria-label': info.label }",
+      "put": "{}"
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/notices.test.ts",
+      "name": "avisa quando a conversa passa a precisar do dono, termina, falha ou para sozinha",
+      "file": "webapp/src/features/shell/notices.ts",
+      "remove": "return worth && (asks || !(session.cardRef ?? session.card))",
+      "put": "return asks"
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/notices.test.ts",
+      "name": "não repete o mesmo estado",
+      "file": "webapp/src/features/shell/notices.ts",
+      "remove": "if (previous === situation) return false",
+      "put": ""
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/notices.test.ts",
+      "name": "em primeiro plano a tela avisa e dispensa o push daquela novidade, uma vez, e de nenhuma outra",
+      "file": "webapp/src/features/shell/notices.ts",
+      "remove": "toldHere.add(news)",
+      "put": ""
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/push.test.ts",
+      "name": "inscreve com a chave do relay, na raiz, e desfaz ao desligar",
+      "file": "webapp/src/features/shell/push.ts",
+      "remove": "await rootRequest(device, 'push', { action: 'subscribe', subscription: subscription.toJSON() })",
+      "put": ""
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/sw.test.ts",
+      "name": "tocar no aviso abre direto a conversa ou o card dele: na janela que já existe, ou numa nova",
+      "file": "webapp/public/sw.js",
+      "remove": "open.postMessage({ type: 'open', hash })",
+      "put": ""
+    },
+    {
+      "req": "R12",
+      "test": "webapp/src/features/shell/sw.test.ts",
+      "name": "tocar no aviso abre direto a conversa ou o card dele: na janela que já existe, ou numa nova",
+      "file": "webapp/public/sw.js",
+      "remove": "return self.clients.openWindow('/' + hash)",
+      "put": "return self.clients.openWindow('/')"
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/lib/agents.test.ts",
+      "name": "agente sem login fica desligado com o motivo e não é o escolhido de início",
+      "file": "webapp/src/lib/agents.ts",
+      "remove": "return capabilities.ready ? { agent, enabled: true } :",
+      "put": "return true ? { agent, enabled: true } :"
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/lib/agents.test.ts",
+      "name": "quem pode programar ou revisar um card vem do PC, e o que não pode aparece com o motivo",
+      "file": "webapp/src/lib/agents.ts",
+      "remove": "return cards[role] ? choice :",
+      "put": "return true ? choice :"
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/lib/agents.test.ts",
+      "name": "usa o que o PC informou, com o motivo",
+      "file": "webapp/src/lib/agents.ts",
+      "remove": "if (known) return known",
+      "put": ""
+    },
+    {
+      "req": "R14",
+      "test": "webapp/src/components/MicButton.test.tsx",
+      "name": "sem ditado possível o botão fica desligado e o toque mostra o motivo",
+      "file": "webapp/src/components/MicButton.tsx",
+      "remove": "setState('error'); setMessage(support.reason); return",
+      "put": "return"
+    },
+    {
+      "req": "R15",
+      "test": "webapp/src/features/shell/sw.test.ts",
+      "name": "\"clear\" com o console à vista: o aviso daquele tag sai da tela, nada entra no lugar e os outros ficam",
+      "file": "webapp/public/sw.js",
+      "remove": "for (const notice of await self.registration.getNotifications({ tag })) notice.close()",
+      "put": ""
+    },
+    {
+      "req": "R15",
+      "test": "webapp/src/features/shell/sw.test.ts",
+      "name": "\"clear\" sem o console à vista: o navegador exige um aviso, então o \"voltou\" troca o \"saiu do ar\", sem som",
+      "file": "webapp/public/sw.js",
+      "remove": "if (!windows.some(client => client.visibilityState === 'visible')) return show(true)",
+      "put": ""
+    },
+    {
+      "req": "R15",
+      "test": "webapp/src/features/sessions/view.test.ts",
+      "name": "com o PC desligado, o que estava em andamento vira \"PC desligado\"; o que já terminou continua como estava",
+      "file": "webapp/src/features/sessions/view.ts",
+      "remove": "LIVE.has(situation) ? 'offline' : situation",
+      "put": "situation"
+    },
+    {
+      "req": "R16",
+      "test": "webapp/src/features/sessions/SessionRow.test.tsx",
+      "name": "mostra o estado com ícone e nome, o que a IA faz, o progresso e os testes",
+      "file": "webapp/src/features/sessions/SessionRow.tsx",
+      "remove": "{working && shown.progress ? <>",
+      "put": "{false ? <>"
+    },
+    {
+      "req": "R16",
+      "test": "webapp/src/features/sessions/SessionRow.test.tsx",
+      "name": "mostra o estado com ícone e nome, o que a IA faz, o progresso e os testes",
+      "file": "webapp/src/features/sessions/SessionRow.tsx",
+      "remove": "<TestsChip tests={row.tests} />",
+      "put": ""
+    },
+    {
+      "req": "R16",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "o andamento da conversa traz o progresso com a tarefa atual, os testes e o card",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{progress ? <ProgressBar",
+      "put": "{false ? <ProgressBar"
+    },
+    {
+      "req": "R16",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "o andamento da conversa traz o progresso com a tarefa atual, os testes e o card",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "<TestsChip tests={session.tests} />",
+      "put": ""
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/KanbanPage.test.tsx",
+      "name": "o quadro junta os cards de todos os repositórios, cada um na sua coluna; o filtro deixa só os de um projeto",
+      "file": "webapp/src/features/kanban/KanbanPage.tsx",
+      "remove": "const all = board.data?.cards",
+      "put": "const all = board.data?.cards.filter(c => c.project.id === board.data.projects[0]?.id)"
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/api.test.tsx",
+      "name": "criar manda o card inteiro ao relay; editar manda só a mudança, com a versão que a tela tinha",
+      "file": "webapp/src/features/kanban/api.ts",
+      "remove": "kanban('cards', body)",
+      "put": "kanban('cards', {})"
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/api.test.tsx",
+      "name": "criar manda o card inteiro ao relay; editar manda só a mudança, com a versão que a tela tinha",
+      "file": "webapp/src/features/kanban/api.ts",
+      "remove": "{ version: card.version, ...body }",
+      "put": "{ version: card.version }"
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/api.test.tsx",
+      "name": "levar o card para o fim da coluna diz isso ao relay: sem before ele não muda a ordem",
+      "file": "webapp/src/features/kanban/api.ts",
+      "remove": "{ column, before: before ?? null, version: card.version }",
+      "put": "{ version: card.version }"
+    },
+    {
+      "req": "R20",
+      "test": "webapp/src/features/kanban/CardForm.test.tsx",
+      "name": "a prioridade escolhida vai com o card, ao criar e ao editar",
+      "file": "webapp/src/features/kanban/CardForm.tsx",
+      "remove": "done: a.done })), priority,",
+      "put": "done: a.done })),"
+    },
+    {
+      "req": "R22",
+      "test": "webapp/src/features/kanban/CardForm.test.tsx",
+      "name": "programador e revisor podem ser Claude Code, Antigravity ou Codex, e a escolha vai com o card",
+      "file": "webapp/src/features/kanban/AgentPicker.tsx",
+      "remove": "const choices = cardAgents(resolveAgents(data), role)",
+      "put": "const choices = cardAgents(resolveAgents(data), role).filter(c => c.agent.id !== 'codex')"
+    },
+    {
+      "req": "R22",
+      "test": "webapp/src/features/kanban/CardForm.test.tsx",
+      "name": "programador e revisor podem ser Claude Code, Antigravity ou Codex, e a escolha vai com o card",
+      "file": "webapp/src/features/kanban/CardForm.tsx",
+      "remove": "coder: pickBody(coder), reviewer: pickBody(reviewer)",
+      "put": "coder: null, reviewer: null"
+    },
+    {
+      "req": "R23",
+      "test": "webapp/src/features/kanban/CardTile.test.tsx",
+      "name": "mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente",
+      "file": "webapp/src/features/kanban/CardTile.tsx",
+      "remove": "{started && (percent !== null || working) ? (",
+      "put": "{false ? ("
+    },
+    {
+      "req": "R23",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "a decomposição do progresso mostra etapa, tarefas da IA, critérios e tentativa",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "criteria.length ? 'Critérios: '",
+      "put": "false ? 'Critérios: '"
+    },
+    {
+      "req": "R23",
+      "test": "webapp/src/live/reduce.test.ts",
+      "name": "atualiza percentual, tarefa atual, estado e testes sem mexer na versão nem no resto do card",
+      "file": "webapp/src/live/reduce.ts",
+      "remove": "label: event.now || card.progress?.label || '', percent: event.percent",
+      "put": "label: event.now || card.progress?.label || '', percent: card.progress?.percent ?? null"
+    },
+    {
+      "req": "R24",
+      "test": "webapp/src/features/kanban/CardTile.test.tsx",
+      "name": "mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente",
+      "file": "webapp/src/features/kanban/CardTile.tsx",
+      "remove": "{card.tests ? <TestsChip",
+      "put": "{false ? <TestsChip"
+    },
+    {
+      "req": "R24",
+      "test": "webapp/src/components/TestsChip.test.tsx",
+      "name": "rodando, passou e falhou têm texto à vista, ícone e tom próprios",
+      "file": "webapp/src/lib/situations.ts",
+      "remove": "if (tests.state === 'failed' && tests.failed !== null)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R24",
+      "test": "webapp/src/components/TestsChip.test.tsx",
+      "name": "com detalhes mostra as falhas, o resumo, o comando e de onde veio o resultado",
+      "file": "webapp/src/components/TestsChip.tsx",
+      "remove": "{tests.summary && tests.summary !== full ?",
+      "put": "{false ?"
+    },
+    {
+      "req": "R25",
+      "test": "webapp/src/components/CardLink.test.tsx",
+      "name": "da conversa abre o card e do card volta para a conversa",
+      "file": "webapp/src/components/CardLink.tsx",
+      "remove": "to={cardPath(card.id)}",
+      "put": "to=\"/\""
+    },
+    {
+      "req": "R25",
+      "test": "webapp/src/components/CardLink.test.tsx",
+      "name": "da conversa abre o card e do card volta para a conversa",
+      "file": "webapp/src/components/CardLink.tsx",
+      "remove": "to={chatPath(pc, session)}",
+      "put": "to=\"/\""
+    },
+    {
+      "req": "R26",
+      "test": "webapp/src/features/kanban/Timeline.test.tsx",
+      "name": "atividades, comentários, decisões, bloqueios e prints da IA e do dono ficam no card, com o autor e o tipo",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "filter === 'all' || e.important || e.author === 'user' || e.kind",
+      "put": "e.kind"
+    },
+    {
+      "req": "R26",
+      "test": "webapp/src/features/kanban/Timeline.test.tsx",
+      "name": "o comentário do dono vai para o card e, marcado, também para a IA",
+      "file": "webapp/src/features/kanban/Timeline.tsx",
+      "remove": "await comment(card, body, toAgent, ids)",
+      "put": "{}"
+    },
+    {
+      "req": "R29",
+      "test": "webapp/src/features/kanban/ProjectSettings.test.tsx",
+      "name": "sem mexer em nada, o projeto segue com merge na main e o ambiente de dev desligado",
+      "file": "webapp/src/features/kanban/ProjectSettings.tsx",
+      "remove": "targetBranch: targetBranch || 'main'",
+      "put": "targetBranch: targetBranch || 'dev'"
+    },
+    {
+      "req": "R29",
+      "test": "webapp/src/features/kanban/ProjectSettings.test.tsx",
+      "name": "branch, publicação e endereço de dev são configuráveis por projeto, e o ambiente só liga com os três",
+      "file": "webapp/src/features/kanban/ProjectSettings.tsx",
+      "remove": "...(project.dev ? { dev:",
+      "put": "...(false ? { dev:"
+    },
+    {
+      "req": "R29",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "nada pode ser igual à produção",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "branch === (project.targetBranch?.trim() || 'main') ?",
+      "put": "false ?"
+    },
     {
       "req": "R30",
       "test": "webapp/src/features/kanban/api.test.tsx",
@@ -8,6 +706,134 @@
       "file": "webapp/src/features/kanban/api.ts",
       "remove": "!error.body.setup || !device",
       "put": "true"
+    },
+    {
+      "req": "R30",
+      "test": "webapp/src/features/kanban/CardTile.test.tsx",
+      "name": "card de conversa leva o selo; o endereço só aparece quando é do card",
+      "file": "webapp/src/features/kanban/CardTile.tsx",
+      "remove": "{url ? <a href={url}",
+      "put": "{false ? <a href={url}"
+    },
+    {
+      "req": "R30",
+      "test": "webapp/src/features/kanban/ProjectSettings.test.tsx",
+      "name": "domínio novo é pedido com TTL baixo e só depois de confirmar",
+      "file": "webapp/src/features/kanban/ProjectSettings.tsx",
+      "remove": "useState('300')",
+      "put": "useState('86400')"
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/StopAll.test.tsx",
+      "name": "parada geral pede confirmação e para a automação inteira; retomar vale na hora",
+      "file": "webapp/src/features/kanban/StopAll.tsx",
+      "remove": "await save({ paused: !controls.paused })",
+      "put": ""
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/CardDialog.test.tsx",
+      "name": "pausar, retomar, tentar de novo, assumir e publicar chegam ao relay como a ação certa; publicar e assumir pedem confirmação",
+      "file": "webapp/src/features/kanban/CardDialog.tsx",
+      "remove": "await actions.action(card, action, force); return true",
+      "put": "return true"
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "trabalhando pausa e deixa assumir",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "main.push('pause')",
+      "put": "{}"
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "trabalhando pausa e deixa assumir",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "main.push('take_over')",
+      "put": "{}"
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "pausado ou interrompido retoma; assumido não oferece assumir de novo",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "card.flag === 'paused') main.push('resume')",
+      "put": "card.flag === 'paused') {}"
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "falha tenta de novo; pergunta responde; decisão aprova; permissão não mostra atalho que não vale",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "if (card.flag === 'failed') main.push('retry')",
+      "put": "if (card.flag === 'failed') {}"
+    },
+    {
+      "req": "R31",
+      "test": "webapp/src/features/kanban/model.test.ts",
+      "name": "esperando o dono: autoriza a review ou publica",
+      "file": "webapp/src/features/kanban/model.ts",
+      "remove": "main.push('publish')",
+      "put": "{}"
+    },
+    {
+      "req": "R41",
+      "test": "webapp/src/lib/tones.test.ts",
+      "name": "texto, texto secundário e cores de ação sobre todos os fundos",
+      "file": "webapp/src/index.css",
+      "remove": "--muted: light-dark(oklch(0.47 0.02 200)",
+      "put": "--muted: light-dark(oklch(0.62 0.02 200)"
+    },
+    {
+      "req": "R41",
+      "test": "webapp/src/components/MicButton.test.tsx",
+      "name": "o botão tem alvo de 44 px no toque",
+      "file": "webapp/src/components/ui/button.tsx",
+      "remove": "icon: 'size-9 pointer-coarse:size-11'",
+      "put": "icon: 'size-9'"
+    },
+    {
+      "req": "R41",
+      "test": "webapp/src/components/ui/dialog.test.tsx",
+      "name": "ao fechar, o foco volta para quem abriu o diálogo, não para o body",
+      "file": "webapp/src/components/ui/dialog.tsx",
+      "remove": "target.focus()",
+      "put": ""
+    },
+    {
+      "req": "R41",
+      "test": "webapp/e2e/console.spec.ts",
+      "name": "todas as telas cabem em 360 px e em 1920 px",
+      "file": "webapp/src/index.css",
+      "remove": ".grid { grid-template-columns: minmax(0, 1fr); }",
+      "put": ""
+    },
+    {
+      "req": "R41",
+      "test": "webapp/e2e/a11y.spec.ts",
+      "name": "todas as telas de 360 a 1920 px, no claro e no escuro: contraste AA, alvos de 44 px, sem rolagem lateral e tudo pelo teclado",
+      "file": "webapp/src/index.css",
+      "remove": ":focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }",
+      "put": ":focus-visible { outline: none; }"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.test.ts",
+      "name": "uma prova só vale se o teste passa inteiro e cai sem o comportamento, e o arquivo volta ao que era",
+      "file": "scripts/provas.ts",
+      "remove": "return without.ok ? 'o teste passa mesmo sem o comportamento.' : null",
+      "put": "return null"
+    },
+    {
+      "req": "R44",
+      "test": "test/provas.test.ts",
+      "name": "o teste de cada suíte do console roda no programa dela: vitest, contrato ou navegador",
+      "file": "scripts/provas.ts",
+      "remove": "'run', test.slice(7), '-t', escaped(name)]",
+      "put": "'run', test.slice(7)]"
     }
   ]
 }
