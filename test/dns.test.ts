@@ -243,6 +243,26 @@ test('Hostinger API: list-domains, list-records e upsert-record (um registro por
   }
 })
 
+test('Endereço de projeto criado pelo PC: só com token e IP salvos, só se estiver livre', async () => {
+  const mock = await startMockDnsServers()
+  const env = createTempStore({ hostingerBase: mock.hostingerBase })
+  const writes = () => mock.captured.hostingerRequests.filter(r => r.method !== 'GET')
+  try {
+    const ask = { action: 'provision', domain: 'meudominio.com', name: 'novo', ttl: 60 }
+    await assert.rejects(env.dns.action(ask), /token da Hostinger/)
+    await env.dns.action({ action: 'configure', hostingerToken: 'host-tok-123' })
+    await assert.rejects(env.dns.action(ask), /IP padrão/)
+    await env.dns.action({ action: 'configure', defaultTargetIp: '203.0.113.42' })
+    assert.deepEqual(await env.dns.action(ask), { fqdn: 'novo.meudominio.com', ttl: 60, created: true })
+    assert.deepEqual(writes().map(r => [r.method, r.body]), [['POST', { name: 'novo', type: 'A', content: '203.0.113.42', ttl: 60 }]])
+    await assert.rejects(env.dns.action({ ...ask, name: '@' }), /já está em uso/)
+    assert.equal(writes().length, 1)
+  } finally {
+    env.close()
+    await mock.close()
+  }
+})
+
 test('Cloudflare API e Webhook DNS: list-domains, POST/PUT idempotente e webhook com placeholders', async () => {
   const mock = await startMockDnsServers()
   const env = createTempStore({ cloudflareBase: mock.cloudflareBase })

@@ -123,6 +123,10 @@ test('parada geral, automação do projeto e domínio novo', async ({ page }) =>
   await dialog.getByRole('button', { name: 'Criar endereço' }).click()
   await page.getByRole('dialog', { name: /Criar novo/ }).getByRole('button', { name: 'Criar endereço' }).click()
   await expect(dialog.getByRole('status')).toContainText('novo.exemplo.com.br criado')
+  // Pedir de novo um endereço que já é nosso não cria nada, e a tela não diz que criou.
+  await dialog.getByRole('button', { name: 'Criar endereço' }).click()
+  await page.getByRole('dialog', { name: /Criar novo/ }).getByRole('button', { name: 'Criar endereço' }).click()
+  await expect(dialog.getByRole('status')).toContainText('novo.exemplo.com.br já existia')
 })
 
 test('sem banco configurado explica o que falta', async ({ page }) => {

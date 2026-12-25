@@ -566,8 +566,9 @@ function kanban(method: string, path: string, body: Row, url: URL, token: string
       Object.assign(row, body); boardHub.publish('project', { project: row }); return { body: { project: row } }
     }
     if (body.name === 'ocupado') throw new Fail(409, 'ocupado.' + body.domain + ' já existe e aponta para outro lugar. Nada foi alterado.')
-    row.url = 'https://' + (body.name === '@' ? '' : body.name + '.') + body.domain + '/'
-    return { status: 201, body: { ok: true, created: true, fqdn: row.url.slice(8, -1), url: row.url, project: row } }
+    const url = 'https://' + (body.name === '@' ? '' : body.name + '.') + body.domain + '/', created = row.url !== url
+    row.url = url
+    return { status: created ? 201 : 200, body: { ok: true, created, fqdn: row.url.slice(8, -1), url: row.url, project: row } }
   }
   if (path === 'cards' && method === 'POST') {
     const project = board.projects.find((p: Row) => p.id === body.project)

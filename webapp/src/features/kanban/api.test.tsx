@@ -60,3 +60,21 @@ it('aparelho pareado, que não tem a senha do site, recebe a instrução de libe
   vi.spyOn(api, 'rootRequest').mockRejectedValue(needsPassword())
   await expect(kanban().project('p1', { testCommand: 'bun test' })).rejects.toThrow(/Este aparelho ainda não foi liberado/)
 })
+const noDns = () => new api.ApiError('O DNS de projetos novos não está configurado.', 503, { setup: true })
+it('sem credencial de DNS no relay, o PC cria o endereço e o projeto fica com ele', async () => {
+  access.set(signedIn)
+  const root = vi.spyOn(api, 'rootRequest').mockImplementation(async (_device, path) => { if (path.endsWith('/domain')) throw noDns(); return { project: { url: 'https://app.exemplo.com.br/' } } as never })
+  const pc = vi.spyOn(api, 'request').mockResolvedValue({ fqdn: 'app.exemplo.com.br', ttl: 60, created: true } as never)
+  const ask = { domain: 'exemplo.com.br', name: 'app', ttl: 60 }
+  const result = await kanban().domain('p1', ask, site)
+  expect(pc.mock.calls.map(call => [call[1], call[2]])).toEqual([['dns', { action: 'provision', ...ask }]])
+  expect(root.mock.calls.map(call => [call[1], call[2]])).toEqual([['kanban/projects/p1/domain', ask], ['kanban/projects/p1', { url: 'https://app.exemplo.com.br/' }]])
+  expect(result).toMatchObject({ created: true, project: { url: 'https://app.exemplo.com.br/' } })
+})
+it('endereço ocupado não é tentado de novo pelo PC', async () => {
+  access.set(signedIn)
+  vi.spyOn(api, 'rootRequest').mockRejectedValue(new api.ApiError('app.exemplo.com.br já está em uso.', 409))
+  const pc = vi.spyOn(api, 'request').mockResolvedValue({} as never)
+  await expect(kanban().domain('p1', { domain: 'exemplo.com.br', name: 'app' }, site)).rejects.toThrow('já está em uso')
+  expect(pc).not.toHaveBeenCalled()
+})

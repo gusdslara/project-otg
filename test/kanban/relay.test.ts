@@ -233,7 +233,7 @@ test('comentário para a sessão chega ao PC uma vez e responde à pergunta da I
 test('DNS de projeto novo: 503 sem provedor; repetir não cria de novo', { skip }, async () => {
   const none = await kanban()
   const first = await none.project()
-  assert.equal((await none.client('POST', '/projects/' + first.id + '/domain', { domain: 'example.com', name: 'x' })).status, 503)
+  await assert.rejects(async () => { const reply = await none.client('POST', '/projects/' + first.id + '/domain', { domain: 'example.com', name: 'x' }); throw Object.assign(new Error(reply.body.error), reply) }, { status: 503, body: { error: 'O DNS de projetos novos não está configurado.', setup: true } })
   await none.service.close()
   const records: string[] = []
   const w = await kanban({ names: { target: '203.0.113.5', lookup: async () => records.map(value => ({ type: 'A', value })), create: async record => { records.push(record.value) } } })

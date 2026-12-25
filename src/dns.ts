@@ -6,6 +6,7 @@ import { networkInterfaces } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
 import { HttpError, object, string, type Data } from './common.ts'
+import { namesFromDns, provision } from './kanban/names.ts'
 import type { Store } from './store.ts'
 
 const exec = promisify(execFile)
@@ -820,6 +821,13 @@ export function createDns(store: Store, options: DnsOptions = {}) {
     if (op === 'list-domains') return listDomains(data)
     if (op === 'list-records') return listRecords(data)
     if (op === 'upsert-record') return upsertRecord(data)
+    if (op === 'provision') {
+      // The address of a project, with the same rules of the relay: only when it is free, and never over another record.
+      const target = getSetting('defaultTargetIp') ?? ''
+      if (!getSetting('hostingerToken')) throw new HttpError(400, 'Salve o token da Hostinger deste PC em Servidores, Credenciais DNS.')
+      if (!isIPv4(target)) throw new HttpError(400, 'Informe o IP padrão da VPS deste PC em Servidores, Credenciais DNS.')
+      return provision(namesFromDns(action, target), data)
+    }
     if (op === 'verify') return verify(data)
     if (op === 'local-expose') return localExpose(data)
     if (op === 'local-unexpose') return localUnexpose(data)

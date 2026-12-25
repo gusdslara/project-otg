@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, errorText, rootRequest } from '@/lib/api'
-import type { Board, Card, CardAction, CardEvent, Column, CommentReply, EvidenceImage, KanbanProject } from '@/lib/types'
+import { ApiError, errorText, request, rootRequest } from '@/lib/api'
+import type { Board, Card, CardAction, CardEvent, Column, CommentReply, Device, EvidenceImage, KanbanProject } from '@/lib/types'
 import { kanbanDevice, kanbanLive } from '@/features/auth/access'
 import { asksPassword, withElevation } from '@/features/auth/elevate'
 import { toast } from '@/features/shell/feedback'
@@ -93,7 +93,17 @@ export function useKanban() {
       await withElevation(() => kanban('projects/' + encodeURIComponent(id), body, 'PATCH'), 'Os comandos de teste e de publicação rodam no PC, como o terminal.', asksPassword)
       await queries.invalidateQueries({ queryKey: keys.board })
     },
-    domain: async (id: string, body: object) => { const result = await kanban<{ project?: KanbanProject }>('projects/' + encodeURIComponent(id) + '/domain', body); await queries.invalidateQueries({ queryKey: keys.board }); return result },
+    /** Cria o endereço do projeto. Sem credencial no relay, quem cria é o PC, com o token salvo em Servidores. */
+    domain: async (id: string, body: object, device?: Device) => {
+      const path = 'projects/' + encodeURIComponent(id)
+      const result = await kanban<{ project?: KanbanProject; created?: boolean }>(path + '/domain', body).catch(async (error: unknown) => {
+        if (!(error instanceof ApiError) || !error.body.setup || !device) throw error
+        const { fqdn, created } = await request<{ fqdn: string; created: boolean }>(device, 'dns', { action: 'provision', ...body })
+        return { ...await kanban<{ project?: KanbanProject }>(path, { url: 'https://' + fqdn + '/' }, 'PATCH'), created }
+      })
+      await queries.invalidateQueries({ queryKey: keys.board })
+      return result
+    },
     controls: async (body: { paused: boolean; reason?: string }) => {
       await kanban('controls', body)
       queries.setQueryData<Board>(keys.board, board => board && { ...board, controls: { ...board.controls, ...body } })

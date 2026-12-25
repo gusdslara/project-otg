@@ -94,7 +94,7 @@ Base `/v1/kanban/...`, sem PC no caminho. Mesmo Bearer. `GET /v1/kanban/events?a
 - `POST /v1/kanban/cards/:id/comment {text, toSession}`
 - `POST /v1/kanban/cards/:id/action {action: pause|resume|take_over|retry|cancel|publish|archive}`
 - `GET /v1/kanban/projects`; `PATCH /v1/kanban/projects/:id {enabled, targetBranch, testCommand, deployCommand, url, autoStart, autoReview, autoPublish, coder, reviewer, maxAttempts, maxMinutes, budgetUsd}`
-- `POST /v1/kanban/projects/:id/domain {domain, name, ttl?}` cria o DNS só se o endereço estiver livre.
+- `POST /v1/kanban/projects/:id/domain {domain, name, ttl?}` cria o DNS só se o endereço estiver livre. `created: false` quer dizer que ele já existia e já apontava para a VPS. Sem credencial no relay responde 503 com `setup: true`, e o cliente pede ao PC: `POST /v1/dns {action: 'provision', domain, name, ttl?}` usa o token da Hostinger e o IP padrão salvos em Servidores, Credenciais DNS, com as mesmas regras; depois grava o endereço com `PATCH /v1/kanban/projects/:id {url}`.
 - `POST /v1/kanban/controls {paused, reason?}` é a parada geral.
 
 Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e merge); ready|review→todo (refazer); qualquer→ideas quando parado.

@@ -352,7 +352,7 @@ export async function createKanban(options: KanbanOptions) {
 
   /** The provider is slow and outside the database, so it is called between transactions. Repeating is safe by itself. */
   async function address(projectId: string, body: Data, request: Request): Promise<Reply> {
-    if (!options.names) throw new HttpError(503, 'O DNS de projetos novos não está configurado.')
+    if (!options.names) throw new HttpError(503, 'O DNS de projetos novos não está configurado.', { setup: true })
     const save = (result?: Awaited<ReturnType<typeof provision>>) => once('client', request, async repo => {
       if (!result) throw new HttpError(409, 'Resultado anterior incerto.')
       const url = 'https://' + result.fqdn + '/'

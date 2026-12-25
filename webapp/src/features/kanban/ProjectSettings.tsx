@@ -91,7 +91,7 @@ function SettingsForm({ project }: { project: KanbanProject }) {
   )
 }
 
-/** Cria o DNS na Hostinger. O relay só grava se o endereço estiver livre; nada é sobrescrito. */
+/** Cria o DNS na Hostinger, só se o endereço estiver livre; nada é sobrescrito. */
 function DomainWizard({ project }: { project: KanbanProject }) {
   const { domain: create } = useKanban()
   const devices = useDevices()
@@ -103,10 +103,10 @@ function DomainWizard({ project }: { project: KanbanProject }) {
   const [result, setResult] = useState<{ ok: boolean; text: string; url?: string } | null>(null)
   const valid = domainOk(domain) && nameOk(name) && Number(ttl) >= 60
   const address = name === '@' ? domain : name + '.' + domain
+  const device = (project.host && liveFor(project.host)?.device) || devices[0]
   const load = async () => {
     setBusy('list')
     try {
-      const device = (project.host && liveFor(project.host)?.device) || devices[0]
       const found = await request<{ domains?: { domain: string }[] }>(device!, 'dns', { action: 'list-domains', provider: 'hostinger' })
       const list = (found.domains ?? []).map(d => d.domain)
       setDomains(list)
@@ -117,7 +117,7 @@ function DomainWizard({ project }: { project: KanbanProject }) {
   const submit = async () => {
     if (!await confirmDialog('Criar ' + address + '?', 'Um registro DNS novo vai apontar para a VPS. Se o endereço já existir, nada muda.', 'Criar endereço')) return
     setBusy('create'); setResult(null)
-    try { const created = await create(project.id, { domain: domain.toLowerCase(), name: name.toLowerCase(), ttl: Number(ttl) }); setResult({ ok: true, text: address + ' criado. A propagação leva alguns minutos.', url: created.project?.url ?? undefined }) }
+    try { const created = await create(project.id, { domain: domain.toLowerCase(), name: name.toLowerCase(), ttl: Number(ttl) }, device); setResult({ ok: true, text: created.created === false ? address + ' já existia e já aponta para a VPS. Nada mudou no DNS; confira se não é de outro projeto.' : address + ' criado. A propagação leva alguns minutos.', url: created.project?.url ?? undefined }) }
     catch (error) { setResult({ ok: false, text: errorText(error) }) } finally { setBusy('') }
   }
   return (
