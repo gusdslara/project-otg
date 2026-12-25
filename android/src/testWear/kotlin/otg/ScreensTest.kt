@@ -306,6 +306,29 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `depois de falar, a lista rolada volta ao texto dito`() {
+        val stage = stage()
+        stage.tap("Nova sessão")
+        repeat(3) { stage.drag(400f) }
+        assertFalse("a lista foi rolada: " + stage.texts(), stage.shows("Nova sessão"))
+        stage.tap("Falar", exact = true)
+        stage.say("Corrija a busca")
+        assertTrue(stage.texts().toString(), stage.shows("Nova sessão") && stage.shows("“Corrija a busca”"))
+    }
+
+    @Test
+    fun `um aviso comprido fica na tela o tempo de ser lido`() {
+        val stage = stage()
+        val long = "Configure Gemini ou OpenAI, ou entre no Claude Code neste PC, para usar comandos por voz."
+        stage.model.say(long)
+        stage.settle()
+        Thread.sleep(3300) // o aviso conta no relógio de verdade, não no do Robolectric
+        stage.settle()
+        assertTrue("3 s depois ainda está lá", stage.shows(long))
+        stage.until("o aviso sair sozinho") { !stage.shows(long) }
+    }
+
+    @Test
     fun `nas quatro combinações de tela e letra, a primeira linha de quem espera fica inteira acima do botão`() {
         val names = listOf("Migrar o cadastro de lojas", "Escolher o formato dos relatórios", "Corrigir a reconexão do relay")
         desk.sessions = names.mapIndexed { index, name -> row("s$index", "permission", 9L - index, "title" to name) }

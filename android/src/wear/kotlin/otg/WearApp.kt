@@ -215,7 +215,7 @@ private fun Home(state: WearState, model: WearModel, nav: NavHostController, pho
     val running = state.sessions.count { it.session.running }
     val moving = state.cards.count { it.situation == Situation.WORKING }
     // Uma lista para a espera e outra para o que chegou: na mesma, os itens novos entravam por cima e ela abria já rolada.
-    key(state.loaded) { Screen(edge = { Edge("Falar", R.drawable.otg_mic, !state.busy, if (off == null) primary() else ButtonDefaults.filledTonalButtonColors(), click = talk) }) {
+    key(state.loaded) { Screen(edge = { Edge(if (state.busy) "Aguarde…" else "Falar", R.drawable.otg_mic, !state.busy, if (off == null) primary() else ButtonDefaults.filledTonalButtonColors(), click = talk) }) {
         title(
             when {
                 // Sem resposta de um PC não dá para afirmar que nada espera.

@@ -172,16 +172,18 @@ internal class Rows(private val scope: TransformingLazyColumnScope, private val 
  * lista rola por trás: no relógio ela precisa estar à mão sem rolar até o fim.
  */
 @Composable
-internal fun Screen(edge: (@Composable () -> Unit)? = null, follow: Follow? = null, content: Rows.() -> Unit) = key(follow?.id) { Frame(edge, follow, content) }
+internal fun Screen(edge: (@Composable () -> Unit)? = null, follow: Follow? = null, top: String = "", content: Rows.() -> Unit) = key(follow?.id) { Frame(edge, follow, top, content) }
 
 @Composable
-private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, content: Rows.() -> Unit) {
+private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, top: String, content: Rows.() -> Unit) {
     val state = rememberTransformingLazyColumnState()
     val spec = rememberTransformationSpec()
     val compact = LocalCompact.current
     val setup = LocalConfiguration.current
     val tight = setup.screenWidthDp < 210 && setup.fontScale > 1.15f
     val news = follow?.let { track(it, state) }
+    // Com um `top` novo, como o texto que acabou de ser dito, a lista volta ao começo, onde ele está para conferir.
+    LaunchedEffect(top) { if (top.isNotEmpty()) state.scrollToItem(0) }
     val guard = remember { Guard() }
     ScreenScaffold(scrollState = state) { padding ->
         val side = padding.calculateStartPadding(LocalLayoutDirection.current)
@@ -444,14 +446,15 @@ internal fun rememberInput(model: WearModel, label: String, review: Boolean = tr
 internal fun Notice(text: String?, seen: () -> Unit) {
     if (text == null) return
     LaunchedEffect(text) {
-        delay(2600)
+        // Um aviso comprido, como o que diz o que configurar no PC, precisa de mais tempo de leitura.
+        delay(2600L + 45L * (text.length - 40).coerceIn(0, 100))
         seen()
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 26.dp).padding(top = 30.dp), Alignment.TopCenter) {
         Text(
             text, Modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 8.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.bodyMedium,
+            MaterialTheme.colorScheme.onPrimaryContainer, textAlign = TextAlign.Center, maxLines = 7, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
         )
     }
 }

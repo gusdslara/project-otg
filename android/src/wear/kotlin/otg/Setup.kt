@@ -51,7 +51,7 @@ internal fun NewSession(state: WearState, model: WearModel, nav: NavHostControll
     val agent = state.pcs[draft.pc]?.agents?.firstOrNull { it.id == draft.agent }
     val input = rememberInput(model, "O que a IA deve fazer?", review = false) { text -> model.compose(state.draft.copy(text = text)) }
     val able = folder?.project?.ability?.ready == true && agent?.ability?.ready == true
-    Screen(edge = {
+    Screen(top = draft.text, edge = {
         if (able && draft.text.isNotBlank()) Edge("Começar", R.drawable.otg_play, !state.busy) { model.start(draft) } else Edge("Falar", R.drawable.otg_mic, able && !state.busy, click = input.speak)
     }) {
         title("Nova sessão")

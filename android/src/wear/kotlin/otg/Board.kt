@@ -285,7 +285,7 @@ internal fun NewCard(state: WearState, model: WearModel, nav: NavHostController)
     val repo = state.repos.firstOrNull { it.id == draft.repo }
     val input = rememberInput(model, "O que deve ser feito?", review = false) { text -> model.compose(state.draft.copy(text = text)) }
     val ready = repo != null && draft.text.isNotBlank()
-    Screen(edge = {
+    Screen(top = draft.text, edge = {
         if (ready) Edge("Criar", R.drawable.otg_check, !state.busy) { model.createCard(draft) } else Edge("Falar", R.drawable.otg_mic, repo != null && !state.busy, click = input.speak)
     }) {
         title("Novo card")
