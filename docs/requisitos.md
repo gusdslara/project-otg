@@ -15,7 +15,7 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R05 (W A R) Mandar mensagem com a IA ocupada (fila), interromper e continuar.
   - Situação: provado nas três; no celular e no relógio, com o simulador.
 - [ ] R06 (W A R) Falar em vez de digitar: ditado em mensagem, resposta, card, comentário e comando. Digitar também funciona em todas.
-  - Situação: mensagem, resposta, card, comentário e comando ditados nas três, sempre com voz sintetizada, e transcritos no próprio PC. Falta a voz do dono, o reconhecedor de um relógio físico e a ponte com o celular pareado.
+  - Situação: mensagem, resposta, card, comentário e comando ditados nas três, sempre com voz sintetizada, e transcritos no próprio PC. Digitar funciona nas três, também no comando do relógio. Falta a voz do dono, o reconhecedor de um relógio físico e a ponte com o celular pareado.
 - [x] R07 (W A) Mandar imagem, áudio, vídeo e arquivos.
   - Situação: áudio e vídeo entendidos por Claude e Antigravity reais no web; o Codex real encaminhou a transcrição e os quadros a um modelo local de teste. No Android, envio provado em servidor real isolado.
 - [x] R08 (W A R) Ver prints e imagens da conversa e do card, com ampliação. No relógio, imagem reduzida para a tela.
@@ -64,6 +64,6 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R43 (R) Legível em tela redonda pequena (192 dp) e grande, com fonte aumentada, coroa e gesto de voltar.
   - Situação: provado em emulador com 192 e 227 dp e letra 1,0 e 1,3. O gesto de voltar falhou em algumas tentativas com a máquina carregada; conferir em relógio físico.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
-  - Situação: em 25/12/2026 a `main`, este PC (casa-vps) e a release 0.3.0 no GitHub estão no ar. O relay na VPS, a loja de apps e a página do portfólio, que também ficam na VPS, ainda servem a 0.2.0. Faltam os outros PCs (casa, trabalho e termux) e instalar nos aparelhos do dono.
+  - Situação: em 25/12/2026 a `main`, este PC (casa-vps) e a release 0.3.1 no GitHub estão no ar. O relay na VPS, a loja de apps e a página do portfólio, que também ficam na VPS, ainda servem a 0.2.0. Faltam os outros PCs (casa, trabalho e termux) e instalar nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
   - Situação: 394 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
