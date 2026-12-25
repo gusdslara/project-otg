@@ -3,7 +3,7 @@ import { card } from '@/test/helpers'
 import type { Column } from '@/lib/types'
 import { SITUATIONS } from '@/lib/situations'
 import type { Card, CardEvent, Situation } from '@/lib/types'
-import { actionsFor, attention, canMove, deliveryText, devProblems, domainOk, filterCards, firstColumn, mergeEvidence, messageBlocked, moveBlocked, moveTargets, nameOk, ownUrl, placeCard, progressFacts, situationGroups, sortCards, tally } from './model'
+import { actionsFor, attention, canMove, deliveryText, devProblems, domainOk, filterCards, firstColumn, mergeEvidence, messageBlocked, moveBlocked, moveTargets, nameOk, orderMoves, ownUrl, placeCard, progressFacts, situationGroups, sortCards, tally } from './model'
 
 const targets = (change: Parameters<typeof card>[0]) => moveTargets(card(change)).map(c => c.id)
 describe('movimentos permitidos a pessoas', () => {
@@ -29,6 +29,13 @@ it('coloca o card antes do alvo ou no fim', () => {
   expect(order('b')).toEqual(['a', 'c', 'b'])
   expect(order('a')).toEqual(['c', 'a', 'b'])
   expect(order()).toEqual(['a', 'b', 'c'])
+})
+it('sem arrastar, o card sobe, desce ou vai para o começo da coluna', () => {
+  const lane = ['a', 'b', 'c', 'd'].map((id, position) => card({ id, column: 'todo', position }))
+  const after = (id: string, to: string) => { const step = orderMoves(lane, id).find(o => o.to === to)!; return sortCards(placeCard(lane, id, 'todo', step.before)).map(c => c.id).join('') }
+  expect([after('c', 'top'), after('c', 'up'), after('b', 'down'), after('c', 'down')]).toEqual(['cabd', 'acbd', 'acbd', 'abdc'])
+  expect(lane.map(c => orderMoves(lane, c.id).map(o => o.label))).toEqual([['Descer'], ['Subir', 'Descer'], ['Primeiro da coluna', 'Subir', 'Descer'], ['Primeiro da coluna', 'Subir']])
+  expect(orderMoves([lane[0]!], 'a')).toEqual([])
 })
 it('o endereço do card é só o que ele publicou, nunca o do projeto', () => {
   expect(ownUrl(card({ url: 'https://projeto.com', deployment: { state: 'published', url: 'https://no-ar.com' } }))).toBe('https://no-ar.com')

@@ -7,6 +7,7 @@ import { access } from '@/features/auth/access'
 import { Dialogs } from '@/features/shell/feedback'
 import * as api from '@/lib/api'
 import { useKanban } from './api'
+import { card } from '@/test/helpers'
 
 const site = { id: 'site', name: 'Site', prefix: '', token: 't' }
 const signedIn = { ready: true, passwordLogin: true, devices: [site], adding: false, locked: false }
@@ -39,6 +40,13 @@ it('salvar o comando de teste recusado com elevate pede a senha do site e salva 
     ['elevate', { password: 'senha-do-site' }],
     ['kanban/projects/p1', { testCommand: 'bun test' }],
   ])
+})
+it('levar o card para o fim da coluna diz isso ao relay: sem before ele não muda a ordem', async () => {
+  access.set(signedIn)
+  const request = vi.spyOn(api, 'rootRequest').mockResolvedValue({} as never)
+  const { move } = kanban()
+  move(card({ id: 'c1', column: 'todo', version: 3 }), 'todo')
+  await waitFor(() => expect(request).toHaveBeenCalledWith(site, 'kanban/cards/c1/move', { column: 'todo', before: null, version: 3 }, {}))
 })
 it('sem a senha nada é salvo, e a tela diz por quê', async () => {
   access.set(signedIn)

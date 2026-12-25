@@ -177,6 +177,25 @@ test('no tablet aparecem três colunas, começando pela que precisa do dono', as
   await expect.poll(seen).toEqual(['Ideias', 'A fazer', 'Programando'])
 })
 
+test('no celular o menu do card muda a ordem da coluna, também para o fim, e a ordem fica guardada', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'No computador a ordem muda arrastando.')
+  await login(page, '#/kanban')
+  const coding = await column(page, 'Programando', isMobile)
+  const numbers = () => coding.getByRole('article').evaluateAll(list => list.map(node => node.getAttribute('data-card')))
+  const [first, second, ...rest] = await numbers()
+  const order = async (number: string, item: string) => { await coding.locator('[data-card="' + number + '"]').getByRole('button', { name: /Mover para/ }).click(); await page.getByRole('menuitem', { name: item }).click() }
+  await order(second!, 'Subir')
+  await expect.poll(numbers).toEqual([second, first, ...rest])
+  const last = rest.at(-1)!
+  await order(rest.at(-2)!, 'Descer')
+  const expected = [second, first, ...rest.slice(0, -2), last, rest.at(-2)]
+  await expect.poll(numbers).toEqual(expected)
+  // De volta ao app, o quadro vem do relay: a ordem ficou guardada lá.
+  await page.reload()
+  await login(page, '#/kanban')
+  await expect.poll(numbers).toEqual(expected)
+})
+
 test('no celular o quadro abre na coluna que precisa do dono, com selo numérico', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'Abas do celular.')
   await login(page, '#/kanban')

@@ -621,7 +621,7 @@ function kanban(method: string, path: string, body: Row, url: URL, token: string
     const ok = from === to || (from === 'ideas' && to === 'todo') || (to === 'ideas' && (from !== 'coding' || card.flag)) || (from === 'ready' && to === 'review' && !card.flag) || (['ready', 'review'].includes(from) && to === 'todo' && card.pr?.state !== 'merged')
     if (!ok) throw new Fail(409, 'Movimento não permitido.')
     if (from !== to) note(card, 'user', to === 'review' ? 'decision' : 'state', to === 'review' ? 'Review e merge autorizados.' : 'Card movido.')
-    return { body: save(card, { column: to, position: place(to, body.before, card.id), ...(from === to ? {} : { stage: to === 'review' ? 'waiting_review' : 'idle', ...unflagged, lease: null }) }) }
+    return { body: save(card, { column: to, position: from === to && body.before === undefined ? card.position : place(to, body.before, card.id), ...(from === to ? {} : { stage: to === 'review' ? 'waiting_review' : 'idle', ...unflagged, lease: null }) }) }
   }
   if (body.action === 'conclude' || body.action === 'reopen') {
     if (card.origin !== 'session') throw new Fail(409, 'Só cards de conversa são concluídos ou reabertos à mão.')

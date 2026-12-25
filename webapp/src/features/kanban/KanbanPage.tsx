@@ -122,7 +122,7 @@ export default function KanbanPage() {
   // Quem abriu o card pelo quadro volta para ele com o Voltar; fechar faz o mesmo, sem empilhar outra tela.
   const open = (card: Card) => void navigate('/kanban/' + card.id + location.search, { state: { board: true } })
   const close = () => { if ((location.state as { board?: boolean } | null)?.board) void navigate(-1); else void navigate('/kanban' + location.search, { replace: true }) }
-  const column = (id: Column, sortable: boolean) => <ColumnList key={id} id={id} cards={byColumn(id)} sortable={sortable} dragged={dragged} onOpen={open} onMove={(card, to) => actions.move(card, to)} onNew={id === 'ideas' ? () => setParam('novo', '1') : undefined} />
+  const column = (id: Column, sortable: boolean) => <ColumnList key={id} id={id} cards={byColumn(id)} sortable={sortable} dragged={dragged} onOpen={open} onMove={(card, to, before) => actions.move(card, to, before)} onNew={id === 'ideas' ? () => setParam('novo', '1') : undefined} />
   const jump = 'flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-sm font-medium'
 
   return (
@@ -177,7 +177,7 @@ export default function KanbanPage() {
   )
 }
 
-function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { id: Column; cards: Card[]; sortable: boolean; dragged: Card | null; onOpen(card: Card): void; onMove(card: Card, to: Column): void; onNew?(): void }) {
+function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { id: Column; cards: Card[]; sortable: boolean; dragged: Card | null; onOpen(card: Card): void; onMove(card: Card, to: Column, before?: string): void; onNew?(): void }) {
   const info = columns.find(c => c.id === id)!
   // A lista do celular fica montada junto, então tem outro id: com o mesmo, ela desligaria a coluna do quadro.
   const { setNodeRef, isOver } = useDroppable({ id: (sortable ? 'col:' : 'lista:') + id, disabled: !sortable })
@@ -189,7 +189,7 @@ function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { i
       {sortable ? <header className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{info.label}</h2><Counts cards={cards} /></header> : null}
       <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5 xl:max-2xl:p-1' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
         <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy} disabled={!sortable}>
-          {cards.map(card => sortable ? <SortableCard key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} /> : <CardTile key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} />)}
+          {cards.map(card => sortable ? <SortableCard key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} /> : <CardTile key={card.id} card={card} lane={cards} onOpen={() => onOpen(card)} onMove={(to, before) => onMove(card, to, before)} />)}
         </SortableContext>
         {cards.length ? null : <p className="px-3 py-6 text-center text-sm text-muted">{info.hint}</p>}
         {onNew ? <Button variant="ghost" size="sm" icon={Plus} className="justify-start" onClick={onNew}>Novo card</Button> : null}
