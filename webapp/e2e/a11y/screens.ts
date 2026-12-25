@@ -38,6 +38,13 @@ export async function elevate(page: Page) {
 }
 const wide = (view: View) => view.width >= 1024
 
+/** Abre "Nova sessão" e espera a lista de projetos: enquanto ela carrega o diálogo ainda muda, e a volta do Tab sairia pela metade. */
+async function newSession(page: Page) {
+  await page.getByRole('button', { name: 'Nova', exact: true }).first().click()
+  const form = page.getByRole('dialog', { name: 'Nova sessão' })
+  await form.getByRole('combobox', { name: 'Projeto' }).and(page.locator(':enabled')).waitFor()
+  return form
+}
 export const screens: Screen[] = [
   // Entrada e o que precisa de você.
   { name: 'entrada', hash: '#/', open: async page => { await page.getByRole('region', { name: 'Precisa de você' }).waitFor() } },
@@ -96,8 +103,8 @@ export const screens: Screen[] = [
   { name: 'painel: terminal pede a senha', hash: '#/s/casa/s-relay', open: async page => { await panelTab('Terminal')(page); await page.getByRole('button', { name: 'Confirmar senha' }).click(); await page.getByLabel('Senha do site').waitFor() }, layer: dialog('Confirme a sua senha') },
   { name: 'painel: terminal aberto', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await panelTab('Terminal')(page); await elevate(page); await page.getByRole('button', { name: 'Abrir terminal' }).click(); await page.locator('.xterm-rows').getByText('demo@casa').first().waitFor(); await page.locator('.xterm').click(); await page.keyboard.type('ls'); await page.keyboard.press('Enter') }, layer: panel, beside: true, leave: 'F6' },
   // Nova sessão, comando e busca.
-  { name: 'nova sessão', hash: '#/', open: async page => { await page.getByRole('button', { name: 'Nova', exact: true }).first().click(); await page.getByRole('dialog', { name: 'Nova sessão' }).getByRole('textbox').fill('Leia @src/re') }, layer: dialog('Nova sessão') },
-  { name: 'nova sessão: agente', hash: '#/', open: async page => { await page.getByRole('button', { name: 'Nova', exact: true }).first().click(); await page.getByRole('dialog', { name: 'Nova sessão' }).getByRole('button', { name: /^Agente: / }).click(); await menu(page).waitFor() }, layer: menu, arrows: true },
+  { name: 'nova sessão', hash: '#/', open: async page => { const form = await newSession(page); await form.getByRole('textbox').fill('Leia @src/re'); await form.getByRole('listbox', { name: 'Arquivos' }).waitFor() }, layer: dialog('Nova sessão') },
+  { name: 'nova sessão: agente', hash: '#/', open: async page => { await (await newSession(page)).getByRole('button', { name: /^Agente: / }).click(); await menu(page).waitFor() }, layer: menu, arrows: true },
   { name: 'comando rápido', hash: '#/', open: async page => { await page.goto('/#/nova'); await page.keyboard.press('Escape'); await page.keyboard.press('Control+k'); await page.getByRole('dialog', { name: 'Buscar e executar' }).getByRole('combobox').fill('comando'); await page.getByRole('option', { name: 'Comando rápido' }).click(); await page.getByRole('dialog', { name: 'Comando rápido' }).waitFor() }, layer: dialog('Comando rápido') },
   { name: 'comando rápido: o que foi entendido', hash: '#/', open: async page => {
     await page.keyboard.press('Control+k'); await page.getByRole('dialog', { name: 'Buscar e executar' }).getByRole('combobox').fill('comando'); await page.getByRole('option', { name: 'Comando rápido' }).click()

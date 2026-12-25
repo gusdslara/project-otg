@@ -438,6 +438,9 @@ export function install() {
   }
   async function settled() {
     await document.fonts.ready
+    // Uma imagem que ainda carrega muda a altura da conversa depois da medida começar.
+    const loading = [...document.images].filter(image => !image.complete && image.loading !== 'lazy')
+    await Promise.all(loading.map(image => new Promise(resolve => { image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', resolve, { once: true }); setTimeout(resolve, 3000) })))
     for (let frame = 0; frame < 2; frame++) await new Promise(resolve => requestAnimationFrame(resolve))
   }
   // A medida olha o estado final de cada tema. Sem isto, a troca de tema passaria por transições de cor em cascata

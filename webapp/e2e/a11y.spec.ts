@@ -3,7 +3,7 @@
 // Cada tela é aberta uma vez por grupo de larguras e redimensionada; os três grupos rodam ao mesmo tempo, cada um com
 // o seu simulador, para a suíte não demorar. Para depurar: OTG_A11Y_SCREENS=kanban,card OTG_A11Y_DUMP=/pasta bun run e2e --project acessibilidade
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Browser } from '@playwright/test'
@@ -155,6 +155,7 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
     server.kill()
   }
   const problems = [...found.values()].map(({ width, finding, seen }) => ({ width, text: finding.rule + ' · ' + finding.where + ' · ' + finding.detail + ' · em ' + seen.size + ': ' + [...seen].slice(0, 3).join('; ') })).sort((a, b) => a.text.localeCompare(b.text))
+  if (process.env.OTG_A11Y_DUMP) mkdirSync(process.env.OTG_A11Y_DUMP, { recursive: true })
   if (process.env.OTG_A11Y_DUMP) writeFileSync(process.env.OTG_A11Y_DUMP + '/' + group.name.replace(/[^a-z]+/g, '-') + '.txt', problems.map(item => item.width + ' · ' + item.text).join('\n') + '\n' + JSON.stringify({ count, measured }) + '\n')
   return { problems, screens: count, measured }
 }
