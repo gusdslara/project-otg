@@ -109,7 +109,8 @@ test('um repositório preparado para o git buscar o que falta não executa o pro
   for (const [key, value] of [['core.repositoryformatversion', '1'], ['extensions.partialClone', 'origin'], ['remote.origin.promisor', 'true'], ['remote.origin.url', root], ['remote.origin.uploadpack', evil]]) git('config', key, value)
   rmSync(join(root, '.git/objects', tree.slice(0, 2), tree.slice(2)), { force: true })
   // The trap works: git obeys it when it is asked the usual way.
-  git('ls-files', '--cached')
+  // What it brings back is no use, and a newer git ends in error for that.
+  try { git('ls-files', '--cached') } catch { /* only the trap matters */ }
   assert.ok(existsSync(sign), 'a armadilha precisa funcionar para o teste valer')
   rmSync(sign)
   assert.deepEqual((await languagesOf(readProject(root))).map(item => item.id), ['typescript'])

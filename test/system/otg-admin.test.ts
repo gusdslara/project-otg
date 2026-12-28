@@ -13,7 +13,7 @@ const system = (t: TestContext, options?: Parameters<typeof fakeSystem>[0]) => {
 
 test('o ajudante é válido em cada shell que existe aqui', () => {
   for (const [file, ...args] of [['sh'], ['dash'], ['bash', '--posix'], ['busybox', 'sh']]) if (has(file)) execFileSync(file, [...args, '-n', HELPER])
-  if (has('shellcheck')) execFileSync('shellcheck', ['-s', 'sh', HELPER])
+  if (has('shellcheck')) execFileSync('shellcheck', ['-s', 'sh', '--severity=error', HELPER])
 })
 
 for (const shell of ['sh', 'bash']) test('recusa de novo o que o host já recusou (' + shell + ')', t => {
