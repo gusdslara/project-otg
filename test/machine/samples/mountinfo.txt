@@ -1,0 +1,9 @@
+24 30 0:22 / /sys rw,nosuid,nodev,noexec,relatime shared:7 - sysfs sysfs rw
+30 1 253:1 / / rw,relatime shared:1 - ext4 /dev/vda1 rw,discard,errors=remount-ro,commit=30
+32 26 0:27 / /dev/shm rw,nosuid,nodev shared:4 - tmpfs tmpfs rw,inode64
+48 46 253:15 / /boot/efi rw,relatime shared:45 - vfat /dev/vda15 rw,fmask=0077
+60 30 253:16 / /mnt/dados\040antigos rw,relatime shared:50 - xfs /dev/vdb1 rw
+61 30 253:16 /fotos /srv/fotos rw,relatime shared:50 - xfs /dev/vdb1 rw
+62 30 7:1 / /snap/core22/1 ro,nodev,relatime shared:60 - squashfs /dev/loop1 ro
+63 30 0:55 / /mnt/nuvem rw,relatime shared:61 - nfs4 203.0.113.50:/dados rw
+91 30 0:47 / /var/lib/docker/rootfs/overlayfs/6113374863d4 rw,relatime shared:49 - overlay overlay rw,lowerdir=/x

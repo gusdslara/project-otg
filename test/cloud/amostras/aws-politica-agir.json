@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "OtgLigarParar", "Effect": "Allow",
+      "Action": ["ec2:StartInstances", "ec2:StopInstances", "ec2:RebootInstances"],
+      "Resource": "arn:aws:ec2:*:123456789012:instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/otg": "sim" } } },
+    { "Sid": "OtgNuncaApaga", "Effect": "Deny",
+      "Action": ["ec2:TerminateInstances", "ec2:ModifyInstanceAttribute", "ec2:CreateTags", "ec2:DeleteTags"],
+      "Resource": "*" }
+  ]
+}

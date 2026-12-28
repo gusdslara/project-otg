@@ -8,6 +8,7 @@ import { branchName, publicWebUrl } from '../kanban/domain.ts'
 import type { Progress } from '../contract.ts'
 import type { Todo } from '../messages.ts'
 import { progressOf } from '../situation.ts'
+import { GO_ON } from '../retries.ts'
 import { countJUnit, countTests, parseTests } from '../tests-report.ts'
 import { clip, gist, hasCredential, mask, plainLinks, slug, untrusted } from '../kanban/text.ts'
 import type { Diary } from './diary.ts'
@@ -15,12 +16,16 @@ import { describe, detectTest } from './discover.ts'
 import { halted, outgrown } from './ends.ts'
 import type { Git } from './git.ts'
 import { agentEnv, inside, protectedFiles, scriptsChanged, secretFile, secretValues } from './guard.ts'
-import { coderTools, createCardMcp, reviewerTools } from './mcp.ts'
-import type { AgentAbility, Api, Clock, Deployer, GitHub, LocalProject, PullRequest, Sessions } from './ports.ts'
+import { coderTools, createCardMcp, docsTool, reviewerTools } from './mcp.ts'
+import { docsOf, docsText, saidNotNeeded } from './docs.ts'
+import { endTests, HOST_MARK, TEST_MARK } from '../orphans.ts'
+import type { AgentAbility, Api, Clock, Deployer, DevServers, GitHub, LocalProject, Published, PullRequest, Sessions } from './ports.ts'
+import type { Publication } from './publication.ts'
 import { keepPrint, MAX_PRINTS, printFrom, sharePrints } from './prints.ts'
 import { runSteps, type Runner } from './process.ts'
 import { junitFiles } from './reports.ts'
-import { checksFailed, coderPrompt, conflictPrompt, keepGoing, nothingChanged, readVerdict, reviewerPrompt, reviewRejected, sameCode, testsFailed, told, verdictMissing, type Verdict } from './prompts.ts'
+import type { Scope } from './scope.ts'
+import { checksFailed, coderPrompt, conflictPrompt, docsMissing, keepGoing, nothingChanged, readVerdict, reviewerPrompt, reviewRejected, sameCode, testsFailed, told, unheard, verdictMissing, type Verdict } from './prompts.ts'
 
 export type EngineOptions = {
   api: Api
@@ -29,7 +34,7 @@ export type EngineOptions = {
   github: GitHub
   deployer: Deployer
   diary: Diary
-  /** Folders of this PC that may appear in the Kanban. Nothing outside this list is ever touched. */
+  /** Folders of this machine that may appear in the Kanban. Nothing outside this list is ever touched. */
   projects: () => LocalProject[] | Promise<LocalProject[]>
   /** Where the worktrees of the cards live; must be outside every project. */
   worktrees: string
@@ -43,9 +48,21 @@ export type EngineOptions = {
   /** How long to wait for GitHub checks before asking for help. */
   checksMs?: number
   health?: { tries: number; everyMs: number }
+  /** After how long the card says that the publication is taking too long. Nothing ends it. */
+  publishMs?: number
+  /** The mark of this host, for the tests that outlive it. */
+  mark?: string
+  /** Where the tests run apart, with a limit of memory. */
+  scope?: Scope
   retryMs?: number
   clock?: Clock
   runner?: Runner
+  /** Whether the machine closed the operations asked for on the panel. The commands of the project are such operations. */
+  locked?: () => boolean
+  /** Whether the machine is about to stop: nothing new begins, and what is at work goes on. */
+  quiet?: () => boolean
+  /** The dev servers of this machine, each card with the ones of its own folder. */
+  dev?: DevServers
   env?: NodeJS.ProcessEnv
   onError?: (error: unknown) => void
 }
@@ -82,7 +99,12 @@ type Run = {
   comments: Data[]; leased: boolean; done: Promise<void>; tokens: string[]
   /** What the screens show while the agent works; goes with each renewal of the reservation. */
   live: { progress?: Progress; now?: string | null }
+  /** A publication is at work: a pause waits for its end. */
+  publishing?: boolean
 }
+
+/** Falls in a row, in the same turn, before the owner is called. */
+const FALLS = 10
 
 const systemClock: Clock = {
   now: Date.now,
@@ -96,7 +118,9 @@ export function createEngine(options: EngineOptions) {
   const capacity = options.capacity ?? 3
   const pollMs = options.pollMs ?? 2000
   const retryMs = options.retryMs ?? 2000
+  const publishMs = options.publishMs ?? 30 * 60_000
   const env = agentEnv(options.env ?? process.env)
+  const testEnv = { ...env, ...(options.mark ? { [HOST_MARK]: options.mark, [TEST_MARK]: options.mark } : {}) }
   const literals = secretValues(options.env ?? process.env)
   const clean = (text: string) => mask(text, literals)
   const report = (error: unknown) => options.onError?.(error)
@@ -107,6 +131,8 @@ export function createEngine(options: EngineOptions) {
   const waking = new Set<string>()
   let registered = 0
   let ready = false
+  /** Tests left by a host that fell would disturb the ones that run now in the same folder. */
+  let swept: Promise<void> | undefined
   // After a restart, the fences in the diary prove these reservations were ours, so there is no need to wait for them to expire.
   let held: Data[] = diary.runs().filter(row => row.leased).map(row => ({ card: row.card, fence: row.fence }))
   let closed = false
@@ -186,9 +212,9 @@ export function createEngine(options: EngineOptions) {
   // ---- Folder and branch
 
   function folder(run: Run): string {
-    // The path came through the network: it only counts when it is one of the folders registered on this PC.
+    // The path came through the network: it only counts when it is one of the folders registered on this machine.
     const path = realpathSync(String(run.project.path))
-    if (!known.has(path)) throw new Wait('other', 'A pasta do projeto não está registrada neste PC.')
+    if (!known.has(path)) throw new Wait('other', 'A pasta do projeto não está registrada nesta máquina.')
     return path
   }
   const place = (run: Run, suffix = '') => {
@@ -197,11 +223,35 @@ export function createEngine(options: EngineOptions) {
     return path
   }
 
+  /** Makes a worktree. The note stays while it is being made: after a fall it tells a folder that is only a part of the project. */
+  async function raise(run: Run, path: string, make: () => Promise<unknown>) {
+    run.diary.raising = path
+    save(run)
+    mkdirSync(join(root, run.project.id), { recursive: true, mode: 0o700 })
+    await make()
+    run.diary.raising = null
+    save(run)
+  }
+  /** A folder of the engine alone, with exactly this commit. "restore" when nobody worked in it yet. */
+  async function apart(run: Run, base: string, suffix: string, sha: string, name: string, restore: boolean): Promise<string> {
+    const dir = place(run, suffix)
+    if (existsSync(dir)) {
+      if (run.diary.raising === dir || !git.whole(dir)) await git.discard(base, dir)
+      else if (await git.head(dir) !== sha) { if (!await git.removeWorktree(base, dir)) throw new Wait('other', 'A pasta de ' + name + ' tem alterações. Confira ' + dir + '.') }
+      // A machine that lost its power may have kept the folder and not what was in the files.
+      else if (restore) await git.restore(dir)
+    }
+    if (!existsSync(dir)) await raise(run, dir, () => git.addDetached(base, dir, sha))
+    return dir
+  }
+
   /** Creates the worktree of the card, or finds the one that already exists. The user's own checkout is never switched. */
   async function workspace(run: Run): Promise<string> {
     const d = run.diary
     const base = folder(run)
-    if (d.worktree && existsSync(d.worktree)) return d.worktree
+    // Nobody heard of a folder that was still being made, so what is in it is only what git took out.
+    const half = (path: string) => d.raising === path || (!d.turns && !run.card.worktree && !git.whole(path))
+    if (d.worktree && existsSync(d.worktree) && !half(d.worktree)) return d.worktree
     if (!run.project.repo) throw new Wait('other', 'O projeto não tem um repositório do GitHub em “origin”.')
     const branch = d.branch ?? run.card.branch ?? branchName('feature/' + run.card.number + '-' + slug(run.card.snapshot.title) + (run.card.cycle > 1 ? '-' + run.card.cycle : ''))
     const target = run.project.targetBranch
@@ -215,12 +265,12 @@ export function createEngine(options: EngineOptions) {
     // The intention is saved first: after a crash, a branch with this name is known to be ours.
     Object.assign(d, { branch, worktree: path, guard: d.guard ?? await git.configKey(base) })
     save(run)
+    if (existsSync(path) && half(path)) await git.discard(base, path)
     if (!existsSync(path)) {
-      mkdirSync(join(root, run.project.id), { recursive: true, mode: 0o700 })
       const remote = local ? null : await git.remoteHead(base, branch)
       if (remote && !mine) throw new Wait('other', 'Já existe uma branch ' + branch + ' no GitHub que não foi criada por este card.')
       if (remote) await git.fetch(base, branch)
-      await git.addWorktree(base, path, branch, local ? null : git.target(remote ? branch : target))
+      await raise(run, path, () => git.addWorktree(base, path, branch, local ? null : git.target(remote ? branch : target)))
     }
     return path
   }
@@ -241,6 +291,9 @@ export function createEngine(options: EngineOptions) {
 
   // ---- Conversations with the agents
 
+  /** A relay of an older version does not say it, and then nothing about the documentation is asked or told. */
+  const documents = (run: Run) => run.project.docs === 'card'
+
   function access(run: Run, role: Role, cwd: string): { name: string; url: string; token: string } | undefined {
     if (!options.mcpUrl) return
     const d = run.diary
@@ -255,7 +308,7 @@ export function createEngine(options: EngineOptions) {
       return clip(plainLinks(value.trim()), max)
     }
     const token = mcp.open([run.id, run.card.round, role].join(':'), {
-      tools: role === 'coder' ? coderTools : reviewerTools,
+      tools: role === 'reviewer' ? reviewerTools : documents(run) ? [...coderTools, docsTool] : coderTools,
       call: async (name, input) => {
         run.cancel.signal.throwIfAborted()
         if (name === 'card_get') {
@@ -281,10 +334,24 @@ export function createEngine(options: EngineOptions) {
           save(run)
           return 'Pergunta registrada. Encerre a resposta agora; você receberá a resposta do dono como próxima mensagem.'
         }
+        if (name === 'dev_server' || name === 'card_request_address') {
+          if (!options.dev) return 'Esta máquina não tem servidores de desenvolvimento do OTG. Siga sem isso.'
+          if ((d.served = (d.served ?? 0) + 1) > 300) throw new Error('Limite de chamadas ao servidor de desenvolvimento atingido.')
+          save(run)
+          const place = { card: run.id, project: String(run.project.path), cwd }
+          return name === 'dev_server' ? options.dev.act({ ...place, action: String(input.action), ...(input.name ? { name: String(input.name) } : {}) }) : requestAddress(run, options.dev, place, input.label, words(input.reason, 300))
+        }
         if (name === 'card_report_url') {
           const url = publicWebUrl(input.url)
           await add('comment', 'Endereço informado pela IA.', { url }, { patch: { url } })
           return 'Endereço registrado.'
+        }
+        if (name === 'card_docs_not_needed') {
+          const reason = clean(words(input.reason, 300))
+          if (reason.length < 10) throw new Error('Diga o motivo em uma frase, para o dono entender.')
+          d.docsReason = reason
+          save(run)
+          return 'Motivo registrado.'
         }
         if (name === 'card_check_criterion') {
           const text = run.card.snapshot.acceptance[Number(input.index) - 1]
@@ -362,11 +429,12 @@ export function createEngine(options: EngineOptions) {
     const signal = run.cancel.signal
     const agent = run.card.snapshot[input.role]
     const ability = abilities[agent.agent]
-    if (ability && !ability[input.role]) throw new Wait('other', 'O agente escolhido não pode ' + (input.role === 'coder' ? 'programar' : 'revisar') + ' cards neste PC. ' + (ability.reason ?? '') + ' Troque o agente no card e tente de novo.')
+    if (ability && !ability[input.role]) throw new Wait('other', 'O agente escolhido não pode ' + (input.role === 'coder' ? 'programar' : 'revisar') + ' cards nesta máquina. ' + (ability.reason ?? '') + ' Troque o agente no card e tente de novo.')
     const common = { mode: input.role === 'coder' ? 'auto' as const : 'plan' as const, env, mcp: access(run, input.role, input.cwd) }
     const turn = d[slot] ??= { key: input.sessionKey + ':' + d.turns++, text: input.text, session: null, resumes: 0 }
     save(run)
     limits(run)
+    await calm(run)
     if (!turn.session) {
       let session = input.known
       if (session && (await sessions.status(session)).state === 'missing') { session = undefined; turn.text = input.whole() }
@@ -387,6 +455,7 @@ export function createEngine(options: EngineOptions) {
       signal.throwIfAborted()
       const status = await sessions.status(turn.session)
       const at = clock.now()
+      if (status.state === 'idle' || status.heard) turn.heard = true
       if (status.state !== 'waiting') d.activeMs += at - seen
       seen = at
       if (status.costUsd !== undefined) d.costs[turn.session] = Math.max(d.costs[turn.session] ?? 0, status.costUsd)
@@ -415,21 +484,45 @@ export function createEngine(options: EngineOptions) {
           save(run)
           throw new Wait(halt.hold, halt.reason, null, { flag: halt.flag === 'paused' ? 'paused' : undefined, retryAt: halt.retryAt })
         }
-        if (freed) turn.resumes = 0
-        else if (++turn.resumes > 3) {
+        // A fall of the OTG or of the network says nothing about the work, so it is not one of the three. It has its own count, only to wait longer each time.
+        const cause = status.stoppedBy === 'restart' ? 'restart' as const : status.network || (status.state === 'error' && await offline(turn.session)) ? 'network' as const : undefined
+        if (freed) turn.resumes = turn.falls = 0
+        else if (cause) {
+          turn.falls = (turn.falls ?? 0) + 1
+          if (turn.falls > FALLS) {
+            turn.falls = 0
+            // The same turn goes on when the owner lets it.
+            turn.stopped = true
+            save(run)
+            throw new Wait('other', (cause === 'restart' ? 'O serviço do OTG reiniciou ' : 'O serviço da IA não respondeu ') + FALLS + ' vezes seguidas no meio deste turno. Confira a máquina e retome.')
+          }
+          save(run)
+          await clock.sleep(Math.min(retryMs * 2 ** turn.falls, 15 * 60_000), signal)
+        } else if (++turn.resumes > 3) {
           d[slot] = null
           save(run)
           throw new Wait('other', 'A IA parou várias vezes seguidas sem terminar.' + (status.reason ? ' Último motivo: ' + status.reason : '') + ' Veja a conversa e retome.')
         // A provider that is failing needs more time than a conversation that was only cut.
         } else await clock.sleep(status.state === 'error' ? retryMs * 5 ** turn.resumes : retryMs * turn.resumes, signal)
+        while (await offline(turn.session)) {
+          run.live.now = 'Esperando a internet para continuar.'
+          await clock.sleep(pollMs * 5, signal)
+        }
+        await calm(run)
+        // Nobody worked while it waited.
+        seen = clock.now()
+        turn.sentAt = seen
         // The folder keeps what was done; only the conversation has to go on.
         turn.key = input.sessionKey + ':' + d.turns++
         if (outgrown(status)) { Object.assign(turn, { session: null, text: input.whole() }); save(run); return converse(run, slot, { ...input, known: undefined }) }
         const comments = input.role === 'coder' ? fresh(run) : []
-        const text = input.role === 'coder' ? keepGoing(await words(input.cwd, comments)) : 'A execução foi interrompida. Continue a review do commit ' + d.reviewing + ' e entregue o veredito.'
+        const why = cause ? GO_ON[cause] : ''
+        const again = input.role === 'coder' ? keepGoing(await words(input.cwd, comments), why) : (why || 'A execução foi interrompida.') + ' Continue a review do commit ' + d.reviewing + ' e entregue o veredito.'
+        const text = status.begun === false ? input.whole() : turn.heard ? again : again + '\n\n' + unheard(turn.text)
         await handOver(run, comments, () => sessions.send(turn.session, { ...common, key: turn.key, text })).catch(error => {
           // Nothing reached the agent, so this was not another stop of its own.
-          if (!freed) turn.resumes--
+          if (cause && !freed) turn.falls--
+          else if (!freed) turn.resumes--
           turn.stopped = freed
           save(run)
           throw error
@@ -437,6 +530,7 @@ export function createEngine(options: EngineOptions) {
       } else {
         if (status.state === 'running') {
           turn.stopped = false
+          if (turn.falls && at - (turn.sentAt ?? at) > 5 * 60_000) turn.falls = 0
           try { limits(run) } catch (error) { await interrupt(run); d[slot] = null; save(run); throw error }
           if (input.role === 'coder') {
             for (const comment of fresh(run)) {
@@ -449,6 +543,8 @@ export function createEngine(options: EngineOptions) {
       }
     }
   }
+
+  const offline = async (session: string) => await sessions.online?.(session).catch(() => undefined) === false
 
   // A comment is marked before it is sent: after a crash it may be missing, but it is never repeated. The next report confirms it.
   const fresh = (run: Run) => run.comments.filter(item => !run.diary.read.includes(item.id))
@@ -470,7 +566,22 @@ export function createEngine(options: EngineOptions) {
 
   // ---- Steps
 
+  /** The command may have been saved before the lock, or found in the project, so it is checked right before it runs. */
+  function unlocked() {
+    if (options.locked?.()) throw new Wait('other', 'Esta máquina está travada para operações pelo painel (remote.ops no host.json dela), e os comandos de teste e de publicação não rodam. Destrave no host.json, reinicie o OTG dela e retome.')
+  }
+
+  /** A step that has not begun waits here. If the machine does stop, the next start takes the card from the same place. */
+  async function calm(run: Run) {
+    if (!options.quiet?.()) return
+    run.live.now = 'A máquina vai parar. O card continua quando ela voltar.'
+    while (options.quiet()) await clock.sleep(Math.min(pollMs, 2000), run.cancel.signal)
+    run.live.now = null
+  }
+
   async function preparing(run: Run) {
+    // Without tests no card goes on, so the agent does not even start.
+    unlocked()
     const dir = await workspace(run)
     await tell(run, { stage: 'coding', patch: { branch: run.diary.branch, worktree: dir } })
   }
@@ -480,7 +591,7 @@ export function createEngine(options: EngineOptions) {
     const dir = await workspace(run)
     if (!run.card.attempt) await tell(run, { attempt: 1, patch: { branch: d.branch, worktree: dir } })
     const whole = (extra: string) => coderPrompt(run.card.number, run.card.snapshot, d.branch, run.project.testCommand ?? detectTest(dir),
-      [d.session ? 'Esta pasta já tem trabalho anterior deste card. Confira antes de mudar.' : '', extra].filter(Boolean).join('\n\n'))
+      [d.session ? 'Esta pasta já tem trabalho anterior deste card. Confira antes de mudar.' : '', extra].filter(Boolean).join('\n\n'), documents(run))
     if (!d.turn && !d.question) {
       const comments = fresh(run)
       const said = await words(dir, comments)
@@ -495,6 +606,8 @@ export function createEngine(options: EngineOptions) {
     if (d.turn) {
       const answer = await converse(run, 'turn', { role: 'coder', cwd: dir, text: d.turn.text, whole: () => whole(d.turn.message), sessionKey: ['c', run.id, run.card.round].join(':'), known: d.session })
       d.answer = gist(clean(answer))
+      const reason = documents(run) && saidNotNeeded(answer)
+      if (reason) d.docsReason = clip(clean(reason), 300)
       save(run)
     }
     if (d.question) {
@@ -578,10 +691,20 @@ export function createEngine(options: EngineOptions) {
     await leaks(run, dir, head)
     const command = run.project.testCommand ?? detectTest(dir)
     if (!command) throw new Wait('other', 'O projeto não tem comando de testes. Configure um no projeto e retome.')
+    // Before the tests, so that what is missing comes with them. The same conversation is told once; after that the card goes on and shows the lack.
+    const docs = documents(run) ? await docsOf(await git.changes(dir, target, head), path => git.patch(dir, target, head, [path]), d.docsReason) : null
+    if (docs?.state === 'missing' && !d.docsAsked && run.card.column === 'coding' && typeof d.outside !== 'string') {
+      Object.assign(d, { docsAsked: true, next: docsMissing })
+      save(run)
+      return void await tell(run, { stage: 'coding', events: [note(run, 'docs-asked', 'system', 'state', 'Faltou a documentação da mudança. A IA vai completar ou dizer por que não precisa.')] })
+    }
     if (d.tests?.sha !== head || d.tests.command !== command || d.tests.round !== run.card.round || !d.tests.report) {
+      unlocked()
       const startedAt = clock.now()
       await tell(run, { patch: { tests: { ...parseTests(command, '', null, { source: 'engine', startedAt, at: startedAt }), sha: head } } })
-      const outcome = await runner(parseCommand(command, 'Comando de teste'), { cwd: dir, env, timeoutMs: Math.max(60_000, run.project.maxMinutes * 60_000 - d.activeMs), signal: run.cancel.signal })
+      const outcome = await runner(parseCommand(command, 'Comando de teste'), { cwd: dir, env: testEnv, timeoutMs: Math.max(60_000, run.project.maxMinutes * 60_000 - d.activeMs), signal: run.cancel.signal, scope: options.scope,
+        started: who => { d.testing = who; save(run) } })
+      d.testing = null
       const at = clock.now()
       d.activeMs += at - startedAt
       const output = clean(outcome.output)
@@ -603,7 +726,8 @@ export function createEngine(options: EngineOptions) {
     if (failed) return rework(run, result.summary, (outside ? 'O código mudou por fora do seu trabalho. ' + d.outside + '\n\n' : '') + testsFailed(command, output, timedOut), { tests }, events, outside)
     d.outside = null
     save(run)
-    await tell(run, { stage: run.card.column === 'review' ? 'reviewing' : 'opening_pr', patch: { tests }, events })
+    if (docs) events.push(note(run, 'docs:' + digest(JSON.stringify(docs)).slice(0, 16), 'system', docs.state === 'missing' ? 'blocker' : 'state', docsText(docs)))
+    await tell(run, { stage: run.card.column === 'review' ? 'reviewing' : 'opening_pr', patch: { tests, ...(docs ? { docs } : {}) }, events })
   }
 
   async function push(run: Run, dir: string) {
@@ -632,7 +756,7 @@ export function createEngine(options: EngineOptions) {
     const pr = await github.find(repo, run.diary.branch) ?? await github.create(repo, {
       branch: run.diary.branch, base: targetBranch, title: '[OTG-' + number + '] ' + quiet(snapshot.title),
       body: [quiet(clip(snapshot.spec || snapshot.title, 6000)), '', '### Critérios de aceite', ...(snapshot.acceptance.length ? snapshot.acceptance.map((item: string) => '- ' + quiet(item)) : ['Nenhum informado.']),
-        '', 'Testes: ' + quiet(run.card.tests.command) + ' em ' + run.card.tests.sha, '', 'Aberto pelo Kanban do Project OTG.'].join('\n'),
+        '', 'Testes: ' + quiet(run.card.tests.command) + ' em ' + run.card.tests.sha, ...(run.card.docs ? ['', quiet(docsText(run.card.docs))] : []), '', 'Aberto pelo Kanban do Project OTG.'].join('\n'),
     })
     await tell(run, { stage: 'waiting_review', patch: { pr: { number: pr.number, url: pr.url, state: 'open' } },
       events: [note(run, 'pr:' + pr.number + ':' + run.card.attempt, 'system', 'pr', 'PR #' + pr.number + ' pronto para review.', { url: pr.url })] })
@@ -707,16 +831,11 @@ export function createEngine(options: EngineOptions) {
   async function review(run: Run, head: string) {
     const d = run.diary
     const base = folder(run)
-    const dir = place(run, '-review')
-    if (existsSync(dir) && await git.head(dir) !== head && !await git.removeWorktree(base, dir)) throw new Wait('other', 'A pasta de review tem alterações. Confira ' + dir + '.')
-    if (!existsSync(dir)) {
-      mkdirSync(join(root, run.project.id), { recursive: true, mode: 0o700 })
-      await git.addDetached(base, dir, head)
-    }
+    const dir = await apart(run, base, '-review', head, 'review', d.reviewing !== head || !(d.reviewTurn || d.submitted))
     sharePrints(d.worktree, dir)
     if (d.reviewing !== head) Object.assign(d, { reviewing: head, submitted: null, reviewTurn: null })
     let verdict: Verdict | null = d.submitted
-    const prompt = reviewerPrompt(run.card.number, run.card.snapshot, run.project.targetBranch, head, run.card.tests.summary.split('\n')[0], await history(run))
+    const prompt = reviewerPrompt(run.card.number, run.card.snapshot, run.project.targetBranch, head, run.card.tests.summary.split('\n')[0], await history(run), documents(run) ? run.card.docs : null)
     let known: string | undefined
     for (let attempt = 0; attempt < 2 && !verdict; attempt++) {
       // The one who stopped halfway has already read the change: only the verdict is missing.
@@ -784,17 +903,48 @@ export function createEngine(options: EngineOptions) {
 
   const address = (run: Run) => (run.project.url ?? run.project.detectedUrl) as string | null
 
+  /** Follows a publication until its end and notes it. It goes on without the OTG, so neither a pause nor a stop of this service interrupts it. */
+  async function ending(run: Run, name: string, work: () => Promise<Published>): Promise<Data> {
+    run.publishing = true
+    const slow = setTimeout(() => {
+      void tell(run, { events: [note(run, 'publish-slow', 'system', 'publish', 'A publicação passou de ' + Math.round(publishMs / 60_000) + ' min e continua. O OTG não a encerra: se ela travou, pause o card para parar.', { important: true })] }).catch(() => {})
+    }, publishMs)
+    slow.unref()
+    try {
+      const end = await work(), last = diary.note(name)!
+      // Without a result the question is of this card in this round, whatever round it had when it fell.
+      const noted = typeof end === 'string' ? { ...last, run: null, state: end === 'never' ? 'never' : last.stopped ? 'stopped' : 'started', ...(last.card === run.id ? { round: run.card.round } : {}) }
+        : { ...last, run: null, state: end.ok ? 'done' : last.stopped ? 'stopped' : 'failed', ...(last.card === run.id ? { round: run.card.round } : {}),
+          ...(end.ok || last.stopped ? {} : { told: false, output: clean(end.output).slice(-6000) }) }
+      diary.saveNote(name, noted)
+      if (last.run) deployer.forget?.(last.run)
+      return noted
+    } finally { clearTimeout(slow) }
+  }
+
   async function publishing(run: Run) {
     const { project, card } = run
+    const name = 'published:' + project.id + (card.environment === 'dev' ? ':dev' : '')
+    const deployment = (state: string, commit: string) => ({ state, sha: commit, url: address(run), healthy: null, checkedAt: null })
+    const failed = async (last: Data) => {
+      await tell(run, { patch: { deployment: deployment('failed', last.sha) }, flag: 'failed', hold: 'deploy', flagReason: 'A publicação falhou. O merge já foi feito; tente de novo depois de corrigir.',
+        events: [note(run, 'deploy-failed:' + last.sha, 'system', 'publish', 'A publicação falhou.\n\n' + last.output, { important: true })] })
+      diary.saveNote(name, { ...last, output: undefined, told: true })
+    }
+    let last = diary.note(name)
+    // One that still runs, or ended while the OTG was off, comes before anything else, whoever asked for it: two at once would undo each other.
+    if (last?.state === 'started' && last.run && deployer.rejoin) {
+      const old = last.run
+      last = await ending(run, name, () => deployer.rejoin!(old, run.cancel.signal))
+    }
+    // Only a person repeats a publication, and only after knowing that it failed.
+    if (last?.state === 'failed' && last.told === false && last.card === run.id && last.round === card.round) return failed(last)
     if (!project.deployCommand) throw new Wait('other', 'O projeto não tem mais comando de publicação. Configure um e retome.')
     const base = folder(run)
     await git.fetch(base, project.targetBranch)
     // Always the tip: publishing this card's own commit could undo a card that was merged and published after it.
     const sha = await git.resolve(base, git.target(project.targetBranch))
-    const name = 'published:' + project.id + (card.environment === 'dev' ? ':dev' : '')
-    const last = diary.note(name)
     const ours = last?.card === run.id && last.round === card.round
-    const deployment = (state: string, commit: string) => ({ state, sha: commit, url: address(run), healthy: null, checkedAt: null })
     let published = last?.state === 'done' && (ours || last.card !== run.id) && run.diary.merged && await git.isAncestor(base, run.diary.merged, last.sha) ? last.sha as string : null
     if (!published && last?.state === 'started' && ours) {
       const key = 'published:' + last.sha
@@ -805,23 +955,25 @@ export function createEngine(options: EngineOptions) {
       diary.saveNote(name, { ...last, state: 'done' })
     }
     if (!published) {
-      const dir = place(run, '-publish')
-      if (existsSync(dir) && await git.head(dir) !== sha && !await git.removeWorktree(base, dir)) throw new Wait('other', 'A pasta de publicação tem alterações. Confira ' + dir + '.')
-      if (!existsSync(dir)) {
-        mkdirSync(join(root, project.id), { recursive: true, mode: 0o700 })
-        await git.addDetached(base, dir, sha)
-      }
+      // What is at the tip of the branch is looked at again after the wait.
+      if (options.quiet?.()) return calm(run)
+      // From here on whoever wants to stop the machine waits for the end, with nothing between the question and this answer.
+      run.publishing = true
+      unlocked()
+      const dir = await apart(run, base, '-publish', sha, 'publicação', true)
       const answer = await tell(run, { stage: 'publishing', patch: { deployment: deployment('publishing', sha) } })
       if (answer.stopped) { abort(run, 'paused'); run.cancel.signal.throwIfAborted() }
-      diary.saveNote(name, { card: run.id, round: card.round, sha, state: 'started' })
-      const result = await deployer.publish({ cwd: dir, command: project.deployCommand, sha, signal: run.cancel.signal })
-      if (!result.ok) {
-        diary.saveNote(name, { card: run.id, round: card.round, sha, state: 'failed' })
-        await tell(run, { patch: { deployment: deployment('failed', sha) }, flag: 'failed', hold: 'deploy', flagReason: 'A publicação falhou. O merge já foi feito; tente de novo depois de corrigir.',
-          events: [note(run, 'deploy-failed:' + sha, 'system', 'publish', 'A publicação falhou.\n\n' + clean(result.output).slice(-6000), { important: true })] })
-        return
-      }
-      diary.saveNote(name, { card: run.id, round: card.round, sha, state: 'done' })
+      const command: string = project.deployCommand, started = (who?: Publication) => diary.saveNote(name, { card: run.id, round: card.round, sha, state: 'started', run: who ?? null })
+      let noted = false
+      last = await ending(run, name, async () => {
+        const end = await deployer.publish({ cwd: dir, command, sha, signal: run.cancel.signal, started: who => { started(who); noted = true } })
+        // Its end is noted even by a deployer that forgot to say when it began.
+        if (!noted) started()
+        return end
+      })
+      if (last.state === 'failed') return failed(last)
+      // Lost or stopped: looks at the note again, which knows what to ask.
+      if (last.state !== 'done') return
       await git.removeWorktree(base, dir)
       published = sha
     }
@@ -847,11 +999,27 @@ export function createEngine(options: EngineOptions) {
     return finish(run)
   }
 
+  /** The relay picks the name and keeps the limits. When somebody has to approve it, the card stops as in any other question. */
+  async function requestAddress(run: Run, dev: DevServers, place: { card: string; project: string; cwd: string }, label: unknown, reason: string): Promise<string> {
+    const zone = dev.zone()
+    if (!zone) return 'Esta máquina ainda não tem endereço de dev, e só um administrador prepara isso. Siga sem o endereço e não peça de novo.'
+    const { status, body } = await api.call('address', { card: run.id, fence: run.fence, label: String(label), reason: clean(reason), zone }, undefined, run.cancel.signal)
+    if (status >= 300) throw new Error(String(body.error ?? 'O painel recusou o pedido.'))
+    if (body.state === 'refused') return String(body.why)
+    // The server of the card takes the name now, so that it answers as soon as the DNS does.
+    const url = body.state === 'ready' ? publicWebUrl(body.url) : 'https://' + body.name, note = await dev.named({ ...place, url })
+    if (body.state === 'ready') return ['Endereço: ' + url, note ?? 'Ele abre o servidor de desenvolvimento deste card, que pode estar abrindo de novo com este nome: confira com dev_server. Um nome novo pode levar alguns minutos para abrir em todo lugar.'].join('\n')
+    run.diary.question = 'A IA pediu o endereço ' + body.name + '. Quem administra os endereços aprova em “Precisa de você”; ou retome o card para ela seguir sem ele.'
+    save(run)
+    return 'O pedido foi para o dono. Encerre a resposta agora; você receberá a resposta como próxima mensagem.'
+  }
+
   /** The folder goes away only when git confirms nothing would be lost. The branch stays. */
   async function finish(run: Run) {
+    await options.dev?.release(run.id).catch(report)
     try {
       const base = folder(run)
-      for (const suffix of ['-review', '-publish']) if (existsSync(place(run, suffix))) await git.removeWorktree(base, place(run, suffix))
+      for (const suffix of ['-review', '-publish']) if (existsSync(place(run, suffix))) await (run.diary.raising === place(run, suffix) ? git.discard : git.removeWorktree)(base, place(run, suffix))
       const dir = run.diary.worktree
       if (!dir || !existsSync(dir)) return
       const head = await git.head(dir)
@@ -861,7 +1029,8 @@ export function createEngine(options: EngineOptions) {
   }
 
   const steps: Record<string, (run: Run) => Promise<unknown>> = {
-    preparing, coding, testing, opening_pr: openingPr, reviewing, merging, publishing, checking,
+    preparing, coding, testing, opening_pr: openingPr, reviewing, merging, checking,
+    async publishing(run) { try { await publishing(run) } finally { run.publishing = false } },
   }
 
   // ---- Life of a run
@@ -873,7 +1042,7 @@ export function createEngine(options: EngineOptions) {
     if (saved.round === card.round) return saved
     // A new round starts its limits again and explains the card again, but keeps folder, branch and conversation.
     return { ...saved, round: card.round, turn: null, reviewTurn: null, submitted: null, question: null, activeMs: 0, syncs: 0, notes: 0, prints: 0, errors: 0, briefed: false,
-      asked: null, rejected: null, answer: null, oldTasks: saved.lastTasks ?? null,
+      asked: null, rejected: null, answer: null, docsAsked: false, docsReason: null, oldTasks: saved.lastTasks ?? null,
       costBase: Object.values<number>(saved.costs).reduce((sum, value) => sum + value, 0) }
   }
 
@@ -885,7 +1054,9 @@ export function createEngine(options: EngineOptions) {
         run.cancel.signal.throwIfAborted()
         if (run.card.stage !== stage) { stage = run.card.stage; errors = 0 }
         const step = steps[stage]
-        if (!step) throw new Wait('other', 'Etapa desconhecida neste PC: ' + stage + '.')
+        if (!step) throw new Wait('other', 'Etapa desconhecida nesta máquina: ' + stage + '.')
+        // The publication asks by itself: one that already runs has to be followed to its end.
+        if (stage !== 'publishing') await calm(run)
         try { await step(run) } catch (error) {
           run.cancel.signal.throwIfAborted()
           if (error instanceof Wait) {
@@ -922,6 +1093,8 @@ export function createEngine(options: EngineOptions) {
       if (previous) { abort(previous, 'stale'); await previous.done }
       run.diary = { ...diaryFor(card), halted: false }
       save(run)
+      // A git cut in the middle leaves its lock, and then neither the agent nor the engine can use the folder.
+      try { for (const path of [run.diary.worktree ?? place(run), place(run, '-review'), place(run, '-publish')]) await git.unlock(path) } catch (error) { report(error) }
       await work(run)
     })().catch(report).finally(() => { if (active.get(card.id) === run) active.delete(card.id) })
   }
@@ -929,6 +1102,8 @@ export function createEngine(options: EngineOptions) {
   /** One round with the relay: renew what is running, obey orders and reserve more work. */
   async function tick() {
     if (closed) return
+    swept ??= endTests(options.mark, diary.runs().flatMap(row => row.testing ? [row.testing] : [])).then(count => { if (count) report(new Error('Testes de uma execução anterior encerrados: ' + count + '.')) }, report)
+    await swept
     // Only the first registration holds the loop: a slow GitHub must not let the reservations expire.
     if (!ready) await register()
     else if (clock.now() - registered > 10 * 60_000) void register().catch(report)
@@ -938,13 +1113,21 @@ export function createEngine(options: EngineOptions) {
       const run = active.get(state.card)
       if (!run || !run.leased) continue
       if (!state.ok) abort(run, 'stale')
-      else if (state.paused) abort(run, 'paused')
+      else if (state.paused && !run.publishing) abort(run, 'paused')
     }
     const orders: string[] = []
     for (const command of lease.body.commands) {
       const run = active.get(command.card)
       if (command.kind !== 'comment') {
         orders.push(command.id)
+        // The person was warned that it may stay halfway. It may also be of a run that is no longer in this list.
+        if (command.kind === 'pause' && command.text === 'publicacao') {
+          await run?.done
+          for (const { name, data } of diary.notes('published:')) if (data.card === command.card && data.state === 'started' && data.run) {
+            diary.saveNote(name, { ...data, stopped: true })
+            void deployer.stop?.(data.run).catch(report)
+          }
+        }
         if (command.kind === 'take_over') {
           await run?.done
           const session = diary.run(command.card)?.session
@@ -955,7 +1138,7 @@ export function createEngine(options: EngineOptions) {
     }
     if (orders.length) await api.call('commands', { done: orders })
     const free = capacity - active.size
-    if (lease.body.paused || free <= 0) return
+    if (lease.body.paused || free <= 0 || options.quiet?.()) return
     const answer = await api.call('claim', { capacity: free, ...(held.length ? { held } : {}) })
     if (answer.status >= 300) throw new Error('Reserva recusada: ' + answer.body.error)
     held = []
@@ -988,7 +1171,7 @@ export function createEngine(options: EngineOptions) {
       if (following && !answer?.body.resumed && !active.has(card)) diary.saveRun(card, d)
       return answer !== undefined && answer.status < 500 && answer.status !== 429
     },
-    running: () => [...active.values()].map(run => ({ card: run.id, number: run.card.number as number, stage: run.card.stage as string })),
+    running: () => [...active.values()].map(run => ({ card: run.id, number: run.card.number as number, stage: run.card.stage as string, publishing: run.publishing === true, path: (() => { try { return folder(run) } catch { return null } })() })),
     start() {
       loop ??= (async () => {
         while (!closed) {

@@ -1,75 +1,186 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Field, Select } from '@/components/ui/basics'
+import { FolderGit2, MessageCircle, SquareKanban, SquareTerminal } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Hint, Tabs } from '@/components/ui/basics'
+import { Button, LinkButton } from '@/components/ui/button'
+import { Origin } from '@/components/Origin'
 import { Composer } from '@/features/chat/Composer'
+import { agentIn, newRun, type Pick } from '@/features/chat/model'
 import { AgentMenu, ModeMenu, RunMenu } from '@/features/chat/RunMenu'
+import { useCloudSend } from '@/features/cloud/data'
+import { isAway } from '@/features/cloud/moment'
+import { JobCard, useGiveBack } from '@/features/power/Jobs'
+import { askWake, turnOn, useAsleep, useWaiting, waysOf, type Way } from '@/features/power/wake'
+import { terminalPath } from '@/features/shell/nav'
+import { openSheet } from '@/features/shell/sheets'
 import { request } from '@/lib/api'
-import { agentChoice as choiceOf, initialAgent, pickChoice, resolveAgents, modesFor } from '@/lib/agents'
+import { agentChoice as choiceOf, initialAgent, resolveAgents, modesFor } from '@/lib/agents'
+import { heard } from '@/lib/heard'
+import { msg, useT } from '@/lib/i18n'
 import { saved } from '@/lib/store'
-import type { Mode, Session } from '@/lib/types'
-import { pcFilter, useDevice, useFleet } from '@/live/hooks'
+import type { AgentInfo, Mode, Session } from '@/lib/types'
+import type { WakeJob } from '../../../../shared/power'
+import { pcFilter, useDevice, useFleet, type ProjectRow } from '@/live/hooks'
+import { useMachines, usePerson, type MachineView } from '@/live/machines'
 import { keys } from '@/live/live'
-import { capabilityNote } from './capabilities'
+import { acceptsOf, capabilityNote } from './capabilities'
+import { TargetPicker, type Target, type TargetGroup } from './TargetPicker'
+
+/** Sem pedido guardado não há de quem ler a lista. */
+const NOWHERE: MachineView = { id: '', name: '', role: 'other', state: 'waiting', can: [], seenAt: null, outdated: false }
+/** O destino "Conversa geral" de uma máquina, no mesmo campo dos projetos. Nenhum id de projeto começa com "~". */
+const GENERAL = '~geral'
+/** O último destino, um para cada tipo: quem alterna entre os dois volta ao lugar de antes em cada um. */
+const LAST_PROJECT = 'otg-last-project', LAST_GENERAL = 'otg-last-general'
+/** Até a 0.3.1 havia um destino só, e ele era de projeto. */
+const lastProject = () => saved.get(LAST_PROJECT) ?? saved.get('otg-last-target') ?? ''
+const SUGGESTIONS = [msg('Verificar se o Java está instalado'), msg('Configurar swap'), msg('Ver o que ocupa o disco')]
 
 /**
- * Escolhe projeto, agente, modelo, esforço e modo, e começa uma conversa em qualquer PC.
- * Só oferece o que o PC informa que funciona; o que não funciona aparece desligado, com o motivo.
+ * Escolhe projeto (ou conversa geral, sem projeto), agente, modelo, esforço e modo, e começa uma conversa em qualquer máquina.
+ * Só oferece o que a máquina informa que funciona; o que não funciona aparece desligado, com o motivo.
+ * onLeave: a pessoa foi resolver algo em outra tela (instalar o agente, abrir o terminal). O que ela escreveu fica no rascunho.
  */
-export function StartComposer({ pc: wantedPc, project: wantedProject, agent: wantedAgent, text, files, autoFocus, onStarted }: {
-  pc?: string; project?: string; agent?: string; text?: string; files?: File[]; autoFocus?: boolean; onStarted(pc: string, id: string): void
+export function StartComposer({ pc: wantedPc, project: wantedProject, general: wantedGeneral, agent: wantedAgent, text, files, autoFocus, onStarted, onLeave }: {
+  pc?: string; project?: string; general?: boolean; agent?: string; text?: string; files?: File[]; autoFocus?: boolean; onStarted(pc: string, id: string): void; onLeave?(): void
 }) {
+  const t = useT()
   const fleet = useFleet(true)
+  const { machines } = useMachines()
+  const person = usePerson()
   const queries = useQueryClient()
-  const [target, setTarget] = useState(() => wantedProject ? (wantedPc ?? '') + '|' + wantedProject : '')
+  const [chosenKind, setKind] = useState<'project' | 'general' | undefined>(wantedGeneral ? 'general' : wantedProject ? 'project' : undefined)
+  // O que a pessoa escolheu agora, um para cada tipo.
+  const [projectKey, setProject] = useState(wantedProject ? (wantedPc ?? '') + '|' + wantedProject : '')
+  const [generalPc, setGeneral] = useState(wantedPc)
   const [agentChoice, setAgent] = useState(wantedAgent)
   const [model, setModel] = useState<string>()
   const [effort, setEffort] = useState<string>()
   const [chosenMode, setMode] = useState<Mode>('default')
+  const [suggested, setSuggested] = useState(false)
+  // Há algo escrito, anexado ou em gravação: daqui em diante o destino só muda pela mão da pessoa.
+  const [filled, setFilled] = useState(false)
+  // O projeto em uso, com o nome: se a máquina dele sai do ar, ele continua no campo, com o motivo, e nada vai para outro lugar.
+  const [held, hold] = useState<{ id: string; pc: string; name: string }>()
+  const fill = useRef<((files: Iterable<File>, text?: string) => void) | null>(null)
+  const onReady = useCallback((add: (files: Iterable<File>, text?: string) => void) => { fill.current = add }, [])
 
-  // Projeto de PC desligado não entra: a conversa não teria onde começar.
-  const projects = fleet.projects.filter(p => !fleet.offline.has(p.pc)).sort((a, b) => a.name.localeCompare(b.name))
+  // Máquina sem conexão aparece desligada, com o motivo: a conversa não teria onde começar.
+  // A que dá para ligar, ou que pode receber depois, entra na lista com o que o painel guardou dela.
+  const asleep = machines.filter(item => waysOf(item).length), kept = useAsleep(asleep)
+  const inventories = new Map([...kept, ...fleet.inventories]), waits = (id: string) => inventories.has(id) && asleep.some(item => item.id === id)
+  const away = (id: string) => { const machine = machines.find(item => item.id === id); return waits(id) ? undefined : fleet.offline.has(id) || machine?.state === 'offline' ? machine && isAway(machine) ? t('Esta máquina não está ligada agora.') : t('Sem conexão com esta máquina agora.') : machine?.state === 'waiting' ? t('Esta máquina ainda não tem o OTG.') : undefined }
+  // Uma máquina sem conexão não responde o que tem: esperar por ela deixaria a tela "carregando" para sempre.
+  const loading = fleet.loading && fleet.devices.some(item => !away(item.id) && !inventories.has(item.id))
+  const everywhere: ProjectRow[] = [...fleet.projects, ...[...kept].flatMap(([pc, item]) => fleet.inventories.has(pc) ? [] : item.projects.map(project => ({ ...project, pc, pcName: item.machine.name })))]
+  // As ligadas primeiro: a escolha automática não liga uma máquina à toa.
+  const projects = everywhere.filter(p => !away(p.pc)).sort((a, b) => Number(waits(a.pc)) - Number(waits(b.pc)) || a.name.localeCompare(b.name))
   const open = projects.filter(p => p.available !== false)
   const find = (from: typeof projects, key: string) => from.find(p => p.pc + '|' + p.id === key || (key.startsWith('|') && key.slice(1) === p.id))
+  // Conversa geral: só em máquina v3, e para quem recebeu essa permissão nela.
+  const allowed = machines.filter(machine => machine.role !== 'phone' && machine.can.includes('sessions.general') && machine.can.includes('sessions.write'))
+  const anywhere = allowed.filter(machine => !away(machine.id) && !machine.outdated && inventories.has(machine.id)).sort((a, b) => Number(waits(a.id)) - Number(waits(b.id))).map(machine => machine.id)
+  // Quem pediu um projeto de uma máquina que não respondeu, ou está sem conexão, espera por ela: a conversa não vai calada para outra.
+  const unread = wantedPc && wantedProject && fleet.devices.some(item => item.id === wantedPc) && (away(wantedPc) || !inventories.has(wantedPc))
+  const asked = held ?? (unread ? { id: wantedProject, pc: wantedPc, name: away(wantedPc) ? wantedProject : t('Carregando projetos…') } : undefined)
+  const kind = chosenKind ?? (!projects.length && !loading && anywhere.length ? 'general' : 'project')
+  // Quem abriu por uma máquina quer aquela: se ela não puder agora, o motivo aparece em vez de a conversa ir para outra.
+  const general = kind === 'project' ? undefined : generalPc ?? [saved.get(LAST_GENERAL), pcFilter.get()].find(id => id && anywhere.includes(id)) ?? anywhere[0] ?? allowed[0]?.id
   // O projeto pedido aparece mesmo indisponível, para o motivo ficar à vista; a escolha automática só usa os disponíveis.
-  const project = find(projects, target) ?? find(open, saved.get('otg-last-target') ?? '') ?? open.find(p => p.pc === pcFilter.get()) ?? open[0] ?? projects[0]
-  const device = useDevice(project?.pc)
-  const agents = resolveAgents(project && fleet.inventories.get(project.pc))
-  const agent = agents.find(a => a.id === initialAgent(agents, agentChoice ?? saved.get('otg-agent') ?? 'claude'))
-  const modelId = agent ? pickChoice(agent.models, model, saved.get('otg-model/' + agent.id), agent.defaultModel) : ''
-  const effortId = agent ? pickChoice(agent.efforts, effort, saved.get('otg-effort/' + agent.id), agent.defaultEffort) : ''
+  // Quem pediu uma máquina e não disse o projeto recebe um projeto dela, não o último usado em outra.
+  const near = wantedPc && !wantedProject ? open.filter(p => p.pc === wantedPc) : open
+  const missing = asked && { ...asked, pcName: '', available: false, reason: loading || !inventories.has(asked.pc) ? t('Carregando projetos…') : t('este projeto não está mais nesta máquina.') }
+  const project = kind === 'general' ? undefined : asked ? find(everywhere, asked.pc + '|' + asked.id) ?? missing : find(projects, projectKey) ?? find(near, lastProject()) ?? near.find(p => p.pc === pcFilter.get()) ?? near[0] ?? open[0] ?? projects[0]
+  const place = general ?? project?.pc
+  // A escolha automática vale até haver conteúdo. Enquanto as máquinas ainda respondem, só a do último destino é definitiva.
+  if (filled && kind === 'general' && general && (chosenKind !== kind || generalPc === undefined) && anywhere.includes(general) && (!loading || general === saved.get(LAST_GENERAL))) { setKind(kind); setGeneral(general) }
+  if (filled && !asked && project && project.available !== false && (!loading || find([project], projectKey || lastProject()))) { setKind(kind); hold({ id: project.id, pc: project.pc, name: project.name }) }
+  const device = useDevice(place)
+  const machine = machines.find(item => item.id === place)
+  const inventory = place === undefined ? undefined : inventories.get(place)
+  const agents = resolveAgents(inventory)
+  const found = agents.find(a => a.id === initialAgent(agents, agentChoice ?? saved.get('otg-agent') ?? 'claude'))
+  const agent = found && agentIn(found, inventory?.projects.find(p => p.id === project?.id))
+  const run = agent && newRun(agent, { model: model ?? saved.get('otg-model/' + agent.id) ?? undefined, effort: effort ?? saved.get('otg-effort/' + agent.id) ?? undefined })
   const mode = modesFor(agent).some(m => m.id === chosenMode) ? chosenMode : 'default'
   const ready = agent ? choiceOf(agent) : undefined
-  const blocked = !project ? (fleet.loading ? 'Carregando projetos…' : 'Nenhum projeto disponível: confira se há um PC ligado.')
-    : project.available === false ? project.name + ': ' + (project.reason || 'a pasta deste projeto não está disponível neste PC.')
-    : !ready?.enabled ? (agent?.name ?? 'O agente') + ': ' + (ready?.reason ?? 'não está disponível neste PC.') : undefined
 
+  const groups: TargetGroup[] = machines.filter(item => item.role !== 'phone' && item.can.includes('sessions.write')).flatMap((item): TargetGroup[] => {
+    const reason = away(item.id), name = inventories.get(item.id)?.machine.name ?? item.name
+    if (reason) return [{ machine: item, name, reason, items: general === item.id ? [{ key: item.id + '|' + GENERAL, name: '', general: true, reason }] : project?.pc === item.id ? [{ key: item.id + '|' + project.id, name: project.name, reason }] : [] }]
+    const items: Target[] = projects.filter(p => p.pc === item.id).map(p => ({ key: p.pc + '|' + p.id, name: p.name, reason: p.available === false ? heard(p.reason ?? '') || t('a pasta deste projeto não está disponível nesta máquina.') : undefined }))
+    if (project && project === missing && project.pc === item.id) items.push({ key: item.id + '|' + project.id, name: project.name, reason: heard(project.reason ?? '') || undefined })
+    if (allowed.includes(item) && inventories.has(item.id)) items.unshift({ key: item.id + '|' + GENERAL, name: '', general: true, reason: item.outdated ? t('Atualize o OTG desta máquina para usar.') : undefined })
+    return items.length ? [{ machine: item, name, items }] : []
+  })
+  const stuck = general === undefined ? undefined : groups.find(group => group.machine.id === general)
+  const blocked = general !== undefined && !anywhere.includes(general) ? (loading ? t('Carregando projetos…') : (machine?.name ?? general) + ': ' + (stuck?.reason ?? stuck?.items.find(item => item.general)?.reason ?? t('você não pode abrir conversa geral nesta máquina.')))
+    : general === undefined && !project ? (loading ? t('Carregando projetos…') : kind === 'general' ? t('Nenhuma máquina disponível para conversa geral agora.') : t('Nenhum projeto disponível: confira se há uma máquina conectada.'))
+    : project && away(project.pc) ? (machine?.name ?? project.pcName) + ': ' + away(project.pc)
+    : project?.available === false ? project.name + ': ' + (heard(project.reason ?? '') || t('a pasta deste projeto não está disponível nesta máquina.'))
+    : !ready?.enabled ? (agent?.name ?? t('O agente')) + ': ' + (ready?.reason ?? t('não está disponível nesta máquina.')) : undefined
+
+  const pick = (key: string) => {
+    const cut = key.indexOf('|')
+    const picked = find(projects, key)
+    if (key.slice(cut + 1) === GENERAL) { setKind('general'); setGeneral(key.slice(0, cut)); saved.set(LAST_GENERAL, key.slice(0, cut)) }
+    else { setKind('project'); setProject(key); if (picked) hold({ id: picked.id, pc: picked.pc, name: picked.name }); saved.set(LAST_PROJECT, key) }
+  }
+  // Instalar ou entrar na conta é na ficha do agente, em Ferramentas daquela máquina.
+  const fix = machine && machine.state === 'online' && !machine.outdated && machine.can.includes('tools.manage') ? (item: AgentInfo) => { onLeave?.(); openSheet('ferramenta', machine.id + '/' + item.id) } : undefined
+  const usual = fleet.sessions.some(row => row.kind === 'general')
+  const autoCard = project && inventory?.settings?.autoCards !== undefined && inventory.settings.autoCards !== 'off'
+  const terminal = place !== undefined && machine?.can.includes('terminal.open') && !machine.outdated && machine.state === 'online'
+  const newCard = person.may('cards.create')
+  const send = useCloudSend(), ways = machine && place !== undefined && waits(place) ? waysOf(machine) : [], [asking, setAsking] = useState<{ pc: string; job: WakeJob }>()
+  const target = machines.find(item => item.id === asking?.pc), listed = useWaiting(target ?? NOWHERE), job = asking && (listed.find(item => item.id === asking.job.id) ?? asking.job)
+  const put = useCallback((text: string) => { setAsking(undefined); setTimeout(() => fill.current?.([], text)) }, [])
+  useGiveBack(job ? [job] : [], put)
+  const begun = job?.state === 'done' ? job.session : undefined, started = useRef(onStarted)
+  useEffect(() => { started.current = onStarted })
+  useEffect(() => { if (asking && begun) started.current(asking.pc, begun) }, [asking, begun])
+  const body = (prompt: string) => ({ ...(general !== undefined ? { kind: 'general' } : { project: project!.id }), agent: agent!.id, text: prompt, model: run?.model?.id, effort: run?.effort || undefined, ...(mode === 'default' ? {} : { mode }) })
+  const keepPlace = () => { if (project) saved.set(LAST_PROJECT, project.pc + '|' + project.id); else saved.set(LAST_GENERAL, place!) }
+  // Ligando ou guardado: as etapas ficam no lugar do campo, e quem fechar as encontra no bloco da máquina.
+  if (target && job) return <div className="grid gap-3"><JobCard machine={target} job={job} onText={put} /><div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" onClick={() => setAsking(undefined)}>{t('Escrever outro')}</Button>{onLeave ? <Button onClick={onLeave}>{t('Fechar')}</Button> : null}</div></div>
   return (
-    <div className="grid gap-3">
-      <Field label="Projeto">
-        <Select value={project ? project.pc + '|' + project.id : ''} disabled={!project} onChange={event => { setTarget(event.target.value); saved.set('otg-last-target', event.target.value) }}>
-          {fleet.devices.map(d => {
-            const own = projects.filter(p => p.pc === d.id)
-            const name = fleet.inventories.get(d.id)?.machine.name ?? d.name
-            return own.length ? <optgroup key={d.id} label={name}>{own.map(p => <option key={p.id} value={p.pc + '|' + p.id} disabled={p.available === false && p !== project}>{p.name}{fleet.devices.length > 1 ? ' · ' + name : ''}{p.available === false ? ' (indisponível)' : ''}</option>)}</optgroup> : null
-          })}
-        </Select>
-      </Field>
-      <Composer key={text ?? ''} draftKey={autoFocus ? 'otg-new-draft' : 'otg-quick-draft'} initialText={text} initialFiles={files} device={device} target={project ? { project: project.id } : undefined} commands={agent?.commands} autoFocus={autoFocus} minRows={3}
-        placeholder="O que vamos construir agora? Descreva a tarefa, bug ou feature…" label="O que vamos construir agora?" sendLabel="Iniciar conversa" sendWith="ctrl" blocked={blocked} note={capabilityNote(agent)} accepts={agent?.capabilities && { agent: agent.name, kinds: agent.capabilities.attachments }}
-        controls={agent ? <>
-          <AgentMenu agents={agents} value={agent.id} onChange={id => { setAgent(id); setModel(undefined); setEffort(undefined); saved.set('otg-agent', id) }} />
-          <RunMenu agent={agent} model={modelId} effort={effortId} onModel={id => { setModel(id); saved.set('otg-model/' + agent.id, id) }} onEffort={id => { setEffort(id); saved.set('otg-effort/' + agent.id, id) }} />
-          <ModeMenu agent={agent} value={mode} onChange={setMode} />
-        </> : null}
+    <div className="grid gap-3" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); fill.current?.(event.dataTransfer.files) } }}>
+      {allowed.length ? <Tabs<'project' | 'general'> label={t('Tipo de conversa')} className="sm:w-64" value={kind} onChange={setKind} items={[{ id: 'project', label: <><FolderGit2 aria-hidden />{t('Projeto')}</> }, { id: 'general', label: <><MessageCircle aria-hidden />{t('Geral')}</> }]} /> : null}
+      <div className="grid gap-1.5">
+        <TargetPicker groups={groups} value={general !== undefined ? general + '|' + GENERAL : project ? project.pc + '|' + project.id : undefined} onPick={pick} empty={loading ? t('Carregando projetos…') : t('Nenhum destino disponível')} />
+        {place === undefined ? null : <Origin pc={place} />}
+      </div>
+      <Composer key={text ?? ''} draftKey={autoFocus ? 'otg-new-draft' : 'otg-quick-draft'} initialText={text} initialFiles={files} device={device} target={project ? { project: project.id } : undefined} commands={agent?.commands} autoFocus={autoFocus} minRows={3} onReady={onReady} onFilled={setFilled}
+        placeholder={general !== undefined ? t('Pedir algo: instalar, verificar, configurar…') : t('Descreva a tarefa, o erro ou a ideia…')} label={t('O que você quer fazer?')} sendLabel={t('Iniciar conversa')} sendWith="ctrl" blocked={blocked} note={capabilityNote(agent)} accepts={acceptsOf(agent, inventory)}
+        controls={agent ? narrow => {
+          const choose = (pick: Pick) => { setModel(pick.model); setEffort(pick.effort || undefined); saved.set('otg-model/' + agent.id, pick.model); if (pick.effort) saved.set('otg-effort/' + agent.id, pick.effort) }
+          return <>
+            <AgentMenu agents={agents} value={agent.id} small={narrow} onFix={fix} onChange={id => { setAgent(id); setModel(undefined); setEffort(undefined); saved.set('otg-agent', id) }} />
+            <RunMenu agent={agent} run={run!} onChange={choose} {...(narrow ? { mode, onMode: setMode, plain: true } : {})} />
+            {narrow ? null : <ModeMenu agent={agent} value={mode} onChange={setMode} />}
+          </>
+        } : null}
+        away={ways.length ? {
+          ways, onSend: async (prompt: string, way: Way) => { const made = await askWake(send, place!, way, { route: 'POST start', body: body(prompt) }); keepPlace(); setAsking({ pc: place!, job: made }) },
+          onStart: way => turnOn(send, machine!, way),
+        } : undefined}
         onSend={async ({ text: prompt, attachments }) => {
-          const result = await request<{ session: Session }>(device!, 'start', {
-            project: project!.id, agent: agent!.id, text: prompt, model: modelId || undefined, effort: effortId || undefined,
-            ...(mode === 'default' ? {} : { mode }), ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}),
-          })
-          saved.set('otg-last-target', project!.pc + '|' + project!.id)
+          const result = await request<{ session: Session }>(device!, 'start', { ...body(prompt), ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}) })
+          keepPlace()
           void queries.invalidateQueries({ queryKey: keys.inventory(device!.id) })
           onStarted(device!.id, result.session.id)
         }} />
+      {general !== undefined ? <Hint>{t('Conversa geral: não vira card. Fica em Sessões, em Gerais.')}</Hint> : autoCard ? <Hint>{t('Vira card no Kanban.')}</Hint> : null}
+      {!ready?.enabled && agent && fix ? <Button size="sm" className="justify-self-start" onClick={() => fix(agent)}>{agent.available ? t('Conectar {{name}}', { name: agent.name }) : t('Instalar {{name}}', { name: agent.name })}</Button> : null}
+      {general !== undefined && !loading && !usual && !suggested && !text ? (
+        <div role="group" aria-label={t('Sugestões')} className="flex flex-wrap gap-2">{SUGGESTIONS.map(item => <Button key={item} size="sm" onClick={() => { fill.current?.([], t(item)); setSuggested(true) }}>{t(item)}</Button>)}</div>
+      ) : null}
+      {autoFocus && (terminal || newCard) ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-3 text-sm text-muted">{t('Ou abrir:')}
+          {terminal ? <LinkButton size="sm" variant="ghost" icon={SquareTerminal} href={'#' + terminalPath(place)} onClick={onLeave}>{t('Terminal em {{machine}}', { machine: machine!.name })}</LinkButton> : null}
+          {newCard ? <LinkButton size="sm" variant="ghost" icon={SquareKanban} href="#/kanban?novo=1" onClick={onLeave}>{t('Novo card')}</LinkButton> : null}
+        </div>
+      ) : null}
     </div>
   )
 }

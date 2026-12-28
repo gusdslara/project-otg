@@ -9,7 +9,7 @@ const migrations = [`
   CREATE TABLE notes (name TEXT PRIMARY KEY, data TEXT NOT NULL) STRICT;
 `]
 
-/** What this PC did for each card, written before and after every effect so that a crash can be resumed. */
+/** What this machine did for each card, written before and after every effect so that a crash can be resumed. */
 export class Diary {
   private db: DatabaseSync
 
@@ -40,9 +40,13 @@ export class Diary {
   saveRun(card: string, data: Data) { this.db.prepare('INSERT OR REPLACE INTO runs VALUES (?, ?)').run(card, JSON.stringify(data)) }
   runs(): Data[] { return this.db.prepare('SELECT card, data FROM runs').all().map(row => ({ card: row.card, ...JSON.parse(String(row.data)) })) }
   note(name: string) { return this.read('notes', name) }
+  /** The ones whose name begins like this. */
+  notes(prefix: string): { name: string; data: Data }[] {
+    return this.db.prepare('SELECT name, data FROM notes WHERE substr(name, 1, ?) = ?').all(prefix.length, prefix).map(row => ({ name: String(row.name), data: JSON.parse(String(row.data)) }))
+  }
   saveNote(name: string, data: Data) { this.db.prepare('INSERT OR REPLACE INTO notes VALUES (?, ?)').run(name, JSON.stringify(data)) }
 
-  /** Signs the access tokens of the cards; stays on this PC. */
+  /** Signs the access tokens of the cards; stays on this machine. */
   secret(): string {
     const saved = this.note('secret')?.value
     if (typeof saved === 'string') return saved

@@ -30,4 +30,4 @@ Claude Desktop e um Kanban em que a IA programa, testa, revisa, faz merge e publ
 - [x] 5. Sem SSH (servidor): terminal, arquivos e git
 - [x] 6. Automático (servidor): merge, publicação, limites e parada geral
 - [x] Android e Wear OS acompanham cada fase (o que falta provar em aparelho está em [requisitos.md](requisitos.md))
-- [x] Produção: relay e casa-vps no ar desde 25/12/2026, pelo passo a passo de [implantacao-v2.md](implantacao-v2.md). Os outros PCs seguem o passo 5 de lá
+- [x] Produção: relay e um PC no ar desde 25/12/2026, pelo passo a passo de [implantacao-v2.md](implantacao-v2.md). Os outros PCs seguem o passo 5 de lá

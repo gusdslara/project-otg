@@ -1,0 +1,5 @@
+NOTE: This is only a simulation!
+Inst libssl3t64 [3.0.13-0ubuntu3.5] (3.0.13-0ubuntu3.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst curl [8.5.0-2ubuntu10.5] (8.5.0-2ubuntu10.6 Ubuntu:24.04/noble-security [amd64])
+Inst vim [2:9.1] (2:9.2 Ubuntu:24.04/noble-updates [amd64])
+Conf curl (8.5.0-2ubuntu10.6 Ubuntu:24.04/noble-security [amd64])

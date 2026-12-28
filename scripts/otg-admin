@@ -1,0 +1,882 @@
+#!/bin/sh
+# otg-admin: a única parte do Project OTG que roda como root. É opcional e se instala em
+# /usr/local/lib/otg/otg-admin, com dono root e modo 0755. Quem chama é o host, por "sudo -n".
+#
+# São duas permissões separadas, cada uma no seu arquivo de sudoers:
+#   otg-read   <usuário> ALL=(root) NOPASSWD: /usr/local/lib/otg/otg-admin read *
+#   otg-admin  <usuário> ALL=(root) NOPASSWD: /usr/local/lib/otg/otg-admin
+#
+# Os verbos são fechados e tudo o que chega é conferido de novo aqui, sem confiar no host. O curinga do
+# sudoers casa com qualquer texto, então a leitura também recusa argumento a mais.
+#
+# Leitura (cada linha é um objeto JSON; nunca sai variável de ambiente, comando nem rótulo extra):
+#   read units                  {"kind":"container",...} e {"kind":"service",...}
+#   read stats                  {"kind":"container",...}: CPU, memória e rede de cada um
+#   read space                  {"kind":"space",...} e {"kind":"volume",...}: demora, porque o Docker conta tudo
+#   read logs <unidade> <n>     docker:<nome>: "hora texto"; system:<nome>.service: JSON do journalctl
+#   read sites                  {"kind":"site","hosts":[...],"proxy":[...],"root":...}
+#   read check                  texto em seções: [helper], [sshd], [firewall], [ports] e [docker]
+# Mudança: ready, updates, auto-updates, package, swap, swap-off, service, container, clean, firewall,
+#   ssh-harden, keep, undo, user, desktop, reboot, linger, autostart, container-always, suspend, dev-site.
+#
+# Sai com 2 quando o pedido é inválido, 3 quando este sistema não tem como, e 1 quando algo falhou.
+set -u
+set -f
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ROOT=''
+SELF=/usr/local/lib/otg/otg-admin
+VERSION=1
+LC_ALL=C
+export PATH LC_ALL
+
+STATE="$ROOT/var/lib/otg"
+SWAP=/swapfile-otg
+LOCK="$ROOT/run/otg-admin.lock"
+SSHD_FILE="$ROOT/etc/ssh/sshd_config.d/00-otg.conf"
+
+bad() { printf 'Pedido inválido: %s\n' "$*" >&2; exit 2; }
+unsupported() { printf 'Sem suporte aqui: %s\n' "$*" >&2; exit 3; }
+fail() { printf 'Erro: %s\n' "$*" >&2; exit 1; }
+say() { printf '%s\n' "$*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+# Um passo comprido não pode segurar a fila do host para sempre.
+long() { if have timeout; then timeout -k 60 1740 "$@"; else "$@"; fi; }
+takes() { [ "$1" -eq "$2" ] || bad 'número de argumentos.'; }
+# Uma mudança por vez na máquina inteira: o host pode ter reiniciado no meio de uma, que continua aqui.
+# "keep" e "undo" não esperam, senão a volta de 60 s poderia atrasar. O 9 fechado não passa para quem fica rodando depois.
+alone() {
+  if have flock && mkdir -p "$ROOT/run" && (umask 077; : >>"$LOCK"); then
+    exec 9>>"$LOCK"
+    flock -n 9 || { say 'Outra mudança ainda roda nesta máquina. Esperando ela terminar.'; long flock 9 || fail 'a outra mudança desta máquina não terminou.'; }
+  fi
+  "$@" 9>&-
+}
+
+# ---------- conferência do que chega ----------
+
+number() { # valor, mínimo, máximo
+  case $1 in ''|0?*|*[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 9 ] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+package_name() {
+  # O apt entende "nome-" como remover, por isso o hífen no fim também não entra.
+  case $1 in [a-z0-9]*) ;; *) return 1 ;; esac
+  case $1 in *[!a-z0-9+._-]*|*-) return 1 ;; esac
+  [ "${#1}" -le 100 ]
+}
+service_name() {
+  case $1 in [A-Za-z0-9]*.service) ;; *) return 1 ;; esac
+  case $1 in *[!A-Za-z0-9@:._-]*) return 1 ;; esac
+  [ "${#1}" -le 200 ]
+}
+container_name() {
+  case $1 in [A-Za-z0-9]*) ;; *) return 1 ;; esac
+  case $1 in *[!A-Za-z0-9_.-]*) return 1 ;; esac
+  [ "${#1}" -le 128 ]
+}
+port_name() {
+  case $1 in */tcp|*/udp) number "${1%/*}" 1 65535 ;; *) return 1 ;; esac
+}
+login_name() {
+  case $1 in [a-z]*) ;; *) return 1 ;; esac
+  case $1 in *[!a-z0-9_-]*) return 1 ;; esac
+  [ "${#1}" -le 28 ]
+}
+# Nome que um pacote usa para uma conta ou um grupo. O instalador dele reaproveita o que já existe, e a pessoa nova ficaria
+# com o que é dele; em alguns, como docker e sudo, isso equivale a root.
+taken_name() {
+  case $1 in
+    root|admin|administrator|sudo|wheel|adm|staff|operator|users|nobody|nogroup|daemon|bin|sys|disk|shadow|kmem|kvm|tty|input|video|render|docker|podman|containerd|lxd|lxc|incus|incus-admin|libvirt*|qemu|vboxusers|microk8s|k3s|snap_daemon|ssh|sshd|dbus|messagebus|polkitd|netdev|plugdev|wireshark|systemd-*|www-data|http|nginx|apache|caddy|postgres|mysql|mariadb|redis|valkey|mongodb|tailscale|otg|otg-*) return 0 ;;
+  esac
+  grep -qs "^$1:" "$ROOT/etc/passwd" "$ROOT/etc/group"
+}
+change_id() {
+  case $1 in *[!a-f0-9]*) return 1 ;; esac
+  [ "${#1}" -eq 12 ]
+}
+
+# ---------- que sistema é este ----------
+
+family() {
+  ids=''
+  [ -r "$ROOT/etc/os-release" ] && ids=$(set +u; ID=''; ID_LIKE=''; . "$ROOT/etc/os-release" >/dev/null 2>&1; printf '%s %s' "$ID" "$ID_LIKE")
+  for one in $ids; do
+    case $one in
+      debian|ubuntu) say debian; return ;;
+      fedora|rhel|centos) say fedora; return ;;
+      suse|opensuse*|sles) say suse; return ;;
+      arch) say arch; return ;;
+      alpine) say alpine; return ;;
+    esac
+  done
+  say unknown
+}
+with_systemd() { [ -d "$ROOT/run/systemd/system" ] && have systemctl; }
+engine() { if have docker; then say docker; elif have podman; then say podman; else return 1; fi; }
+apt() {
+  DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none long apt-get -y -o DPkg::Lock::Timeout=120 \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@" </dev/null
+}
+install_packages() {
+  case $(family) in
+    debian) apt --no-remove --no-install-recommends install "$@" ;;
+    fedora) long dnf -y install "$@" </dev/null ;;
+    suse) long zypper --non-interactive install "$@" </dev/null ;;
+    arch) long pacman -S --needed --noconfirm "$@" </dev/null ;;
+    alpine) long apk add "$@" </dev/null ;;
+    *) unsupported 'não conheço o gerenciador de pacotes deste sistema.' ;;
+  esac
+}
+installed() {
+  case $(family) in
+    debian) [ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" = installed ] ;;
+    fedora|suse) rpm -q "$1" >/dev/null 2>&1 ;;
+    arch) pacman -Q "$1" >/dev/null 2>&1 ;;
+    alpine) apk info -e "$1" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+known_package() {
+  case $(family) in
+    debian) apt-cache show --no-all-versions "$1" 2>/dev/null | grep -Fxq "Package: $1" ;;
+    fedora) [ "$(dnf -q repoquery --qf '%{name}\n' "$1" 2>/dev/null | sort -u | grep -Fxc "$1")" = 1 ] ;;
+    suse) zypper --non-interactive --quiet search --match-exact --type package "$1" >/dev/null 2>&1 ;;
+    arch) pacman -Si "$1" >/dev/null 2>&1 ;;
+    alpine) apk search -x -q "$1" 2>/dev/null | grep -Fxq "$1" ;;
+    *) unsupported 'não conheço o gerenciador de pacotes deste sistema.' ;;
+  esac
+}
+
+# ---------- leitura ----------
+
+# Campo a campo: o inspect inteiro traz as variáveis de ambiente. É ".ID", como no programa: com ".Id" o Docker passa a ler
+# o JSON cru e falha em contêiner sem healthcheck.
+CONTAINER='{"kind":"container","id":{{json .ID}},"name":{{json .Name}},"image":{{json .Config.Image}},"state":{{json .State.Status}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},"startedAt":{{json .State.StartedAt}},"exitCode":{{json .State.ExitCode}},"network":{{json .HostConfig.NetworkMode}},"restart":{{json .HostConfig.RestartPolicy.Name}},"gone":{{json .HostConfig.AutoRemove}},"ports":{{json .NetworkSettings.Ports}},"project":{{json (index .Config.Labels "com.docker.compose.project")}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"folder":{{json (index .Config.Labels "com.docker.compose.project.working_dir")}}}'
+
+read_units() {
+  if tool=$(engine); then
+    ids=$("$tool" ps -aq --no-trunc 2>/dev/null) || ids=''
+    # shellcheck disable=SC2086
+    [ -z "$ids" ] || "$tool" inspect --type container --format "$CONTAINER" $ids 2>/dev/null || :
+  fi
+  with_systemd || return 0
+  properties='--property=Id,Description,LoadState,ActiveState,SubState,WorkingDirectory,MainPID,ActiveEnterTimestamp,MemoryCurrent,CPUUsageNSec'
+  { systemctl show --all --timestamp=unix "$properties" '*.service' 2>/dev/null || systemctl show --all "$properties" '*.service' 2>/dev/null; } | awk '
+    function text(value) { gsub(/\\/, "\\\\", value); gsub(/"/, "\\\"", value); gsub(/[\001-\037]/, " ", value); return "\"" value "\"" }
+    function amount(value) { return value ~ /^[0-9]+$/ && length(value) < 19 ? value : "null" }
+    function finish() {
+      if (v["Id"] != "" && v["LoadState"] == "loaded") {
+        since = v["ActiveEnterTimestamp"]; sub(/^@/, "", since)
+        printf "{\"kind\":\"service\",\"name\":%s,\"title\":%s,\"active\":%s,\"sub\":%s,\"folder\":%s,\"pid\":%s,\"since\":%s,\"memory\":%s,\"cpuNs\":%s}\n", text(v["Id"]), text(v["Description"]), text(v["ActiveState"]), text(v["SubState"]), text(v["WorkingDirectory"]), amount(v["MainPID"]), since ~ /^[0-9]+$/ ? since : text(since), amount(v["MemoryCurrent"]), amount(v["CPUUsageNSec"])
+      }
+      split("", v)
+    }
+    /^$/ { finish(); next }
+    { at = index($0, "="); if (at) v[substr($0, 1, at - 1)] = substr($0, at + 1) }
+    END { finish() }'
+}
+
+read_stats() {
+  tool=$(engine) || return 0
+  "$tool" stats --no-stream --format '{"kind":"container","id":{{json .ID}},"name":{{json .Name}},"cpu":{{json .CPUPerc}},"memory":{{json .MemUsage}},"net":{{json .NetIO}}}' 2>/dev/null || :
+}
+# À parte do consumo: somar imagens e volumes pode levar minutos num disco cheio, e não pode atrasar a leitura de cada instante.
+read_space() {
+  tool=$(engine) || return 0
+  "$tool" system df --format '{"kind":"space","type":{{json .Type}},"size":{{json .Size}},"reclaimable":{{json .Reclaimable}}}' 2>/dev/null || :
+  "$tool" system df -v --format '{{range .Volumes}}{"kind":"volume","name":{{json .Name}},"size":{{json .Size}}}{{"\n"}}{{end}}' 2>/dev/null | grep . || :
+}
+
+listed_container() { tool=$(engine) && "$tool" ps -a --format '{{.Names}}' 2>/dev/null | grep -Fxq "$1"; }
+loaded_service() { with_systemd && [ "$(systemctl show --property=LoadState --value -- "$1" 2>/dev/null)" = loaded ]; }
+
+read_logs() {
+  number "$2" 1 500 || bad 'quantidade de linhas.'
+  case $1 in
+    docker:*)
+      name=${1#docker:}
+      container_name "$name" || bad 'nome do contêiner.'
+      listed_container "$name" || bad 'este contêiner não está na lista.'
+      "$(engine)" logs --timestamps --tail "$2" "$name" 2>&1 ;;
+    system:*)
+      name=${1#system:}
+      service_name "$name" || bad 'nome do serviço.'
+      loaded_service "$name" || bad 'este serviço não está na lista.'
+      journalctl --no-pager --quiet --output=json --output-fields=MESSAGE --lines="$2" --unit="$name" ;;
+    *) bad 'unidade.' ;;
+  esac
+}
+
+caddy_config() {
+  if have curl && curl -fsS --max-time 4 http://127.0.0.1:2019/config/ 2>/dev/null; then say; fi
+  tool=$(engine) || return 0
+  "$tool" ps --format '{{.Names}} {{.Image}}' 2>/dev/null | while read -r name image; do
+    case "$name $image" in *caddy*) ;; *) continue ;; esac
+    container_name "$name" || continue
+    # O Caddy só atende a administração dentro do próprio contêiner.
+    "$tool" exec "$name" wget -q -T 4 -O - http://127.0.0.1:2019/config/ </dev/null 2>/dev/null && say
+  done
+}
+
+# Do Caddy só saem domínio, destino e pasta. O resto da configuração pode ter senha ou token.
+read_sites() {
+  caddy_config | awk '
+    function open(kind) {
+      depth++
+      type[depth] = kind
+      name[depth] = type[depth - 1] == "a" ? name[depth - 1] : key[depth - 1]
+      route[depth] = route[depth - 1]
+      if (kind == "o" && type[depth - 1] == "a" && name[depth] == "routes") { routes++; parent[routes] = route[depth - 1]; route[depth] = routes }
+      naming = kind == "o"
+    }
+    function add(list, value) { return list == "" ? "\"" value "\"" : list ",\"" value "\"" }
+    function found(value) {
+      at = route[depth]
+      if (type[depth] == "a") { if (name[depth] == "host" && name[depth - 1] == "match") hosts[at] = add(hosts[at], value) }
+      else if (key[depth] == "dial" && name[depth] == "upstreams") proxy[at] = add(proxy[at], value)
+      else if (key[depth] == "root" && name[depth] == "handle") folder[at] = value
+    }
+    { whole = whole $0 "\n" }
+    END {
+      size = length(whole)
+      for (i = 1; i <= size; i++) {
+        char = substr(whole, i, 1)
+        if (char == "\"") {
+          from = ++i
+          while (i <= size && (char = substr(whole, i, 1)) != "\"") i += char == "\\" ? 2 : 1
+          value = substr(whole, from, i - from)
+          if (naming && type[depth] == "o") { key[depth] = value; naming = 0 } else found(value)
+        }
+        else if (char == "{") open("o")
+        else if (char == "[") open("a")
+        else if (char == "}" || char == "]") { if (depth) depth--; naming = 0 }
+        else if (char == ",") naming = type[depth] == "o"
+      }
+      for (i = 1; i <= routes; i++) {
+        if (proxy[i] == "" && folder[i] == "") continue
+        for (at = i; at && hosts[at] == ""; ) at = parent[at]
+        printf "{\"kind\":\"site\",\"hosts\":[%s],\"proxy\":[%s],\"root\":%s}\n", at ? hosts[at] : "", proxy[i], folder[i] == "" ? "null" : "\"" folder[i] "\""
+      }
+    }'
+}
+
+ssh_ports() {
+  found=$(sshd -T 2>/dev/null | awk '$1 == "port" && $2 ~ /^[0-9]+$/ { print $2 }')
+  say "${found:-22}"
+}
+
+firewall_tool() {
+  # Os dois podem estar instalados: vale o que está em uso.
+  if have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then say firewalld
+  elif have ufw; then say ufw
+  elif have firewall-cmd; then say firewalld
+  else say none; fi
+}
+
+read_check() {
+  say '[helper]'; say "version $VERSION"
+  say '[sshd]'
+  if have sshd; then sshd -T 2>/dev/null | awk '$1 ~ /^(port|passwordauthentication|kbdinteractiveauthentication|permitrootlogin|pubkeyauthentication)$/ { print $1, $2 }'; fi
+  say '[firewall]'
+  tool=$(firewall_tool); say "tool $tool"
+  case $tool in
+    ufw) ufw status verbose 2>/dev/null ;;
+    firewalld)
+      if firewall-cmd --state >/dev/null 2>&1; then
+        say 'Status: active'
+        for port in $(firewall-cmd --list-ports 2>/dev/null); do say "allow $port"; done
+        for service in $(firewall-cmd --list-services 2>/dev/null); do
+          for port in $(firewall-cmd --permanent --service="$service" --get-ports 2>/dev/null); do say "allow $port"; done
+        done
+      else say 'Status: inactive'; fi ;;
+  esac
+  say '[ports]'
+  # Without ss an empty list would say that no port is open.
+  { have ss && ss -tulnpH 2>/dev/null; } || say 'unread'
+  say '[docker]'
+  if tool=$(engine); then "$tool" ps --format '{{.Names}}	{{.Ports}}' 2>/dev/null; fi
+  return 0
+}
+
+# ---------- volta sozinha em 60 s ----------
+
+# Nada mudou ainda: não fica nada esperando confirmação.
+give_up() { rm -rf "$kept"; fail 'não consegui guardar o estado atual.'; }
+begin_change() { # tipo
+  mkdir -p "$STATE/undo" && chmod 0700 "$STATE" "$STATE/undo" || fail 'não consegui guardar o estado atual.'
+  # O que sobrou de uma máquina que caiu no meio já não pode ser desfeito com segurança.
+  find "$STATE/undo" -mindepth 1 -maxdepth 1 -mmin +10 -exec rm -rf {} + 2>/dev/null
+  [ -z "$(ls "$STATE/undo")" ] || fail 'há outra mudança esperando a confirmação. Tente de novo em um minuto.'
+  id=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
+  change_id "$id" || fail 'não consegui criar o código da mudança.'
+  kept="$STATE/undo/$id"
+  mkdir -m 0700 "$kept" && say "$1" >"$kept/kind" || give_up
+}
+# Antes de mudar qualquer coisa: se a conexão cair no meio, a máquina volta sozinha.
+schedule_undo() {
+  if with_systemd && have systemd-run && systemd-run --quiet --collect --on-active=60 --timer-property=AccuracySec=1s --unit="otg-undo-$id" "$SELF" undo "$id"; then :
+  elif have setsid; then setsid sh -c 'sleep 60; exec "$1" undo "$2"' sh "$SELF" "$id" </dev/null >/dev/null 2>&1 &
+  elif have nohup; then nohup sh -c 'sleep 60; exec "$1" undo "$2"' sh "$SELF" "$id" </dev/null >/dev/null 2>&1 &
+  else rm -rf "$kept"; fail 'não há como agendar a volta automática.'; fi
+  say "id=$id"
+  say "until=$(($(date +%s) + 60))"
+}
+# Só um dos dois leva a mudança: o "manter" ou a volta.
+claim() {
+  change_id "$1" || bad 'código da mudança.'
+  kept="$STATE/undo/.$1"
+  mv "$STATE/undo/$1" "$kept" 2>/dev/null || fail 'esta mudança já foi confirmada ou desfeita.'
+}
+stop_timer() { if with_systemd; then systemctl stop "otg-undo-$1.timer" >/dev/null 2>&1; fi; return 0; }
+do_keep() { claim "$1"; stop_timer "$1"; rm -rf "$kept"; say 'Mudança mantida.'; }
+do_undo() {
+  claim "$1"
+  tries=1
+  until restore; do
+    # O estado guardado volta para o lugar, e o relógio de 60 s, se ainda não tocou, tenta de novo.
+    [ "$tries" -lt 3 ] || { mv "$kept" "$STATE/undo/$1"; fail 'a volta não terminou por completo. Confira a máquina.'; }
+    tries=$((tries + 1)); sleep 3
+  done
+  stop_timer "$1"
+  rm -rf "$kept"
+  say 'Tudo como antes.'
+}
+restore() {
+  case $(cat "$kept/kind") in
+    ufw)
+      [ -e "$kept/active" ] || ufw --force disable || return 1
+      for file in ufw.conf user.rules user6.rules; do [ ! -e "$kept/$file" ] || cp -p "$kept/$file" "$ROOT/etc/ufw/$file" || return 1; done
+      [ ! -e "$kept/default" ] || cp -p "$kept/default" "$ROOT/etc/default/ufw" || return 1
+      # "enable" não recarrega um firewall que já está em uso, e não conta quando falha: só o "reload" põe no lugar as regras de antes.
+      [ ! -e "$kept/active" ] || { ufw reload && ufw status 2>/dev/null | grep -q '^Status: active'; } ;;
+    firewalld)
+      if [ -d "$kept/firewalld" ]; then rm -rf "$ROOT/etc/firewalld" && cp -a "$kept/firewalld" "$ROOT/etc/firewalld" || return 1; fi
+      if [ -e "$kept/active" ]; then systemctl enable --now firewalld && firewall-cmd --reload; else systemctl disable --now firewalld; fi ;;
+    ssh)
+      if [ -e "$kept/00-otg.conf" ]; then cp -p "$kept/00-otg.conf" "$SSHD_FILE" || return 1; else rm -f "$SSHD_FILE" || return 1; fi
+      reload_ssh ;;
+    *) return 1 ;;
+  esac
+}
+
+# ---------- mudança ----------
+
+do_updates() {
+  system=$(family)
+  case $1:$system in
+    security:debian)
+      apt update && { have unattended-upgrade || apt --no-remove install unattended-upgrades; } && long unattended-upgrade -v </dev/null ;;
+    all:debian) apt update && apt --with-new-pkgs upgrade ;;
+    security:fedora) long dnf -y upgrade --security </dev/null ;;
+    all:fedora) long dnf -y upgrade </dev/null ;;
+    security:suse) long zypper --non-interactive patch --category security </dev/null ;;
+    all:suse) long zypper --non-interactive update </dev/null ;;
+    # Aqui não existe canal só de segurança: atualiza tudo.
+    security:arch|all:arch) long pacman -Syu --noconfirm </dev/null ;;
+    security:alpine|all:alpine) long apk upgrade --update-cache </dev/null ;;
+    security:*|all:*) unsupported 'não conheço o gerenciador de pacotes deste sistema.' ;;
+    *) bad 'use security ou all.' ;;
+  esac
+}
+
+do_auto_updates() {
+  case $1 in on) value=1 ;; off) value=0 ;; *) bad 'use on ou off.' ;; esac
+  case $(family) in
+    debian)
+      [ "$value" = 0 ] || have unattended-upgrade || { apt update && apt --no-remove install unattended-upgrades; } || return 1
+      printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "%s";\n' "$value" >"$ROOT/etc/apt/apt.conf.d/20auto-upgrades" ;;
+    fedora)
+      [ "$value" = 0 ] || rpm -q dnf-automatic >/dev/null 2>&1 || rpm -q dnf5-plugin-automatic >/dev/null 2>&1 || install_packages dnf-automatic || return 1
+      timer=dnf-automatic.timer
+      ! systemctl cat dnf5-automatic.timer >/dev/null 2>&1 || timer=dnf5-automatic.timer
+      if [ "$value" = 0 ]; then systemctl disable --now "$timer"; return; fi
+      file="$ROOT/etc/dnf/automatic.conf"
+      if [ -f "$file" ]; then sed -i -e 's/^[#[:space:]]*upgrade_type[[:space:]]*=.*/upgrade_type = security/' -e 's/^[#[:space:]]*apply_updates[[:space:]]*=.*/apply_updates = yes/' "$file"
+      else printf '[commands]\nupgrade_type = security\napply_updates = yes\n' >"$file"; fi && systemctl enable --now "$timer" ;;
+    *) unsupported 'este sistema não tem atualização automática que o OTG conheça.' ;;
+  esac
+}
+
+do_package() {
+  package_name "$1" || bad 'nome do pacote.'
+  known_package "$1" || bad 'este pacote não existe nos repositórios deste sistema.'
+  install_packages "$1"
+}
+
+swap_on() { grep -q "^$SWAP[[:space:]]" "$ROOT/proc/swaps" 2>/dev/null; }
+do_swap() {
+  number "$1" 256 65536 || bad 'tamanho do swap, em MB, de 256 a 65536.'
+  file="$ROOT$SWAP"
+  [ ! -e "$file" ] || fail 'o swap do OTG já existe. Remova antes de criar outro.'
+  free=$(df -Pk "$ROOT/" | awk 'NR == 2 { print $4 }')
+  number "$free" 0 999999999 || fail 'não consegui ler o espaço livre.'
+  [ "$free" -gt $(($1 * 1024 + 1048576)) ] || fail 'não há espaço: precisa sobrar 1 GB no disco depois do swap.'
+  case $(stat -f -c %T "$ROOT/" 2>/dev/null) in
+    btrfs) btrfs filesystem mkswapfile --size "$1m" "$file" ;;
+    zfs|overlayfs|tmpfs) unsupported 'este sistema de arquivos não aceita arquivo de swap.' ;;
+    *) (umask 077; long dd if=/dev/zero of="$file" bs=1048576 count="$1") && chmod 0600 "$file" && mkswap "$file" ;;
+  esac && swapon "$file" || { rm -f "$file"; fail 'não consegui criar o swap. Nada ficou no disco.'; }
+  if ! grep -q "^$SWAP[[:space:]]" "$ROOT/etc/fstab" 2>/dev/null; then
+    [ -z "$(tail -c 1 "$ROOT/etc/fstab" 2>/dev/null)" ] || say >>"$ROOT/etc/fstab"
+    say "$SWAP none swap sw 0 0" >>"$ROOT/etc/fstab"
+  fi
+  say 'Swap ligado, também depois de reiniciar.'
+}
+do_swap_off() {
+  file="$ROOT$SWAP"
+  [ -e "$file" ] || fail 'o OTG não criou swap nesta máquina.'
+  if swap_on; then
+    used=$(awk -v file="$SWAP" '$1 == file { print $4 }' "$ROOT/proc/swaps")
+    free=$(awk '$1 == "MemAvailable:" { print $2 }' "$ROOT/proc/meminfo")
+    [ "${used:-0}" -lt "${free:-0}" ] || fail 'o que está no swap não cabe na memória livre. Feche algo antes.'
+    swapoff "$file" || fail 'o sistema não soltou o swap.'
+  fi
+  if grep -q "^$SWAP[[:space:]]" "$ROOT/etc/fstab"; then
+    rest=$(grep -v "^$SWAP[[:space:]]" "$ROOT/etc/fstab")
+    if [ -n "$rest" ]; then say "$rest" >"$ROOT/etc/fstab"; else : >"$ROOT/etc/fstab"; fi
+  fi
+  rm -f "$file"
+  say 'Swap removido.'
+}
+
+# O painel do OTG chega por estes contêineres. O comando deles só é comparado aqui e não sai.
+is_panel() { # programa, contêineres
+  tool=$1; shift
+  "$tool" inspect --type container --format '{{json .Name}} {{json .Config.Cmd}}' "$@" 2>/dev/null | grep -Fq '"src/main.ts","relay"'
+}
+panel_runs() {
+  for one in docker podman; do
+    have "$one" || continue
+    ids=$("$one" ps -q 2>/dev/null) || continue
+    # Um nome por argumento.
+    # shellcheck disable=SC2086
+    [ -z "$ids" ] || ! is_panel "$one" $ids || return 0
+  done
+  return 1
+}
+# O que o pedido não pode tocar. A mesma lista está em src/system/units.ts, para a prévia já dizer o motivo.
+check_service() { # ação, nome
+  case $2 in
+    systemd-*|user@*|user-runtime-dir@*|rescue.service|emergency.service|debug-shell.service|kexec*|halt.service|poweroff.service|reboot.service|shutdown.service)
+      bad 'este serviço é do próprio sistema: mexer nele derruba ou abre a máquina.' ;;
+    ufw.service|firewalld.service|nftables.service|iptables.service|ip6tables.service|netfilter-persistent.service)
+      bad 'o firewall tem operação própria, que volta sozinha em 60 s.' ;;
+  esac
+  case $1:$2 in
+    stop:ssh.service|stop:sshd.service|stop:ssh@*|stop:sshd@*|stop:dbus*|restart:dbus*|stop:NetworkManager*|stop:networking.service|stop:network.service|stop:netplan*|stop:wpa_supplicant*|stop:dhcpcd*|stop:connman*|stop:iwd.service|stop:ifup@*|stop:wg-quick@*|stop:tailscaled.service|stop:zerotier-one.service|stop:cloudflared*|stop:ngrok*|stop:frpc*|stop:openvpn*|stop:autossh*|stop:nebula*|stop:netbird*)
+      bad 'parar este serviço cortaria o acesso à máquina.' ;;
+    stop:docker.service|stop:containerd.service|stop:podman.service) ! panel_runs || bad 'o painel do OTG passa por este serviço.' ;;
+    stop:otg-*|restart:otg-*|stop:project-otg*|restart:project-otg*) bad 'este serviço é o próprio OTG.' ;;
+  esac
+}
+do_service() {
+  case $1 in start|stop|restart) ;; *) bad 'use start, stop ou restart.' ;; esac
+  service_name "$2" || bad 'nome do serviço.'
+  with_systemd || unsupported 'esta máquina não usa systemd.'
+  loaded_service "$2" || bad 'este serviço não está na lista.'
+  # Um apelido leva ao mesmo serviço, então vale o nome de verdade.
+  real=$(systemctl show --property=Id --value -- "$2")
+  service_name "$real" || bad 'nome do serviço.'
+  check_service "$1" "$2"; check_service "$1" "$real"
+  systemctl "$1" -- "$real"
+}
+do_container() {
+  case $1 in start|stop|restart) ;; *) bad 'use start, stop ou restart.' ;; esac
+  container_name "$2" || bad 'nome do contêiner.'
+  listed_container "$2" || bad 'este contêiner não está na lista.'
+  tool=$(engine)
+  [ "$1" = start ] || ! is_panel "$tool" "$2" || bad 'este contêiner é o painel do OTG.'
+  "$tool" "$1" "$2"
+}
+# Voltar com a máquina: o que fica ligado depois de um reinício.
+do_autostart() { # nome, on ou off
+  case $2 in on) verb=enable check=start ;; off) verb=disable check=stop ;; *) bad 'use on ou off.' ;; esac
+  service_name "$1" || bad 'nome do serviço.'
+  with_systemd || unsupported 'esta máquina não usa systemd.'
+  loaded_service "$1" || bad 'este serviço não está na lista.'
+  real=$(systemctl show --property=Id --value -- "$1")
+  service_name "$real" || bad 'nome do serviço.'
+  check_service "$check" "$1"; check_service "$check" "$real"
+  systemctl "$verb" -- "$real"
+}
+do_container_always() { # nome, on ou off
+  case $2 in on) policy=unless-stopped ;; off) policy=no ;; *) bad 'use on ou off.' ;; esac
+  container_name "$1" || bad 'nome do contêiner.'
+  listed_container "$1" || bad 'este contêiner não está na lista.'
+  tool=$(engine)
+  [ "$("$tool" inspect --type container --format '{{.HostConfig.AutoRemove}}' "$1" 2>/dev/null)" != true ] || bad 'este contêiner some quando para (--rm).'
+  [ "$2" = on ] || ! is_panel "$tool" "$1" || bad 'este contêiner é o painel do OTG.'
+  "$tool" update --restart "$policy" "$1"
+}
+# Só para quem chamou: o sudo é quem diz o nome, não o pedido.
+do_linger() {
+  who=${SUDO_USER-}
+  case $who in ''|root|-*|*[!A-Za-z0-9._-]*) bad 'usuário.' ;; esac
+  have loginctl || unsupported 'esta máquina não usa systemd.'
+  loginctl enable-linger "$who"
+}
+# O logind lê o arquivo na próxima partida: reiniciá-lo derrubaria a área de trabalho de quem está nela. A suspensão já fica bloqueada.
+do_suspend() {
+  with_systemd || unsupported 'esta máquina não usa systemd.'
+  set -- "$1" sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+  file="$ROOT/etc/systemd/logind.conf.d/60-otg.conf"
+  case $1 in
+    off)
+      shift; systemctl mask -- "$@" || return 1
+      mkdir -p "$ROOT/etc/systemd/logind.conf.d" && printf '%s\n' '# Project OTG: esta máquina fica ligada. Para voltar atrás: otg-admin suspend on' '[Login]' 'HandleLidSwitch=ignore' 'HandleLidSwitchExternalPower=ignore' 'IdleAction=ignore' >"$file" ;;
+    on) shift; systemctl unmask -- "$@" && rm -f "$file" ;;
+    *) bad 'use on ou off.' ;;
+  esac
+}
+do_clean() {
+  case $1 in
+    images) tool=$(engine) || unsupported 'não há Docker aqui.'; "$tool" image prune --all --force ;;
+    cache) tool=$(engine) || unsupported 'não há Docker aqui.'; "$tool" builder prune --all --force ;;
+    packages)
+      case $(family) in
+        debian) apt clean ;;
+        fedora) dnf clean packages ;;
+        suse) zypper --non-interactive clean ;;
+        arch) pacman -Sc --noconfirm ;;
+        alpine) apk cache clean ;;
+        *) unsupported 'não conheço o gerenciador de pacotes deste sistema.' ;;
+      esac ;;
+    *) bad 'use images, cache ou packages.' ;;
+  esac
+}
+
+ufw_on() { # portas que ficam abertas
+  begin_change ufw
+  for file in ufw.conf user.rules user6.rules; do [ ! -e "$ROOT/etc/ufw/$file" ] || cp -p "$ROOT/etc/ufw/$file" "$kept/$file" || give_up; done
+  [ ! -e "$ROOT/etc/default/ufw" ] || cp -p "$ROOT/etc/default/ufw" "$kept/default" || give_up
+  ! ufw status 2>/dev/null | grep -q '^Status: active' || : >"$kept/active"
+  schedule_undo
+  for port in "$@"; do
+    # Uma regra que já existe fica como está: ela pode limitar as tentativas.
+    ufw show added 2>/dev/null | grep -Eq "^ufw (allow|limit) $port( |\$)" || ufw allow "$port" || return 1
+  done
+  ufw default deny incoming && ufw --force enable || return 1
+  # Sai o que estava aberto para todos e não foi escolhido. Regra que vale só para uma origem ou interface fica.
+  ufw status numbered | awk -v wanted=" $* " '
+    /^\[ *[0-9]+\]/ {
+      number = $0; sub(/^\[ */, "", number); sub(/\].*/, "", number)
+      rule = $0; sub(/^\[ *[0-9]+\] */, "", rule)
+      if (!match(rule, / +(ALLOW|LIMIT) IN +/)) next
+      to = substr(rule, 1, RSTART - 1); from = substr(rule, RSTART + RLENGTH)
+      sub(/ +#.*/, "", from); sub(/ +$/, "", from); sub(/ *\(v6\)$/, "", to)
+      if (from != "Anywhere" && from != "Anywhere (v6)") next
+      if (to ~ / on / || to ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/ || to ~ /^[0-9a-fA-F]*:[0-9a-fA-F:]*/ && to !~ /^[0-9]+:[0-9]+\//) next
+      if (index(wanted, " " to " ")) next
+      print number
+    }' | sort -rn | while read -r number; do ufw --force delete "$number" || exit 1; done
+}
+firewalld_on() {
+  begin_change firewalld
+  cp -a "$ROOT/etc/firewalld" "$kept/firewalld" || give_up
+  ! firewall-cmd --state >/dev/null 2>&1 || : >"$kept/active"
+  schedule_undo
+  systemctl enable --now firewalld || return 1
+  for port in "$@"; do firewall-cmd --permanent --add-port="$port" || return 1; done
+  for service in $(firewall-cmd --permanent --list-services); do case $service in dhcpv6-client) ;; *) firewall-cmd --permanent --remove-service="$service" || return 1 ;; esac; done
+  for port in $(firewall-cmd --permanent --list-ports); do case " $* " in *" $port "*) ;; *) firewall-cmd --permanent --remove-port="$port" || return 1 ;; esac; done
+  firewall-cmd --reload
+}
+do_firewall() {
+  action=$1; shift
+  case $action in
+    on)
+      [ "$#" -le 64 ] || bad 'portas demais.'
+      for port in "$@"; do port_name "$port" || bad 'porta, como 443/tcp.'; done
+      for port in $(ssh_ports); do case " $* " in *" $port/tcp "*) ;; *) set -- "$@" "$port/tcp" ;; esac; done
+      if [ "$(firewall_tool)" = none ]; then
+        case $(family) in
+          debian) apt update && install_packages ufw || fail 'não consegui instalar o ufw.' ;;
+          fedora|suse) install_packages firewalld || fail 'não consegui instalar o firewalld.' ;;
+          *) unsupported 'não há firewall que o OTG conheça neste sistema.' ;;
+        esac
+      fi
+      case $(firewall_tool) in ufw) ufw_on "$@" ;; firewalld) firewalld_on "$@" ;; *) unsupported 'não há firewall que o OTG conheça neste sistema.' ;; esac ||
+        { do_undo "$id"; fail 'o firewall não aceitou as regras. A máquina voltou como estava.'; }
+      say 'Firewall ligado. Volta sozinho em 60 s se ninguém confirmar.' ;;
+    off)
+      [ "$#" -eq 0 ] || bad 'número de argumentos.'
+      case $(firewall_tool) in
+        ufw)
+          begin_change ufw
+          for file in ufw.conf user.rules user6.rules; do [ ! -e "$ROOT/etc/ufw/$file" ] || cp -p "$ROOT/etc/ufw/$file" "$kept/$file" || give_up; done
+          ! ufw status 2>/dev/null | grep -q '^Status: active' || : >"$kept/active"
+          schedule_undo; ufw --force disable ;;
+        firewalld)
+          begin_change firewalld
+          ! firewall-cmd --state >/dev/null 2>&1 || : >"$kept/active"
+          schedule_undo; systemctl disable --now firewalld ;;
+        *) unsupported 'não há firewall que o OTG conheça neste sistema.' ;;
+      esac || { do_undo "$id"; fail 'não consegui desligar o firewall.'; }
+      say 'Firewall desligado. Volta sozinho em 60 s se ninguém confirmar.' ;;
+    *) bad 'use on ou off.' ;;
+  esac
+}
+
+reload_ssh() {
+  if with_systemd; then
+    for one in ssh sshd; do if systemctl is-active --quiet "$one.service"; then systemctl reload "$one.service"; return; fi; done
+    # Ligado por socket, o ssh lê a configuração na próxima conexão.
+    return 0
+  fi
+  if have rc-service; then rc-service sshd reload; return; fi
+  [ ! -r "$ROOT/run/sshd.pid" ] || kill -HUP "$(cat "$ROOT/run/sshd.pid")"
+}
+home_of() { awk -F: -v who="$1" '$1 == who { print $6; exit }' "$ROOT/etc/passwd"; }
+do_ssh_harden() {
+  have sshd || unsupported 'não há servidor de ssh aqui.'
+  person=${SUDO_USER:-}
+  [ -n "$person" ] && [ "$person" != root ] || fail 'quem pede precisa ser um usuário comum: o root deixa de entrar por ssh.'
+  home=$(home_of "$person")
+  [ -n "$home" ] || fail 'não achei a pasta da conta que pede.'
+  grep -Eqs '^([^#]*[[:space:]])?(ssh-(ed25519|rsa)|ecdsa-sha2-[a-z0-9-]+|sk-[a-z0-9@.-]+) ' "$ROOT$home/.ssh/authorized_keys" || fail 'a conta que pede não tem chave em authorized_keys. Sem senha, ninguém entraria.'
+  begin_change ssh
+  [ ! -e "$SSHD_FILE" ] || cp -p "$SSHD_FILE" "$kept/00-otg.conf" || give_up
+  schedule_undo
+  mkdir -p "$ROOT/etc/ssh/sshd_config.d"
+  printf '# Escrito pelo Project OTG.\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' >"$SSHD_FILE"
+  now=$(sshd -T 2>/dev/null)
+  if sshd -t && say "$now" | grep -qx 'passwordauthentication no' && say "$now" | grep -qx 'permitrootlogin no' && reload_ssh; then
+    say 'O ssh agora só aceita chave, e o root não entra. Volta sozinho em 60 s se ninguém confirmar.'
+  else
+    do_undo "$id"
+    fail 'o ssh não aceitou a mudança. A máquina voltou como estava.'
+  fi
+}
+
+# Cria a conta e instala um OTG para ela. O instalador roda como a pessoa nova, nunca como root.
+do_user() {
+  login_name "$1" || bad 'nome de usuário.'
+  ! taken_name "$1" || bad 'este nome já existe ou é reservado do sistema.'
+  # O código vem pela entrada, para não aparecer na lista de processos.
+  read -r relay && read -r machine && read -r code || bad 'faltam o endereço, a máquina e o código na entrada.'
+  case $relay in https://[a-z0-9]*) ;; *) bad 'endereço do relay.' ;; esac
+  case ${relay#https://} in *[!a-z0-9.:/_-]*) bad 'endereço do relay.' ;; esac
+  case $machine in [a-zA-Z0-9]*) ;; *) bad 'nome da máquina.' ;; esac
+  case $machine in *[!a-zA-Z0-9._-]*) bad 'nome da máquina.' ;; esac
+  case $code in ''|*[!A-Za-z0-9._~-]*) bad 'código.' ;; esac
+  have curl || unsupported 'falta o curl.'
+  # O grupo dela leva prefixo: um pacote instalado depois cria o grupo dele, e não acha esta conta dentro.
+  group="otg-$1"
+  grep -q "^$group:" "$ROOT/etc/group" || if have groupadd; then groupadd "$group"; else addgroup "$group"; fi || fail 'não consegui criar o grupo do usuário.'
+  if have useradd; then useradd --create-home --no-user-group --gid "$group" --shell "$(command -v bash || say /bin/sh)" "$1"; else adduser -D -G "$group" "$1"; fi || fail 'não consegui criar o usuário.'
+  home=$(home_of "$1")
+  [ -n "$home" ] && chmod 0700 "$ROOT$home" || fail 'a pasta do usuário novo não apareceu.'
+  if with_systemd; then
+    loginctl enable-linger "$1"
+    XDG_RUNTIME_DIR=/run/user/$(id -u "$1")
+    export XDG_RUNTIME_DIR
+    tries=0
+    while [ ! -e "$ROOT$XDG_RUNTIME_DIR/bus" ] && [ "$tries" -lt 20 ]; do sleep 1; tries=$((tries + 1)); done
+  fi
+  OTG_CODE=$code OTG_RELAY=$relay OTG_MACHINE=$machine OTG_YES=1 HOME=$home USER=$1 LOGNAME=$1
+  export OTG_CODE OTG_RELAY OTG_MACHINE OTG_YES HOME USER LOGNAME
+  work='cd "$HOME" && curl -fsSL "$OTG_RELAY/instalar.sh" -o .otg-instalar.sh && sh .otg-instalar.sh --relay "$OTG_RELAY" --host "$OTG_MACHINE"; result=$?; rm -f .otg-instalar.sh; exit "$result"'
+  if have runuser; then long runuser -u "$1" -- sh -c "$work" </dev/null; else long su -s /bin/sh "$1" -c "$work" </dev/null; fi || {
+    unset OTG_CODE
+    ! with_systemd || loginctl disable-linger "$1"
+    if have userdel; then userdel --force --remove "$1"; else deluser --remove-home "$1"; fi >/dev/null 2>&1
+    if have groupdel; then groupdel "$group"; else delgroup "$group"; fi >/dev/null 2>&1
+    fail 'a instalação para o usuário novo falhou. O usuário criado foi removido.'
+  }
+  say 'Usuário criado, com um OTG só dele.'
+}
+
+desktop_packages() { # vnc ou xfce
+  case $1:$(family) in
+    vnc:debian) say tigervnc-standalone-server tigervnc-common ;;
+    vnc:fedora) say tigervnc-server ;;
+    vnc:suse) say xorg-x11-Xvnc ;;
+    vnc:arch|vnc:alpine) say tigervnc ;;
+    xfce:debian) say xfce4 xfce4-terminal dbus-x11 xfonts-base ;;
+    xfce:fedora) say xfce4-session xfce4-panel xfdesktop xfwm4 xfce4-terminal dbus-x11 ;;
+    xfce:suse) say xfce4-session xfce4-panel xfdesktop xfwm4 xfce4-terminal dbus-1-x11 ;;
+    xfce:arch) say xfce4 xfce4-terminal ;;
+    xfce:alpine) say xfce4 xfce4-terminal dbus-x11 ;;
+    *) return 1 ;;
+  esac
+}
+# Quem já usa uma área de trabalho só precisa do Xvnc: "desktop install vnc". Sem nada depois de install, vem também o XFCE.
+do_desktop() {
+  list="$STATE/desktop-packages"
+  case $1 in
+    install)
+      case ${2-all} in vnc) wanted=$(desktop_packages vnc) ;; all) wanted="$(desktop_packages vnc) $(desktop_packages xfce)" ;; *) bad 'use install, install vnc ou remove.' ;; esac
+      [ -n "${wanted# }" ] || unsupported 'não sei instalar a área de trabalho neste sistema.'
+      [ "$(family)" != debian ] || apt update || return 1
+      mkdir -p "$STATE"
+      # Só o que o OTG pôs é o que ele tira depois.
+      for one in $wanted; do installed "$one" || grep -Fxqs "$one" "$list" || say "$one" >>"$list"; done
+      # shellcheck disable=SC2086
+      install_packages $wanted ;;
+    remove)
+      [ "$#" -eq 1 ] || bad 'número de argumentos.'
+      [ -s "$list" ] || fail 'o OTG não instalou área de trabalho nesta máquina.'
+      set --
+      while read -r one; do package_name "$one" && installed "$one" && set -- "$@" "$one"; done <"$list"
+      if [ "$#" -gt 0 ]; then
+        case $(family) in
+          debian) apt remove "$@" ;;
+          fedora) long dnf -y remove "$@" </dev/null ;;
+          suse) long zypper --non-interactive remove "$@" </dev/null ;;
+          arch) long pacman -R --noconfirm "$@" </dev/null ;;
+          alpine) apk del "$@" ;;
+          *) unsupported 'não conheço o gerenciador de pacotes deste sistema.' ;;
+        esac || return 1
+      fi
+      rm -f "$list" ;;
+    *) bad 'use install, install vnc ou remove.' ;;
+  esac
+}
+
+do_reboot() {
+  # Sai antes de cair, para o host registrar que o reinício começou.
+  if with_systemd && have systemd-run && systemd-run --quiet --collect --on-active=3 systemctl reboot; then say 'Reiniciando.'; return; fi
+  sh -c 'sleep 3; exec reboot' </dev/null >/dev/null 2>&1 &
+  say 'Reiniciando.'
+}
+
+# ---------- endereços de dev ----------
+
+zone_name() {
+  case $1 in ''|*[!a-z0-9.-]*|.*|*.|*..*|-*|*-|*.-*|*-.*) return 1 ;; *.*) ;; *) return 1 ;; esac
+  [ "${#1}" -ge 4 ] && [ "${#1}" -le 190 ]
+}
+DEV_BEGIN='# Endereços de dev do Project OTG: início. Não edite aqui; mude pelo painel.'
+DEV_END='# Endereços de dev do Project OTG: fim.'
+dev_block() { # zona, porta do porteiro
+  cat <<BLOCK
+*.$1 {
+	tls {
+		on_demand
+	}
+	route {
+		request_header -X-Otg-Upstream
+		request_header -X-Otg-Host
+		request_header -X-Otg-Origin
+		forward_auth 127.0.0.1:$2 {
+			uri /verify
+			copy_headers X-Otg-Upstream X-Otg-Host X-Otg-Origin
+		}
+		reverse_proxy 127.0.0.1:{http.request.header.X-Otg-Upstream} {
+			header_up Host {http.request.header.X-Otg-Host}
+			header_up Origin ^.*\$ {http.request.header.X-Otg-Origin}
+			header_up Cookie "(^|; )__Host-otg-dev=[^;]*()" "\$2"
+			header_up -X-Otg-Upstream
+			header_up -X-Otg-Host
+			header_up -X-Otg-Origin
+		}
+	}
+}
+BLOCK
+}
+dev_global() { printf '{\n\ton_demand_tls {\n\t\task http://127.0.0.1:%s/ask\n\t}\n}\n' "$1"; }
+# As marcas fecham aos pares, e entre elas só há o que o OTG escreve: o bloco global ou o da zona. Se alguém apagou uma, cortar levaria os sites dos outros.
+dev_marked() {
+  awk -v from="$DEV_BEGIN" -v to="$DEV_END" '
+    $0 == from { if (inside) bad = 1; inside = 1; tops = 0; next }
+    $0 == to { if (!inside || tops != 1) bad = 1; inside = 0; next }
+    inside && /^[^ \t}#]/ { tops++; if ($0 != "{" && $0 !~ /^\*\.[a-z0-9.-]+ \{$/) bad = 1 }
+    END { exit bad || inside }' "$1"
+}
+# O arquivo sem o que o OTG pôs antes.
+dev_without() { awk -v from="$DEV_BEGIN" -v to="$DEV_END" '$0 == from { skip = 1 } !skip { print } $0 == to { skip = 0 }' "$1"; }
+# Só o bloco global começa sem nome, e só pode ser o primeiro do arquivo.
+has_global() { awk '/^[ \t]*(#.*)?$/ { next } { found = $1 == "{" } { exit } END { exit !found }' "$1"; }
+reload_caddy() {
+  if with_systemd; then systemctl reload caddy.service; return; fi
+  if have rc-service; then rc-service caddy reload; return; fi
+  caddy reload --config "$ROOT/etc/caddy/Caddyfile" --adapter caddyfile
+}
+# Como o próprio Caddy: como root, criaria arquivos dele com outro dono.
+as_caddy() { if have runuser && grep -q '^caddy:' "$ROOT/etc/passwd"; then runuser -u caddy -- caddy "$@"; else caddy "$@"; fi; }
+check_caddy() { as_caddy validate --config "$1" --adapter caddyfile; }
+# Algum site, também nos arquivos que ele importa, já tira certificado sob demanda. O ask é um só para o Caddy inteiro.
+uses_on_demand() { as_caddy adapt --config "$1" --adapter caddyfile 2>/dev/null | grep -Eq '"on_demand":[[:space:]]*true'; }
+do_dev_site() {
+  main="$ROOT/etc/caddy/Caddyfile"; next="$main.otg-novo"; old="$main.otg-antes"
+  action=$1; shift
+  case $action in
+    on)
+      [ "$#" -eq 2 ] || bad 'número de argumentos.'
+      zone_name "$1" || bad 'domínio dos endereços.'
+      number "$2" 18470 18479 || bad 'porta do porteiro.' ;;
+    off) [ "$#" -eq 0 ] || bad 'número de argumentos.' ;;
+    *) bad 'use on ou off.' ;;
+  esac
+  have caddy || unsupported 'o Caddy não está instalado neste sistema.'
+  [ -f "$main" ] && [ ! -L "$main" ] || unsupported 'não achei o arquivo /etc/caddy/Caddyfile.'
+  dev_marked "$main" || fail 'as linhas que marcam o bloco do OTG no Caddyfile foram mudadas, e cortar por elas levaria outros sites. Tire à mão o que está entre "início" e "fim", com as marcas, e tente de novo. Nada mudou.'
+  # Com o dono e o modo do original, que pode ter segredo dentro.
+  rm -f "$next"
+  cp -p "$main" "$next" || fail 'não consegui copiar a configuração do Caddy.'
+  if [ "$action" = on ]; then
+    kept=$(mktemp) || fail 'não consegui criar um arquivo temporário.'
+    dev_without "$main" >"$kept"
+    if has_global "$kept"; then
+      # A configuração global é de quem cuida da máquina. Só serve como está se já pergunta ao porteiro.
+      grep -Eq "^[[:space:]]*ask[[:space:]]+http://127\.0\.0\.1:$2/ask[[:space:]]*\$" "$kept" || { rm -f "$kept" "$next"; unsupported "o Caddyfile já tem um bloco global, e ele não é alterado. Ponha dentro dele: on_demand_tls { ask http://127.0.0.1:$2/ask }"; }
+      cat "$kept" >"$next"
+    elif cat "$kept" >"$next" && uses_on_demand "$next"; then
+      rm -f "$kept" "$next"
+      unsupported "outro site deste Caddy já usa certificado sob demanda (on_demand), e a pergunta do OTG valeria para ele também: os nomes dele deixariam de ganhar certificado. Nada mudou. Dê a ele um certificado comum, ou escreva você o bloco global, com um ask que aprove os dois."
+    else { say "$DEV_BEGIN"; dev_global "$2"; say "$DEV_END"; cat "$kept"; } >"$next"; fi
+    { say "$DEV_BEGIN"; dev_block "$1" "$2"; say "$DEV_END"; } >>"$next"
+    rm -f "$kept"
+  else dev_without "$main" >"$next"; fi
+  if [ "$(cat "$main")" = "$(cat "$next")" ]; then rm -f "$next"; say 'O Caddy já estava assim.'; return 0; fi
+  check_caddy "$next" || { rm -f "$next"; fail 'o Caddy não aceitou a configuração. Nada mudou.'; }
+  cp -p "$main" "$old" && mv "$next" "$main" || { rm -f "$next"; fail 'não consegui gravar a configuração do Caddy.'; }
+  # A cópia de antes fica ao lado, para quem precisar voltar à mão.
+  if reload_caddy; then say 'Caddy recarregado.'; else
+    mv "$old" "$main"
+    reload_caddy
+    fail 'o Caddy não recarregou. A configuração voltou como estava.'
+  fi
+}
+
+[ "$(id -u)" = 0 ] || fail 'este comando precisa de root.'
+[ "$#" -gt 0 ] || bad 'falta o verbo.'
+verb=$1; shift
+case $verb in
+  read)
+    [ "$#" -gt 0 ] || bad 'falta o que ler.'
+    what=$1; shift
+    case $what in
+      units) takes "$#" 0; read_units ;;
+      stats) takes "$#" 0; read_stats ;;
+      space) takes "$#" 0; read_space ;;
+      logs) takes "$#" 2; read_logs "$1" "$2" ;;
+      sites) takes "$#" 0; read_sites ;;
+      check) takes "$#" 0; read_check ;;
+      *) bad 'leitura desconhecida.' ;;
+    esac ;;
+  # Não faz nada: só passa por aqui quem recebeu a permissão de mudar a máquina.
+  ready) takes "$#" 0; say "version $VERSION" ;;
+  updates) takes "$#" 1; alone do_updates "$1" ;;
+  auto-updates) takes "$#" 1; alone do_auto_updates "$1" ;;
+  package) takes "$#" 1; alone do_package "$1" ;;
+  swap) takes "$#" 1; alone do_swap "$1" ;;
+  swap-off) takes "$#" 0; alone do_swap_off ;;
+  service) takes "$#" 2; alone do_service "$1" "$2" ;;
+  container) takes "$#" 2; alone do_container "$1" "$2" ;;
+  clean) takes "$#" 1; alone do_clean "$1" ;;
+  firewall) [ "$#" -gt 0 ] || bad 'use on ou off.'; alone do_firewall "$@" ;;
+  ssh-harden) takes "$#" 0; alone do_ssh_harden ;;
+  keep) takes "$#" 1; do_keep "$1" ;;
+  undo) takes "$#" 1; do_undo "$1" ;;
+  user) takes "$#" 1; alone do_user "$1" ;;
+  desktop) [ "$#" -ge 1 ] && [ "$#" -le 2 ] || bad 'número de argumentos.'; alone do_desktop "$@" ;;
+  reboot) takes "$#" 0; alone do_reboot ;;
+  linger) takes "$#" 0; alone do_linger ;;
+  autostart) takes "$#" 2; alone do_autostart "$1" "$2" ;;
+  container-always) takes "$#" 2; alone do_container_always "$1" "$2" ;;
+  suspend) takes "$#" 1; alone do_suspend "$1" ;;
+  dev-site) [ "$#" -gt 0 ] || bad 'use on ou off.'; alone do_dev_site "$@" ;;
+  *) bad 'verbo desconhecido.' ;;
+esac

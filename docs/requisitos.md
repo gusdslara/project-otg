@@ -1,21 +1,22 @@
 # Requisitos do Project OTG
 
-Fonte: pedidos do dono em 23/12/2026 e 24/12/2026. Cada item só recebe [x] com prova (teste ou captura em aparelho/emulador).
-Situação conferida em 25/12/2026, com o código final, em servidor de teste, navegador e emuladores.
-Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e relay).
+Fonte: pedidos do dono em 23/12/2026 e 24/12/2026 (R01 a R45) e em 26/12/2026 (a versão 3, R50 a R79). Cada item só recebe [x] com prova (teste ou captura em aparelho/emulador).
+Situação dos itens R01 a R45 conferida em 25/12/2026, e a dos itens da versão 3 em 28/12/2026, com o código de cada data, em servidor de teste, navegador e emuladores.
+Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e relay). O app Android abre o mesmo console do web: nos itens da versão 3, a prova dele é o console, também na largura de celular.
+"Falso" quer dizer um provedor, um DNS ou um agente de mentira, que responde como o de verdade. Nenhuma prova usou conta, chave ou máquina real.
 
 ## Sessões e conversa
-- [x] R01 (W A R) Ver todas as sessões do PC: Claude Code, Antigravity (agy) e Codex, abertas pelo OTG ou direto no PC.
+- [x] R01 (W A R) Ver todas as sessões da máquina: Claude Code, Antigravity (agy) e Codex, abertas pelo OTG ou direto nela.
   - Situação: provado nas três com sessões reais do Codex (modelo local de teste) e do Claude abertas direto no terminal; no celular, a do Codex foi continuada com pedido de permissão. Antigravity no relógio só foi visto no simulador.
 - [x] R02 (W A R) Ler a conversa inteira, com texto chegando ao vivo, ferramentas, planos e mudanças de arquivo.
   - Situação: provado nas três; no relógio, plano e mudanças de arquivo abrem em telas próprias (vistas com o simulador).
-- [x] R03 (W A R) Começar uma sessão nova no PC: projeto, agente, modelo e esforço. No relógio, com escolhas curtas e padrões inteligentes.
+- [x] R03 (W A R) Começar uma sessão nova na máquina: projeto, agente, modelo e esforço. No relógio, com escolhas curtas e padrões inteligentes.
 - [x] R04 (W A R) Responder à IA corretamente: pergunta de uma ou várias escolhas, texto livre, permissão (uma vez, conversa, sempre, negar).
   - Situação: provado nas três, com texto livre em emulador. "Permitir sempre" no relógio foi provado com o simulador, não com um agente de verdade.
 - [x] R05 (W A R) Mandar mensagem com a IA ocupada (fila), interromper e continuar.
   - Situação: provado nas três; no celular e no relógio, com o simulador.
 - [ ] R06 (W A R) Falar em vez de digitar: ditado em mensagem, resposta, card, comentário e comando. Digitar também funciona em todas.
-  - Situação: mensagem, resposta, card, comentário e comando ditados nas três, sempre com voz sintetizada, e transcritos no próprio PC. Digitar funciona nas três, também no comando do relógio. Falta a voz do dono, o reconhecedor de um relógio físico e a ponte com o celular pareado.
+  - Situação: mensagem, resposta, card, comentário e comando ditados nas três, sempre com voz sintetizada, e transcritos na própria máquina. Digitar funciona nas três, também no comando do relógio. Falta a voz do dono, o reconhecedor de um relógio físico e a ponte com o celular pareado.
 - [x] R07 (W A) Mandar imagem, áudio, vídeo e arquivos.
   - Situação: áudio e vídeo entendidos por Claude e Antigravity reais no web; o Codex real encaminhou a transcrição e os quadros a um modelo local de teste. No Android, envio provado em servidor real isolado.
 - [x] R08 (W A R) Ver prints e imagens da conversa e do card, com ampliação. No relógio, imagem reduzida para a tela.
@@ -32,7 +33,7 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
   - Situação: bloco e complicação provados em emulador, no mostrador, com número e ícone mudando. Falta um relógio físico.
 
 - [x] R14 (S W A R) Capacidades: cada opção aparece ligada ou desligada com o motivo (agente sem login, sem voz, sem sandbox).
-- [x] R15 (S W A) Aviso quando um PC fica fora do ar por mais de 5 minutos, uma vez, e some na volta.
+- [x] R15 (S W A) Aviso quando uma máquina fica fora do ar por mais de 5 minutos, uma vez, e some na volta.
   - Situação: provado com relay e host reais: um só aviso depois de 5 min 4 s.
 - [x] R16 (W A R) Progresso e testes também na conversa e na lista de sessões, não só no card.
 
@@ -42,7 +43,7 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R21 (S) A IA pega o card, programa, testa, abre PR, revisa, faz merge na main e publica.
   - Situação: provado com IAs e GitHub reais em um repositório de teste (PRs 1 e 2).
 - [ ] R22 (S W A R) Programador e revisor podem ser Claude Code, Antigravity ou Codex.
-  - Situação: provado com Claude Code e Antigravity reais. O Codex está instalado neste PC, mas falta o dono entrar na conta e rodar scripts/codex-ubuntu.sh.
+  - Situação: provado com Claude Code e Antigravity reais. O Codex está instalado, mas falta o dono entrar na conta e rodar scripts/codex-ubuntu.sh.
 - [x] R23 (S W A R) Progresso de 0 a 100% no card, calculado de fatos (etapa, critérios, lista de tarefas da IA, testes, review), que não volta sem motivo.
 - [x] R24 (S W A R) Testes no card: rodando, passou, falhou, quantos, e o resumo da falha.
 - [x] R25 (W A R) Do card abrir a conversa da IA que o desenvolve, e da conversa abrir o card.
@@ -51,12 +52,61 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R28 (S) O card de uma sessão direta ganha progresso, atividades, comentários, testes e estado como os outros, sem o motor assumir a sessão.
 - [x] R29 (S W A) Merge sempre na main por enquanto; branch e ambiente de dev já configuráveis por projeto, desligados.
 - [x] R30 (S W A R) Endereço publicado no card. Domínio novo pela Hostinger com TTL baixo.
-  - Situação: registro real criado na Hostinger com TTL 60 e resolvendo em dois DNS públicos. Em produção, falta salvar o token e o IP da VPS em Servidores.
+  - Situação: registro real criado na Hostinger com TTL 60 e resolvendo em dois DNS públicos. Na versão 3, a chave da Hostinger fica só no painel, em Ajustes, Provedor, de qualquer máquina (R76).
 - [x] R31 (W A R) Parada geral, pausar, retomar, assumir, tentar de novo, publicar.
   - Situação: provado nas três; no celular e no relógio em emulador, com o simulador.
 
+## Versão 3: o Painel e as telas
+- [x] R50 (W A) O Painel é a primeira tela: o que espera você, cada máquina com carga, CPU, memória, swap, disco e rede, o que está no ar com o endereço para copiar, e atalhos para começar uma conversa, abrir o terminal e pedir algo.
+- [x] R51 (S W A) Todo cartão diz em que máquina está, com usuário e IP. "Ocultar endereços" vale em todas as telas, e quem não pode ver máquinas só vê o nome dela.
+- [x] R52 (W A) Logos de verdade para Claude, Codex, Antigravity, GitHub e as tecnologias dos projetos, sempre com o nome; quem preferir troca todos por ícones neutros.
+- [x] R53 (W A) Menu próprio para computador e para celular, só com o que a pessoa pode usar, e os endereços antigos continuam abrindo a tela certa.
+- [x] R54 (S W A R) Português, espanhol, inglês e francês em tudo o que uma pessoa lê, também nas frases que vêm do servidor, trocando sem recarregar.
+  - Situação: conferido por teste de chave, de largura e de sobra em português. Quem fala espanhol, inglês ou francês ainda não revisou os textos.
+
+## Versão 3: máquinas e projetos
+- [x] R55 (S W A) Desempenho de cada máquina e de cada projeto, com histórico, e aviso quando passa do limite que a pessoa escolheu.
+- [x] R56 (S W A) Contêineres, serviços, processos e sites com projeto, porta, endereço e estado; ver o log sem segredo, iniciar, parar e reiniciar com confirmação.
+- [x] R57 (S W A) Por projeto: linguagem e versões (também o Java de cada um), dependências com falha conhecida e a versão que corrige, disco, rede, CPU e memória, sem trocar de tela.
+- [x] R58 (S W A) Instalar, atualizar, remover e escolher versões de linguagens e agentes, e conectar a conta de cada agente pelo painel.
+  - Situação: provado com gerenciadores e agentes falsos. Nenhuma conta real foi conectada pelo painel novo.
+- [x] R59 (S W A) Segurança do sistema: firewall, SSH, swap, atualizações e reinício, sempre com prévia, nome digitado no que é grave, e volta sozinha quando o firewall corta a conexão. O que pede root passa por um ajudante de lista fechada.
+- [x] R60 (S W A) Instalar em VPS, computador ou celular com Termux por um comando, com o sistema detectado, e voltar para a versão anterior quando a nova não conecta.
+  - Situação: provado com sistemas falsos e com o instalador inteiro em pasta isolada. Falta um Android com Termux e uma VPS nova de verdade.
+- [x] R61 (S W A) Terminal com áreas, abas e divisões nos dois sentidos, que voltam como estavam; no celular, um terminal por vez com as teclas que faltam nele.
+- [x] R62 (S W A) Área de trabalho da máquina no navegador, para uma pessoa por vez, com teclado e zoom no celular.
+  - Situação: o canal e a tela foram provados com um servidor VNC falso e, no servidor de teste, com um de verdade. Falta o uso prolongado em um celular físico.
+
+## Versão 3: conversas e uso
+- [x] R63 (S W A) Conversa geral com a máquina, fora de projeto: tem histórico próprio, não vira card sozinha e é só de quem abriu.
+- [x] R64 (S W A) Uso de cada agente por conversa, modelo, projeto e máquina, e quanto falta do limite do plano. O que o agente não informa é dito, nunca vira zero.
+- [x] R65 (S W A) Depois de queda, reinício ou falta de internet, conversas, fila e cards seguem de onde pararam, sem repetir o que já foi feito.
+
+## Versão 3: pessoas e proteção
+- [x] R66 (S W A) Pessoas e grupos, com os papéis Administrador, Dev, QA, Suporte e Vendas, e acesso por máquina, projeto e pasta. Cada pessoa só recebe o que alcança.
+- [x] R67 (S W A) Primeira conta por código de uso único, convite, segundo fator e espera crescente para quem erra a senha. A senha única da 0.3.1 vira a do administrador.
+- [x] R68 (S W) Registro de quem fez o quê, de onde e com que resultado, também o que foi recusado, sem nenhum segredo.
+- [x] R69 (S) O painel não confia no que a máquina diz para dar acesso: uma máquina tomada não alcança outra, nem cria acesso no painel.
+
+## Versão 3: nuvem e energia
+- [x] R70 (S W A) Contas da Hostinger, Magalu Cloud, AWS (EC2 e Lightsail), Azure e Google Cloud, com a menor permissão que serve e a chave cifrada no painel, que nunca volta para a tela.
+  - Situação: provado com provedores falsos. Nenhuma chamada foi feita a uma conta real.
+- [x] R71 (S W A) Ligar, parar e reiniciar uma máquina pelo provedor, com a prévia do que para junto. A máquina do painel nunca é parada por ele.
+- [x] R72 (S W A) Parada por falta de uso: a pessoa escolhe a regra, tudo começa em "nunca parar", o que está rodando segura a máquina, há aviso antes, e produção exige horário e o nome digitado.
+- [x] R73 (S W A) Pedir algo a uma máquina parada: liga, entrega o pedido uma vez só e abre a conversa; o que não chegou volta para quem escreveu.
+- [x] R74 (S W A) Sempre ligado: conferir e corrigir o que impede o OTG e os serviços marcados de voltar depois de um reinício, e provar que voltaram.
+- [x] R75 (S W A) Servidores de desenvolvimento com endereço próprio, só para a equipe ou por link com prazo, ligados à mão, com a conversa ou sempre.
+- [x] R76 (S W A) Endereços (DNS) pelo painel, à mão ou pedidos por uma IA, sem tocar no que o OTG não criou.
+  - Situação: provado com um DNS falso. Nenhum registro real foi criado pela versão 3.
+- [x] R77 (S W A) Financeiro: quanto custa cada máquina, informado e medido, sem somar moedas nem as duas fontes, só para quem recebeu esse acesso.
+
+## Versão 3: atualizar e publicar
+- [x] R78 (S) Painel, máquinas e apps podem ser atualizados em qualquer ordem: a 0.3.1 e a versão 3 se entendem nos dois sentidos.
+  - Situação: provado com o código da 0.3.1 tirado da etiqueta. Com a máquina ou o aplicativo ainda nela, um aparelho só alcança a máquina em que foi criado e não usa a pausa geral.
+- [x] R79 (S) Repositório pronto para outras pessoas instalarem e usarem, sem dado do dono, com licença, instalação, segurança e o que mudou.
+
 ## Qualidade
-- [x] R40 (S) O PC não some por causa de uma pasta apagada, de um agente ausente ou de queda de rede.
+- [x] R40 (S) A máquina não some por causa de uma pasta apagada, de um agente ausente ou de queda de rede.
 - [x] R41 (W) Responsivo de 360 a 1920 px, claro e escuro, teclado, contraste AA, alvos de 44 px.
   - Situação: contraste, alvos de 44 px, rolagem e teclado medidos em todas as telas de 360 a 1920 px, claro e escuro.
 - [x] R42 (A) App com console completo, notificações com ação, compartilhar para uma conversa, voz e botão voltar.
@@ -64,6 +114,6 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R43 (R) Legível em tela redonda pequena (192 dp) e grande, com fonte aumentada, coroa e gesto de voltar.
   - Situação: provado em emulador com 192 e 227 dp e letra 1,0 e 1,3. O gesto de voltar falhou em algumas tentativas com a máquina carregada; conferir em relógio físico.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
-  - Situação: em 25/12/2026 está tudo no ar na versão atual: a `main`, o relay na VPS com o console novo, este PC (casa-vps), os apps 0.3.1 no GitHub e na loja de apps, e a página do portfólio. Faltam os outros PCs (casa, trabalho e termux) e instalar nos aparelhos do dono.
+  - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 sai como 0.4.0 e ainda não foi publicada: faltam a conferência do dono, a `main`, o painel, cada máquina e os apps nos aparelhos dele.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 394 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 508 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

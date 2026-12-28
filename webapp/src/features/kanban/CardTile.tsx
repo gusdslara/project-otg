@@ -1,27 +1,32 @@
-import { ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpToLine, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, GitPullRequest, GripVertical, MessagesSquare } from 'lucide-react'
+import { ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpToLine, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, FileWarning, GitPullRequest, GripVertical, MessagesSquare } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
+import { Origin } from '@/components/Origin'
 import { ProgressBar } from '@/components/Progress'
 import { SituationChip } from '@/components/Situation'
 import { TestsChip } from '@/components/TestsChip'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { agentNames } from '@/lib/agents'
-import { cardSituation, percentOf, situationInfo } from '@/lib/situations'
+import { heard } from '@/lib/heard'
+import { useT } from '@/lib/i18n'
+import { percentOf } from '@/lib/situations'
 import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
+import { cardMachine, useCardState } from './away'
 import { columnLabel, moveHint, moveTargets, orderMoves, ownUrl, priorityLabel } from './model'
 
 const orderIcon = { top: ArrowUpToLine, up: ArrowUp, down: ArrowDown }
 /** lane: a coluna inteira, quando a tela não deixa arrastar; o menu passa a mudar também a ordem. */
 export function MoveMenu({ card, onMove, lane, trigger }: { card: Card; onMove(column: Column, before?: string): void; lane?: Card[]; trigger: ReactNode }) {
+  const t = useT()
   const order = lane ? orderMoves(lane, card.id) : []
   const targets = moveTargets(card)
-  const empty = card.origin === 'session' ? 'Este card acompanha a conversa' : 'A automação cuida deste card agora'
+  const empty = card.origin === 'session' ? t('Este card acompanha a conversa') : t('A automação cuida deste card agora')
   return (
-    <Menu label={'Mover card ' + card.number} trigger={trigger}>
-      <MenuLabel>Mover para</MenuLabel>
-      {targets.length ? targets.map(t => <MenuItem key={t.id} hint={moveHint(card.column, t.id)} onSelect={() => onMove(t.id)}>{t.label}</MenuItem>) : <MenuItem disabled>{empty}</MenuItem>}
-      {order.length ? <><MenuSeparator /><MenuLabel>Ordem em {columnLabel(card.column)}</MenuLabel>{order.map(o => <MenuItem key={o.to} icon={orderIcon[o.to]} onSelect={() => onMove(card.column, o.before)}>{o.label}</MenuItem>)}</> : null}
+    <Menu label={t('Mover card {{number}}', { number: card.number })} trigger={trigger}>
+      <MenuLabel>{t('Mover para')}</MenuLabel>
+      {targets.length ? targets.map(item => <MenuItem key={item.id} hint={moveHint(card.column, item.id)} onSelect={() => onMove(item.id)}>{t(item.label)}</MenuItem>) : <MenuItem disabled>{empty}</MenuItem>}
+      {order.length ? <><MenuSeparator /><MenuLabel>{t('Ordem em {{column}}', { column: columnLabel(card.column) })}</MenuLabel>{order.map(o => <MenuItem key={o.to} icon={orderIcon[o.to]} onSelect={() => onMove(card.column, o.before)}>{o.label}</MenuItem>)}</> : null}
     </Menu>
   )
 }
@@ -34,47 +39,50 @@ const out = 'hit relative z-1 inline-flex min-w-0 items-center gap-1 rounded hov
  * o que a IA faz agora, os testes com contagem, quem programa e de onde o card veio.
  */
 export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay, ...props }: { card: Card; onOpen(): void; onMove(column: Column, before?: string): void; lane?: Card[]; handle?: ComponentProps<'button'>; dragging?: boolean; overlay?: boolean } & Omit<ComponentProps<'article'>, 'onMouseMove'>) {
-  const situation = cardSituation(card)
-  const info = situationInfo(situation)
+  const t = useT()
+  const { situation, info, text } = useCardState(card)
   const working = situation === 'working'
   const url = safeUrl(ownUrl(card))
   const pr = safeUrl(card.pr?.url)
   // Trabalhando, a linha é a tarefa atual, ao vivo; parado, é o motivo que o relay deu.
-  const line = working ? card.now || card.progress?.label : situation === 'idle' || situation === 'delivered' ? '' : card.situationText ?? card.flagReason
+  const line = working ? heard(card.now || card.progress?.label || '') : situation === 'idle' || situation === 'delivered' ? '' : text
   const started = card.column !== 'ideas' && card.column !== 'todo'
   const percent = percentOf(card.progress)
   const reviewing = card.stage === 'reviewing'
+  const machine = cardMachine(card)
   const agent = (reviewing ? card.reviewer : card.coder)?.agent
   const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
     <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
       className={cn('group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors xl:max-2xl:p-2 hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
       <div className="flex min-w-0 items-center gap-1.5">
-        {/* O estado fica sozinho na linha: com o número ao lado, "Interrompida" e "PC desligado" eram cortados nas seis colunas de 1280 a 1440 px. */}
-        <SituationChip value={situation} short solid={info.needsYou} detail={card.situationText} className="min-w-0 shrink" />
-        {handle ? <button type="button" {...handle} aria-label={'Arrastar card ' + card.number} className="absolute right-1 top-1.5 z-1 hidden size-7 cursor-grab place-items-center rounded-lg bg-surface text-muted opacity-0 hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 sm:grid"><GripVertical className="size-4" aria-hidden /></button> : null}
+        {/* O estado fica sozinho na linha: com o número ao lado, "Interrompida" e "Sem conexão" eram cortados nas seis colunas de 1280 a 1440 px. */}
+        <SituationChip value={situation} info={info} short solid={info.needsYou} detail={text} className="min-w-0 shrink" />
+        {handle ? <button type="button" {...handle} aria-label={t('Arrastar card {{number}}', { number: card.number })} className="absolute right-1 top-1.5 z-1 hidden size-7 cursor-grab place-items-center rounded-lg bg-surface text-muted opacity-0 hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 sm:grid"><GripVertical className="size-4" aria-hidden /></button> : null}
       </div>
       <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl pointer-coarse:min-h-11">{card.title}</button>
-      {line && line !== info.label ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
+      {line && line !== t(info.label) ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
       {started && (percent !== null || working) ? (
         <div className="flex min-w-0 items-center gap-2">
-          <ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={'Progresso do card ' + card.number} />
+          <ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={t('Progresso do card {{number}}', { number: card.number })} />
           {percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}
         </div>
       ) : null}
+      {machine ? <Origin pc={machine} className="relative z-1" /> : null}
       {card.tests ? <TestsChip tests={card.tests} short className="xl:max-2xl:gap-1 xl:max-2xl:px-1.5" /> : null}
       <div className="flex min-w-0 items-end gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-muted">
           <span className="shrink-0 font-mono">#{card.number}</span>
           <span className="min-w-0 truncate font-mono">{card.project.name}</span>
-          {agent ? <span className={mark} title={reviewing ? 'Quem revisa' : 'Quem programa'}>{reviewing ? <Eye aria-hidden /> : <Bot aria-hidden />}<span className="sr-only">{reviewing ? 'Revisa: ' : 'Programa: '}</span>{agentNames[agent] ?? agent}</span> : null}
-          {card.origin === 'session' ? <span className={mark} title="Card criado sozinho a partir de uma conversa"><MessagesSquare aria-hidden />Conversa</span> : null}
-          {card.environment === 'dev' ? <span className="rounded border px-1 font-mono text-[0.7rem]" title="Ambiente de dev">dev</span> : null}
-          {card.priority !== 'normal' ? <span className={cn(mark, card.priority === 'high' && 'font-medium text-ink')}><Priority aria-hidden /><span className="sr-only">Prioridade </span>{priorityLabel[card.priority]}</span> : null}
+          {agent ? <span className={mark} title={reviewing ? t('Quem revisa') : t('Quem programa')}>{reviewing ? <Eye aria-hidden /> : <Bot aria-hidden />}<span className="sr-only">{reviewing ? t('Revisa') : t('Programa')}: </span>{agentNames[agent] ?? agent}</span> : null}
+          {card.origin === 'session' ? <span className={mark} title={t('Card criado sozinho a partir de uma conversa')}><MessagesSquare aria-hidden />{t('Conversa')}</span> : null}
+          {card.docs?.state === 'missing' ? <span data-tone="warn" className={cn(mark, 'shrink-0 whitespace-nowrap font-medium text-tone-ink')}><FileWarning aria-hidden />{t('Sem documentação')}</span> : null}
+          {card.environment === 'dev' ? <span className="rounded border px-1 font-mono text-[0.7rem]" title={t('Ambiente de dev')}>{card.environment}</span> : null}
+          {card.priority !== 'normal' ? <span className={cn(mark, card.priority === 'high' && 'font-medium text-ink')}><Priority aria-hidden /><span className="sr-only">{t('Prioridade')}: </span>{t(priorityLabel[card.priority])}</span> : null}
           {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />PR {card.pr.number}</a> : null}
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(out, 'text-accent')}><ExternalLink aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
         </div>
-        <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} lane={lane} trigger={<IconButton icon={ArrowRightLeft} label={'Mover para… (está em ' + columnLabel(card.column) + ')'} className="size-8" />} /></span>
+        <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} lane={lane} trigger={<IconButton icon={ArrowRightLeft} label={t('Mover para… (está em {{column}})', { column: columnLabel(card.column) })} className="size-8" />} /></span>
       </div>
     </article>
   )

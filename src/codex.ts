@@ -8,7 +8,7 @@ import { agentEnv, conclude, formQuestions, limitText, toolSummary, usableTitle,
 import type { Data } from './common.ts'
 import type { Outcome } from './contract.ts'
 import { CODEX_TOOLS, closeTool, codexImages, codexTool, plainCommand, todosFrom, type Tool } from './messages.ts'
-import { brief } from './situation.ts'
+import { brief, offline } from './situation.ts'
 
 export function codexHistory(cwd: string): Data[] {
   // The local index belongs to Codex. Open it read-only and scope every query to this project.
@@ -77,14 +77,33 @@ class AppServer {
   close() { this.child.kill() }
 }
 
-export type CodexProbe = { signedIn: boolean; reason: string | null; sandbox: boolean; models: AgentModelOption[]; efforts: string[] }
+export type CodexProbe = { signedIn: boolean; reason: string | null; sandbox: boolean; models: AgentModelOption[]; efforts: string[]; /** What a conversation without a choice gets: the settings of the person win over the list. */ standard?: Partial<AgentModelOption> }
 
-const LOGIN = 'Login vencido ou ausente no Codex. Entre com codex login no PC.'
-const SIGN_IN = 'Entre no Codex neste PC com codex login.'
+const LOGIN = 'Login vencido ou ausente no Codex. Entre com codex login na máquina.'
+const SIGN_IN = 'Entre no Codex nesta máquina com codex login.'
 const PROBE_TTL = 600_000
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 let probed: { at: number; key: string; value: CodexProbe } | undefined
 
-/** Asks the installed Codex who is signed in, which models it has and whether its isolation really works on this PC. */
+/** The model of a folder without a choice: the one of the settings that are valid there, or the one Codex recommends. */
+async function standardOf(server: AppServer, cwd: string, models: Data[]): Promise<{ model?: string; effort?: string }> {
+  const { config } = await server.call('config/read', { cwd, excludeOrigins: true }).catch((): Data => ({}))
+  const usual = models.find(item => item.isDefault === true)
+  return { model: typeof config?.model === 'string' && config.model ? config.model : usual && String(usual.model ?? usual.id), effort: config?.model_reasoning_effort }
+}
+
+/** The same, asked for one folder. Undefined when Codex does not say. */
+export async function codexDefault(cwd: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const server = new AppServer(cwd, env)
+  const timer = setTimeout(() => server.fail('O Codex demorou demais para responder.'), 8000)
+  try {
+    await server.open()
+    const { data } = await server.call('model/list', { includeHidden: false })
+    return (await standardOf(server, cwd, Array.isArray(data) ? data : [])).model
+  } catch { return undefined } finally { clearTimeout(timer); server.close() }
+}
+
+/** Asks the installed Codex who is signed in, which models it has and whether its isolation really works on this machine. */
 export async function probeCodex(env: NodeJS.ProcessEnv, force = false): Promise<CodexProbe> {
   const key = env.PATH + '\n' + (env.CODEX_HOME ?? env.HOME)
   if (!force && probed?.key === key && probed.value.signedIn && Date.now() - probed.at < PROBE_TTL) return probed.value
@@ -96,12 +115,18 @@ export async function probeCodex(env: NodeJS.ProcessEnv, force = false): Promise
     await server.open()
     const [account, list] = await Promise.all([server.call('account/read', { refreshToken: false }), server.call('model/list', { includeHidden: false })])
     const signedIn = Boolean(account.account) || account.requiresOpenaiAuth === false
+    const effortsOf = (item: Data): string[] => (Array.isArray(item.supportedReasoningEfforts) ? item.supportedReasoningEfforts as Data[] : []).map(option => String(option.reasoningEffort)).filter(effort => EFFORTS.includes(effort))
     const models: Data[] = Array.isArray(list.data) ? list.data : []
     value = {
       signedIn, reason: signedIn ? null : SIGN_IN, sandbox: await isolated(server, folder),
-      models: models.filter(item => !item.hidden).map(item => ({ id: String(item.model ?? item.id), label: String(item.displayName ?? item.id).slice(0, 80) })),
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max'].filter(effort => models.some(item => item.supportedReasoningEfforts?.some((option: Data) => option.reasoningEffort === effort))),
+      models: models.filter(item => !item.hidden).map(item => ({ id: String(item.model ?? item.id), label: String(item.displayName ?? item.id).slice(0, 80), efforts: effortsOf(item),
+        ...(EFFORTS.includes(item.defaultReasoningEffort) ? { defaultEffort: item.defaultReasoningEffort } : {}), ...(item.isDefault === true ? { default: true } : {}) })),
+      efforts: EFFORTS.filter(effort => models.some(item => effortsOf(item).includes(effort))),
     }
+    // An older Codex may not answer this, and the list does not depend on it.
+    const { model, effort } = await Promise.race([standardOf(server, folder, models), new Promise<{ model?: string; effort?: string }>(resolve => setTimeout(resolve, 2000, {}).unref())])
+    const known = value.models.find(item => item.id === model), usual = EFFORTS.includes(String(effort)) ? effort : known?.defaultEffort
+    if (model) value.standard = { resolved: model, ...(known?.efforts ? { efforts: known.efforts } : {}), ...(usual ? { defaultEffort: usual } : {}) }
   } catch (error) {
     value = { signedIn: false, reason: error instanceof Error ? error.message : 'O Codex não respondeu.', sandbox: false, models: [], efforts: [] }
   } finally {
@@ -111,6 +136,16 @@ export async function probeCodex(env: NodeJS.ProcessEnv, force = false): Promise
   }
   probed = { at: Date.now(), key, value }
   return value
+}
+
+/** The windows of the plan, as Codex answers. Apart from the probe, because it waits for the network. */
+export async function codexRateLimits(env: NodeJS.ProcessEnv): Promise<Data> {
+  const server = new AppServer(tmpdir(), env)
+  const timer = setTimeout(() => server.fail('O Codex demorou demais para responder.'), 10_000)
+  try {
+    await server.open()
+    return await server.call('account/rateLimits/read', {})
+  } finally { clearTimeout(timer); server.close() }
 }
 
 /** The proof: a command that runs, writes where it may, and is stopped where it may not. */
@@ -143,9 +178,12 @@ export function codexOutcome(turn: Data, limits: Data = {}): Outcome {
   if (/Policy/.test(name)) return blocked('A IA recusou o pedido.')
   if (name === 'tooManyDenials') return blocked('O Codex parou porque muitos pedidos dele foram negados.')
   if (name === 'modelNotFound') return { situation: 'error', reason: 'O modelo escolhido não está disponível nesta conta.' }
-  if (name === 'serverOverloaded') return { situation: 'error', reason: 'O Codex está sobrecarregado. Tente de novo em instantes.' }
-  if (name === 'sandboxError') return { situation: 'error', reason: 'O isolamento do Codex falhou neste PC.' }
-  return { situation: 'error', reason: brief(turn.error?.message || 'O Codex parou com um erro.') }
+  if (name === 'serverOverloaded') return { situation: 'error', reason: 'O Codex está sobrecarregado. Tente de novo em instantes.', network: true }
+  if (name === 'sandboxError') return { situation: 'error', reason: 'O isolamento do Codex falhou nesta máquina.' }
+  const message = String(turn.error?.message || 'O Codex parou com um erro.')
+  // Without a status there was no answer at all: the connection never opened, or fell in the middle.
+  const network = /^(httpConnectionFailed|responseStreamConnectionFailed|responseStreamDisconnected|responseTooManyFailedAttempts)$/.test(name) || status >= 500 || offline(message)
+  return { situation: 'error', reason: brief(message), ...(network ? { network } : {}) }
 }
 
 const label = (item: Data) => item.type === 'commandExecution' ? toolSummary('Comando', { command: plainCommand(item.command) })
@@ -187,6 +225,7 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
   }
 
   server.onRequest = async (method, p) => {
+    extra.alive?.()
     if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
       const command = method === 'item/commandExecution/requestApproval', line = plainCommand(p.command)
       const files = (changes.get(p.itemId) ?? []).map(change => String(change.path))
@@ -236,6 +275,8 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
   }
 
   server.onNotice = (method, p) => {
+    // An error here is Codex trying again by itself, which says nothing about the work.
+    if (method !== 'error') extra.alive?.()
     // A helper of the agent has its own thread; its steps are not part of this conversation.
     if (p.threadId && threadId && p.threadId !== threadId) return
     const item: Data = p.item ?? {}
@@ -249,7 +290,7 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     else if (method === 'thread/tokenUsage/updated') {
       const { total, last, modelContextWindow } = p.tokenUsage ?? {}
       extra.usage?.({ ...(last ? { contextTokens: last.totalTokens } : {}), ...(modelContextWindow ? { contextWindow: modelContextWindow } : {}),
-        ...(total ? { inputTokens: total.inputTokens, outputTokens: total.outputTokens } : {}) })
+        ...(total ? { inputTokens: total.inputTokens, outputTokens: total.outputTokens } : {}), ...(total?.cachedInputTokens >= 0 ? { cacheReadTokens: total.cachedInputTokens } : {}) })
     } else if (method === 'account/rateLimits/updated') limits = { ...limits, ...Object.fromEntries(Object.entries(p.rateLimits ?? {}).filter(([, value]) => value != null)) }
     else if (method === 'item/started' && item.type === 'reasoning') extra.activity?.('thinking')
     else if (method === 'item/started' && CODEX_TOOLS.includes(item.type)) {
@@ -331,7 +372,7 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     }
   } catch (error) {
     conclude(extra, signal.aborted ? { situation: 'interrupted', reason: 'O turno foi interrompido.' }
-      : { situation: 'error', reason: error instanceof Error ? error.message : 'O Codex parou com um erro.' })
+      : { situation: 'error', reason: error instanceof Error ? error.message : 'O Codex parou com um erro.', ...(error instanceof Error && offline(error.message) ? { network: true } : {}) })
   } finally {
     // What was written before the cut belongs to the conversation.
     if (writing.trim()) event('assistant', writing, { interrupted: true })

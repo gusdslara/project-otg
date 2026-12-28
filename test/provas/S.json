@@ -48,8 +48,8 @@
       "test": "test/host.test.ts",
       "name": "permissão mostra o pedido, e responder volta a trabalhar",
       "file": "src/host.ts",
-      "remove": ": { situation: 'working', text: workingText(activity.get(row.id)), at: since }",
-      "put": ": { situation: 'idle', text: workingText(activity.get(row.id)), at: since }"
+      "remove": "return { situation: 'working', text: silent ?",
+      "put": "return { situation: 'idle', text: silent ?"
     },
     {
       "req": "R10",
@@ -112,15 +112,15 @@
       "test": "test/push.test.ts",
       "name": "PC fora do ar responde na hora com desde quando, avisa uma vez e retira o aviso na volta",
       "file": "src/relay.ts",
-      "remove": "push?.notify({ title: called(machine.name) + ' saiu do ar'",
-      "put": "false && push?.notify({ title: called(machine.name) + ' saiu do ar'"
+      "remove": "push?.notify({ title: { text: '{{name}} saiu do ar'",
+      "put": "false && push?.notify({ title: { text: '{{name}} saiu do ar'"
     },
     {
       "req": "R15",
       "test": "test/push.test.ts",
       "name": "PC fora do ar responde na hora com desde quando, avisa uma vez e retira o aviso na volta",
       "file": "src/relay.ts",
-      "remove": "if (machine.away) push?.notify(",
+      "remove": "if (back) push?.notify(",
       "put": "if (false) push?.notify("
     },
     {
@@ -176,7 +176,7 @@
       "test": "test/kanban/engine.test.ts",
       "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
       "file": "src/engine/index.ts",
-      "remove": "await deployer.publish({ cwd: dir, command: project.deployCommand, sha, signal: run.cancel.signal })",
+      "remove": "await deployer.publish({ cwd: dir, command, sha, signal: run.cancel.signal, started: who => { started(who); noted = true } })",
       "put": "{ ok: true, output: '' }"
     },
     {
@@ -456,8 +456,8 @@
       "test": "test/dns.test.ts",
       "name": "Endereço de projeto criado pelo PC: só com token e IP salvos, só se estiver livre",
       "file": "src/kanban/names.ts",
-      "remove": "if (other) throw new HttpError(409,",
-      "put": "if (false) throw new HttpError(409,"
+      "remove": "if (other) throw refusal(409, IN_USE,",
+      "put": "if (false) throw refusal(409, IN_USE,"
     },
     {
       "req": "R30",
@@ -522,6 +522,446 @@
       "file": "scripts/provas.ts",
       "remove": "\\[([ x])\\]",
       "put": "\\[(x)\\]"
+    },
+    {
+      "req": "R54",
+      "test": "test/i18n.test.ts",
+      "name": "tr() escreve no idioma da pessoa, junta os arquivos por área, usa o plural certo e volta ao português quando falta",
+      "file": "src/i18n.ts",
+      "remove": "found ||= words[text]",
+      "put": ""
+    },
+    {
+      "req": "R55",
+      "test": "test/machine/measures.test.ts",
+      "name": "as medidas saem das amostras de /proc com os números certos",
+      "file": "src/machine/metrics.ts",
+      "remove": "{ used: total - available, total }",
+      "put": "{ used: total, total }"
+    },
+    {
+      "req": "R55",
+      "test": "test/machine/measures.test.ts",
+      "name": "as janelas do histórico guardam média, pico e o buraco, da máquina e do projeto",
+      "file": "src/machine/history.ts",
+      "remove": "minute.sum / minute.count, minute.max)",
+      "put": "minute.sum / minute.count, minute.sum / minute.count)"
+    },
+    {
+      "req": "R55",
+      "test": "test/machine/reach.test.ts",
+      "name": "os avisos saem nos limites e mudam com a configuração",
+      "file": "src/machine/alerts.ts",
+      "remove": "value >= danger * (last === 'danger' ? SLACK : 1) ? 'danger' : ",
+      "put": ""
+    },
+    {
+      "req": "R56",
+      "test": "test/machine/units.test.ts",
+      "name": "contêiner, serviço, processo e site aparecem com projeto, porta, endereço e estado",
+      "file": "src/machine/units.ts",
+      "remove": "if (target && !target.unit.urls.includes(site.url)) target.unit.urls.push(site.url)",
+      "put": ""
+    },
+    {
+      "req": "R56",
+      "test": "test/machine/units.test.ts",
+      "name": "o log vem com cursor e sem segredo, e nada do Docker escapa em nenhuma resposta",
+      "file": "src/machine/logs.ts",
+      "remove": "mask(loose(text))",
+      "put": "loose(text)"
+    },
+    {
+      "req": "R51",
+      "test": "test/machine/reach.test.ts",
+      "name": "sem machines.view a unidade vem sem porta, medida, imagem ou caminho, e a máquina só com nome e papel",
+      "file": "src/machine/view.ts",
+      "remove": "if (whole) return unit",
+      "put": "if (unit) return unit"
+    },
+    {
+      "req": "R57",
+      "test": "test/projects/stack.test.ts",
+      "name": "sem versão escrita, o Java é o que está instalado, lido do arquivo \"release\" e sem iniciar o JDK",
+      "file": "src/projects/stack.ts",
+      "remove": "if (version) return version }",
+      "put": "if (version) break }"
+    },
+    {
+      "req": "R57",
+      "test": "test/projects/dependencies.test.ts",
+      "name": "conferir as dependências: vulneráveis primeiro, com a versão que corrige, e as atrasadas pelo tamanho do salto",
+      "file": "src/projects/dependencies.ts",
+      "remove": "(item.issues ? 100 + 10 * RANK.indexOf(worstOf(item.issues)!) : 0) + ",
+      "put": ""
+    },
+    {
+      "req": "R57",
+      "test": "test/projects/dependencies.test.ts",
+      "name": "pacote privado não aparece em consulta nenhuma: nem no verificador, nem no deps.dev, nem no curl",
+      "file": "src/projects/dependencies.ts",
+      "remove": "const mine = packages.filter(item => item.open)",
+      "put": "const mine = packages"
+    },
+    {
+      "req": "R57",
+      "test": "test/projects/projects.test.ts",
+      "name": "cada pessoa vê os projetos ao alcance dela, e sem \"ver máquinas\" não vê porta, medida, imagem nem pasta",
+      "file": "src/projects/index.ts",
+      "remove": "usage: whole ? usageOf(place.id, units, urls) : { cpu: denied, ram: denied, disk: denied, net: denied }",
+      "put": "usage: usageOf(place.id, units, urls)"
+    },
+    {
+      "req": "R58",
+      "test": "test/tools/tools.test.ts",
+      "name": "instalar, atualizar, remover e escolher a versão pelo gerenciador do dono, com os argumentos exatos",
+      "file": "src/tools/managers.ts",
+      "remove": "use: (_spec, raw) => nvm('alias', 'default', raw)",
+      "put": "use: (_spec, raw) => nvm('use', raw)"
+    },
+    {
+      "req": "R58",
+      "test": "test/tools/tools.test.ts",
+      "name": "remover pede o nome com a versão, lista quem usa e não tira o chão do próprio OTG",
+      "file": "src/system/ops/tool-remove.ts",
+      "remove": "confirm: name, ",
+      "put": ""
+    },
+    {
+      "req": "R58",
+      "test": "test/tools/tools.test.ts",
+      "name": "a chave do Claude é conferida antes de guardar: recusada ou sem resposta, nada fica",
+      "file": "src/tools/accounts.ts",
+      "remove": ", setting: 'claudeKey', check: claudeKeyWorks }",
+      "put": ", setting: 'claudeKey' }"
+    },
+    {
+      "req": "R59",
+      "test": "test/system/ops.test.ts",
+      "name": "se a máquina mudou depois da prévia, não roda o que a pessoa não viu",
+      "file": "src/system/plans.ts",
+      "remove": "if (printOf(now) !== print)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R59",
+      "test": "test/system/ops.test.ts",
+      "name": "prévia vencida, já usada, de outra pessoa ou com o nome errado não executa",
+      "file": "src/system/plans.ts",
+      "remove": "if (!entry || entry.who !== who.id) throw expired()",
+      "put": "if (!entry) throw expired()"
+    },
+    {
+      "req": "R60",
+      "test": "test/install/instalar.test.ts",
+      "name": "Termux: os pacotes vêm do pkg, sem sudo nem pergunta de root",
+      "file": "scripts/instalar.sh",
+      "remove": "pkg install -y $missing;",
+      "put": "true;"
+    },
+    {
+      "req": "R60",
+      "test": "test/install/atualizar.test.ts",
+      "name": "a versão nova que não se conecta volta sozinha, com o banco de antes",
+      "file": "scripts/atualizar-pc.sh",
+      "remove": "if log | grep -q 'PC conectado ao intermediador'; then return 0; fi; sleep 2; done",
+      "put": "return 0; done"
+    },
+    {
+      "req": "R61",
+      "test": "test/terminal/terminal.test.ts",
+      "name": "cada pessoa só lista, lê e escreve nos seus terminais; o administrador lista e fecha, sem ler",
+      "file": "src/terminal/index.ts",
+      "remove": "if (!mine(who, row)) throw new HttpError(403,",
+      "put": "if (false) throw new HttpError(403,"
+    },
+    {
+      "req": "R62",
+      "test": "test/desktop/desktop.test.ts",
+      "name": "uma pessoa por vez: a segunda sabe quem está, assumir derruba a primeira com aviso, e desligar não vale para quem não usa",
+      "file": "src/desktop/index.ts",
+      "remove": "if (other && other.id !== principal.id && take !== true)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R63",
+      "test": "test/general/card.test.ts",
+      "name": "dez mensagens em uma conversa geral não criam card; \"transformar em card\" cria um só",
+      "file": "src/session-cards.ts",
+      "remove": "if ((change.session as Data).kind === 'general') return",
+      "put": ""
+    },
+    {
+      "req": "R64",
+      "test": "test/usage/usage.test.ts",
+      "name": "Claude: a mesma resposta em vários blocos conta uma vez, e o que o Claude Code escreve sozinho não conta",
+      "file": "src/usage/claude.ts",
+      "remove": "key: 'claude:' + id,",
+      "put": "key: 'claude:' + id + Math.random(),"
+    },
+    {
+      "req": "R66",
+      "test": "test/access/people.test.ts",
+      "name": "cada papel abre o que é dele pelo intermediador, com concessão própria ou de grupo; fora dela a máquina não existe",
+      "file": "src/access/principal.ts",
+      "remove": "can: [...can, ...reach.extras",
+      "put": "can: [...CAPABILITIES, ...reach.extras"
+    },
+    {
+      "req": "R66",
+      "test": "test/access/people.test.ts",
+      "name": "com um projeto só, nada do outro chega: inventário, busca, eventos retomados; tirada a concessão, o fluxo fecha na hora",
+      "file": "src/access/principal.ts",
+      "remove": "projects: reach.projects === '*' ? '*' : [...new Set(reach.projects.map(project => project.id))]",
+      "put": "projects: '*'"
+    },
+    {
+      "req": "R67",
+      "test": "test/access/accounts.test.ts",
+      "name": "segundo fator: o dono da 0.3.1 deixa de entrar só com a senha; nenhum código vale duas vezes, e desligar pede senha e código",
+      "file": "src/access/sign-in.ts",
+      "remove": "if (account!.totp) {",
+      "put": "if (false) {"
+    },
+    {
+      "req": "R68",
+      "test": "test/access/people.test.ts",
+      "name": "o registro tem uma linha por ação marcada, também negada, com quem, de onde e sem nenhum segredo",
+      "file": "src/access/audit.ts",
+      "remove": "waiting.push({ ...entry, at: Date.now() })",
+      "put": "if (entry.result === 'ok') waiting.push({ ...entry, at: Date.now() })"
+    },
+    {
+      "req": "R69",
+      "test": "test/access/made.test.ts",
+      "name": "do que a máquina conta de si, só entra o que é dela dizer: nem vínculo de provedor, nem de que máquina ela é usuário",
+      "file": "src/relay.ts",
+      "remove": "Object.fromEntries(FACTS.flatMap(key => info[key] === undefined ? [] : [[key, info[key]]])) as unknown as MachineInfo",
+      "put": "info as unknown as MachineInfo"
+    },
+    {
+      "req": "R69",
+      "test": "test/access/made.test.ts",
+      "name": "o token de um aparelho criado com a senha nasce no intermediador, vale nas outras máquinas, e nenhuma delas o vê",
+      "file": "src/relay.ts",
+      "remove": "token: its ? token : hereAs(hostId, token)",
+      "put": "token"
+    },
+    {
+      "req": "R70",
+      "test": "test/cloud/accounts.test.ts",
+      "name": "a chave é testada antes de gravada, vai cifrada para o banco e não volta em resposta, registro, aviso nem erro",
+      "file": "src/cloud/accounts.ts",
+      "remove": "secrets.seal('cloud', JSON.stringify(secret), bound({ id, provider: name }))",
+      "put": "JSON.stringify(secret) as never"
+    },
+    {
+      "req": "R73",
+      "test": "test/power/pedidos.test.ts",
+      "name": "sem machines.power, ou sem a senha da última hora, ninguém liga chamando a rota à mão",
+      "file": "src/power/wake.ts",
+      "remove": "requireCapability(who, 'machines.power')",
+      "put": ""
+    },
+    {
+      "req": "R72",
+      "test": "test/power/ciclo.test.ts",
+      "name": "qualquer sinal cancela o aviso, e a contagem recomeça inteira",
+      "file": "src/power/cycle.ts",
+      "remove": "if (rule.mode === 'never' || block || holds.length) {",
+      "put": "if (rule.mode === 'never' || block) {"
+    },
+    {
+      "req": "R72",
+      "test": "test/power/ciclo.test.ts",
+      "name": "primeiro só observa: diz quando teria parado, e nada chega ao provedor",
+      "file": "src/power/cycle.ts",
+      "remove": "if (rule.observing) {",
+      "put": "if (false) {"
+    },
+    {
+      "req": "R72",
+      "test": "test/power/bloqueios.test.ts",
+      "name": "produção não sai de nunca parar sem senha de agora, nome digitado e horário, nem por rota chamada à mão",
+      "file": "src/power/index.ts",
+      "remove": "if (production && rule.mode === 'idle') {",
+      "put": "if (false) {"
+    },
+    {
+      "req": "R72",
+      "test": "test/work/work.test.ts",
+      "name": "o que não pôde ser lido conta como ocupado, e o que só cai junto não segura",
+      "file": "src/work/index.ts",
+      "remove": "[{ kind: 'unknown', what: failed, project: null }]",
+      "put": "[]"
+    },
+    {
+      "req": "R65",
+      "test": "test/continuity/resume.test.ts",
+      "name": "depois de muitas quedas sem avançar, a pessoa decide",
+      "file": "src/retries.ts",
+      "remove": "if (attempts > most) { stop(session, cause, reason); return false }",
+      "put": ""
+    },
+    {
+      "req": "R65",
+      "test": "test/continuity/unheard.test.ts",
+      "name": "escrever outra coisa enquanto a conversa espera: a IA ouve também o que faltou",
+      "file": "src/host.ts",
+      "remove": "const asked = along ? ",
+      "put": "const asked = along && false ? "
+    },
+    {
+      "req": "R67",
+      "test": "test/access/accounts.test.ts",
+      "name": "instalação nova: só o código de uso único ativa o administrador, com organização, nome, usuário e senha",
+      "file": "src/access/directory.ts",
+      "remove": "pending: () => snapshot.users.length > 0 && active().length === 0",
+      "put": "pending: () => false"
+    },
+    {
+      "req": "R67",
+      "test": "test/access/accounts.test.ts",
+      "name": "tentativas: a espera dobra por endereço e por conta, e quem já entrou deste endereço não é trancado por quem erra de fora",
+      "file": "src/access/credentials.ts",
+      "remove": "if (held > 0) throw refuse(held)",
+      "put": ""
+    },
+    {
+      "req": "R71",
+      "test": "test/cloud/guards.test.ts",
+      "name": "a máquina do painel não para por nenhum caminho: rota, administrador, depois de reiniciar, por outro OTG e com o 0.3.1",
+      "file": "src/cloud/panel.ts",
+      "remove": "const isHere = (machine: string) => boots(machine) || Boolean(marked(machine, 'relay'))",
+      "put": "const isHere = (machine: string) => false"
+    },
+    {
+      "req": "R71",
+      "test": "test/cloud/power.test.ts",
+      "name": "prévia vencida, usada, de outra pessoa ou de outra máquina não executa; sem o nome exato, também não",
+      "file": "src/cloud/power.ts",
+      "remove": "kept.used || kept.who !== who.id",
+      "put": "kept.who !== who.id"
+    },
+    {
+      "req": "R71",
+      "test": "test/cloud/power.test.ts",
+      "name": "trabalho novo entre a prévia e o clique devolve a prévia atualizada; sem trabalho nenhum não pede o nome",
+      "file": "src/cloud/power.ts",
+      "remove": "if (news) throw refuse(409, say('A máquina começou outro trabalho desde a prévia. Confira de novo.'), { plan: keep(now) })",
+      "put": ""
+    },
+    {
+      "req": "R70",
+      "test": "test/cloud/guards.test.ts",
+      "name": "uid diferente, IP trocado e nome reaproveitado bloqueiam a parada, e nenhum pedido sai",
+      "file": "src/cloud/power.ts",
+      "remove": "const why = panel.fixed(machine) ?? account(link) ?? differs(machine, link, state)",
+      "put": "const why = panel.fixed(machine) ?? account(link)"
+    },
+    {
+      "req": "R74",
+      "test": "test/always/sempre.test.ts",
+      "name": "com systemd: tirar o linger, a unidade ou o Node deixa o item vermelho, e o conserto dele resolve",
+      "file": "src/always/checks.ts",
+      "remove": "present('/var/lib/systemd/linger/' + user()) ? check('linger', 'ok'",
+      "put": "true ? check('linger', 'ok'"
+    },
+    {
+      "req": "R74",
+      "test": "test/always/sempre.test.ts",
+      "name": "o marcado que não volta gera uma tentativa e um aviso; o que uma pessoa parou, nenhum",
+      "file": "src/always/index.ts",
+      "remove": "kept.tried?.[mark.unit] === undefined) {",
+      "put": "true) {"
+    },
+    {
+      "req": "R75",
+      "test": "test/dev/servers.test.ts",
+      "name": "um servidor aberto para a rede é parado e diz por quê; no Compose, só serve a porta que fica na máquina",
+      "file": "src/dev/servers.ts",
+      "remove": "if (owner === 'open' || owner === 'other') {",
+      "put": "if (owner === 'other') {"
+    },
+    {
+      "req": "R75",
+      "test": "test/dev/gate.test.ts",
+      "name": "quem perde o acesso perde a entrada na hora; sem o aviso, em uma hora; o link vence no prazo",
+      "file": "src/dev/gate.ts",
+      "remove": "row.access !== 'public' && pass.at > (object(FORGOTTEN)[pass.user] ?? 0)",
+      "put": "row.access !== 'public'"
+    },
+    {
+      "req": "R76",
+      "test": "test/names/ai.test.ts",
+      "name": "a IA só escolhe o rótulo: o nome é sempre o do projeto dela",
+      "file": "src/names/rules.ts",
+      "remove": "if (theirs.some(other => ",
+      "put": "if (false && theirs.some(other => "
+    },
+    {
+      "req": "R76",
+      "test": "test/names/ai.test.ts",
+      "name": "automático cria sem parar, mas só com o domínio e o IP que uma pessoa já confirmou; nunca, nem pergunta",
+      "file": "src/names/index.ts",
+      "remove": "if (mode !== 'auto' || !sure || !home.sure ||",
+      "put": "if (mode !== 'auto' ||"
+    },
+    {
+      "req": "R77",
+      "test": "test/finance/domain.test.ts",
+      "name": "informado e medido da mesma máquina: o total do mês é um dos dois, e nunca a soma",
+      "file": "shared/finance.ts",
+      "remove": "?.source ?? 'informed'",
+      "put": "?.source ?? 'measured'"
+    },
+    {
+      "req": "R77",
+      "test": "test/finance/routes.test.ts",
+      "name": "sem permissão nenhuma rota responde valor; ver não muda; só o administrador decide quem entra",
+      "file": "src/finance/index.ts",
+      "remove": "if (!(capability === 'finance.manage' ? manage : view)) throw new HttpError(403, 'Seu acesso não permite isto. Peça a um administrador.', { capability })",
+      "put": ""
+    },
+    {
+      "req": "R76",
+      "test": "test/names/names.test.ts",
+      "name": "mudar e apagar: só o que está no caderno e continua como o OTG escreveu",
+      "file": "src/names/book.ts",
+      "remove": "mine = here.find(row => row.value === plain(type, value))",
+      "put": "mine = here[0]"
+    },
+    {
+      "req": "R79",
+      "test": "test/install/repositorio.test.ts",
+      "name": "um clone novo ignora o que a documentação manda criar: cópias do banco e do estado, chaves e telas",
+      "file": ".gitignore",
+      "remove": "otg-antes-*/\n",
+      "put": ""
+    },
+    {
+      "req": "R78",
+      "test": "test/compat/calls.test.ts",
+      "name": "máquina nesta versão com o painel ainda na 0.3.1: o console e o app de antes recebem tudo o que recebiam",
+      "file": "src/relay.ts",
+      "remove": "    if (protocol >= PROTOCOL) {\n      if (!request.principal",
+      "put": "    if (protocol >= 0) {\n      if (!request.principal"
+    },
+    {
+      "req": "R78",
+      "test": "test/compat/calls.test.ts",
+      "name": "máquina ainda na 0.3.1 com o painel desta versão: o console e o app de antes recebem tudo o que recebiam",
+      "file": "src/relay.ts",
+      "remove": "Number.isSafeInteger(body.protocol) ? body.protocol : 0, other",
+      "put": "Number.isSafeInteger(body.protocol) ? body.protocol : PROTOCOL, other"
+    },
+    {
+      "req": "R78",
+      "test": "test/compat/calls.test.ts",
+      "name": "o que só esta versão tem, pedido a uma máquina ainda na 0.3.1, é respondido com \"atualize\", e nada chega a ela",
+      "file": "src/relay.ts",
+      "remove": "if (rule.since && machine.protocol < rule.since) return outdated()",
+      "put": "if (rule.since && machine.protocol < 0) return outdated()"
     }
   ]
 }

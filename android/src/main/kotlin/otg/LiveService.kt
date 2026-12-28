@@ -29,14 +29,14 @@ import org.json.JSONObject
 import otg.project.R
 
 /**
- * Avisos quase imediatos sem Firebase: mantém abertos os eventos de cada PC e do Kanban. É opcional; desligado, fica a
+ * Avisos quase imediatos sem Firebase: mantém abertos os eventos de cada máquina e do Kanban. É opcional; desligado, fica a
  * verificação periódica. Não segura o processador acordado: o rádio acorda o aparelho quando chega um evento.
  */
 class LiveService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val jobs = HashMap<String, Job>()
 
-    /** Estado da conexão com cada PC que este aparelho deveria alcançar agora. */
+    /** Estado da conexão com cada máquina que este aparelho deveria alcançar agora. */
     private val states = HashMap<String, LinkState>()
 
     /** Muda quando vale a pena tentar de novo já, sem esperar o fim da pausa. */
@@ -72,7 +72,7 @@ class LiveService : Service() {
         super.onCreate()
         current = this
         AlertCenter.channels(this)
-        foreground("Conectando…")
+        foreground(tr(R.string.connecting))
         registerReceiver(power, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         val connectivity = getSystemService(ConnectivityManager::class.java)
         network = connectivity.activeNetwork
@@ -89,13 +89,13 @@ class LiveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latest = startId
         // Cada pedido de partida exige o aviso fixo, até o que já vai desligar: sem ele o Android derruba o app inteiro.
-        foreground(shown.ifEmpty { "Conectando…" })
+        foreground(shown.ifEmpty { tr(R.string.connecting) })
         if (intent?.action == STOP) AlertCenter.configure(this, enabled = AlertCenter.enabled(this), live = false)
         if (!AlertCenter.live(this)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        // O app foi aberto ou algo mudou: vale tentar já os PCs que estavam desligados.
+        // O app foi aberto ou algo mudou: vale tentar já as máquinas que estavam desligadas.
         nudge.value++
         refresh()
         return START_STICKY
@@ -119,13 +119,15 @@ class LiveService : Service() {
         refresh()
     }
 
-    /** Abre o que falta e fecha o que não vale mais (PC removido, credencial trocada, economia de bateria). */
+    /** Abre o que falta e fecha o que não vale mais (máquina removida, credencial trocada, economia de bateria). */
     @Synchronized
     private fun refresh() {
         val api = Otg.api(this)
         val machines = if (saving()) emptyList() else api.vault.machines().filter { !it.viaPhone }
         val wanted = machines.associateBy { it.id + " " + digest(it.token).take(12) }
-        val servers = machines.filter { it.remote.isNotEmpty() }.groupBy { it.remote }.mapKeys { "kanban " + it.key }
+        val servers = machines.filter { it.remote.isNotEmpty() }.groupBy { it.remote }
+            // Com as credenciais: a conexão aberta com a de antes não segue valendo para quem entrou depois.
+            .mapKeys { (remote, list) -> "kanban " + remote + " " + digest(list.joinToString { it.token }).take(12) }
         streaming = machines.isNotEmpty()
         for (key in jobs.keys - wanted.keys - servers.keys) jobs.remove(key)?.cancel()
         synchronized(states) {
@@ -140,11 +142,11 @@ class LiveService : Service() {
         describe()
     }
 
-    /** `key` inclui a credencial: com uma nova, o estado do PC é lido de novo em vez de seguir de onde a antiga parou. */
+    /** `key` inclui a credencial: com uma nova, o estado da máquina é lido de novo em vez de seguir de onde a antiga parou. */
     private suspend fun follow(key: String, machine: Machine, api: Api) {
         val direct = machine.route.isEmpty()
         val base = if (direct) Api.lan[machine.id] ?: machine.local else machine.route
-        stream(Api.client(if (direct) machine.pin else ""), "$base/v1/events", machine.token, "pc:$key", object : Feed {
+        stream(Api.client(if (direct) machine.pin else ""), "$base/v1/events", if (direct) machine.near else machine.token, "pc:$key", object : Feed {
             override suspend fun snapshot() = AlertCenter.inventory(this@LiveService, machine, api.get(machine, "/v1/inventory"))
 
             override suspend fun item(item: JSONObject) = AlertCenter.event(this@LiveService, machine, item)
@@ -169,7 +171,7 @@ class LiveService : Service() {
         }
         // Qualquer credencial do servidor serve: se uma foi revogada, segue com a próxima.
         for (machine in machines.forBoard()) {
-            stream(Api.shared, machine.remote + "/v1/kanban/events", machine.token, "kanban:" + machine.remote, feed)
+            stream(Api.shared, machine.remote + "/v1/kanban/events", machine.token, "kanban:" + machine.remote + " " + digest(machine.token).take(12), feed)
         }
     }
 
@@ -179,7 +181,7 @@ class LiveService : Service() {
             withTimeoutOrNull(millis) { nudge.first { it != now } }
         }).run()
 
-    /** Uma conexão que já foi encerrada ainda pode dar notícia: só conta a dos PCs atuais. */
+    /** Uma conexão que já foi encerrada ainda pode dar notícia: só conta a das máquinas atuais. */
     private fun report(key: String, state: LinkState) {
         synchronized(states) { if (key in states) states[key] = state }
         describe()
@@ -188,7 +190,7 @@ class LiveService : Service() {
     /** Conta e publica de uma vez só: senão a contagem mais antiga de duas conexões poderia ficar por último. */
     @Synchronized
     private fun describe() {
-        val text = if (saving()) "Economia de bateria: verificando a cada 15 minutos" else summary(synchronized(states) { states.values.toList() })
+        val text = if (saving()) tr(R.string.battery_saving) else summary(synchronized(states) { states.values.toList() })
         if (text != shown) foreground(text)
     }
 
@@ -196,10 +198,10 @@ class LiveService : Service() {
         shown = text
         val stop = PendingIntent.getService(this, 0, Intent(this, LiveService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, AlertCenter.LINK_CHANNEL).setSmallIcon(R.drawable.otg_notification).setColor(AlertCenter.COLOR)
-            .setContentTitle("Avisos ligados").setContentText(text).setContentIntent(AlertCenter.open(this, Links.HOME)).setOngoing(true)
+            .setContentTitle(tr(R.string.alerts_on)).setContentText(text).setContentIntent(AlertCenter.open(this, Links.HOME)).setOngoing(true)
             .setGroup("link")
             .setShowWhen(false).setVisibility(Notification.VISIBILITY_SECRET)
-            .addAction(Notification.Action.Builder(null, "Desligar", stop).build()).build()
+            .addAction(Notification.Action.Builder(null, tr(R.string.turn_off), stop).build()).build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -219,13 +221,14 @@ class LiveService : Service() {
             val live = pcs.count { it == LinkState.LIVE }
             fun all(state: LinkState) = pcs.all { it == state }
             return when {
-                pcs.isEmpty() -> "Nenhum PC conectado a este aparelho"
-                live == pcs.size -> if (live == 1) "Conectado a 1 PC" else "Conectado a $live PCs"
-                live > 0 -> "Conectado a $live de ${pcs.size} PCs"
-                all(LinkState.EXPIRED) -> "Acesso recusado: entre de novo no app"
-                all(LinkState.PC_OFF) -> if (pcs.size == 1) "O PC está desligado" else "Os PCs estão desligados"
-                all(LinkState.CONNECTING) -> "Conectando…"
-                else -> "Sem conexão com os PCs, tentando de novo"
+                pcs.isEmpty() -> tr(R.string.no_machine_device)
+                live == pcs.size -> trn(R.plurals.connected_all, live)
+                live > 0 -> tr(R.string.connected_some, live, pcs.size)
+                all(LinkState.EXPIRED) -> tr(R.string.refused_in_app)
+                all(LinkState.PC_OFF) -> trn(R.plurals.offline_all, pcs.size)
+                all(LinkState.WAITING) -> tr(R.string.waiting_approval)
+                all(LinkState.CONNECTING) -> tr(R.string.connecting)
+                else -> tr(R.string.offline_retrying)
             }
         }
 

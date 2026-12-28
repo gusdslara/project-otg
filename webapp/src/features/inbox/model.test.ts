@@ -21,6 +21,17 @@ describe('Entrada', () => {
     expect(inbox.needs[0]).toMatchObject({ kind: 'pending', situation: 'permission', card: { number: 6 } })
     expect(cardCount(inbox.needs)).toBe(1)
   })
+  it('o pedido de antes de um reinício não chama a pessoa: vale o estado da conversa que continua', () => {
+    const back = row({ id: 's-volta', situation: 'working', status: 'em execução' })
+    const inbox = build({ sessions: [back], pending: [{ ...ask(back), again: true }] })
+    expect([keys(inbox.needs), keys(inbox.working)]).toEqual([[], ['scasa/s-volta']])
+  })
+  it('a que espera a internet para continuar aparece entre as que pararam, e não some do Painel', () => {
+    const waiting = row({ id: 's-rede', situation: 'queued', status: 'em execução', retry: { cause: 'network', at: NOW + 60_000, offline: true } })
+    const inbox = build({ sessions: [waiting] })
+    expect([keys(inbox.stuck), inbox.needs.length, inbox.working.length]).toEqual([['scasa/s-rede'], 0, 0])
+    expect(build({ sessions: [waiting], offline: ['casa'] }).stuck[0]?.situation).toBe('offline')
+  })
   it('liga pelo cardRef da conversa quando o card não traz a sessão', () => {
     const asking = row({ id: 's-q', situation: 'question', status: 'aguardando', cardRef: { id: 'c9', number: 9, title: 'Card' } })
     const inbox = build({ sessions: [asking], pending: [ask(asking, 'question')], cards: [card({ id: 'c9', number: 9, situation: 'question', flag: 'needs_you', hold: 'question' })] })

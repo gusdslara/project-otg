@@ -157,6 +157,24 @@ test('o serviço conta o que cada IA pode fazer, cria o card da conversa e retom
   } finally { await automation?.stop(); app.close(); await kanban.close() }
 })
 
+test('a trava de operações do host.json chega ao motor: o comando salvo no quadro não roda', { skip }, async () => {
+  const kanban = await createKanban({ databaseUrl: await database() }), app = hostApp({ config: { remote: { ops: false } }, before: path => {
+    writeFileSync(join(path, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    const git = (...args: string[]) => execFileSync('git', ['-C', join(path, 'projeto'), '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+    git('init', '-q', '-b', 'main'); git('commit', '-q', '--allow-empty', '-m', 'x'); git('remote', 'add', 'origin', 'https://github.com/dono/app.git')
+  } })
+  const ask = async (method: string, path: string, body?: Data) => (await kanban.handleClient({ method, path: '/v1/kanban' + path, token: '', body, requestId: 'r' + Math.random() })).body
+  let automation: Awaited<ReturnType<typeof startAutomation>> = undefined
+  try {
+    automation = await startAutomation(app.host, app.store, { id: 'casa', database: join(app.path, 'db.sqlite'), kanban: { worktrees: join(app.path, 'cards'), tickMs: 20 } }, localApi('casa', kanban.handleHost))
+    const project = await until(async () => (await ask('GET', '/projects')).projects.find((item: Data) => item.available))
+    await ask('PATCH', '/projects/' + project.id, { enabled: true, autoStart: true, testCommand: 'touch ' + join(app.path, 'rodou') })
+    const { card } = await ask('POST', '/cards', { title: 'Card', spec: 'x', acceptance: ['x'], project: project.id, column: 'todo' })
+    const stopped = await until(async () => { const now = (await ask('GET', '/cards/' + card.id)).card; return now.flag && now })
+    assert.match(stopped.flagReason, /remote\.ops/)
+  } finally { await automation?.stop(); app.close(); await kanban.close() }
+})
+
 test('Kanban pelo intermediador: acesso, eventos retomados do banco e avisos', { skip }, async () => {
   const kanban = await createKanban({ databaseUrl: await database() })
   const notices: Data[] = []

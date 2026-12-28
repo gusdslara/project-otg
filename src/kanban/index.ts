@@ -1,9 +1,10 @@
 import { digest, HttpError, id, object, reply, string, type Data, type Reply, type Request } from '../common.ts'
-import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, live, message, move, observe, observedInput,
-  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image,
-  type Project } from './domain.ts'
+import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, limited, live, message, move, observe, observedInput,
+  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image } from './domain.ts'
 import { decodePicture, MAX_THUMB, thumbnail, type Picture } from './evidence.ts'
-import { APP_ROLE, bypasses, migrate } from './migrate.ts'
+import { APP_ROLE, bypasses, migrateBoard } from './migrate.ts'
+import type { AddressByAi } from '../../shared/dev.ts'
+import type { AddressAnswer, AddressAsk } from '../names/service.ts'
 import { provision, type NamesPort } from './names.ts'
 import { Repository, type Row } from './repository.ts'
 import { clip, mask } from './text.ts'
@@ -16,9 +17,13 @@ export type KanbanOptions = {
   /** Single-tenant installation: always this one, never taken from a request. */
   tenantId?: string
   leaseMs?: number
-  /** Without a call for this long, a PC is taken as turned off. It calls every 5 seconds. */
+  /** Without a call for this long, a machine is taken as turned off. It calls every 5 seconds. */
   awayMs?: number
-  names?: NamesPort
+  names?: NamesPort | (() => NamesPort | undefined)
+  /** What a card asks for goes to the book of names, which keeps the limits. The board only says that the card is of that machine and still held by that run. */
+  askName?: (input: AddressAsk) => Promise<AddressAnswer> | undefined
+  /** Whether the AI of a project may ask for an address. PATCH projects/:id, which is of who takes care of cards, does not reach it. */
+  addressByAi?: (project: string, mode: AddressByAi, by: { token: string; machine: string }) => Promise<void>
   defaults?: { coder: Agent; reviewer: Agent }
   onError?: (error: unknown) => void
 }
@@ -42,14 +47,14 @@ export async function createKanban(options: KanbanOptions) {
   const leaseMs = options.leaseMs ?? 60_000
   const awayMs = options.awayMs ?? 30_000
   const defaults = options.defaults ?? DEFAULTS
-  // After a restart of the relay every PC gets the full time to call again.
+  // After a restart of the relay every machine gets the full time to call again.
   const booted = now()
   const calls = new Map<string, number>()
   const seen = (host: string) => now() - (calls.get(host) ?? booted) <= awayMs
 
   const owner = new pg.Client({ connectionString: options.migrationUrl ?? options.databaseUrl, connectionTimeoutMillis: 10_000 })
   await owner.connect()
-  try { await migrate(owner) } finally { await owner.end() }
+  try { await migrateBoard(owner) } finally { await owner.end() }
 
   const pool = new pg.Pool({ connectionString: options.databaseUrl, max: 8, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000, statement_timeout: 20_000 })
   pool.on('error', (error: unknown) => options.onError?.(error))
@@ -130,7 +135,7 @@ export async function createKanban(options: KanbanOptions) {
     })
   }
 
-  /** What changes only because time passed: a PC that went away or came back, a usage limit that ended, a conversation nobody touched. */
+  /** What changes only because time passed: a machine that went away or came back, a usage limit that ended, a conversation nobody touched. */
   const sweep = () => transaction(async repo => {
     for (const card of await repo.forgotten(repo.now - FORGET_MS)) {
       await repo.save(card, { ...card, archivedAt: repo.now, archivedBy: 'auto', version: card.version + 1 })
@@ -195,7 +200,7 @@ export async function createKanban(options: KanbanOptions) {
   async function apply(repo: Repository, before: Row, change: Change, placed = false): Promise<Row> {
     const card = await repo.save(before.card, change.card, placed)
     repo.record(card.id, change.events)
-    if (change.command) await repo.command(before.project.host, card.id, change.command)
+    if (change.command) await repo.command(before.project.host, card.id, change.command, change.halfway ? 'publicacao' : null)
     const started = !['ideas', 'todo'].includes(before.card.column)
     if (card.archivedAt || (started && ['ideas', 'todo'].includes(card.column)) || (card.origin === 'board' && card.column === 'delivered')) await repo.dropMessages(card.id)
     return { card, project: before.project }
@@ -340,7 +345,7 @@ export async function createKanban(options: KanbanOptions) {
 
   const captionOf = (body: Data) => clip(mask(String(body.caption ?? body.name ?? '').replace(/\s+/g, ' ').trim()), 300) || 'Imagem'
 
-  /** Works with the PC turned off. The small version is made here, or the full one is served when this server cannot reduce it. */
+  /** Works with the machine turned off. The small version is made here, or the full one is served when this server cannot reduce it. */
   async function ownPicture(cardId: string, body: Data, request: Request): Promise<Reply> {
     const picture = decodePicture(body.data)
     const thumb = body.thumb ? decodePicture(body.thumb, MAX_THUMB) : await thumbnail(picture).catch(() => null)
@@ -352,7 +357,16 @@ export async function createKanban(options: KanbanOptions) {
 
   /** The provider is slow and outside the database, so it is called between transactions. Repeating is safe by itself. */
   async function address(projectId: string, body: Data, request: Request): Promise<Reply> {
-    if (!options.names) throw new HttpError(503, 'O DNS de projetos novos não está configurado.', { setup: true })
+    if (body.addressByAi !== undefined) {
+      if (!['never', 'ask', 'auto'].includes(body.addressByAi)) throw new HttpError(400, 'Escolha inválida para o endereço pela IA.')
+      if (body.domain !== undefined || body.name !== undefined) throw new HttpError(400, 'Mude uma coisa de cada vez.')
+      const { host } = await transaction(repo => repo.project(projectId))
+      if (!options.addressByAi) throw new HttpError(503, 'O DNS de projetos novos não está configurado.', { setup: true })
+      await options.addressByAi(projectId, body.addressByAi, { token: request.token, machine: host })
+      return reply({ ok: true, addressByAi: body.addressByAi })
+    }
+    const names = typeof options.names === 'function' ? options.names() : options.names
+    if (!names) throw new HttpError(503, 'O DNS de projetos novos não está configurado.', { setup: true })
     const save = (result?: Awaited<ReturnType<typeof provision>>) => once('client', request, async repo => {
       if (!result) throw new HttpError(409, 'Resultado anterior incerto.')
       const url = 'https://' + result.fqdn + '/'
@@ -361,10 +375,13 @@ export async function createKanban(options: KanbanOptions) {
     })
     const key = operationKey('client', request)
     const repeated = await transaction(async repo => { await repo.project(projectId); return repo.operation(key) })
-    return save(repeated ? undefined : await provision(options.names, body))
+    if (repeated) return save()
+    const made = await provision(names, body)
+    await names.belongs?.(projectId, String(body.domain).toLowerCase())
+    return save(made)
   }
 
-  // ---- PC side. The relay already proved which machine is calling; it can only touch its own projects.
+  // ---- Machine side. The relay already proved which machine is calling; it can only touch its own projects.
 
   const job = ({ card, project }: Row, comments: Data[], context: Context) => ({
     card: { ...cardView(card, project, false, context), snapshot: card.snapshot, round: card.round, cycle: card.cycle, approvals: card.approvals, released: undefined },
@@ -414,12 +431,12 @@ export async function createKanban(options: KanbanOptions) {
         if (controls.paused || !capacity) return reply({ jobs: [], paused: controls.paused })
         const candidates = await repo.candidates(hostId, held)
         const mine = new Set(candidates.filter(({ card }) => held.some(item => item.card === card.id && item.fence === card.fence)).map(({ card }) => card.id))
-        const busy = await repo.busy(hostId, [...mine])
+        const busy = await repo.busy(hostId, [...mine]), limits = await repo.limits(hostId)
         const jobs = []
         for (const row of candidates) {
           const repository = row.project.repo?.toLowerCase() ?? row.project.id
           if (jobs.length >= capacity || busy.here + jobs.length >= controls.perHost) break
-          if (busy.repos.has(repository) || !claimable(row.card, row.project, repo.now, mine.has(row.card.id))) continue
+          if (busy.repos.has(repository) || !claimable(row.card, row.project, repo.now, mine.has(row.card.id)) || limited(row.card, row.project, limits)) continue
           busy.repos.add(repository)
           const claimed = await apply(repo, row, claim(row.card, row.project, repo.now + leaseMs))
           jobs.push(job(claimed, await repo.unread(row.card.id), await repo.context()))
@@ -476,6 +493,19 @@ export async function createKanban(options: KanbanOptions) {
         return reply({ card: job(after, [], await repo.context()).card, comments: await repo.unread(cardId), leaseUntil: after.card.leaseUntil, stopped: result.stopped })
       })
     }
+    if (path === '/address') {
+      const cardId = uuid(body.card, 'Card'), fence = fenceOf(body.fence), reason = clip(mask(string(body.reason, 'Motivo', 1000).replace(/\s+/g, ' ').trim()), 500)
+      const asked = await transaction(async repo => {
+        const { card, project } = await repo.card(cardId, true)
+        if (project.host !== hostId || card.origin !== 'board') throw new HttpError(404, 'Card não encontrado.')
+        if (card.fence !== fence || card.leaseUntil === null || card.leaseUntil <= repo.now) throw new Conflict('Esta execução perdeu a reserva do card.', { stale: true })
+        return { machine: hostId, card: { id: card.id, number: card.number }, project: { id: project.id, name: project.name, url: project.url ?? project.detectedUrl }, others: (await repo.projects()).filter(({ id }) => id !== project.id).map(({ name }) => name) }
+      })
+      const answer = await options.askName?.({ ...asked, fence, label: body.label, reason, ...(typeof body.zone === 'string' ? { zone: body.zone } : {}) }) ?? { state: 'refused' as const, why: 'O painel ainda não cuida do DNS. Siga sem o endereço.' }
+      const said = answer.state === 'waiting' ? 'A IA pediu o endereço ' + answer.name + '.' : answer.state === 'ready' && answer.created ? 'Endereço criado pela IA: ' + answer.url : undefined
+      if (said) await transaction(async repo => { const row = await repo.card(cardId, true); repo.record(row.card.id, [{ key: 'address:' + fence + ':' + said, author: 'system', kind: 'decision', text: said, important: true }]) })
+      return reply(answer)
+    }
     if (path === '/resume') {
       const cardId = uuid(body.card, 'Card')
       const session = string(body.session, 'Sessão', 128)
@@ -500,6 +530,18 @@ export async function createKanban(options: KanbanOptions) {
       })
     }
     if (path === '/session') return conversation(hostId, sessionInput(body))
+    if (path === '/card') {
+      const { title, spec } = cardInput(body), folder = string(body.path, 'Pasta', 4096)
+      if (!title) throw new HttpError(400, 'Informe o título.')
+      if (!folder.startsWith('/')) throw new HttpError(400, 'Pasta inválida.')
+      // Asked for by the person in a private conversation: an idea like any other, tied to the project and not to the conversation.
+      return once('host:' + hostId, request, async repo => {
+        const project = await repo.projectOf(hostId, folder, defaults)
+        const card = await repo.create({ title: mask(title), spec: mask(spec ?? ''), projectId: project.id, column: 'ideas' })
+        repo.record(card.id, [{ author: 'user', kind: 'state', text: 'Card criado a partir de uma conversa geral.' }])
+        return reply({ card: { id: card.id, number: card.number, title: card.title } }, 201)
+      })
+    }
     if (path === '/messages') {
       const done = doneOf(body.done)
       if (body.failed !== undefined && (!Array.isArray(body.failed) || body.failed.length > 200)) throw new HttpError(400, 'Lista de mensagens inválida.')
@@ -601,6 +643,25 @@ export async function createKanban(options: KanbanOptions) {
     },
     /** What is moving now, for the start of a stream. */
     live: () => liveCards(),
+    /** What keeps a machine busy or may: the cards it holds and the ones it may take, also while it is off. A pause of everything lets it take none. */
+    cardsOf: (hostId: string) => transaction(async repo => {
+      const { paused } = await repo.controls(), limits = await repo.limits(hostId)
+      return (await repo.ofHost(hostId)).flatMap(({ card, project }) => {
+        const held = live(card, repo.now), free = !held && !paused && claimable(card, project, repo.now) && !limited(card, project, limits)
+        return held || free ? [{ id: card.id, title: card.title, project: project.path, stage: free && card.column === 'todo' ? 'queued' : card.stage, claimable: free }] : []
+      })
+    }),
+    /** The ones that are in no hands and still go on in this machine: when the limit of the AI ends, or when a person answers. */
+    waitingOf: (hostId: string) => transaction(async repo => {
+      const limits = await repo.limits(hostId)
+      return (await repo.ofHost(hostId)).flatMap(({ card, project }): { id: string; title: string; project: string; waits: 'limit' | 'person'; at: number }[] => {
+        if (live(card, repo.now) || !project.enabled) return []
+        const base = { id: card.id, title: card.title, project: project.path }
+        if (claimable(card, project, repo.now)) { const until = limited(card, project, limits); return until ? [{ ...base, waits: 'limit', at: until }] : [] }
+        if (card.hold === 'quota' && card.retryAt !== null && card.retryAt > repo.now) return [{ ...base, waits: 'limit', at: card.retryAt }]
+        return card.flag === 'needs_you' && card.hold !== 'quota' ? [{ ...base, waits: 'person', at: card.updatedAt }] : []
+      })
+    }),
     sweep,
     async handleHost(hostId: string, request: Request): Promise<Reply> {
       try {

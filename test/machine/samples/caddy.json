@@ -1,0 +1,365 @@
+{
+ "admin": {
+  "listen": "127.0.0.1:2019"
+ },
+ "apps": {
+  "tls": {
+   "automation": {
+    "policies": [
+     {
+      "issuers": [
+       {
+        "challenges": {
+         "dns": {
+          "provider": {
+           "name": "x",
+           "api_token": "token-dns-que-nao-pode-sair"
+          }
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "http": {
+   "servers": {
+    "srv0": {
+     "listen": [
+      ":443"
+     ],
+     "routes": [
+      {
+       "match": [
+        {
+         "host": [
+          "loja.exemplo.com"
+         ]
+        }
+       ],
+       "terminal": true,
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "match": [
+            {
+             "path": [
+              "/api/*"
+             ]
+            }
+           ],
+           "handle": [
+            {
+             "handler": "reverse_proxy",
+             "upstreams": [
+              {
+               "dial": "127.0.0.1:8080"
+              }
+             ],
+             "headers": {
+              "request": {
+               "set": {
+                "Authorization": [
+                 "Bearer chave-que-nao-pode-sair-0001"
+                ]
+               }
+              }
+             }
+            }
+           ]
+          },
+          {
+           "handle": [
+            {
+             "handler": "headers"
+            },
+            {
+             "handler": "reverse_proxy",
+             "upstreams": [
+              {
+               "dial": "127.0.0.1:3000"
+              }
+             ],
+             "headers": {
+              "request": {
+               "set": {
+                "Authorization": [
+                 "Bearer chave-que-nao-pode-sair-0001"
+                ]
+               }
+              }
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "match": [
+        {
+         "host": [
+          "blog.exemplo.com"
+         ]
+        }
+       ],
+       "terminal": true,
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "handler": "vars",
+             "root": "{{raiz}}/blog/dist"
+            }
+           ]
+          },
+          {
+           "handle": [
+            {
+             "handler": "file_server"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "match": [
+        {
+         "host": [
+          "dev.exemplo.com"
+         ]
+        }
+       ],
+       "terminal": true,
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "match": [
+            {
+             "path": [
+              "/p/site/*"
+             ]
+            }
+           ],
+           "handle": [
+            {
+             "handler": "subroute",
+             "routes": [
+              {
+               "handle": [
+                {
+                 "handler": "rewrite",
+                 "strip_path_prefix": "/p/site"
+                }
+               ]
+              },
+              {
+               "handle": [
+                {
+                 "handler": "reverse_proxy",
+                 "upstreams": [
+                  {
+                   "dial": "localhost:5173"
+                  }
+                 ],
+                 "headers": {
+                  "request": {
+                   "set": {
+                    "Authorization": [
+                     "Bearer chave-que-nao-pode-sair-0001"
+                    ]
+                   }
+                  }
+                 }
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "match": [
+            {
+             "path": [
+              "/assets/*"
+             ],
+             "header_regexp": {
+              "Referer": {
+               "pattern": "site"
+              }
+             }
+            }
+           ],
+           "handle": [
+            {
+             "handler": "reverse_proxy",
+             "upstreams": [
+              {
+               "dial": "127.0.0.1:5173"
+              }
+             ],
+             "headers": {
+              "request": {
+               "set": {
+                "Authorization": [
+                 "Bearer chave-que-nao-pode-sair-0001"
+                ]
+               }
+              }
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "match": [
+        {
+         "host": [
+          "*.exemplo.com"
+         ]
+        }
+       ],
+       "terminal": true,
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "handler": "reverse_proxy",
+             "upstreams": [
+              {
+               "dial": "loja-db-1:5432"
+              }
+             ],
+             "headers": {
+              "request": {
+               "set": {
+                "Authorization": [
+                 "Bearer chave-que-nao-pode-sair-0001"
+                ]
+               }
+              }
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "srv1": {
+     "listen": [
+      ":80"
+     ],
+     "routes": [
+      {
+       "match": [
+        {
+         "host": [
+          "loja.exemplo.com"
+         ]
+        }
+       ],
+       "terminal": true,
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "handler": "reverse_proxy",
+             "upstreams": [
+              {
+               "dial": "127.0.0.1:3000"
+              }
+             ],
+             "headers": {
+              "request": {
+               "set": {
+                "Authorization": [
+                 "Bearer chave-que-nao-pode-sair-0001"
+                ]
+               }
+              }
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "srv2": {
+     "listen": [
+      ":8443"
+     ],
+     "tls_connection_policies": [
+      {}
+     ],
+     "routes": [
+      {
+       "match": [
+        {
+         "host": [
+          "banco.exemplo.com"
+         ]
+        }
+       ],
+       "terminal": true,
+       "handle": [
+        {
+         "handler": "subroute",
+         "routes": [
+          {
+           "handle": [
+            {
+             "handler": "reverse_proxy",
+             "upstreams": [
+              {
+               "dial": "db:5432"
+              }
+             ],
+             "headers": {
+              "request": {
+               "set": {
+                "Authorization": [
+                 "Bearer chave-que-nao-pode-sair-0001"
+                ]
+               }
+              }
+             }
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+}

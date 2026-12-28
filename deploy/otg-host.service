@@ -1,6 +1,5 @@
 [Unit]
 Description=Project OTG host
-After=network-online.target
 # Never give up on starting; the wait between tries grows instead (systemd 254 or newer).
 StartLimitIntervalSec=0
 
@@ -12,6 +11,8 @@ Restart=always
 RestartSec=3
 RestartSteps=6
 RestartMaxDelaySec=300
+# Um programa encerrado por falta de memória não leva o OTG junto.
+OOMPolicy=continue
 NoNewPrivileges=yes
 UMask=0077
 

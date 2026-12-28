@@ -1,0 +1,26 @@
+# A Caddy only for the OTG, for a server that still has nothing on ports 80 and 443. It gets the certificate by itself.
+services:
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    pids_limit: 128
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+    environment:
+      OTG_DOMAIN: ${OTG_DOMAIN:?defina em .env}
+      OTG_UPSTREAM: project-otg-relay:8787
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ${OTG_SOURCE:-..}/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      relay: { condition: service_healthy }
+    networks: [ingress]
+volumes:
+  caddy-data:
+  caddy-config:

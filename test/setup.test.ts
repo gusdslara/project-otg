@@ -31,7 +31,7 @@ test('detectEnvironment identifica Termux, Linux e macOS', () => {
 
 test('slugifyId normaliza acentos e caracteres inválidos', () => {
   assert.equal(slugifyId('Celular (Termux)!'), 'celular-termux')
-  assert.equal(slugifyId('Trabalho_PC'), 'trabalho_pc')
+  assert.equal(slugifyId('Notebook_PC'), 'notebook_pc')
   assert.equal(slugifyId('   !!!   ', 'padrao'), 'padrao')
 })
 
@@ -65,7 +65,7 @@ test('buildHostConfig desativa claudeHooks quando claude não está instalado (e
   const cfg = buildHostConfig({
     hostId: 'termux',
     hostName: 'Celular (Termux)',
-    relayUrl: 'https://projetos.gustavolara.pro/',
+    relayUrl: 'https://otg.exemplo.com/',
     token: 'tok_abc',
     databasePath: '/data/data/com.termux/files/home/.local/share/project-otg/termux.sqlite',
     port: 8788,
@@ -73,41 +73,46 @@ test('buildHostConfig desativa claudeHooks quando claude não está instalado (e
     projects: [{ id: 'home', name: 'Home', cwd: '/data/data/com.termux/files/home' }],
   })
   assert.equal(cfg.id, 'termux')
-  assert.equal(cfg.relay.url, 'https://projetos.gustavolara.pro')
+  assert.equal(cfg.relay.url, 'https://otg.exemplo.com')
   assert.equal(cfg.claudeHooks, false)
 })
 
 test('parseSetupArgs aceita múltiplas flags e valida valores ausentes', () => {
   const parsed = parseSetupArgs([
-    '--id', 'trabalho',
-    '--name', 'PC Trabalho',
-    '--relay', 'https://projetos.gustavolara.pro',
-    '--token', 'segredo',
-    '--enroll', 'codigo_temporario_123456',
+    '--id', 'vps-dev',
+    '--name', 'VPS de desenvolvimento',
+    '--relay', 'https://otg.exemplo.com',
+    '--token-stdin',
     '--dir', '/tmp/a',
     '--dir', '/tmp/b',
     '--port', '8790',
     '--no-service',
   ])
-  assert.equal(parsed.id, 'trabalho')
-  assert.equal(parsed.name, 'PC Trabalho')
+  assert.equal(parsed.id, 'vps-dev')
+  assert.equal(parsed.name, 'VPS de desenvolvimento')
   assert.equal(parsed.port, 8790)
-  assert.equal(parsed.enroll, 'codigo_temporario_123456')
+  assert.equal(parsed.stdin, 'token')
   assert.deepEqual(parsed.dirs, ['/tmp/a', '/tmp/b'])
   assert.equal(parsed.noService, true)
   assert.throws(() => parseSetupArgs(['--id']), /Faltou o valor/)
+  // A secret has no option with a value: any user of the machine reads the list of processes.
+  for (const args of [['--token', 'segredo-inventado'], ['--token=segredo-inventado'], ['--enroll', 'segredo-inventado']]) assert.throws(() => parseSetupArgs(args), (error: Error) => /não vão na linha de comando/.test(error.message) && !error.message.includes('segredo-inventado'))
 })
 
 test('renderers de systemd e Termux geram scripts válidos', () => {
   const unit = renderSystemdUnit({
-    hostId: 'trabalho',
+    hostId: 'vps-dev',
     repoDir: '/home/user/project-otg',
     nodeBin: '/usr/bin/node',
     configPath: '/home/user/.config/project-otg/host.json',
     pathEnv: '/usr/bin:/bin',
   })
-  assert.match(unit, /Description=Project OTG Host \(trabalho\)/)
+  assert.match(unit, /Description=Project OTG Host \(vps-dev\)/)
   assert.match(unit, /ExecStart=\/usr\/bin\/node \/home\/user\/project-otg\/src\/main\.ts host \/home\/user\/\.config\/project-otg\/host\.json/)
+
+  // sudo only passes when the owner accepted one of the two permissions.
+  assert.match(unit, /^NoNewPrivileges=yes$/m)
+  assert.doesNotMatch(renderSystemdUnit({ hostId: 'vps-dev', repoDir: '/r', nodeBin: '/n', configPath: '/c', pathEnv: '/bin', sudo: true }), /NoNewPrivileges/)
 
   const runner = renderHostRunnerScript({
     repoDir: '/data/data/com.termux/files/home/project-otg',
@@ -126,6 +131,7 @@ test('renderers de systemd e Termux geram scripts válidos', () => {
     nodeBin: '/data/data/com.termux/files/usr/bin/node',
     configPath: '/data/data/com.termux/files/home/.config/project-otg/host.json',
     pathEnv: '/data/data/com.termux/files/usr/bin',
+    logFile: '/data/data/com.termux/files/home/.local/share/project-otg/termux.log',
   })
   assert.match(svRun, /^#!\/data\/data\/com\.termux\/files\/usr\/bin\/sh/)
 })
@@ -150,7 +156,7 @@ test('CLI setup gera host.json chmod 600 para Termux somente com agy (sem claude
       'setup',
       '--id', 'termux',
       '--name', 'Celular (Termux)',
-      '--relay', 'https://projetos.gustavolara.pro',
+      '--relay', 'https://otg.exemplo.com',
       '--dir', workDir,
       '--config', configPath,
       '--database', dbPath,
@@ -175,7 +181,7 @@ test('CLI setup gera host.json chmod 600 para Termux somente com agy (sem claude
     assert.equal(saved.id, 'termux')
     assert.equal(saved.name, 'Celular (Termux)')
     assert.equal(saved.claudeHooks, false)
-    assert.equal(saved.relay.url, 'https://projetos.gustavolara.pro')
+    assert.equal(saved.relay.url, 'https://otg.exemplo.com')
     assert.ok(typeof saved.relay.token === 'string' && saved.relay.token.length >= 20)
     assert.match(output, new RegExp(digest(saved.relay.token)))
   } finally {
@@ -206,6 +212,7 @@ test('CLI setup resgata OTG_ENROLL_CODE no relay, grava host.json chmod 600 e n�
       body: JSON.stringify({ password }),
     })
     const { token: webToken } = await loginRes.json() as { token: string }
+    await fetch(`${baseUrl}/v1/elevate`, { method: 'POST', headers: { Authorization: `Bearer ${webToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
     const enrollRes = await fetch(`${baseUrl}/v1/hosts/termux/enrollment`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${webToken}` },

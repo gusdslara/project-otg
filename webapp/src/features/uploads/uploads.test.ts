@@ -4,7 +4,7 @@ import { sendFile } from './uploads'
 
 const MB = 1024 * 1024
 const file = (size: number) => new File([new Uint8Array(size)], 'video.mp4', { type: 'video/mp4' })
-/** Um PC de mentira que guarda as partes, como o servidor. */
+/** Uma máquina de mentira que guarda as partes, como o servidor. */
 function pc(options: { received?: number[]; fail?: (index: number, attempt: number) => Error | undefined; parts?: number } = {}) {
   const parts = new Set(options.received ?? []), attempts = new Map<number, number>(), calls: string[] = []
   let running = 0, most = 0

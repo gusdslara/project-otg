@@ -31,14 +31,15 @@ export async function repositories(cwd: string): Promise<string[]> {
 
 function failure(error: unknown): HttpError {
   const text = String((error as Data)?.stderr ?? '') + String((error as Data)?.message ?? '')
-  if ((error as Data)?.code === 'ENOENT') return new HttpError(503, 'Instale o GitHub CLI (gh) neste PC para usar issues e quadros.')
+  if ((error as Data)?.code === 'ENOENT') return new HttpError(503, 'Instale o GitHub CLI (gh) nesta máquina para usar issues e quadros.')
   if (/read:project|required scopes|INSUFFICIENT_SCOPES|scope/i.test(text) && /project/i.test(text)) {
-    return new HttpError(403, 'O GitHub CLI deste PC não tem a permissão Projects. No PC, rode “gh auth refresh -s project”, ou salve nas integrações do OTG um token com os escopos repo e project.')
+    return new HttpError(403, 'O GitHub CLI desta máquina não tem a permissão Projects. Na máquina, rode “gh auth refresh -s project”, ou salve nas integrações do OTG um token com os escopos repo e project.')
   }
+  // Not a 401: the console and the apps would take it as their own login that ended.
   if (/gh auth login|not logged in|authentication|HTTP 401|Bad credentials/i.test(text)) {
-    return new HttpError(401, 'O GitHub CLI deste PC não está autenticado. Rode “gh auth login” no PC ou salve um token nas integrações do OTG.')
+    return new HttpError(409, 'O GitHub CLI desta máquina não está autenticado. Rode “gh auth login” na máquina ou salve um token nas integrações do OTG.')
   }
-  if (/Could not resolve|HTTP 404|not found/i.test(text)) return new HttpError(404, 'O GitHub não encontrou este repositório ou quadro com a conta do PC.')
+  if (/Could not resolve|HTTP 404|not found/i.test(text)) return new HttpError(404, 'O GitHub não encontrou este repositório ou quadro com a conta da máquina.')
   if (/has disabled issues|issues are disabled/i.test(text)) return new HttpError(409, 'As issues estão desativadas neste repositório.')
   if ((error as Data)?.killed) return new HttpError(504, 'O GitHub demorou demais para responder.')
   return new HttpError(502, 'O GitHub recusou a operação.')

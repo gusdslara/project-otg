@@ -1,3 +1,12 @@
+# OTG_DOMAIN: o endereço do painel, como otg.exemplo.com. OTG_UPSTREAM: onde ele responde; dentro do Docker, project-otg-relay:8787.
 {$OTG_DOMAIN} {
-	reverse_proxy 127.0.0.1:8787
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Permissions-Policy "camera=(), geolocation=(), payment=(), usb=(), microphone=(self), clipboard-read=(self), clipboard-write=(self), fullscreen=(self)"
+		# O painel já manda estes; aqui valem também para o que o Caddy responder sozinho.
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy no-referrer
+		-Server
+	}
+	reverse_proxy {$OTG_UPSTREAM:127.0.0.1:8787}
 }

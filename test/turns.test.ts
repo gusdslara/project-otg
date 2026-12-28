@@ -2,9 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -13,6 +11,8 @@ import type { Data } from '../src/common.ts'
 import { doneText } from '../src/situation.ts'
 import { Store } from '../src/store.ts'
 import { hostApp, until } from './host-app.ts'
+import { temporaryFolder } from './temporary.ts'
+import { freePort } from './ports.ts'
 
 const answer = async (a: ReturnType<typeof hostApp>, id: string, body: Data) => {
   const pending = await until(async () => (await a.call('GET', 'inventory')).body.pending.find((item: Data) => item.session === id))
@@ -115,7 +115,7 @@ test('status e state antigos dizem o mesmo que a situação, e um fato vira um e
     a.claude([{ pid: process.pid, sessionId: id, cwd, status: 'busy', name: 'demo-fa', startedAt: Date.now() }])
     const changes: Data[] = []
     a.host.automation.onSession(change => { if (change.extern) changes.push(change) })
-    // The terminal is seen first by its nickname, before the history of the PC is read.
+    // The terminal is seen first by its nickname, before the history of the machine is read.
     await until(() => changes.length > 0)
     assert.deepEqual([changes[0].session.title, changes[0].request], ['Arrume a soma dos pedidos e rode os testes', 'Arrume a soma dos pedidos e rode os testes'])
     const row = () => until(async () => (await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.providerId === id))
@@ -136,7 +136,7 @@ test('status e state antigos dizem o mesmo que a situação, e um fato vira um e
     const later = await until(async () => { const line = await row(); return line.progress.total === 3 && line })
     assert.deepEqual([later.tests.state, later.tests.failed], ['failed', 1])
 
-    // The hook asks and is answered on the PC; every line says one thing.
+    // The hook asks and is answered on the machine; every line says one thing.
     a.items.length = 0
     const config = { claudeHooks: true, projects: [{ id: 'otg', cwd }] }
     const asking = claudeHook(config, a.store, { hook_event_name: 'PermissionRequest', session_id: id, cwd, tool_name: 'Bash', tool_input: { command: 'ls' }, transcript_path: file }, 20)
@@ -161,7 +161,7 @@ test('conversa do OTG aberta no terminal, ou parada com erro lá, não mostra do
   try {
     const session = a.store.create('otg', 'claude', 'Minha', randomUUID())
     a.store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'x' }, null)
-    a.store.configure('terminal', JSON.stringify([['claude:' + session.providerId, { situation: 'error', text: 'Falhou no PC.', at: Date.now() + 1000 }]]))
+    a.store.configure('terminal', JSON.stringify([['claude:' + session.providerId, { situation: 'error', text: 'Falhou na máquina.', at: Date.now() + 1000 }]]))
     a.restart()
     const line = await a.line(session.id)
     assert.deepEqual([line.situation, line.status, line.state], ['error', 'erro', 'error'])
@@ -179,7 +179,7 @@ test('texto do estado: credencial com sublinhado é mascarada e link vira só o 
 })
 
 test('host morto com kill -9 no meio do turno: o agente órfão é encerrado e a conversa tem um fim só', { skip: process.env.OTG_TEST_LOOPBACK !== '1' }, async () => {
-  const path = mkdtempSync(join(tmpdir(), 'otg-kill-')), project = join(path, 'projeto'), database = join(path, 'db.sqlite'), file = join(path, 'host.json')
+  const path = temporaryFolder('otg-kill-'), project = join(path, 'projeto'), database = join(path, 'db.sqlite'), file = join(path, 'host.json')
   mkdirSync(project)
   // An agent that ignores the end of its input, as one in the middle of the work does.
   writeFileSync(join(path, 'mock.cjs'), `setInterval(() => {}, 1000); require('node:fs').appendFileSync(${JSON.stringify(join(path, 'pids'))}, process.pid + '\\n');
@@ -190,10 +190,7 @@ test('host morto com kill -9 no meio do turno: o agente órfão é encerrado e a
       if (m.method === 'session/prompt' && /reiniciou/.test(m.params.prompt.at(-1).text)) { send({method:'session/update',params:{sessionId:'s-1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Continuei.'}}}}); send({id:m.id,result:{stopReason:'end_turn'}}) } })`)
   writeFileSync(join(path, 'agy'), `#!/bin/sh\ncase "$1" in models|--version) echo 1.0.0; exit 0;; esac\nexec "${process.execPath}" "${join(path, 'mock.cjs')}" "$@"\n`, { mode: 0o700 })
   writeFileSync(join(path, 'claude'), '#!/bin/sh\n[ "$1" = agents ] && echo "[]" || echo 2.1.0\n', { mode: 0o700 })
-  const probe = createServer().listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  const { port } = probe.address() as AddressInfo
-  probe.close()
+  const port = await freePort()
   writeFileSync(file, JSON.stringify({ id: 'casa', name: 'Casa', bind: '127.0.0.1', port, web: false, database, autoProjects: false, projects: [{ id: 'app', name: 'App', cwd: project }] }), { mode: 0o600 })
   const first = new Store(database), token = first.pair(first.issuePairing(), 'Teste')
   first.close()
@@ -206,7 +203,7 @@ test('host morto com kill -9 no meio do turno: o agente órfão é encerrado e a
   let host = start()
   try {
     await up()
-    // Straight to the PC, without the relay, an attachment comes in the parts the PC itself asked for.
+    // Straight to the machine, without the relay, an attachment comes in the parts the machine itself asked for.
     const bytes = Buffer.alloc(1024 * 1024 + 300_000, 7)
     const upload = await call('uploads', { name: 'a.bin', size: bytes.length })
     for (let index = 0; index < upload.parts; index++) {
@@ -236,7 +233,7 @@ test('host morto com kill -9 no meio do turno: o agente órfão é encerrado e a
 })
 
 test('sem banco em arquivo, a pasta temporária de anexos some ao fechar', () => {
-  const saved = process.env.TMPDIR, own = mkdtempSync(join(tmpdir(), 'otg-tmp-'))
+  const saved = process.env.TMPDIR, own = temporaryFolder('otg-tmp-')
   const folders = () => readdirSync(own).filter(name => name.startsWith('otg-anexos-')).length
   process.env.TMPDIR = own
   try {
@@ -264,7 +261,9 @@ test('conversa aberta na pasta pessoal aparece e é acompanhada, sem abrir a pas
     // This is what gives the conversation a card.
     assert.ok(await until(() => told.some(change => change.session.id === line.id)))
     const { sessions, projects } = (await a.call('GET', 'inventory')).body
-    assert.ok(!sessions.some((item: Data) => item.providerId === elsewhere), 'só a própria pasta, não o que está dentro dela')
+    // A folder inside of it where somebody opened an AI is a project of its own.
+    const own = sessions.find((item: Data) => item.providerId === elsewhere)
+    assert.equal(projects.find((item: Data) => item.id === own.project)?.name, 'outra')
     const place = projects.find((item: Data) => item.id === 'pasta-pessoal')
     assert.deepEqual([place.available, /inclua a pasta nos projetos/.test(place.reason)], [false, true])
     assert.equal((await a.call('GET', 'sessions/' + line.id)).status, 200)

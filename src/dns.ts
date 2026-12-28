@@ -6,6 +6,7 @@ import { networkInterfaces } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
 import { HttpError, object, string, type Data } from './common.ts'
+import { DISABLED, HOSTINGER_HERE, refusal } from './names/text.ts'
 import { namesFromDns, provision } from './kanban/names.ts'
 import type { Store } from './store.ts'
 
@@ -280,8 +281,10 @@ async function apiJson(url: string, init: RequestInit & { timeoutMs?: number }, 
   if (!response.ok || json?.success === false) {
     const cfError = Array.isArray(json?.errors) ? json.errors.map((e: Data) => e?.message).filter(Boolean).join('; ') : ''
     const detail = cfError || json?.message || json?.error || `HTTP ${response.status}`
-    const status = response.status === 401 || response.status === 403 || response.status === 404 ? response.status : 502
-    throw new HttpError(status, `${providerLabel}: ${String(detail).slice(0, 300)}`)
+    // The key of the provider was refused. A 401 would end the login of who asked.
+    const status = response.status === 401 ? 409 : [403, 404, 409, 422, 429].includes(response.status) ? response.status : 502
+    const seconds = Number(response.headers.get('retry-after'))
+    throw new HttpError(status, `${providerLabel}: ${String(detail).slice(0, 300)}`, status === 429 && seconds > 0 ? { retryAfter: Math.ceil(seconds) } : {})
   }
   return json
 }
@@ -383,6 +386,8 @@ export function createDns(store: Store, options: DnsOptions = {}) {
   }
 
   async function configure(data: Data) {
+    // Everything that runs as this user reads what is saved here, the AIs too. The key lives in the panel; one that is still here can only be erased.
+    if (typeof data.hostingerToken === 'string' && data.hostingerToken.trim()) throw new HttpError(409, HOSTINGER_HERE)
     const stringFields = ['hostingerToken', 'cloudflareToken', 'webhookSecret'] as const
     for (const field of stringFields) {
       if (data[field] === undefined) continue
@@ -395,8 +400,11 @@ export function createDns(store: Store, options: DnsOptions = {}) {
       if (typeof data.webhookUrl !== 'string' || data.webhookUrl.length > 2048) {
         throw new HttpError(400, 'URL do webhook inválida.')
       }
-      const trimmed = data.webhookUrl.trim()
-      setSetting('webhookUrl', trimmed ? validateWebhookUrl(trimmed) : '')
+      const trimmed = data.webhookUrl.trim(), next = trimmed ? validateWebhookUrl(trimmed) : ''
+      // The secret belongs to who received it until now: another address only gets one typed together with it.
+      const place = (url: string) => /^https?:\/\/[^/?#]*/i.exec(url)?.[0].toLowerCase()
+      if (data.webhookSecret === undefined && place(next) !== place(getSetting('webhookUrl') ?? '')) setSetting('webhookSecret', '')
+      setSetting('webhookUrl', next)
     }
     if (data.defaultTargetIp !== undefined) {
       if (typeof data.defaultTargetIp !== 'string' || data.defaultTargetIp.length > 128) {
@@ -430,7 +438,7 @@ export function createDns(store: Store, options: DnsOptions = {}) {
       'Cloudflare',
     )
     const zones = Array.isArray(json.result) ? json.result : []
-    const match = zones.find((z: Data) => String(z.name).toLowerCase() === domain) ?? zones[0]
+    const match = zones.find((z: Data) => String(z.name).toLowerCase() === domain)
     if (!match?.id) throw new HttpError(404, `Domínio ${domain} não encontrado na Cloudflare.`)
     return String(match.id)
   }
@@ -479,6 +487,8 @@ export function createDns(store: Store, options: DnsOptions = {}) {
   async function listRecords(data: Data) {
     const provider = requireProvider(data.provider)
     const domain = validateDomain(data.domain)
+    // With a name, only what that address has: a zone may hold more than one page of records.
+    const name = data.name === undefined ? undefined : validateRecordName(data.name), fqdn = name === undefined ? undefined : buildFqdn(domain, name)
     if (provider === 'hostinger') {
       const token = getSetting('hostingerToken')
       if (!token) throw new HttpError(400, 'Token da Hostinger não configurado.')
@@ -496,11 +506,13 @@ export function createDns(store: Store, options: DnsOptions = {}) {
           type: String(row.type ?? ''),
           ttl: Number(row.ttl ?? 300),
           values: Array.isArray(row.records)
-            ? row.records.map((r: Data) => String(typeof r === 'string' ? r : (r.content ?? '')))
+            ? row.records.filter((r: Data) => r?.is_disabled !== true).map((r: Data) => String(typeof r === 'string' ? r : (r.content ?? '')))
             : Array.isArray(row.values)
               ? row.values.map(String)
               : [],
-        })),
+          // They are in the zone and answer nobody.
+          disabled: Array.isArray(row.records) ? row.records.filter((r: Data) => r?.is_disabled === true).map((r: Data) => String(r.content ?? '')) : [],
+        })).filter((row: Data) => name === undefined || row.name === name || row.name === fqdn),
       }
     }
     if (provider === 'cloudflare') {
@@ -508,7 +520,7 @@ export function createDns(store: Store, options: DnsOptions = {}) {
       if (!token) throw new HttpError(400, 'Token da Cloudflare não configurado.')
       const zoneId = await resolveCloudflareZoneId(domain, token)
       const json = await apiJson(
-        `${cloudflareBase}/zones/${encodeURIComponent(zoneId)}/dns_records?per_page=100`,
+        `${cloudflareBase}/zones/${encodeURIComponent(zoneId)}/dns_records?per_page=100${fqdn ? '&name=' + encodeURIComponent(fqdn) : ''}`,
         { method: 'GET', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } },
         'Cloudflare',
       )
@@ -546,31 +558,30 @@ export function createDns(store: Store, options: DnsOptions = {}) {
       const here = zone.filter(row => row.name === name || row.name === fqdn)
       const conflict = here.find(row => row.values.length && row.type !== type && (row.type === 'CNAME' || type === 'CNAME'))
       if (conflict) throw new HttpError(409, `${fqdn} já tem um registro ${conflict.type}. Remova-o antes de criar um ${type}.`)
+      if (here.some(row => row.type === type && row.disabled.length)) throw refusal(409, DISABLED, { name: fqdn })
+      const other = data.onlyIfFree === true ? here.find(row => row.type !== type) : undefined
+      if (other) throw new HttpError(409, `${fqdn} já tem um registro ${other.type}.`)
       const current = here.find(row => row.type === type)
       const same = (item: string) => item.replace(/\.$/, '').toLowerCase() === value.toLowerCase()
       const previous: string[] = current?.values ?? []
       const found = previous.find(same)
-      if (previous.length && !found && data.onlyIfFree === true) throw new HttpError(409, `${fqdn} já aponta para ${previous.join(', ')}.`)
-      if (previous.length > 1 && !found) throw new HttpError(409, `${fqdn} tem ${previous.length} valores. Ajuste no painel da Hostinger qual deve ser trocado.`)
-      const result = { ok: true, provider, domain, name, fqdn, type, value, ttl, previous }
-      if (found && Number(current?.ttl) === ttl) return { ...result, unchanged: true }
-      // Changing the existing value avoids leaving the old address answering beside the new one.
+      // Here nobody knows who made what is there, so it is never changed: it may be the site of somebody.
+      if (previous.length && !found) throw new HttpError(409, `${fqdn} já aponta para ${previous.join(', ')}. Ajuste no painel da Hostinger.`)
+      if (found) return { ok: true, provider, domain, name, fqdn, type, value, ttl: Number(current?.ttl) || ttl, previous, unchanged: true }
       await apiJson(
         `${hostingerBase}/api/dns/v1/zones/${encodeURIComponent(domain)}/records`,
         {
-          method: previous.length ? 'PATCH' : 'POST',
+          method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
             Accept: 'application/json',
           },
-          body: JSON.stringify(previous.length
-            ? { name, type, content: found ?? previous[0], new_content: value, ttl }
-            : { name, type, content: value, ttl }),
+          body: JSON.stringify({ name, type, content: value, ttl }),
         },
         'Hostinger',
       )
-      return result
+      return { ok: true, provider, domain, name, fqdn, type, value, ttl, previous }
     }
 
     if (provider === 'cloudflare') {
@@ -578,21 +589,22 @@ export function createDns(store: Store, options: DnsOptions = {}) {
       if (!token) throw new HttpError(400, 'Token da Cloudflare não configurado.')
       const zoneId = await resolveCloudflareZoneId(domain, token)
       const existingJson = await apiJson(
-        `${cloudflareBase}/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(fqdn)}&type=${encodeURIComponent(type)}`,
+        `${cloudflareBase}/zones/${encodeURIComponent(zoneId)}/dns_records?name=${encodeURIComponent(fqdn)}`,
         { method: 'GET', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } },
         'Cloudflare',
       )
-      const existing = Array.isArray(existingJson.result) ? existingJson.result[0] : undefined
+      const here = Array.isArray(existingJson.result) ? existingJson.result as Data[] : []
+      const already = here.find(row => row.type === type && String(row.content).toLowerCase() === value.toLowerCase())
+      const taken = here.find(row => row !== already)
+      // Without a note of who made it, what is there is never changed from here: it may be the site or the mail of somebody.
+      if (taken) throw new HttpError(409, `${fqdn} já tem um registro ${taken.type} (${taken.content}). Ajuste no painel da Cloudflare.`)
       const proxied = Boolean(data.proxied)
+      if (already) return { ok: true, provider, domain, name, fqdn, type, value, ttl: Number(already.ttl), proxied: Boolean(already.proxied), updated: false, unchanged: true, recordId: already.id ?? null }
       const payload = { type, name: fqdn, content: value, ttl, proxied }
-      const targetUrl = existing?.id
-        ? `${cloudflareBase}/zones/${encodeURIComponent(zoneId)}/dns_records/${encodeURIComponent(String(existing.id))}`
-        : `${cloudflareBase}/zones/${encodeURIComponent(zoneId)}/dns_records`
-      const method = existing?.id ? 'PUT' : 'POST'
       const upserted = await apiJson(
-        targetUrl,
+        `${cloudflareBase}/zones/${encodeURIComponent(zoneId)}/dns_records`,
         {
-          method,
+          method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
@@ -612,8 +624,8 @@ export function createDns(store: Store, options: DnsOptions = {}) {
         value,
         ttl,
         proxied,
-        updated: Boolean(existing?.id),
-        recordId: upserted?.result?.id ?? existing?.id ?? null,
+        updated: false,
+        recordId: upserted?.result?.id ?? null,
       }
     }
 
@@ -709,7 +721,7 @@ export function createDns(store: Store, options: DnsOptions = {}) {
 
     const hasDevProxy = Boolean(findBinary('dev-proxy'))
     if (rawMode === 'dev-proxy' && !hasDevProxy) {
-      throw new HttpError(400, 'dev-proxy não está instalado no PATH deste PC.')
+      throw new HttpError(400, 'dev-proxy não está instalado no PATH desta máquina.')
     }
 
     if (rawMode === 'dev-proxy' || (rawMode === 'auto' && hasDevProxy)) {
@@ -795,7 +807,7 @@ export function createDns(store: Store, options: DnsOptions = {}) {
     const hasDevProxy = Boolean(findBinary('dev-proxy'))
 
     if (rawMode === 'dev-proxy') {
-      if (!hasDevProxy) throw new HttpError(400, 'dev-proxy não está instalado no PATH deste PC.')
+      if (!hasDevProxy) throw new HttpError(400, 'dev-proxy não está instalado no PATH desta máquina.')
       try {
         await exec('dev-proxy', ['unexpose', slug], { timeout: 5000, maxBuffer: 512 * 1024 })
       } catch (error) {
@@ -824,8 +836,8 @@ export function createDns(store: Store, options: DnsOptions = {}) {
     if (op === 'provision') {
       // The address of a project, with the same rules of the relay: only when it is free, and never over another record.
       const target = getSetting('defaultTargetIp') ?? ''
-      if (!getSetting('hostingerToken')) throw new HttpError(400, 'Salve o token da Hostinger deste PC em Servidores, Credenciais DNS.')
-      if (!isIPv4(target)) throw new HttpError(400, 'Informe o IP padrão da VPS deste PC em Servidores, Credenciais DNS.')
+      if (!getSetting('hostingerToken')) throw new HttpError(400, HOSTINGER_HERE)
+      if (!isIPv4(target)) throw new HttpError(400, 'Informe o IP padrão da VPS na aba Rede da máquina, em Credenciais DNS.')
       return provision(namesFromDns(action, target), data)
     }
     if (op === 'verify') return verify(data)

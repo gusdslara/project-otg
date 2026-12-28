@@ -1,0 +1,13 @@
+{
+  "Name": "Project OTG - ver", "IsCustom": true, "Description": "Lista máquinas, estado, endereço, métricas e console.",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/instanceView/read",
+    "Microsoft.Compute/virtualMachines/retrieveBootDiagnosticsData/action",
+    "Microsoft.Network/networkInterfaces/read",
+    "Microsoft.Network/publicIPAddresses/read",
+    "Microsoft.Insights/metrics/read"
+  ],
+  "NotActions": [], "DataActions": [], "NotDataActions": [],
+  "AssignableScopes": ["/subscriptions/{subscriptionId}/resourceGroups/{grupo}"]
+}

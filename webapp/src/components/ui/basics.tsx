@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
-import { useId, type ComponentProps, type ReactNode } from 'react'
+import { createContext, use, useId, type ComponentProps, type ReactNode } from 'react'
+import { useT } from '@/lib/i18n'
 import { elapsed, remaining, useNow } from '@/lib/time'
 import type { ToneName } from '@/lib/situations'
 import { cn } from '@/lib/utils'
@@ -52,8 +53,11 @@ export function Tabs<T extends string>({ label, value, onChange, items, classNam
       }}>
       {items.map(item => (
         <button key={item.id} type="button" role="tab" aria-selected={value === item.id} aria-label={item.name} tabIndex={value === item.id ? 0 : -1} onClick={() => onChange(item.id)}
-          className={cn('inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[0.82rem] font-medium transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11 [&_svg]:size-4',
-            value === item.id ? 'bg-surface text-ink shadow-[0_1px_3px_var(--lift)] ring-1 ring-inset ring-line-strong/60' : 'text-muted hover:text-ink')}>{item.label}</button>
+          className={cn('inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-[0.82rem] font-medium transition-colors pointer-coarse:min-h-11 pointer-coarse:px-2.5 [&_svg]:size-4',
+            value === item.id ? 'bg-surface text-ink shadow-[0_1px_3px_var(--lift)] ring-1 ring-inset ring-line-strong/60' : 'text-muted hover:text-ink')}>
+          {/* A largura mínima do toque fica aqui dentro: no botão ela valeria no lugar da largura do texto, e um nome comprido vazava. */}
+          <span className="inline-flex items-center justify-center gap-1.5 pointer-coarse:min-w-6">{item.label}</span>
+        </button>
       ))}
     </div>
   )
@@ -66,22 +70,31 @@ export function Empty({ icon: Icon, title, children, action, className }: { icon
     </div>
   )
 }
-export const Skeletons = ({ count = 3, className = 'h-16' }: { count?: number; className?: string }) =>
-  <div className="grid gap-3" role="status" aria-label="Carregando">{Array.from({ length: count }, (_, i) => <div key={i} className={cn('skeleton', className)} />)}</div>
+export function Skeletons({ count = 3, className = 'h-16' }: { count?: number; className?: string }) {
+  const t = useT()
+  return <div className="grid gap-3" role="status" aria-label={t('Carregando')}>{Array.from({ length: count }, (_, i) => <div key={i} className={cn('skeleton', className)} />)}</div>
+}
 
 export function Elapsed({ since, skew = 0, className }: { since: number; skew?: number; className?: string }) {
   const now = useNow() + skew
   return <span className={cn('shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted', className)}>{elapsed(since, now)}</span>
 }
 export function Expires({ until, skew = 0 }: { until: number; skew?: number }) {
+  const t = useT()
   const now = useNow() + skew
-  return <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted">expira em {remaining(until, now)}</span>
+  return <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted">{t('expira em {{time}}', { time: remaining(until, now) })}</span>
+}
+/** O que a casca põe no topo de toda página no celular: buscar e a conta. No computador isso está na barra lateral. */
+export const PageTools = createContext<ReactNode>(null)
+export function Tools({ className }: { className?: string }) {
+  const tools = use(PageTools)
+  return tools ? <div className={cn('-mr-2 flex shrink-0 items-center lg:hidden', className)}>{tools}</div> : null
 }
 export function PageHead({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-      <div className="min-w-0"><h1>{title}</h1>{subtitle ? <Hint className="mt-0.5">{subtitle}</Hint> : null}</div>
-      {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
+      <div className="flex min-w-0 flex-1 items-center gap-2 max-lg:basis-full"><div className="min-w-0 flex-1"><h1>{title}</h1>{subtitle ? <Hint className="mt-0.5">{subtitle}</Hint> : null}</div><Tools /></div>
+      {children ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">{children}</div> : null}
     </header>
   )
 }
@@ -96,3 +109,7 @@ export function Section({ title, count, icon: Icon, action, children, className 
     </section>
   )
 }
+/** Pares nome e valor de um painel lateral. O que vem vazio não aparece. */
+export const Facts = ({ items }: { items: [name: string, value: ReactNode][] }) => (
+  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-sm">{items.filter(([, value]) => value).map(([name, value]) => <div key={name} className="contents"><dt className="text-muted">{name}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd></div>)}</dl>
+)

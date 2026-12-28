@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { Dialog as Radix } from 'radix-ui'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { IconButton } from './button'
 
@@ -8,14 +9,16 @@ import { IconButton } from './button'
  * Devolve o foco a quem abriu. Os diálogos daqui abrem por estado ou por rota, sem o gatilho da Radix, e sem isto
  * o foco cairia no body ao fechar. Use em onCloseAutoFocus: <Radix.Content onCloseAutoFocus={useReturnFocus(open)}>.
  * Quem chegou por um link direto, sem nada focado antes, vai para o conteúdo principal.
+ * Uma camada que troca de conteúdo sem fechar passa um texto que diz o que está aberto: vale quem abriu o último, se foi algo fora dela.
  */
-export function useReturnFocus(open: boolean) {
+export function useReturnFocus(open: boolean | string) {
   const [opener, setOpener] = useState<HTMLElement | null>(null)
-  const [was, setWas] = useState(false)
+  const [was, setWas] = useState<boolean | string>(false)
   if (open !== was) {
     setWas(open)
     const active = document.activeElement
-    if (open) setOpener(active instanceof HTMLElement && active !== document.body ? active : null)
+    const from = active instanceof HTMLElement && active !== document.body ? active : null
+    if (open && (!was || from && !from.closest('[data-sheet], [role=menu]'))) setOpener(from)
   }
   return (event: Event) => {
     const target = opener?.isConnected ? opener : document.getElementById('conteudo')
@@ -62,6 +65,7 @@ export function useTopLayer(open: boolean, onClose: () => void) {
 export function Dialog({ open = true, onClose, title, description, wide, children, footer, className }: {
   open?: boolean; onClose(): void; title: ReactNode; description?: string; wide?: boolean; children?: ReactNode; footer?: ReactNode; className?: string
 }) {
+  const t = useT()
   const returnFocus = useReturnFocus(open)
   const top = useTopLayer(open, onClose)
   return (
@@ -74,7 +78,7 @@ export function Dialog({ open = true, onClose, title, description, wide, childre
           <header className="flex items-start gap-3 border-b px-4 py-3 sm:px-5">
             <div className="min-w-0 flex-1 self-center"><Radix.Title className="text-base font-semibold">{title}</Radix.Title>
               {description ? <Radix.Description className="text-sm text-muted">{description}</Radix.Description> : null}</div>
-            <Radix.Close asChild><IconButton icon={X} label="Fechar" className="-mr-1.5" /></Radix.Close>
+            <Radix.Close asChild><IconButton icon={X} label={t('Fechar')} className="-mr-1.5" /></Radix.Close>
           </header>
           {/* has-[.sticky]: com um rodapé fixo dentro do conteúdo (o formulário de card), o campo que recebe o foco para acima dele, e não atrás. */}
           {children ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 has-[.sticky]:scroll-pb-20 sm:px-5">{children}</div> : null}

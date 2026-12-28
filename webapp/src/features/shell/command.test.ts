@@ -67,9 +67,10 @@ describe('comando rápido', () => {
   })
   it('a conversa iniciada por comando usa o modelo e o esforço escolhidos por último para o agente, e a proposta os mostra', async () => {
     localStorage.setItem('otg-model/claude', 'opus'); localStorage.setItem('otg-effort/claude', 'max')
+    queryClient.setQueryData(keys.inventory('casa'), inventory({ agents: { claude: { models: [{ id: 'default', label: 'Padrão' }, { id: 'opus', label: 'Opus 5.6' }] } } }))
     const request = answer({ action: 'start', project: 'otg', agent: 'claude', text: 'corrigir o menu' })
     const proposal = await interpret('iniciar claude no otg com: corrigir o menu', go)
-    expect(proposal!.facts).toEqual(expect.arrayContaining([['Modelo', 'Opus (mais recente)'], ['Esforço', 'Max']]))
+    expect(proposal!.facts).toEqual(expect.arrayContaining([['Modelo', 'Opus 5.6'], ['Esforço', 'Max']]))
     await proposal!.run()
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'casa' }), 'start', expect.objectContaining({ model: 'opus', effort: 'max' }))
   })
@@ -97,13 +98,13 @@ describe('comando rápido', () => {
     const request = vi.spyOn(api, 'request').mockImplementation(async (device, path) => {
       const id = (device as Partial<Device>).id
       calls.push(id + ' ' + path)
-      if (id === 'casa') throw new api.ApiError('PC offline', 503)
+      if (id === 'casa') throw new api.ApiError('Esta máquina está fora do ar.', 503)
       return { action: 'list_pending' } as never
     })
     expect(await interpret('o que precisa de mim?', go)).toBeNull()
     expect(calls).toEqual(['casa command', 'notebook command'])
-    // A consulta do primeiro PC já falhou: ele nem é tentado.
-    await queryClient.fetchQuery({ queryKey: keys.inventory('casa'), queryFn: () => Promise.reject(new Error('PC offline')), retry: false, staleTime: 0 }).catch(() => {})
+    // A consulta da primeira máquina já falhou: ele nem é tentado.
+    await queryClient.fetchQuery({ queryKey: keys.inventory('casa'), queryFn: () => Promise.reject(new Error('Esta máquina está fora do ar.')), retry: false, staleTime: 0 }).catch(() => {})
     expect(queryClient.getQueryState(keys.inventory('casa'))?.error).toBeTruthy()
     calls.length = 0
     expect(await interpret('o que precisa de mim?', go)).toBeNull()
@@ -165,7 +166,7 @@ describe('comando rápido', () => {
     await expect(interpret('programar o card 4', go)).rejects.toThrow('#4 Tema claro não pode começar agora: está em Ideias. Mova para A fazer primeiro.')
     answer({ action: 'card_move', session: '#4', text: 'entregue' })
     await expect(interpret('mover o card 4 para entregue', go)).rejects.toThrow('Entregue só recebe cards pela automação.')
-    // Nada foi ao GitHub: só o PC que interpretou foi chamado, e só para interpretar.
+    // Nada foi ao GitHub: só a máquina que interpretou foi chamado, e só para interpretar.
     expect(request.mock.calls.every(([, path]) => path === 'command')).toBe(true)
   })
 })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
@@ -13,6 +13,7 @@ import { digest, errorReply, reply, secret, serve, type Data, type Request } fro
 import { connectRelay, createRelay } from '../src/relay.ts'
 import { createHost } from '../src/host.ts'
 import { Store } from '../src/store.ts'
+import { temporaryFolder } from './temporary.ts'
 
 const skip = process.env.OTG_TEST_LOOPBACK !== '1'
 const get = (path: string, token = ''): Request => ({ path, token, method: 'GET' })
@@ -34,7 +35,7 @@ test('pedido entregue a uma conexão morta volta na próxima consulta do PC', as
   const answer = call(get('/pc/casa/v1/inventory', 'celular'))
   const lost = (await first).body.job
   assert.ok(lost)
-  // The answer never reached the PC, so its next poll does not list the job.
+  // The answer never reached the machine, so its next poll does not list the job.
   const again = (await poll({ instance: 'a', received: [] })).body.job
   assert.equal(again.id, lost.id)
   // Once confirmed, it is not delivered a third time.
@@ -69,13 +70,33 @@ test('tentativas de senha de um endereço não bloqueiam os outros', async () =>
   const login = async (ip: string) => {
     try { return (await relay(post('/v1/login', { password: 'errada' }, '', { ip }))).status } catch (error) { return errorReply(error).status }
   }
-  for (let i = 0; i < 15; i++) assert.equal(await login('203.0.113.1'), 401)
+  for (let i = 0; i < 5; i++) assert.equal(await login('203.0.113.1'), 401)
   assert.equal(await login('203.0.113.1'), 429)
   assert.equal(await login('203.0.113.2'), 401)
 })
 
+test('o console compilado de novo com o relay no ar abre: os arquivos de nome novo são achados, e nada fora da pasta', { skip }, async () => {
+  const path = temporaryFolder('otg-console-'), assets = join(path, 'dist', 'assets')
+  mkdirSync(assets, { recursive: true })
+  const build = (name: string) => { rmSync(assets, { recursive: true }); mkdirSync(assets); writeFileSync(join(assets, name), 'const console = 1'); writeFileSync(join(path, 'dist', 'index.html'), '<script src="/assets/' + name + '"></script>') }
+  build('app-antigo.js'); writeFileSync(join(path, 'segredo.js'), 'x')
+  const server = serve({ bind: '127.0.0.1', port: 0, web: true, built: pathToFileURL(join(path, 'dist') + '/') }, () => reply({ error: 'Rota não encontrada.' }, 404))
+  try {
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    const script = async () => { const page = await (await fetch(base + '/')).text(); return fetch(base + /src="([^"]+)"/.exec(page)![1]) }
+    assert.equal((await script()).status, 200)
+    build('app-novo.js')
+    // The folder is read at most once a second.
+    await wait(1050)
+    const found = await script()
+    assert.deepEqual([found.status, await found.text(), found.headers.get('content-type')], [200, 'const console = 1', 'text/javascript; charset=utf-8'])
+    for (const name of ['/assets/nada.js', '/assets/..%2f..%2fsegredo.js', '/assets/%2e%2e/%2e%2e/segredo.js']) assert.equal((await fetch(base + name)).status, 404, name)
+  } finally { server.closeAllConnections(); server.close(); rmSync(path, { recursive: true, force: true }) }
+})
+
 test('5.000 sessões chegam pelo intermediador, limitadas às mais recentes', { skip }, async () => {
-  const path = mkdtempSync(join(tmpdir(), 'otg-big-'))
+  const path = temporaryFolder('otg-big-')
   const file = join(path, 'db.sqlite')
   const store = new Store(file)
   const raw = new DatabaseSync(file)
@@ -140,7 +161,7 @@ test('queda do intermediador: o PC se conecta sozinho quando ele volta', { skip 
     await shut(server)
     assert.equal(await read(), 0)
     server = await open(port)
-    assert.equal(await answers(), 200, 'o PC voltou sem ninguém mexer nele')
+    assert.equal(await answers(), 200, 'a máquina voltou sem ninguém mexer nele')
   } finally { cancel.abort(); await connection; await shut(server) }
 })
 
@@ -161,7 +182,7 @@ test('corpo grande só é aceito do PC autenticado', { skip }, async () => {
 })
 
 test('sessão em subpasta pertence ao projeto mais específico', () => {
-  const path = mkdtempSync(join(tmpdir(), 'otg-sub-'))
+  const path = temporaryFolder('otg-sub-')
   const inner = join(path, 'app')
   mkdirSync(join(inner, 'src'), { recursive: true })
   const store = new Store(':memory:')
@@ -176,7 +197,7 @@ test('sessão em subpasta pertence ao projeto mais específico', () => {
 })
 
 test('banco antigo recebe as migrations uma vez e preserva os dados', () => {
-  const path = mkdtempSync(join(tmpdir(), 'otg-mig-'))
+  const path = temporaryFolder('otg-mig-')
   const file = join(path, 'db.sqlite')
   try {
     const old = new DatabaseSync(file)
@@ -196,7 +217,7 @@ test('banco antigo recebe as migrations uma vez e preserva os dados', () => {
 })
 
 test('repetição com o mesmo ID durante a execução recebe a mesma resposta', async () => {
-  const path = mkdtempSync(join(tmpdir(), 'otg-op-'))
+  const path = temporaryFolder('otg-op-')
   const store = new Store(':memory:')
   const host = createHost({ id: 'casa', name: 'Casa', projects: [{ id: 'otg', name: 'OTG', cwd: path }] }, store)
   try {
@@ -211,7 +232,7 @@ test('repetição com o mesmo ID durante a execução recebe a mesma resposta', 
 
 test('modelos do agy agrupam as variantes de esforço', () => {
   assert.deepEqual(parseAgyModels('Fetching available models...\ngemini-4-neon-high\tGemini Neon (High)\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-pro-orchestrator\tOrchestrator (Carbon)\n'), [
-    { id: 'gemini-4-neon', label: 'Gemini Neon' },
-    { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' },
+    { id: 'gemini-4-neon', label: 'Gemini Neon', efforts: ['low', 'high'] },
+    { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)', efforts: [] },
   ])
 })

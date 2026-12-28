@@ -72,10 +72,10 @@ class ActionReceiverTest {
     @Test
     fun `repetir o envio do mesmo aviso usa a mesma chave`() {
         val alert = finish(100)
-        server.answer = { FakeServer.status(503, "PC offline.") }
+        server.answer = { FakeServer.status(503, "Esta máquina está fora do ar.") }
         assertFalse(ActionReceiver.perform(context, api, alert, "reply", "continue"))
         val failed = shown().getValue("s/casa/s1")
-        assertEquals("Não foi enviado: PC offline.", failed.text)
+        assertEquals("Não foi enviado: Esta máquina está fora do ar.", failed.text)
         // O botão do aviso que falhou leva a mesma ocorrência, mesmo depois de o app reiniciar.
         val again = Alert.load(org.json.JSONObject(sent(failed.actions.single().actionIntent).getStringExtra("alert")!!))!!
         server.answer = { FakeServer.ok() }
@@ -127,7 +127,7 @@ class ActionReceiverTest {
     @Test
     fun `a conclusão que chega logo depois da resposta não some com a confirmação`() {
         val first = finish(100)
-        // Resposta rápida: a IA termina de novo antes de o PC confirmar o envio.
+        // Resposta rápida: a IA termina de novo antes de a máquina confirmar o envio.
         server.answer = {
             finish(200)
             FakeServer.ok()
@@ -170,7 +170,7 @@ class ActionReceiverTest {
     @Test
     fun `sem nenhuma confirmação o aviso não afirma que falhou e devolve os botões`() {
         val alert = ask(question("q1", "s1"))
-        server.answer = { FakeServer.status(504, "O PC não confirmou a operação.") }
+        server.answer = { FakeServer.status(504, "A máquina não confirmou a operação.") }
         assertFalse(ActionReceiver.perform(context, api, alert, "reply", "Postgres"))
         val notice = shown().getValue(alert.tag)
         assertEquals("Não deu para confirmar o envio. Repetir a mesma resposta não envia em dobro.", notice.text)

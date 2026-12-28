@@ -64,7 +64,7 @@ class OverviewTest {
             machines = listOf(casa, longe), asks = listOf(ask(question("p1", "s1", "Sim", "Não"), here[0])), cards = cards.map { Card.of(it)!! },
             sessions = here.map { talk(it) } + far.map { Talk(longe, Session.of(it)!!, "") },
         )
-        // Pedido, impedida, terminal, impedida do outro PC e os cards c2 e c3; andam c1 (com s3), c4, s6 e l1.
+        // Pedido, impedida, terminal, impedida do outra máquina e os cards c2 e c3; andam c1 (com s3), c4, s6 e l1.
         assertEquals(6 to 4, Overview.counts(state).let { it.needs to it.running })
         assertEquals(Overview.counts(state), book.counts)
         assertEquals(Overview.needs(state).size, book.counts.needs)
@@ -148,5 +148,28 @@ class OverviewTest {
         assertEquals(setOf("Project OTG", "Loja", "Arquivo", "Site"), (0 until names.getJSONArray("projects").length()).map { names.getJSONArray("projects").getString(it) }.toSet())
         assertEquals(JSONArray(listOf("Fila", "Antiga")).toString(), names.getJSONArray("sessions").toString())
         assertEquals(state.cards.single().name, names.getJSONArray("cards").getString(0))
+    }
+
+    @Test
+    fun `em inglês, o relógio diz em inglês por que a conversa e o card pararam e por que a pasta não abre`() {
+        val server = FakeServer()
+        val stopped = card("c1", "blocked", 9, "title" to "Search", "situationText" to "3 de 12 testes falharam.")
+        val events = list(json("author" to "system", "kind" to "state", "text" to "A conversa continuou.", "at" to 1), json("author" to "user", "kind" to "comment", "text" to "A conversa continuou.", "at" to 2))
+        Desk(server).apply {
+            sessions = listOf(row("s1", "blocked", System.currentTimeMillis(), "title" to "Queue", "situationText" to "Não foi possível ler esta conversa na máquina."))
+            cards = listOf(stopped)
+            pages["c1"] = json("card" to stopped, "events" to events)
+        }
+        Stage(227, 1f, server, "en").use { stage ->
+            assertTrue(stage.texts().toString(), stage.texts().any { "Couldn't read this conversation" in it })
+            stage.link.value = Links.card("c1")
+            stage.until("o card") { stage.model.state.value.card != null }
+            assertTrue(stage.texts().toString(), "3 of 12 tests failed." in stage.texts())
+            val read = (0..12).flatMap { stage.texts().also { stage.drag(90f) } }.toSet()
+            assertTrue(read.toString(), read.none { "testes falharam" in it })
+            // O que o OTG registrou se traduz; o que a pessoa escreveu, com as mesmas palavras, não.
+            assertTrue(read.toString(), "The conversation went on." in read && "A conversa continuou." in read)
+        }
+        assertEquals("Couldn't read this conversation on the machine.", Ability.of(json("ready" to false, "reason" to "Não foi possível ler esta conversa na máquina.")).reason)
     }
 }

@@ -7,7 +7,9 @@ export const SITUATIONS = table.situations
 export const needsYou = (value: Situation) => table.situations[value].needsYou
 
 /** How a turn ended. "by" says who stopped it, so the engine never restarts what the owner interrupted. */
-export type Outcome = { situation: 'done' | 'blocked' | 'interrupted' | 'error'; reason?: string; by?: 'user' | 'restart' | 'agent' }
+export type Outcome = { situation: 'done' | 'blocked' | 'interrupted' | 'error'; reason?: string; by?: 'user' | 'restart' | 'agent'
+  /** The service of the agent did not answer: the same work goes on when it does. */
+  network?: boolean }
 
 /** percent is null when nothing is known yet; never invent a number. */
 export type Progress = { percent: number | null; done: number; total: number; label: string }
@@ -23,12 +25,12 @@ export type TestReport = {
 /** "auto" is a provisional title, made of the first words of the conversation: it never goes in a notice. */
 export type CardRef = { id: string; number: number; title: string; titleBy?: 'auto' | 'ai' | 'user' }
 
-/** What the host tells after each change of a session (automation.onSession). "extern" is a session opened on the PC itself. */
+/** What the host tells after each change of a session (automation.onSession). "extern" is a session opened on the machine itself. */
 export type SessionChange = {
   session: Data; todos: { text: string; state: 'pending' | 'in_progress' | 'completed' }[]; usage: Data
   /** Last thing the agent said; empty when unknown. */
   lastText: string; tests: TestReport | null; extern: boolean
-  /** First request of a conversation opened on the PC, when it is known. Its title may be only a nickname. */
+  /** First request of a conversation opened on the machine, when it is known. Its title may be only a nickname. */
   request?: string
 }
 

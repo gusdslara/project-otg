@@ -60,7 +60,7 @@ Limite: 200 MB por arquivo, 10 por mensagem.
 - `POST /v1/git {target, action: status|diff|log|stage|unstage|discard|commit|push|pull|branches, path?, staged?, message?, confirm?}`
   - status → `{branch, upstream, ahead, behind, files:[{path, index, worktree, added, removed}]}`; diff → `{files:[{path, added, removed, patch}]}`
 - `POST /v1/files {target, action: list|read|write, path, content?, hash?}`; read → `{text, hash, truncated, binary}`, write exige o hash lido (409 se mudou)
-- `POST /v1/terminal {action: open|input|resize|close|list|snapshot, id?, target?, data?, cols?, rows?}`. Exige aparelho liberado ou `POST /v1/elevate {password}` no web (sem PC no caminho; vale 1 h e renova com o uso). 403 pede a senha de novo.
+- `POST /v1/terminal {action: open|input|resize|close|list|snapshot, id?, target?, data?, cols?, rows?}`. Exige aparelho liberado ou `POST /v1/elevate {password}` no web (sem máquina no caminho; vale 1 h e renova com o uso). 403 pede a senha de novo.
 - `GET /v1/devices` e `POST /v1/devices {action: terminal|revoke, device, allowed?}` também exigem `elevate`.
 
 ## Avisos no navegador
@@ -74,11 +74,13 @@ Limite: 200 MB por arquivo, 10 por mensagem.
   `openExternal(url)`; `haptic(kind: tick|success|error)`; `setBadge(texto)`.
 - Com `OtgNative` presente, o console usa essas credenciais, sem tela de login nem cofre, e esconde a instalação do PWA.
 - O app chama `window.otgBack()` no botão voltar (devolve true se tratou), `window.otgOpen(hash)` ao tocar numa notificação e `window.otgShare(files)` ao receber um compartilhamento.
-- `POST /v1/devices {action: create, name}` (com `elevate`) → `{token, id, machine}`, credencial própria do aparelho, revogável.
+- `POST /v1/devices {action: create, name, direct: true}` (com `elevate`) → `{token, id, machine, direct}`, credencial própria do aparelho, revogável. `direct: true` é o app dizendo
+  que na rede local manda à máquina o nome recebido em `direct`, e nunca o token; `direct: null` na resposta diz que a máquina não conhece o aparelho, e tudo passa pelo relay. Sem isso, como no
+  app 0.3.1, o token só vale na máquina em que foi criado (`limited: true`), e quem não é administrador recebe 409.
 - Rotas do console: `#/` Entrada, `#/s/<sessão>?pc=<id>`, `#/kanban`, `#/kanban/<card>`.
 
-## Repositórios e Kanban (respondidos pelo relay, com qualquer PC ligado ou não)
-Base `/v1/kanban/...`, sem PC no caminho. Mesmo Bearer. `GET /v1/kanban/events?after=` segue o formato de eventos.
+## Repositórios e Kanban (respondidos pelo relay, com qualquer máquina ligada ou não)
+Base `/v1/kanban/...`, sem máquina no caminho. Mesmo Bearer. `GET /v1/kanban/events?after=` segue o formato de eventos.
 - Colunas (`column`): `ideas`, `todo`, `coding`, `ready`, `review`, `delivered`. Rótulos: Ideias, A fazer, Programando, Pronto, Review, Entregue.
 - `stage` (o que está acontecendo): `idle, queued, preparing, coding, testing, opening_pr, waiting_review, reviewing, merging, waiting_publish, publishing, checking, done`.
 - `flag`: `null | needs_you | paused | failed`, com `flagReason`.
@@ -94,7 +96,7 @@ Base `/v1/kanban/...`, sem PC no caminho. Mesmo Bearer. `GET /v1/kanban/events?a
 - `POST /v1/kanban/cards/:id/comment {text, toSession}`
 - `POST /v1/kanban/cards/:id/action {action: pause|resume|take_over|retry|cancel|publish|archive}`
 - `GET /v1/kanban/projects`; `PATCH /v1/kanban/projects/:id {enabled, targetBranch, testCommand, deployCommand, url, autoStart, autoReview, autoPublish, coder, reviewer, maxAttempts, maxMinutes, budgetUsd}`
-- `POST /v1/kanban/projects/:id/domain {domain, name, ttl?}` cria o DNS só se o endereço estiver livre. `created: false` quer dizer que ele já existia e já apontava para a VPS. Sem credencial no relay responde 503 com `setup: true`, e o cliente pede ao PC: `POST /v1/dns {action: 'provision', domain, name, ttl?}` usa o token da Hostinger e o IP padrão salvos em Servidores, Credenciais DNS, com as mesmas regras; depois grava o endereço com `PATCH /v1/kanban/projects/:id {url}`.
+- `POST /v1/kanban/projects/:id/domain {domain, name, ttl?}` cria o DNS só se o endereço estiver livre. `created: false` quer dizer que ele já existia e já apontava para a VPS. Sem credencial no relay responde 503 com `setup: true`, e o cliente pede à máquina: `POST /v1/dns {action: 'provision', domain, name, ttl?}` usa o token da Hostinger e o IP padrão salvos na aba Rede da máquina, em Credenciais DNS, com as mesmas regras; depois grava o endereço com `PATCH /v1/kanban/projects/:id {url}`.
 - `POST /v1/kanban/controls {paused, reason?}` é a parada geral.
 
 Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e merge); ready|review→todo (refazer); qualquer→ideas quando parado.
@@ -109,7 +111,7 @@ Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e m
 - Eventos do fluxo: `card {card}`, `card.event {card, event}`, `project {project}`, `controls {controls}`, além de `hello` e `reset`.
 - `version` só muda com edição, coluna, selo ou ação do dono.
 - Agentes aceitos em cards: `claude` e `antigravity`. Sem banco configurado, tudo responde 503.
-- Configurações novas do PC em `/v1/settings`: `transcription` (`off|local|gemini|openai`) e `autoResume` (`on|off`). O modo `auto` não existe no Antigravity.
+- Configurações novas da máquina em `/v1/settings`: `transcription` (`off|local|gemini|openai`) e `autoResume` (`on|off`). O modo `auto` não existe no Antigravity.
 
 # Contrato v2.1 (24/12/2026)
 
@@ -131,24 +133,24 @@ Toda linha de sessão (inventário, evento `session`, detalhe) traz:
 
 Regras: pergunta e permissão vêm do pedido aberto; recusa, limite de uso ou de tokens e login vencido são `blocked` com motivo; fim sem resultado ou
 processo morto é `error`; interrupção é `interrupted`; conversa sem turno é `idle`. Entre dois itens da fila continua `working`.
-Sessões do terminal seguem o mesmo vocabulário, com verificação própria do PC a cada 10 a 15 s, sem depender de tela aberta.
+Sessões do terminal seguem o mesmo vocabulário, com verificação própria da máquina a cada 10 a 15 s, sem depender de tela aberta.
 
 ## Avisos
 Quem avisa: o relay no navegador e o app Android no aparelho, sempre na **mudança** para um estado com `needsYou`, `interrupted` (só se não foi o dono),
 `done` ou `delivered`. Etiqueta por sessão ou card. Sessão ligada a card avisa uma vez só: pelo pedido da sessão enquanto ele existir, senão pelo card.
-Lote reenviado ou reinício não toca de novo. PC fora do ar por mais de 5 minutos gera um aviso único ("PC Casa saiu do ar"), que some na volta.
+Lote reenviado ou reinício não toca de novo. Máquina fora do ar por mais de 5 minutos gera um aviso único ("Casa saiu do ar"), que some na volta.
 
 ## Capacidades
 Cada item de `inventory.agents` ganha `capabilities`: `{ready, reason, modes: [], attachments: [], questions, plan, cards: {coder, reviewer, reason}}`.
 O inventário ganha `capabilities`: `{command, transcription, terminal, images}`, cada um `{ready, reason}`. As telas mostram desabilitado com o motivo.
 `inventory.projects[]` ganha `available` e `reason`: uma pasta ruim nunca derruba o host.
-Conversas abertas na própria pasta pessoal do PC (`~`), fora de qualquer projeto, vêm com `project: "pasta-pessoal"`, um projeto com `available: false`: dá para ler, ver o card e responder pedidos do hook; arquivos, git e terminal dessa pasta respondem 403, e continuar a conversa, 409. Quem quiser trabalhar nela inclui a pasta em `projects` no `host.json`.
+Conversas abertas na própria pasta pessoal da máquina (`~`), fora de qualquer projeto, vêm com `project: "pasta-pessoal"`, um projeto com `available: false`: dá para ler, ver o card e responder pedidos do hook; arquivos, git e terminal dessa pasta respondem 403, e continuar a conversa, 409. Quem quiser trabalhar nela inclui a pasta em `projects` no `host.json`.
 
 ## Imagens
 - Imagens que a IA abre ou produz em ferramentas viram `attachments` da mensagem da ferramenta.
 - `GET /v1/uploads/:id/content?size=thumb` devolve `{data, mime, width, height}` com até 320 px e 60 KB. Sem `size`, como antes.
-- Card: evento `kind: 'evidence'` com `images: [{id, width, height, caption, mime}]`. `GET /v1/kanban/evidence/:id?size=thumb|full` → `{data, mime, width, height, host}`; imagem de card de outro PC responde 404.
-- `POST /v1/kanban/cards/:id/evidence {name, mime, data, caption?}` (até 1,5 MB): print enviado pelo dono. Funciona com o PC desligado.
+- Card: evento `kind: 'evidence'` com `images: [{id, width, height, caption, mime}]`. `GET /v1/kanban/evidence/:id?size=thumb|full` → `{data, mime, width, height, host}`; imagem de card de outra máquina responde 404.
+- `POST /v1/kanban/cards/:id/evidence {name, mime, data, caption?}` (até 1,5 MB): print enviado pelo dono. Funciona com a máquina desligada.
 - Anexo desconhecido em comentário é recusado com 400, nunca descartado calado.
 
 ## Card
@@ -158,19 +160,19 @@ Campos novos em todo card: `situation`, `situationText`, `situationAt` (mesma ta
   aprovados 70; PR 73; em review 80; aprovada 88; mesclado 94; publicando 96; conferindo 98; Entregue 100. f junta tarefas da IA (peso 0,7) e critérios
   (peso 0,3); com um só, ele vale tudo. Zera apenas ao refazer, tentar de novo ou começar de novo.
 - Evento `card.live {card, percent, now, situation, situationText, tests}` chega sem `id:`, não move o cursor e não fica gravado. O `GET /board` já traz o valor atual.
-- Motivos de `situation`: `offline` quando a reserva venceu porque o PC sumiu; `queued` quando espera vaga; `review` e `publish` quando esperam o dono.
+- Motivos de `situation`: `offline` quando a reserva venceu porque a máquina sumiu; `queued` quando espera vaga; `review` e `publish` quando esperam o dono.
 - Comentário para a IA responde `delivered: 'now' | 'next_round' | 'reopened'`, ou 409 com o motivo. Nunca é aceito para se perder.
 
 ### Card automático de sessão (`origin: 'session'`)
 Sessão sem card vira card na hora, com título provisório e depois com o título feito por IA. O motor **nunca** assume esses cards.
-- PC → relay: `POST /host/:pc/kanban/session {session, path, title, titleBy: 'auto'|'ai', agent, situation, situationText, progress, tests, now, costUsd, startedAt,
+- máquina → relay: `POST /host/:pc/kanban/session {session, path, title, titleBy: 'auto'|'ai', agent, situation, situationText, progress, tests, now, costUsd, startedAt,
   events: [{key, author, kind, text, important, images?}]}` → `{card: CardRef, archived}`. Repetível: a chave é a sessão.
 - Colunas: trabalhando, pergunta, permissão, impedida, falha → `coding`; terminou → `ready` com `situation: done`; `delivered` só com a ação `conclude`. Nova mensagem na
   conversa volta para `coding`. Progresso até 95 enquanto não for concluído.
 - Ações aceitas: `conclude`, `reopen`, `archive`. As outras respondem 409. `conclude` com a IA trabalhando responde 409; com pergunta ou permissão aberta responde
   `409 {error, force: true}`, e a tela pode repetir com `{action: 'conclude', force: true}` depois de o dono confirmar. Concluir não responde o pedido. Comentário vira mensagem para a sessão. Editar título ou descrição é do dono e vale para sempre.
 - Título: `summary` do Claude, título do agy, nome do Codex; sem isso, uma chamada curta e barata; sempre em português, até 60 caracteres, dizendo o que está sendo feito.
-- Ajuste por PC em `/v1/settings`: `autoCards: all | otg | off` (padrão `all`: também as abertas no terminal, só as que trabalharem depois da ativação).
+- Ajuste por máquina em `/v1/settings`: `autoCards: all | otg | off` (padrão `all`: também as abertas no terminal, só as que trabalharem depois da ativação).
 - Parado em `ready` por 7 dias: arquiva sozinho, com registro.
 
 ### Ambiente de dev (desligado por padrão)
@@ -178,7 +180,7 @@ Sessão sem card vira card na hora, com título provisório e depois com o títu
 branch de dev, faz merge nela e publica com o comando de dev; levar para a main é passo separado, ainda não automático. Desligado, tudo segue na main.
 
 ### Codex em cards
-Aceito em `coder` e `reviewer` quando `capabilities.cards` do PC permitir. Ambiente limpo, revisor em `read-only`, MCP do card. O sandbox é provado antes; se falhar, a tela explica.
+Aceito em `coder` e `reviewer` quando `capabilities.cards` da máquina permitir. Ambiente limpo, revisor em `read-only`, MCP do card. O sandbox é provado antes; se falhar, a tela explica.
 
 ## Codex: sair do isolamento
 Pedido do Codex com `reason`, ou repetido depois de falhar no isolamento (`approvalId` de `sandbox-retry`), é outra permissão: título próprio (“fora do isolamento”) e “permitir nesta conversa” que não se
@@ -187,17 +189,17 @@ mistura com a do mesmo comando dentro do isolamento. “Permitir sempre” grava
 ## Voz
 - `POST /v1/transcribe {upload}` → `{text}`; sem provedor, 503 com `setup: true` e o que fazer em `error`. `text` vazio quer dizer que ninguém falou: a tela avisa e não escreve nada.
   Pode levar mais que os 22 s do relay (504): repetir com a mesma `Idempotency-Key` espera a transcrição em andamento.
-- Quem transcreve: `settings.transcription` é `local | gemini | openai | off` (vazio volta ao automático). `local` é o motor do próprio PC, instalado por `scripts/install-voice.sh` em
-  `~/.local/share/otg-voz`: sem chave, o áudio não sai do PC, roda em processo separado, um por vez, com até 30 minutos de som. Sem escolha salva, o motor local, quando instalado, atende o ditado
+- Quem transcreve: `settings.transcription` é `local | gemini | openai | off` (vazio volta ao automático). `local` é o motor da própria máquina, instalado por `scripts/install-voice.sh` em
+  `~/.local/share/otg-voz`: sem chave, o áudio não sai da máquina, roda em processo separado, um por vez, com até 30 minutos de som. Sem escolha salva, o motor local, quando instalado, atende o ditado
   e os anexos de áudio e vídeo; sem ele, o ditado usa a primeira chave salva e os anexos não são transcritos. `off` desliga tudo.
-- `settings.voiceKind`: `gemini | openai | claude`. `claude` usa sempre o Claude do PC. Gemini e OpenAI só valem com chave e modelo; sem um dos dois, responde o Claude.
-- O inventário traz `settings.effective: {local, transcription, dictation, command}`, o que vale de verdade agora, já descontado o que falta. `local`: o motor de voz do PC está instalado (`true | false`). `transcription`: quem transcreve os áudios anexados
+- `settings.voiceKind`: `gemini | openai | claude`. `claude` usa sempre o Claude da máquina. Gemini e OpenAI só valem com chave e modelo; sem um dos dois, responde o Claude.
+- O inventário traz `settings.effective: {local, transcription, dictation, command}`, o que vale de verdade agora, já descontado o que falta. `local`: o motor de voz da máquina está instalado (`true | false`). `transcription`: quem transcreve os áudios anexados
   (`local | gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, o motor local ou a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`).
   `settings.transcription` e `settings.voiceKind` continuam sendo a escolha salva.
-- `POST /v1/command {text, names?: {projects?, sessions?, cards?}}` sem Gemini nem OpenAI usa o Claude Haiku do próprio PC. `names` são os nomes que a tela conhece (até 60 por lista, 100 letras cada):
-  com eles, um nome dito pela metade ou mal ouvido volta como está na tela. Só o Claude do PC os recebe; Gemini e OpenAI recebem apenas a frase. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
+- `POST /v1/command {text, names?: {projects?, sessions?, cards?}}` sem Gemini nem OpenAI usa o Claude Haiku da própria máquina. `names` são os nomes que a tela conhece (até 60 por lista, 100 letras cada):
+  com eles, um nome dito pela metade ou mal ouvido volta como está na tela. Só o Claude da máquina os recebe; Gemini e OpenAI recebem apenas a frase. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.
 - Ponte Android: `OtgNative.dictate(id)` e `OtgNative.stopDictation(id)`; o app chama `window.otgDictation({id, state: 'listening'|'partial'|'final'|'error'|'unavailable', text})`.
-  `unavailable`: o reconhecedor do aparelho falta, não responde ou não tem português, e nada foi ouvido. O console então grava e pede a transcrição ao PC.
+  `unavailable`: o reconhecedor do aparelho falta, não responde ou não tem português, e nada foi ouvido. O console então grava e pede a transcrição à máquina.
 - `window.otgShare(files, text)`: o console pergunta o destino (conversa atual, recente, card ou nova).
 
 ## Interrupção
@@ -219,11 +221,11 @@ mistura com a do mesmo comando dentro do isolamento. “Permitir sempre” grava
 - Título: até 200 caracteres; acima disso, 400 com o tamanho e o limite na mensagem.
 - `testCommand`, `deployCommand` e `dev.deployCommand` rodam sem shell. `bash -c`, `sh -lc`, `python -c` e parecidos são recusados com 400, também atrás de `env` ou `timeout`: use um script do projeto.
 - Mudar um desses comandos exige senha confirmada há pouco ou aparelho com terminal liberado: `403 {error, elevate: true}`. No web, `POST /v1/elevate` e repetir. Salvar sem mudar o comando não pede nada.
-- Ação do PC `POST /host/:pc/kanban/history {card}` → `{events}`: o que já foi dito no card, para o motor informar a IA.
+- Ação da máquina `POST /host/:pc/kanban/history {card}` → `{events}`: o que já foi dito no card, para o motor informar a IA.
 
 ### Quem vê o quê
-- Um aparelho pareado por código vê só o quadro dos PCs em que está pareado: listas e eventos vêm filtrados, o resto responde 404, e a parada geral (`/controls`), 403.
-  Quem entra com a senha do site vê tudo, e também os aparelhos criados por quem entrou com ela.
+- Um aparelho pareado por código vê só o quadro das máquinas em que está pareado: listas e eventos vêm filtrados, o resto responde 404, e a parada geral (`/controls`), 403.
+  Quem entra com a senha do site vê tudo, e também os aparelhos criados por quem entrou com ela. Na v3, os que uma máquina 0.3.1 ou o app 0.3.1 criou veem só o quadro da máquina deles, e a resposta diz `limited: true`.
 - O relay guarda em `access.json`, na pasta de estado, só resumos (hash) dos logins, das confirmações de senha e dos aparelhos do dono. Login vale 8 h, também depois de reiniciar; a confirmação,
   1 h desde o último uso. Trocar a senha do site encerra todos os logins.
 - Túnel: só abre para o `tunnel.target` do `host.json`. Sem ele, 409; pedido com outro destino, 403.
@@ -231,9 +233,9 @@ mistura com a do mesmo comando dentro do isolamento. “Permitir sempre” grava
 ### Avisos
 - Aviso: `{title, body, tag, hash, clear?, silent?}`. `silent: true` aparece sem som nem vibração. `clear: true` quer dizer que o motivo passou: a tela tira o aviso daquele `tag`. Como o navegador
   exige mostrar algo quando o console não está à vista, ali o texto novo troca o antigo, sem som. Um service worker antigo só mostra o texto.
-- Título provisório (`titleBy: 'auto'`) é um pedaço do que o dono escreveu e nunca vai no aviso: card aparece como "Card #7"; conversa, pelo nome do projeto ou do PC.
+- Título provisório (`titleBy: 'auto'`) é um pedaço do que o dono escreveu e nunca vai no aviso: card aparece como "Card #7"; conversa, pelo nome do projeto ou da máquina.
 
 ### Rotas do console e ponte do app
 - `#/nova` abre a janela de nova sessão por cima da Entrada. `#/s/<pc>/<sessão>` abre a conversa; `?lado=<pc>~<sessão>,…` abre outras ao lado. `#/s/<sessão>?pc=<pc>` continua valendo.
 - `OtgNative.settings()` abre os ajustes do app (avisos, som, vibração). Pode faltar num app antigo: conferir antes de mostrar o botão.
-- `window.otgSession(json)`: o app chama quando um PC é pareado, removido ou troca de credencial. O console passa a usar a lista nova sem recarregar a página; se a função não existir, o app recarrega.
+- `window.otgSession(json)`: o app chama quando uma máquina é pareada, removida ou troca de credencial. O console passa a usar a lista nova sem recarregar a página; se a função não existir, o app recarrega.

@@ -47,14 +47,18 @@ async function announced(tag, title) {
   }))
   return (await Promise.all(answers)).some(Boolean)
 }
+const hashOf = value => typeof value === 'string' && value.startsWith('#/') ? value : '#/'
+const looks = { icon: '/icon-192.png', badge: '/icon-192.png' }
 self.addEventListener('push', event => {
   let data = {}
   try { data = event.data ? event.data.json() : {} } catch { /* Aviso sem conteúdo legível. */ }
   const tag = data.tag ? String(data.tag) : undefined
+  // Os botões do aviso de parada. Onde o sistema não os mostra, o toque abre a faixa, que tem os mesmos.
+  const actions = (Array.isArray(data.actions) ? data.actions : []).filter(item => item && item.id && item.title).map(item => ({ action: String(item.id), title: String(item.title) }))
   // "silent": o aviso aparece sem som nem vibração.
   const show = silent => self.registration.showNotification(String(data.title || 'Project OTG'), {
-    body: String(data.body || ''), tag, icon: '/icon-192.png', badge: '/icon-192.png', silent,
-    data: { hash: typeof data.hash === 'string' && data.hash.startsWith('#/') ? data.hash : '#/' },
+    body: String(data.body || ''), tag, ...looks, silent, ...(actions.length ? { actions } : {}),
+    data: { hash: hashOf(data.hash), ...(actions.length && data.machine ? { machine: String(data.machine), until: Number(data.until) || 0 } : {}) },
   })
   // Com o console em primeiro plano, quem avisa é a própria tela: o aviso do sistema seria o segundo.
   if (data.clear !== true || !tag) { event.waitUntil(announced(tag, data.title).then(seen => seen ? undefined : show(data.silent === true))); return }
@@ -67,13 +71,38 @@ self.addEventListener('push', event => {
     for (const notice of await self.registration.getNotifications({ tag })) notice.close()
   })())
 })
+/**
+ * Pede a uma janela do painel que adie a parada. O service worker não tem credencial: quem decide se a pessoa ainda pode é a conta dela, na janela.
+ * Uma de cada vez, e a primeira que se apresenta responde pelo pedido: duas janelas não o fariam duas vezes. Sem nenhuma, undefined.
+ */
+async function postpone(windows, machine, action) {
+  for (const client of windows) {
+    const answer = await new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel()
+      const done = value => { clearTimeout(timer); port1.close(); resolve(value) }
+      let timer = setTimeout(done, 700)
+      port1.onmessage = ({ data }) => { if (data?.taken) { clearTimeout(timer); timer = setTimeout(done, 6000, {}) } else done(data) }
+      client.postMessage({ type: 'power', machine, action, at: Date.now() }, [port2])
+    })
+    if (answer) return answer.done ? answer : undefined
+  }
+}
 self.addEventListener('notificationclick', event => {
-  event.notification.close()
-  const hash = event.notification.data?.hash || '#/'
+  const { notification, action } = event, { hash = '#/', machine, until } = notification.data || {}
+  notification.close()
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    const also = extra => hash + (hash.includes('?') ? '&' : '?') + extra
+    let target = hash
+    if (machine && action === 'stop') target = also('parar=' + encodeURIComponent(machine))
+    else if (machine && (action === 'delay' || action === 'today')) {
+      const late = until > 0 && Date.now() >= until, done = late ? undefined : await postpone(windows, machine, action)
+      if (done) return self.registration.showNotification(String(done.title), { body: String(done.body || ''), tag: notification.tag, ...looks, silent: true, data: { hash } })
+      // Nada foi adiado, e o painel abre dizendo por quê, com os mesmos botões.
+      target = also('aviso=' + (late ? 'passou' : 'nao-adiou'))
+    }
     const open = windows[0]
-    if (open) { open.postMessage({ type: 'open', hash }); return open.focus() }
-    return self.clients.openWindow('/' + hash)
+    if (open) { open.postMessage({ type: 'open', hash: target }); return open.focus() }
+    return self.clients.openWindow('/' + target)
   })())
 })

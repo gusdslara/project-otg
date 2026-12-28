@@ -17,7 +17,7 @@ import org.json.JSONObject
 
 /**
  * Mantém o app vivo enquanto uma resposta dada pela notificação ainda não foi confirmada. Se mesmo assim o sistema o
- * encerrar, a tarefa volta e repete o envio com a mesma chave: o PC responde o que já fez, sem fazer em dobro.
+ * encerrar, a tarefa volta e repete o envio com a mesma chave: a máquina responde o que já fez, sem fazer em dobro.
  */
 class SendJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

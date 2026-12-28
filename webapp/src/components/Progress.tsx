@@ -1,3 +1,4 @@
+import { tr, useT } from '@/lib/i18n'
 import { percentOf, type ToneName } from '@/lib/situations'
 import type { Progress } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -26,13 +27,14 @@ const beside = (progress: Progress | null | undefined, text?: string) => { const
 const aria = (progress: Progress | null | undefined, label: string, said?: string) => {
   const percent = percentOf(progress)
   const text = [beside(progress, said), progress?.label].filter(Boolean).join(' · ')
-  return { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, ...(percent === null ? {} : { 'aria-valuenow': percent }), 'aria-valuetext': text || 'Sem estimativa ainda' } as const
+  return { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, ...(percent === null ? {} : { 'aria-valuenow': percent }), 'aria-valuetext': text || tr('Sem estimativa ainda') } as const
 }
 
-export function ProgressBar({ progress, label = 'Progresso', text: said, tone = 'busy', waiting = true, bare, className }: Props & { /** Sem os textos ao lado e embaixo. */ bare?: boolean }) {
+export function ProgressBar({ progress, label, text: said, tone = 'busy', waiting = true, bare, className }: Props & { /** Sem os textos ao lado e embaixo. */ bare?: boolean }) {
+  const t = useT()
   const percent = percentOf(progress)
   const track = (
-    <div {...aria(progress, label, said)} data-tone={tone} className={cn('relative h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-tone-soft', bare && className)}>
+    <div {...aria(progress, label ?? t('Progresso'), said)} data-tone={tone} className={cn('relative h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-tone-soft', bare && className)}>
       {percent === null
         ? waiting ? <div className="absolute inset-y-0 left-0 w-1/3 animate-sweep rounded-full bg-tone/60" /> : null
         : <div className="h-full rounded-full bg-tone transition-[width] duration-500" style={{ width: percent + '%' }} />}
@@ -50,10 +52,11 @@ export function ProgressBar({ progress, label = 'Progresso', text: said, tone = 
 
 const RADIUS = 15.5
 const LENGTH = 2 * Math.PI * RADIUS
-export function ProgressRing({ progress, label = 'Progresso', text, tone = 'busy', waiting = true, className }: Props) {
+export function ProgressRing({ progress, label, text, tone = 'busy', waiting = true, className }: Props) {
+  const t = useT()
   const percent = percentOf(progress)
   return (
-    <span {...aria(progress, label, text)} data-tone={tone} className={cn('relative inline-grid size-9 shrink-0 place-items-center', className)}>
+    <span {...aria(progress, label ?? t('Progresso'), text)} data-tone={tone} className={cn('relative inline-grid size-9 shrink-0 place-items-center', className)}>
       <svg viewBox="0 0 36 36" aria-hidden className={cn('absolute inset-0 size-full -rotate-90', percent === null && waiting && 'animate-spin')}>
         <circle cx="18" cy="18" r={RADIUS} fill="none" strokeWidth="3" className="stroke-tone-soft" />
         {percent === null && !waiting ? null : <circle cx="18" cy="18" r={RADIUS} fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-tone transition-[stroke-dashoffset] duration-500"

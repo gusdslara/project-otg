@@ -60,6 +60,10 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
         assert.match(response.headers.get('cache-control') ?? '', /immutable/)
         await response.arrayBuffer()
       }
+      const notices = await fetch(baseUrl + '/licencas.txt'), said = await notices.text()
+      assert.deepEqual([notices.status, notices.headers.get('content-type')], [200, 'text/plain; charset=utf-8'])
+      for (const name of ['react-dom', '@novnc/novnc', '@xterm/xterm', 'dockview-core', 'uplot', 'lucide-react', '@fontsource-variable/geist', '@fontsource-variable/geist-mono']) assert.match(said, new RegExp('^## ' + name + '\\b.*\\((?:MIT|MPL-2\\.0|ISC|OFL-1\\.1)\\)$', 'm'), 'falta o aviso de ' + name)
+      for (const text of ['SIL OPEN FONT LICENSE', 'Mozilla Public License', 'Vitaly Puzrin', 'Dave Zimmerman', '- Debian: CC-BY-SA', 'Copyright (c) 2023 LobeHub', 'parakeet-tdt-0.6b-v3']) assert.ok(said.includes(text), 'falta: ' + text)
       assert.doesNotMatch(html, /<script(?![^>]*src=)|\sstyle=/, 'a CSP não aceita código embutido')
       for (const path of ['/assets/..%2f..%2fpackage.json', '/assets/nada.js', '/index.html', '/package.json']) assert.notEqual((await fetch(baseUrl + path)).status, 200, path)
     } else {
@@ -70,7 +74,7 @@ test('servidor web entrega HTML, ícones e manifest.webmanifest com Content-Type
     assert.match(js, /O que vamos construir agora\?/)
     assert.match(js, /Subagentes/)
     assert.match(js, /code-block/)
-    assert.match(js, /não instalado neste PC/)
+    assert.match(js, /não instalado nesta máquina/)
     assert.match(js, /OTG_ENROLL_CODE/)
     assert.match(js, /Gerar código seguro/)
     assert.match(js, /Não tenho nada \(do zero\)/)

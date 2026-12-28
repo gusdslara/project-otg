@@ -2,6 +2,7 @@ import { MessagesSquare, SquareKanban } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { chatPath } from '@/features/shell/nav'
+import { useT } from '@/lib/i18n'
 import type { CardRef } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -18,15 +19,17 @@ const link = 'inline-flex min-h-8 min-w-0 max-w-full items-center gap-1.5 rounde
 export const cardPath = (id: string) => '/kanban/' + encodeURIComponent(id)
 
 export function CardLink({ card, compact, className }: { card: CardRef | null | undefined; compact?: boolean; className?: string }) {
+  const t = useT()
   if (!card) return null
   return (
-    <Link to={cardPath(card.id)} aria-label={'Abrir o card ' + card.number + ': ' + card.title} title={compact ? card.title : undefined} className={cn(link, className)}>
+    <Link to={cardPath(card.id)} aria-label={t('Abrir o card {{number}}: {{title}}', { number: card.number, title: card.title })} title={compact ? card.title : undefined} className={cn(link, className)}>
       <SquareKanban aria-hidden /><span className="shrink-0 font-mono text-[0.8rem] text-muted">#{card.number}</span>
       {compact ? null : <span className="truncate">{card.title}</span>}
     </Link>
   )
 }
 
-export function SessionLink({ pc, session, children = 'Abrir conversa', className }: { pc: string; session: string; children?: ReactNode; className?: string }) {
-  return <Link to={chatPath(pc, session)} className={cn(link, className)}><MessagesSquare aria-hidden /><span className="truncate">{children}</span></Link>
+export function SessionLink({ pc, session, children, className }: { pc: string; session: string; children?: ReactNode; className?: string }) {
+  const t = useT()
+  return <Link to={chatPath(pc, session)} className={cn(link, className)}><MessagesSquare aria-hidden /><span className="truncate">{children ?? t('Abrir conversa')}</span></Link>
 }

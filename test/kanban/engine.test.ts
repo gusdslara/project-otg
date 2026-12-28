@@ -104,6 +104,58 @@ test('projeto sem testes pede ajuda em vez de aprovar', { skip }, async () => {
   await s.close()
 })
 
+test('com a máquina travada nem os testes nem a publicação rodam, e o card diz o motivo', { skip }, async () => {
+  const s = await scene(soma, { deployCommand: 'publicar', autoPublish: true })
+  let locked = true, runs = 0
+  const engine = s.start({ locked: () => locked, runner: async () => { runs++; return { code: 0, output: '1 pass', timedOut: false } } })
+  const { id } = await s.create(s.project.id)
+  let card = await s.drive(engine, id, s.settled)
+  assert.deepEqual([card.flag, runs, s.agents.messages.length], ['needs_you', 0, 0])
+  assert.match(card.flagReason, /remote\.ops/)
+  // Closed while the agent was working.
+  locked = false
+  await s.act(id, 'resume')
+  await s.drive(engine, id, item => { if (item.stage === 'coding') locked = true; return item.flag && item.stage === 'testing' })
+  assert.equal(runs, 0)
+  locked = false
+  await s.act(id, 'resume')
+  card = await s.drive(engine, id, item => { if (item.stage === 'merging') locked = true; return s.settled(item) })
+  assert.deepEqual([card.flag, card.stage, s.published], ['needs_you', 'publishing', []])
+  locked = false
+  await s.act(id, 'resume')
+  card = await s.drive(engine, id, s.settled)
+  assert.deepEqual([card.column, s.published.length], ['delivered', 1])
+  await s.close()
+})
+
+test('com a máquina para parar, o que começou espera entre as etapas, nada novo é reservado e a publicação não começa', { skip }, async () => {
+  const s = await scene(soma, { deployCommand: 'publicar', autoPublish: true })
+  let quiet = false
+  const engine = s.start({ quiet: () => quiet })
+  const { id } = await s.create(s.project.id)
+  const paused = await s.drive(engine, id, item => { if (item.stage === 'merging') quiet = true; return item.stage === 'publishing' })
+  assert.equal(paused.flag, null)
+  const before = s.agents.messages.length, other = await s.create(s.project.id, { title: 'Outro' })
+  for (let i = 0; i < 10; i++) { await engine.tick(); await wait(20) }
+  assert.deepEqual([s.published, s.agents.messages.length, engine.running().map(({ card, publishing }) => [card, publishing])], [[], before, [[id, false]]])
+  quiet = false
+  assert.equal((await s.drive(engine, id, s.settled)).column, 'delivered')
+  await until(async () => { await engine.tick(); return engine.running().some(({ card }) => card === other.id) })
+  await s.close()
+})
+
+test('enquanto publica, o motor diz que está publicando, desde antes de o comando começar', { skip }, async () => {
+  const s = await scene(soma, { deployCommand: 'publicar', autoPublish: true })
+  const seen: boolean[] = []
+  const deployer: Deployer = { ...s.base.deployer, async publish(input) { seen.push(engine.running()[0].publishing); return s.base.deployer.publish(input) } }
+  const engine = s.start({ deployer })
+  const { id } = await s.create(s.project.id)
+  await s.drive(engine, id, s.settled)
+  assert.deepEqual(seen, [true])
+  await until(() => !engine.running().length)
+  await s.close()
+})
+
 test('review reprovada volta para a IA com os achados, em commit novo e review nova', { skip }, async () => {
   let reviews = 0
   const s = await scene(message => {

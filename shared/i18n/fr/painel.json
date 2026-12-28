@@ -1,0 +1,20 @@
+{
+  "A IA mandou um formulário.": "L'IA a envoyé un formulaire.",
+  "Abrir o PR": "Ouvrir la PR",
+  "Abrir o card": "Ouvrir la carte",
+  "Nada depende de você agora": "Rien ne dépend de vous",
+  "O que as IAs concluírem hoje aparece aqui.": "Ce que les IA terminent aujourd'hui apparaît ici.",
+  "Permitir em {{machine}}": "Autoriser sur {{machine}}",
+  "Peça algo à máquina sem escolher um projeto. Não vira card.": "Demandez quelque chose à la machine sans choisir de projet. Aucune carte n'est créée.",
+  "Responder": "Répondre",
+  "Tente de novo.": "Réessayez.",
+  "Terminou hoje": "Terminé aujourd'hui",
+  "Ver o comando": "Voir la commande",
+  "Ver os {{count}}_one": "Voir {{count}}",
+  "Ver os {{count}}_other": "Voir les {{count}}",
+  "Ver todas": "Tout voir",
+  "{{count}} pararam sem terminar_one": "{{count}} arrêtée avant la fin",
+  "{{count}} pararam sem terminar_other": "{{count}} arrêtées avant la fin",
+  "{{online}} de {{count}} conectadas_one": "{{online}} sur {{count}} connectée",
+  "{{online}} de {{count}} conectadas_other": "{{online}} sur {{count}} connectées"
+}

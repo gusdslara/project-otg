@@ -13,6 +13,7 @@ export class EventHub {
   private items: { item: Item; size: number }[] = []
   private bytes = 0
   private listeners = new Set<(item: Item | null) => void>()
+  private passing = new Set<(event: Data) => void>()
 
   constructor(epoch: string = randomUUID()) { this.epoch = epoch }
 
@@ -62,13 +63,29 @@ export class EventHub {
     return () => { this.listeners.delete(listener) }
   }
 
+  /** Tells who is listening now. It has no number and is not kept: missing one does no harm. */
+  live(event: Data) { for (const listener of [...this.passing]) listener(event) }
+
+  onLive(listener: (event: Data) => void) {
+    this.passing.add(listener)
+    return () => { this.passing.delete(listener) }
+  }
+
   get listening() { return this.listeners.size }
 }
 
 const frame = (data: Data, seq?: number) => (seq === undefined ? '' : 'id: ' + seq + '\n') + 'data: ' + JSON.stringify(data) + '\n\n'
 
-/** Server-sent events for one client. `allowed` is checked again on every ping, so a revoked device is cut off. */
-export function eventStream(hub: EventHub, query: Record<string, string> = {}, allowed: () => boolean = () => true, change: () => void = () => {}, visible: (item: Item) => boolean = () => true): Reply {
+/** What one client sees of an event: nothing, all of it, or the part given back. */
+export type View = (item: Data) => boolean | Data
+
+/**
+ * Server-sent events for one client. `allowed` is checked again on every ping, so a revoked device is cut off; `cut` receives the function
+ * that ends the stream right away, and gives back the one that forgets it.
+ */
+export function eventStream(hub: EventHub, query: Record<string, string> = {}, allowed: () => boolean = () => true, change: () => void = () => {}, view: View = () => true,
+  cut: (end: () => void) => () => void = () => () => {}): Reply {
+  const seen = (item: Data): Data | undefined => { const part = view(item); return part === true ? item : part || undefined }
   return {
     status: 200,
     body: {},
@@ -79,23 +96,27 @@ export function eventStream(hub: EventHub, query: Record<string, string> = {}, a
       const known = query.epoch === hub.epoch && /^\d{1,15}$/.test(query.after ?? '') ? hub.since(Number(query.after)) : undefined
       greet()
       if (known) {
-        for (const item of known) if (visible(item)) write(frame(item, item.seq))
+        for (const item of known) { const part = seen(item); if (part) write(frame(part, item.seq)) }
       } else if (query.epoch) write(frame({ type: 'reset' }))
       sent = hub.seq
       const stop = hub.subscribe(item => {
         if (!item) { greet(); write(frame({ type: 'reset' })); sent = hub.seq; return }
         if (item.seq <= sent) return
         sent = item.seq
-        if (!visible(item)) return
+        const part = seen(item)
         // A client that cannot keep up reconnects and resumes from its last number.
-        if (!write(frame(item, item.seq))) end()
+        if (part && !write(frame(part, item.seq))) end()
       })
+      const stopLive = hub.onLive(event => { const part = seen(event); if (part && !write(frame(part))) end() })
+      const forget = cut(() => end())
       const ping = setInterval(() => { if (!allowed()) end(); else write(': ping\n\n') }, 15_000)
       function end() {
         if (ended) return
         ended = true
         clearInterval(ping)
         stop()
+        stopLive()
+        forget()
         signal.removeEventListener('abort', end)
         change()
         resolve()

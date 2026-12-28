@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
 import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -52,7 +54,7 @@ fun revive() {
  * O app do relógio inteiro, montado na JVM em uma tela redonda do tamanho pedido, contra um servidor de mentira. Lê e
  * toca o que a tela mostra pela árvore de acessibilidade, como faria um leitor de tela.
  */
-class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer()) : AutoCloseable {
+class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer(), language: String = "pt-rBR") : AutoCloseable {
     /** Endereços que a tela pediu para abrir no celular. */
     val phone = mutableListOf<String>()
     val link = MutableStateFlow<String?>(null)
@@ -65,7 +67,7 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         revive()
-        RuntimeEnvironment.setQualifiers("w${dp}dp-h${dp}dp-round-xhdpi")
+        RuntimeEnvironment.setQualifiers("$language-w${dp}dp-h${dp}dp-round-xhdpi")
         RuntimeEnvironment.setFontScale(font)
         val vault = vault()
         vault.machines().forEach { vault.forget(it.id) }
@@ -74,7 +76,7 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
         model.open = { link.value = it }
         activity = screen.setup().get()
         activity.setContent { WearApp(model, link) { phone += it } }
-        // Como no relógio, a tela aparece antes de o PC responder.
+        // Como no relógio, a tela aparece antes de a máquina responder.
         settle()
         refresh()
     }
@@ -298,6 +300,22 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     }
 
     /**
+     * O nome das ações que não cabe no botão: cortado com reticências ou com uma palavra partida no meio. Só vale com o
+     * desenho de verdade (GraphicsMode.NATIVE). A linha de apoio, menor, pode ser cortada.
+     */
+    fun cut(): List<String> = nodes().flatMap { node ->
+        if (generateSequence(node) { it.parent }.none { it.config.getOrNull(SemanticsActions.OnClick) != null }) return@flatMap emptyList()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+        // 13 sp é a letra da linha de apoio. O nome que não cabe nem diminuindo volta à letra do tema, que é maior.
+        layouts.filter { it.layoutInput.style.fontSize != 13.sp }.mapNotNull { shown ->
+            val text = shown.layoutInput.text.text
+            val torn = (0 until shown.lineCount - 1).any { line -> shown.getLineEnd(line).let { it in 1 until text.length && text[it - 1].isLetterOrDigit() && text[it].isLetterOrDigit() } }
+            text.takeIf { torn || shown.hasVisualOverflow || (0 until shown.lineCount).any(shown::isLineEllipsized) }?.let { it + " (" + shown.layoutInput.style.fontSize + ")" }
+        }
+    }
+
+    /**
      * Desmonta a tela e deixa a thread principal terminar o que ficou marcado. Sem isso o Robolectric apaga a fila com
      * um despacho do Compose pendente, e no teste seguinte nenhuma tela se atualiza mais.
      */
@@ -322,14 +340,14 @@ class Stage(val dp: Int, font: Float = 1.3f, val server: FakeServer = FakeServer
     }
 }
 
-/** Um PC de mentira com o que o relógio precisa para todas as telas. */
+/** Uma máquina de mentira com o que o relógio precisa para todas as telas. */
 class Desk(private val server: FakeServer) {
     var sessions = listOf<JSONObject>()
     var pending = listOf<JSONObject>()
     var cards = listOf<JSONObject>()
     var paused = false
 
-    /** O PC tem quem transcreva a fala gravada. */
+    /** A máquina tem quem transcreva a fala gravada. */
     var transcribes = false
     val details = HashMap<String, JSONObject>()
     val pages = HashMap<String, JSONObject>()

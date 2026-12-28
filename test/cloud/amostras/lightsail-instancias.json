@@ -1,0 +1,6 @@
+{ "instances": [
+  { "arn": "arn:aws:lightsail:us-east-1:123456789012:Instance/93d19bc4-bd2a-4deb-9048-4EXAMPLE4236", "name": "vps-dev", "bundleId": "micro_3_0", "blueprintId": "debian_12", "createdAt": 1766700000.493,
+    "hardware": { "cpuCount": 2, "ramSizeInGb": 1.0 }, "isStaticIp": true, "location": { "availabilityZone": "us-east-1a", "regionName": "us-east-1" },
+    "privateIpAddress": "192.0.2.1", "publicIpAddress": "203.0.113.20", "state": { "code": 16, "name": "running" }, "supportCode": "1234567890/i-0dEXAMPLE1abad00e", "tags": [{ "key": "otg", "value": "sim" }], "username": "admin" },
+  { "arn": "arn:aws:lightsail:us-east-1:123456789012:Instance/bd08b156-5c35-4b89-9e90-8EXAMPLEd006", "name": "vps-deploy", "bundleId": "nano_3_0", "isStaticIp": false, "location": { "availabilityZone": "us-east-1a", "regionName": "us-east-1" },
+    "privateIpAddress": "192.0.2.3", "state": { "code": 80, "name": "stopped" }, "supportCode": "1234567890/i-0dEXAMPLE1abad00f", "tags": [] } ] }

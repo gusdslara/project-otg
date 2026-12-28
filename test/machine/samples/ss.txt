@@ -1,0 +1,12 @@
+udp UNCONN 0      0                         127.0.0.53%lo:53    0.0.0.0:*                                              cgroup:/system.slice/systemd-resolved.service
+udp UNCONN 0      0                      203.0.113.10%ens3:68    0.0.0.0:*                                              cgroup:/system.slice/systemd-networkd.service
+udp UNCONN 0      0                                     *:443         *:*                                              cgroup:/system.slice/caddy.service
+tcp LISTEN 0      4096                            0.0.0.0:3000 0.0.0.0:*                                              cgroup:/system.slice/docker.service
+tcp LISTEN 0      4096                          127.0.0.1:2019  0.0.0.0:*                                              cgroup:/system.slice/caddy.service
+tcp LISTEN 0      4096                                  *:443         *:*                                              cgroup:/system.slice/caddy.service
+tcp LISTEN 0      4096                                  *:80          *:*                                              cgroup:/system.slice/caddy.service
+tcp LISTEN 0      4096                            0.0.0.0:22    0.0.0.0:*                                              cgroup:/system.slice/ssh.socket
+tcp LISTEN 0      511                           127.0.0.1:8788  0.0.0.0:* users:(("node-MainThread",pid=1000,fd=24)) cgroup:/user.slice/user-1000.slice/user@1000.service/app.slice/otg-host.service
+tcp LISTEN 0      511                           127.0.0.1:5173  0.0.0.0:* users:(("node-MainThread",pid=1200,fd=21)) cgroup:/user.slice/user-1000.slice/user@1000.service/app.slice/otg-host.service
+tcp LISTEN 0      512                           127.0.0.1:40697 0.0.0.0:* users:(("claude",pid=1100,fd=14)) cgroup:/user.slice/user-1000.slice/user@1000.service/app.slice/otg-host.service
+tcp LISTEN 0      200                           127.0.0.1:55480 0.0.0.0:* users:(("postgres",pid=1300,fd=11)) cgroup:/user.slice/user-1000.slice/user@1000.service/tmux-spawn-1.scope

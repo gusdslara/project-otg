@@ -1,0 +1,4 @@
+# For a server whose own web server runs outside of Docker: the panel answers only on this machine, on this port.
+services:
+  relay:
+    ports: ["127.0.0.1:${OTG_LOCAL_PORT:-8787}:8787"]

@@ -30,7 +30,7 @@ class SharedTest {
             ),
         )
         val rows = board.getJSONArray("projects")
-        assertFalse("caminhos e comandos do PC não vão para o relógio", rows.getJSONObject(0).has("path") || rows.getJSONObject(0).has("testCommand"))
+        assertFalse("caminhos e comandos da máquina não vão para o relógio", rows.getJSONObject(0).has("path") || rows.getJSONObject(0).has("testCommand"))
         assertEquals(listOf(Repo("r-otg", "OTG", "casa", false)), rows.objects().mapNotNull(Repo::of))
     }
 

@@ -25,17 +25,23 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 export const base64ToBytes = (value: string) => Uint8Array.from(atob(value), c => c.charCodeAt(0))
 
-export function fileSize(bytes: number): string {
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB'
-  return (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0).replace('.', ',') + ' MB'
-}
-export const compact = (value: number) =>
-  value < 1000 ? String(value) : value < 1_000_000 ? (value / 1000).toFixed(value < 10_000 ? 1 : 0).replace('.', ',') + ' mil' : (value / 1_000_000).toFixed(1).replace('.', ',') + ' mi'
-export const money = (value: number) => 'US$ ' + value.toFixed(2).replace('.', ',')
-
 export const plural = (n: number, one: string, many: string) => n + ' ' + (n === 1 ? one : many)
 
+/** Copia pela API do navegador ou, onde ela falta (http, WebView antiga), por um campo escondido. false: quem chamou mostra o texto para copiar à mão. */
 export async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true } catch { return false }
+  try { await navigator.clipboard.writeText(text); return true } catch { /* tenta do outro jeito */ }
+  const before = document.activeElement
+  const area = document.createElement('textarea')
+  area.value = text
+  area.readOnly = true
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  // Dentro do diálogo aberto: fora dele a Radix devolve o foco e a seleção se perde.
+  ;(before?.closest('[role=dialog]') ?? document.body).append(area)
+  area.select()
+  let done: boolean
+  try { done = document.execCommand('copy') } catch { done = false }
+  area.remove()
+  if (before instanceof HTMLElement) before.focus()
+  return done
 }

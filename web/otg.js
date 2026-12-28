@@ -249,7 +249,7 @@ function resolveAgents(inv = data) {
 
 function agentTooltip(agentInfo) {
   if (!agentInfo) return ''
-  if (!agentInfo.available) return agentInfo.name + ' — não instalado neste PC'
+  if (!agentInfo.available) return agentInfo.name + ' — não instalado nesta máquina'
   return agentInfo.version ? agentInfo.name + ' · v' + agentInfo.version.replace(/^v/i, '') : agentInfo.name
 }
 
@@ -298,7 +298,7 @@ async function request(device, path, body) {
     headers['Content-Type'] = 'application/json'
     headers['Idempotency-Key'] = crypto.randomUUID()
   }
-  // The same operation ID goes out again when the answer was lost, so the PC never runs an action twice.
+  // The same operation ID goes out again when the answer was lost, so the machine never runs an action twice.
   const send = () => fetch((device?.prefix || '') + '/v1/' + path, {
     method: body ? 'POST' : 'GET', headers,
     body: body ? JSON.stringify(body) : undefined,
@@ -311,7 +311,7 @@ async function request(device, path, body) {
   }
   if (!result) throw Object.assign(new Error('Sem conexão com o OTG.'), { status: 0 })
   const json = await result.json().catch(() => ({}))
-  if (!result.ok) throw Object.assign(new Error(json.error || 'PC indisponível.'), { status: result.status })
+  if (!result.ok) throw Object.assign(new Error(json.error || 'Máquina indisponível.'), { status: result.status })
   return json
 }
 const api = (path, body) => request(client, path, body)
@@ -400,7 +400,7 @@ $('#pair-form').addEventListener('submit', event => {
   event.preventDefault()
   void run(async () => {
     const prefix = $('#direct').checked ? '' : '/pc/' + encodeURIComponent($('#machine').value)
-    if (devices.some(d => d.prefix === prefix)) throw Error('Este PC já está pareado.')
+    if (devices.some(d => d.prefix === prefix)) throw Error('Esta máquina já está pareada.')
     const device = { prefix }
     const result = await request(device, 'pair', { code: $('#code').value, name: 'Navegador' })
     device.token = result.token
@@ -425,7 +425,7 @@ $('#login-form').onsubmit = event => {
     if (!response.ok) throw Error(result.error || 'Falha ao entrar')
     devices = result.machines.map(m => ({ id: m.id, name: m.id, prefix: '/pc/' + encodeURIComponent(m.id), token: result.token, online: m.online }))
     client = devices.find(m => m.online) || devices[0]
-    if (!client) throw Error('Nenhum PC cadastrado na VPS.')
+    if (!client) throw Error('Nenhuma máquina cadastrada na VPS.')
     await enter()
   })
 }
@@ -479,8 +479,8 @@ async function tick() {
     apply(next)
   } catch (error) {
     if (client !== current) return
-    syncError = error.status === 503 ? 'PC offline' : error.message
-    if (error.status === 401) return passwordLogin ? sessionExpired() : toast('Este navegador não está mais pareado com o PC.', 'error')
+    syncError = error.status === 503 ? 'Máquina fora do ar' : error.message
+    if (error.status === 401) return passwordLogin ? sessionExpired() : toast('Este navegador não está mais pareado com a máquina.', 'error')
     if (!data) renderOffline()
   }
   updateSync()
@@ -489,7 +489,7 @@ async function tick() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && client?.token && !$('#app').hidden) void tick() })
 
-// Other PCs are checked rarely, only to show what needs attention there.
+// Other machines are checked rarely, only to show what needs attention there.
 setInterval(async () => {
   for (const device of devices) {
     if (device === client || !device.token) continue
@@ -542,7 +542,7 @@ function describe(session, activity = session.activity, pending = data?.pending.
   }
   if (session.status === 'em execução') return { tone: 'busy', icon: 'sparkles', since: session.started || session.updated, label: 'Trabalhando…' }
   if (session.status === 'ativa fora do OTG') {
-    return session.live === 'busy' ? { tone: 'busy', icon: 'tool', label: 'Trabalhando no terminal do PC' } : { tone: 'live', icon: 'monitor', label: 'Aberta no terminal do PC' }
+    return session.live === 'busy' ? { tone: 'busy', icon: 'tool', label: 'Trabalhando no terminal da máquina' } : { tone: 'live', icon: 'monitor', label: 'Aberta no terminal da máquina' }
   }
   const at = session.finished || session.answered || session.updated
   if (session.status === 'erro') return { tone: 'error', icon: 'alert', label: 'Falhou' + (at ? ' ' + when(at) : ''), at }
@@ -553,7 +553,7 @@ function describe(session, activity = session.activity, pending = data?.pending.
     const timeText = answered ? (dayKey(answered) === dayKey(Date.now()) ? clock(answered) : when(answered)) : ''
     return { tone: 'done', icon: 'check', badge: 'Concluída', label: recent ? 'agora · ' + timeText : timeText, at: answered }
   }
-  return { tone: 'idle', icon: 'clock', label: session.updated ? 'Última atividade ' + when(session.updated) : 'Histórico do PC', at: session.updated }
+  return { tone: 'idle', icon: 'clock', label: session.updated ? 'Última atividade ' + when(session.updated) : 'Histórico da máquina', at: session.updated }
 }
 function statusLine(info, css = 'status') {
   const line = h('span', { class: css + ' ' + info.tone })
@@ -659,8 +659,6 @@ function updateSync() {
   text.textContent = syncError ? syncError + ' · tentando de novo' : stale < 8000 ? 'Atualizado agora' : 'Atualizado há ' + Math.round(stale / 1000) + ' s'
 }
 
-const OTG_REPO_URL = 'https://github.com/gusdslara/project-otg.git'
-
 function deviceHostId(device = client) {
   if (!device) return ''
   if (device.id) return device.id
@@ -732,41 +730,16 @@ async function revokeHostEnrollment(hostId) {
   }
 }
 
-function buildOnboardingCommands(hostId, displayName, env, enrollment) {
-  const origin = location.origin
-  const safeId = hostId || (env === 'termux' ? 'termux' : 'host')
-  const safeName = displayName || (env === 'termux' ? 'Celular (Termux)' : safeId)
-  const isTermux = env === 'termux'
-  const envAuth = enrollment
-    ? 'OTG_ENROLL_CODE=' + shellQuote(enrollment.code)
-    : 'OTG_HOST_TOKEN=' + shellQuote('SEU_TOKEN_AQUI')
-  const setupArgs = `--id ${shellQuote(safeId)} --name ${shellQuote(safeName)} --relay ${shellQuote(origin)}`
-
-  const oneLiner = isTermux
-    ? `pkg update -y && pkg install -y curl && \\\ncurl -fsSL ${shellQuote(origin + '/install.sh')} | \\\n  ${envAuth} bash -s -- \\\n    ${setupArgs}`
-    : `curl -fsSL ${shellQuote(origin + '/install.sh')} | \\\n  ${envAuth} bash -s -- \\\n    ${setupArgs}`
-
-  const installDeps = isTermux
-    ? 'pkg update -y && pkg install -y git nodejs curl'
-    : '# Requer git e Node.js >= 24\ngit --version && node -v'
-
-  const cloneRepo = `git clone --depth 1 ${OTG_REPO_URL} ~/project-otg\ncd ~/project-otg`
-
-  const manualSetup = `${envAuth} node src/main.ts setup \\\n  ${setupArgs}`
-
-  const existingStart = isTermux
-    ? 'otg-host start\notg-host status\notg-host logs'
-    : 'systemctl --user restart otg-host\nsystemctl --user status otg-host\njournalctl --user -u otg-host -n 40 --no-pager'
-
-  const existingUpdate = `cd ~/project-otg && git pull --ff-only && \\\n${envAuth} node src/main.ts setup \\\n  ${setupArgs}`
-
-  const existingDirectRun = 'cd ~/project-otg && node src/main.ts host ~/.config/project-otg/host.json'
-
-  const privateReposTip = isTermux
-    ? '# Opcional: para clonar seus repositórios privados no Termux sem copiar chaves do PC\npkg install -y openssh gh\nssh-keygen -t ed25519 -C "termux"\ncat ~/.ssh/id_ed25519.pub\n# ou: gh auth login'
-    : '# Opcional: para repositórios privados nesta máquina\nssh-keygen -t ed25519 -C "otg-host"\n# ou: gh auth login'
-
-  return { oneLiner, installDeps, cloneRepo, manualSetup, existingStart, existingUpdate, existingDirectRun, privateReposTip }
+/** Nenhum comando leva o código: o instalador o pede na tela, para ele não parar no histórico do terminal. */
+function buildOnboardingCommands(hostId, env) {
+  const isTermux = env === 'termux', get = (isTermux ? 'pkg install -y curl && ' : '') + 'curl -fsSL ' + location.origin + '/instalar.sh | sh'
+  return {
+    install: get + ' -s -- --relay ' + location.origin + ' --host ' + (hostId || (isTermux ? 'celular' : 'vps-dev')),
+    update: get,
+    existingStart: isTermux
+      ? 'otg-host start\notg-host status\notg-host logs'
+      : 'systemctl --user restart otg-host\nsystemctl --user status otg-host\njournalctl --user -u otg-host -n 40 --no-pager',
+  }
 }
 
 function renderOffline(force = false) {
@@ -777,12 +750,12 @@ function renderOffline(force = false) {
   const isTermux = offlineEnv === 'termux'
   const displayName = isTermux && hostId === 'termux' && client.name === 'termux'
     ? 'Celular (Termux)'
-    : (client.name || hostId || 'PC')
+    : (client.name || hostId || 'Máquina')
   const sig = JSON.stringify([hostId, displayName, offlineTab, offlineEnv, enrollment?.code || '', enrollment?.expiresAt || 0, enrollBusy, passwordLogin, devices.length])
   if (!force && sig === offlineSig) return
   offlineSig = sig
 
-  const cmds = buildOnboardingCommands(hostId, displayName, offlineEnv, enrollment)
+  const cmds = buildOnboardingCommands(hostId, offlineEnv)
   const canIssueCode = passwordLogin && Boolean(hostId)
 
   const header = h('div', { class: 'setup-head' },
@@ -805,7 +778,7 @@ function renderOffline(force = false) {
   const needsCodeBanner = () => (canIssueCode && !enrollment)
     ? h('div', { class: 'setup-code-notice', role: 'note' },
       icon('alert'),
-      h('span', { class: 'grow', text: 'Clique em “Gerar código seguro” no Passo 1 primeiro para preencher este comando automaticamente antes de copiar.' }),
+      h('span', { class: 'grow', text: 'Gere o código no Passo 1: o instalador vai pedi-lo.' }),
       button(enrollBusy ? 'Gerando…' : 'Gerar agora', () => void run(() => issueHostEnrollment(hostId)), 'tonal compact', 'key'))
     : null
 
@@ -823,21 +796,22 @@ function renderOffline(force = false) {
           h('div', { class: 'row' },
             h('span', { class: 'badge done', text: 'Pronto para copiar · uso único' }),
             h('span', { class: 'timer', data: { until: enrollment.expiresAt }, text: 'expira em ' + remaining(enrollment.expiresAt) })),
-          h('p', { class: 'hint', text: 'Passo 2: agora é só copiar e colar o comando abaixo no ' + (isTermux ? 'Termux' : 'terminal') + '. O código já está preenchido nele.' }),
+          h('p', { class: 'hint', text: 'Passo 2: cole o comando abaixo no ' + (isTermux ? 'Termux' : 'terminal') + '. Quando ele pedir, digite este código:' }),
+          makeCodeBlock('código', enrollment.code),
           h('div', { class: 'row' },
             button(enrollBusy ? 'Gerando…' : 'Gerar novo código', () => void run(() => issueHostEnrollment(hostId)), 'tonal compact', 'refresh'),
             button('Revogar código', () => void run(() => revokeHostEnrollment(hostId)), 'danger compact', 'lock')))
         : h('div', { class: 'setup-key-idle' },
-          h('p', { class: 'hint', text: 'Clique no botão abaixo antes de copiar os comandos — ele preenche o código automaticamente para você só copiar e colar.' }),
+          h('p', { class: 'hint', text: 'O código aparece aqui, separado do comando, e o instalador o pede.' }),
           h('div', { class: 'row' },
             button(enrollBusy ? 'Gerando código…' : 'Gerar código seguro (10 min · uso único)', () => void run(() => issueHostEnrollment(hostId)), 'primary', 'key'))))
-      : h('p', { class: 'hint', text: 'Entre com a senha do console para gerar códigos temporários automaticamente, ou substitua SEU_TOKEN_AQUI pela chave do host.' }))
+      : h('p', { class: 'hint', text: 'Entre com a senha do console para gerar o código.' }))
 
   const modeTabs = h('div', { class: 'tabs setup-mode-tabs', role: 'tablist', 'aria-label': 'Situação atual' },
     h('button', { type: 'button', role: 'tab', 'aria-selected': String(offlineTab === 'fresh'), class: offlineTab === 'fresh' ? 'active' : '',
       onclick: () => { offlineTab = 'fresh'; renderOffline(true) } }, icon('sparkles'), h('span', { text: 'Não tenho nada (do zero)' })),
     h('button', { type: 'button', role: 'tab', 'aria-selected': String(offlineTab === 'existing'), class: offlineTab === 'existing' ? 'active' : '',
-      onclick: () => { offlineTab = 'existing'; renderOffline(true) } }, icon('terminal'), h('span', { text: 'Já tenho instalado / clonado' })))
+      onclick: () => { offlineTab = 'existing'; renderOffline(true) } }, icon('terminal'), h('span', { text: 'Já tenho instalado' })))
 
   const content = h('div', { class: 'setup-content' })
   if (offlineTab === 'fresh') {
@@ -848,35 +822,10 @@ function renderOffline(force = false) {
           h('div', { class: 'grow' },
             h('div', { class: 'row' },
               h('span', { class: 'badge ' + (enrollment ? 'done' : 'idle'), text: 'Passo 2 · Copiar e colar' }),
-              h('h2', { text: '1 comando completo (instala, clona e conecta)' })),
-            h('p', { class: 'hint', text: isTermux
-              ? 'No Termux limpo: instala curl, git e nodejs, clona o Project OTG em ~/project-otg, cria host.json (chmod 600), pula o SDK do Claude (usa Antigravity/AGY direto) e inicia otg-host.'
-              : 'Clona o Project OTG em ~/project-otg, configura ~/.config/project-otg/host.json (chmod 600) e ativa o serviço systemd do usuário.' }))),
+              h('h2', { text: 'Um comando completo: baixa, confere e conecta' })),
+            h('p', { class: 'hint', text: 'O instalador mostra o que vai fazer e pergunta antes. A credencial fica em ~/.config/project-otg/host.json, que só o seu usuário lê.' }))),
         needsCodeBanner(),
-        makeCodeBlock('bash', cmds.oneLiner)),
-      h('details', { class: 'setup-details' },
-        h('summary', {}, icon('folder'), h('span', { class: 'grow', text: 'Passo a passo manual (clonar o repositório e configurar)' }), icon('chevron', 'turn')),
-        h('div', { class: 'setup-steps' },
-          h('div', { class: 'setup-step' },
-            h('strong', { text: '1. Instalar dependências' }),
-            makeCodeBlock('bash', cmds.installDeps)),
-          h('div', { class: 'setup-step' },
-            h('strong', { text: '2. Clonar o repositório (público via HTTPS — não precisa de chave SSH)' }),
-            makeCodeBlock('bash', cmds.cloneRepo)),
-          h('div', { class: 'setup-step' },
-            h('strong', { text: '3. Configurar com chave segura e iniciar o serviço' }),
-            h('p', { class: 'hint', text: 'Opcional: adicione --dir ~/sua-pasta (pode repetir) para escolher exatamente quais pastas expor.' }),
-            needsCodeBanner(),
-            makeCodeBlock('bash', cmds.manualSetup)))),
-      h('details', { class: 'setup-details' },
-        h('summary', {}, icon('lock'), h('span', { class: 'grow', text: 'Chaves de segurança e seus repositórios privados' }), icon('chevron', 'turn')),
-        h('div', { class: 'setup-steps' },
-          h('ul', { class: 'setup-checklist' },
-            h('li', { text: 'O repositório Project OTG é público e clonado por HTTPS, sem exigir chave SSH ou token do GitHub.' }),
-            h('li', { text: 'A chave de conexão do host fica só em ~/.config/project-otg/host.json com permissão 600 (somente seu usuário lê).' }),
-            h('li', { text: 'O código temporário expira em 10 minutos, vale para 1 único uso e nunca passa na URL.' }),
-            h('li', { text: 'Para seus projetos privados no Termux, crie uma chave SSH própria no aparelho ou autentique com gh auth login (evite copiar chaves privadas do PC).' })),
-          makeCodeBlock('bash', cmds.privateReposTip))))
+        makeCodeBlock('bash', cmds.install)))
   } else {
     content.append(
       h('section', { class: 'setup-card' },
@@ -894,15 +843,9 @@ function renderOffline(force = false) {
         h('div', { class: 'setup-card-head' },
           icon('refresh'),
           h('div', { class: 'grow' },
-            h('h2', { text: 'Já tenho o repositório clonado — atualizar e reconectar' }),
-            h('p', { class: 'hint', text: 'Atualiza ~/project-otg para a versão mais recente, aplica a chave com segurança (chmod 600) e reinicia o serviço.' }))),
-        needsCodeBanner(),
-        makeCodeBlock('bash', cmds.existingUpdate)),
-      h('details', { class: 'setup-details' },
-        h('summary', {}, icon('terminal'), h('span', { class: 'grow', text: 'Rodar em primeiro plano usando o host.json já salvo' }), icon('chevron', 'turn')),
-        h('div', { class: 'setup-steps' },
-          h('p', { class: 'hint', text: 'Útil para testar ou ver a saída direto no terminal sem alterar a chave atual.' }),
-          makeCodeBlock('bash', cmds.existingDirectRun))))
+            h('h2', { text: 'Atualizar' }),
+            h('p', { class: 'hint', text: 'Baixa a versão deste painel, confere e reinicia o serviço. Não precisa de código.' }))),
+        makeCodeBlock('bash', cmds.update)))
   }
 
   $('#overview').replaceChildren(h('div', { class: 'setup-shell' }, header, securityCard, modeTabs, content))
@@ -915,18 +858,18 @@ function renderHead() {
   if (sig === headSig) return
   headSig = sig
   const slot = $('#pc-slot')
-  const label = [h('span', { class: 'dot ' + (syncError ? 'error' : 'live') }), h('span', { class: 'pc-name', text: client.name || client.prefix || 'PC local' })]
+  const label = [h('span', { class: 'dot ' + (syncError ? 'error' : 'live') }), h('span', { class: 'pc-name', text: client.name || client.prefix || 'Máquina local' })]
   if (devices.length < 2) slot.replaceChildren(h('span', { class: 'pc-current' }, label))
   else {
     const menu = h('details', { class: 'menu' })
     const attention = devices.filter(d => d !== client).reduce((sum, d) => sum + (badges.get(d)?.pending || 0), 0)
-    menu.append(h('summary', { class: 'pc-current', 'aria-label': 'Trocar de PC' }, label, attention ? h('span', { class: 'badge warn', text: String(attention) }) : null, icon('chevron', 'turn')))
+    menu.append(h('summary', { class: 'pc-current', 'aria-label': 'Trocar de máquina' }, label, attention ? h('span', { class: 'badge warn', text: String(attention) }) : null, icon('chevron', 'turn')))
     const list = h('div', { class: 'menu-list', role: 'menu' })
     for (const device of devices) {
       const badge = badges.get(device)
       const offline = device !== client && (badge ? !badge.online : device.online === false)
       list.append(h('button', { type: 'button', role: 'menuitem', class: device === client ? 'current' : '', onclick: () => { menu.open = false; switchDevice(device) } },
-        h('span', { class: 'dot ' + (offline ? 'idle' : 'live') }), h('span', { class: 'grow', text: device.name || device.prefix || 'PC local' }),
+        h('span', { class: 'dot ' + (offline ? 'idle' : 'live') }), h('span', { class: 'grow', text: device.name || device.prefix || 'Máquina local' }),
         offline ? h('small', { text: 'offline' }) : null,
         badge?.pending ? h('span', { class: 'badge warn', text: String(badge.pending) }) : null,
         badge?.running ? h('span', { class: 'badge busy', text: String(badge.running) }) : null))
@@ -1203,15 +1146,15 @@ function createQuickComposer() {
       disabled: !ag.available,
       title: agentTooltip(ag),
       text: !ag.available
-        ? ag.name + ' (não instalado neste PC)'
+        ? ag.name + ' (não instalado nesta máquina)'
         : ag.version ? ag.name + ' · v' + ag.version.replace(/^v/i, '') : ag.name,
     })))
     const chosenAgent = pickInitialAgent(agents, prevAgent)
     agentSelect.value = chosenAgent
     if (!agents.some(a => a.available)) {
-      error.textContent = 'Nenhum agente instalado neste PC.'
+      error.textContent = 'Nenhum agente instalado nesta máquina.'
       error.hidden = false
-    } else if (error.textContent === 'Nenhum agente instalado neste PC.') {
+    } else if (error.textContent === 'Nenhum agente instalado nesta máquina.') {
       error.hidden = true
     }
     if (chosenAgent === prevAgent) syncModelsAndEfforts(prevModel, prevEffort)
@@ -1262,7 +1205,7 @@ function renderOverview(force = false) {
   overviewSig = sig
 
   parts.header.replaceChildren(
-    h('div', {}, h('h1', { text: data.machine.name }), h('p', { class: 'hint', text: data.projects.length + ' projetos · ' + data.sessions.length + ' sessões neste PC' })),
+    h('div', {}, h('h1', { text: data.machine.name }), h('p', { class: 'hint', text: data.projects.length + ' projetos · ' + data.sessions.length + ' sessões nesta máquina' })),
     h('div', { class: 'row' }, button('Servidores', () => go('#/servidores'), '', 'server'), button('Quadro GitHub', () => go('#/quadro'), '', 'kanban'), button('Nova sessão', () => newSession(), 'primary', 'plus')))
   const stat = (tone, glyph, value, label) => h('div', { class: 'stat ' + tone }, icon(glyph), h('strong', { text: String(value) }), h('span', { text: label }))
   parts.stats.replaceChildren(stat(pending.length ? 'warn' : 'idle', 'help', pending.length, 'precisam de você'),
@@ -1325,7 +1268,7 @@ function pendingCard(request, { after, session } = {}) {
   if (session) card.append(h('a', { class: 'ask-caption', href: '#/s/' + session.id, text: session.title + ' · ' + sessionCaption(session) }))
 
   if (!request.options && !request.questions && !request.schema) {
-    // A PC running an older OTG lists the request without its choices; the conversation still has them.
+    // A machine running an older OTG lists the request without its choices; the conversation still has them.
     card.append(h('div', { class: 'ask-actions' }, button('Responder na conversa', () => go('#/s/' + request.session), 'primary')))
     return card
   }
@@ -1335,7 +1278,7 @@ function pendingCard(request, { after, session } = {}) {
       card.append(h('details', { class: 'ask-detail' }, h('summary', { text: 'Ver detalhes' }), h('pre', { text: request.detail })))
     }
     const options = request.options || []
-    if (!options.length) card.append(h('p', { class: 'hint', text: 'Sem opções de aprovação por aqui. Você pode negar o pedido ou revisar no PC.' }))
+    if (!options.length) card.append(h('p', { class: 'hint', text: 'Sem opções de aprovação por aqui. Você pode negar o pedido ou revisar na máquina.' }))
     const actions = h('div', { class: 'ask-actions' })
     const style = { once: 'primary', session: 'tonal', always: 'tonal', deny: 'danger' }
     for (const option of options) actions.append(track(button(option.label, () => decide({ option: option.id }), style[option.kind] || (/allow|accept|aprov|permit/i.test(option.id + option.label) ? 'primary' : ''))))
@@ -1745,8 +1688,8 @@ async function openChat(id, before = null) {
     stop.hidden = !next.running
     composer.hidden = Boolean(session.hook)
     note.textContent = session.hook ? '' : next.running ? 'O agente está trabalhando. Aguarde a resposta ou interrompa.'
-      : forkMode() ? 'Aberta no terminal do PC. Enviar cria uma cópia desta conversa.'
-      : session.external ? 'Histórico do PC. Enviar continua esta conversa pelo OTG.' : ''
+      : forkMode() ? 'Aberta no terminal da máquina. Enviar cria uma cópia desta conversa.'
+      : session.external ? 'Histórico da máquina. Enviar continua esta conversa pelo OTG.' : ''
     note.hidden = !note.textContent
     input.placeholder = forkMode() ? 'Continuar em uma cópia…' : 'Mensagem para ' + (ideNames[session.agent] || 'o agente')
     send.replaceChildren(icon(forkMode() ? 'fork' : 'send'))
@@ -1769,7 +1712,7 @@ async function openChat(id, before = null) {
       ctl.failures = (ctl.failures || 0) + 1
       if (failure.status === 401 && passwordLogin) return sessionExpired()
       if (ctl.failures >= 2) {
-        note.textContent = (failure.status === 503 ? 'PC offline.' : 'Sem conexão com o PC.') + ' Tentando de novo…'
+        note.textContent = (failure.status === 503 ? 'Máquina fora do ar.' : 'Sem conexão com a máquina.') + ' Tentando de novo…'
         note.hidden = false
       }
     }
@@ -1782,7 +1725,7 @@ async function openChat(id, before = null) {
     if (!text || sending || blocked()) return
     void (async () => {
       if (session.external && !forkMode() && session.status === 'atividade desconhecida'
-        && !await confirmDialog('Continuar pelo OTG?', 'Confirme que nenhum turno desta conversa está em execução na IDE ou no terminal do PC.', 'Continuar')) return
+        && !await confirmDialog('Continuar pelo OTG?', 'Confirme que nenhum turno desta conversa está em execução na IDE ou no terminal da máquina.', 'Continuar')) return
       sending = true; optimistic = text; error.hidden = true
       input.value = ''; try { sessionStorage.removeItem(draftKey) } catch {}; grow()
       renderFeed({ ...state, running: true }); toBottom()
@@ -1880,7 +1823,7 @@ function newSession({ project, agent, text = '' } = {}) {
   const output = h('p', { class: 'composer-error', hidden: true })
   const hasAnyAvailable = agentsList.some(a => a.available)
   if (!hasAnyAvailable) {
-    output.textContent = 'Nenhum agente instalado neste PC.'
+    output.textContent = 'Nenhum agente instalado nesta máquina.'
     output.hidden = false
   }
   const send = h('button', { class: 'primary', disabled: !hasAnyAvailable || !sortedProjects.length }, icon('send'), h('span', { text: 'Iniciar sessão' }))
@@ -1917,11 +1860,11 @@ function newSession({ project, agent, text = '' } = {}) {
 async function settingsDialog() {
   const { dialog, body } = openDialog('Ajustes', 'wide')
   const settings = data?.settings || {}
-  const save = (key, value) => run(async () => { await api('settings', { key, value }); toast('Salvo no PC.'); await tick() })
+  const save = (key, value) => run(async () => { await api('settings', { key, value }); toast('Salvo na máquina.'); await tick() })
 
   const secrets = { githubToken: 'Token GitHub (escopos repo e project)', claudeKey: 'Chave Claude', geminiKey: 'Chave Gemini', openaiKey: 'Chave OpenAI' }
-  const keys = h('section', { class: 'settings-section' }, h('h3', { text: 'Integrações deste PC' }),
-    h('p', { class: 'hint', text: 'As chaves ficam guardadas no PC ' + (data?.machine.name || '') + ' e nunca voltam para o navegador.' }))
+  const keys = h('section', { class: 'settings-section' }, h('h3', { text: 'Integrações desta máquina' }),
+    h('p', { class: 'hint', text: 'As chaves ficam guardadas na máquina ' + (data?.machine.name || '') + ' e nunca voltam para o navegador.' }))
   for (const [key, label] of Object.entries(secrets)) {
     const input = h('input', { type: 'password', autocomplete: 'off', placeholder: settings.configured?.includes(key) ? 'Configurada · digite para trocar' : 'Não configurada' })
     keys.append(h('form', { class: 'setting-row', onsubmit: event => { event.preventDefault(); void save(key, input.value).then(() => { input.value = '' }) } },
@@ -1960,10 +1903,10 @@ async function settingsDialog() {
       }), 'danger', 'logout'))
   } else {
     account.append(h('div', { class: 'row' },
-      button('Adicionar PC', () => { dialog.close(); addingPc = true; void enter() }, '', 'plus'),
+      button('Adicionar máquina', () => { dialog.close(); addingPc = true; void enter() }, '', 'plus'),
       button('Bloquear navegador', () => location.reload(), '', 'lock'),
-      button('Desparear este PC', () => run(async () => {
-        if (!await confirmDialog('Desparear ' + (data?.machine.name || 'este PC') + '?', 'Este navegador perde o acesso a esse PC até um novo pareamento.', 'Desparear', true)) return
+      button('Desparear esta máquina', () => run(async () => {
+        if (!await confirmDialog('Desparear ' + (data?.machine.name || 'esta máquina') + '?', 'Este navegador perde o acesso a essa máquina até um novo pareamento.', 'Desparear', true)) return
         await api('revoke', {})
         devices = devices.filter(d => d !== client)
         client = devices[0]
@@ -1985,8 +1928,8 @@ function closeBoard() {
   boardCtl = null
 }
 // A host that predates account boards demands a project: lend it one whose repository lives on GitHub.
-// Boards belong to the GitHub account, not to one PC: when the selected PC cannot serve them
-// (offline, outdated host, GitHub CLI without access), any other paired PC answers instead.
+// Boards belong to the GitHub account, not to one machine: when the selected machine cannot serve them
+// (offline, outdated host, GitHub CLI without access), any other paired machine answers instead.
 let boardDevice
 async function github(action, args = {}) {
   const body = { action, ...args }
@@ -2279,7 +2222,7 @@ async function openRuntime() {
   const credDefaultIpInput = h('input', { type: 'text', placeholder: 'ex.: 203.0.113.10', 'aria-label': 'IP padrão da VPS' })
   const saveCredsBtn = h('button', { type: 'submit', class: 'primary compact' }, icon('shield'), h('span', { text: 'Salvar credenciais' }))
   const clearCredsBtn = button('Limpar tokens', () => run(async () => {
-    if (!await confirmDialog('Limpar credenciais DNS?', 'Remover tokens da Hostinger, Cloudflare e Webhook salvos neste PC?', 'Limpar', true)) return
+    if (!await confirmDialog('Limpar credenciais DNS?', 'Remover tokens da Hostinger, Cloudflare e Webhook salvos nesta máquina?', 'Limpar', true)) return
     latestDns = await api('dns', { action: 'configure', hostingerToken: '', cloudflareToken: '', webhookUrl: '', webhookSecret: '' })
     renderDns(latestDns)
     toast('Credenciais DNS removidas.')
@@ -2303,7 +2246,7 @@ async function openRuntime() {
           credWebhookUrlInput.value = ''
           credWebhookSecretInput.value = ''
           renderDns(latestDns)
-          toast('Credenciais DNS salvas no PC.')
+          toast('Credenciais DNS salvas na máquina.')
         } finally {
           saveCredsBtn.disabled = false
         }
@@ -2543,7 +2486,7 @@ async function openRuntime() {
       return
     }
     const payload = { action: 'tunnel-open', mode, localPort }
-    // O destino do túnel vem do host.json do PC; sem ele o PC responde 409 com a instrução, mostrada no aviso de erro.
+    // O destino do túnel vem do host.json da máquina; sem ele a máquina responde 409 com a instrução, mostrada no aviso de erro.
     if (mode === 'ssh' && remoteInput.value.trim()) payload.remotePort = Number(remoteInput.value)
     openBtn.disabled = true
     devProxyBtn.disabled = true
@@ -2606,7 +2549,7 @@ async function openRuntime() {
     const managed = state.managed || []
 
     headSlot.replaceChildren(paneHead('Servidores & Túneis',
-      `${data?.machine?.name || 'PC'} · ${servers.length} portas · ${containers.length} containers · ${tunnels.length} túneis`,
+      `${data?.machine?.name || 'Máquina'} · ${servers.length} portas · ${containers.length} containers · ${tunnels.length} túneis`,
       button('Atualizar', () => void load(true), 'tonal compact', 'refresh')))
 
     // Tunnels list
@@ -2769,7 +2712,7 @@ async function command() {
     if (!picked) throw Error('Seleção cancelada.')
     return picked
   }
-  if (intent.machine && ![data.machine.id, data.machine.name].some(n => n.toLowerCase().includes(intent.machine.toLowerCase()))) throw Error('O PC selecionado é ' + data.machine.name + '.')
+  if (intent.machine && ![data.machine.id, data.machine.name].some(n => n.toLowerCase().includes(intent.machine.toLowerCase()))) throw Error('A máquina selecionada é ' + data.machine.name + '.')
   if (intent.action === 'unknown') throw Error('Comando não identificado.')
   if (intent.action === 'list_pending') return go('')
   if (['open_project', 'start', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move'].includes(intent.action)) {

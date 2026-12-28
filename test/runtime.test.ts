@@ -9,8 +9,11 @@ import { delimiter, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { digest, errorReply, reply, secret, serve, type Data, type Request } from '../src/common.ts'
+import { unitPlaces } from '../src/dev/units.ts'
 import { createHost } from '../src/host.ts'
+import { tunnelTiming } from '../src/runtime.ts'
 import { connectRelay, createRelay } from '../src/relay.ts'
+import { PASSWORD, webPassword } from './people.ts'
 import { Store } from '../src/store.ts'
 
 const get = (path: string, token = ''): Request => ({ path, token, method: 'GET' })
@@ -75,7 +78,7 @@ test('GET /v1/runtime exige autenticação e retorna estrutura completa', async 
 
 test('createRelay encaminha GET /v1/runtime e POST /v1/runtime para o host', async () => {
   const hostKey = secret()
-  const relay = createRelay({ casa: digest(hostKey) }, { poll: 50, job: 500, online: 1000 })
+  const relay = createRelay({ casa: digest(hostKey) }, { poll: 50, job: 500, online: 1000 }, webPassword)
   const call = async (req: Request) => {
     try { return await relay(req) } catch (error) { return errorReply(error) }
   }
@@ -96,6 +99,11 @@ test('createRelay encaminha GET /v1/runtime e POST /v1/runtime para o host', asy
     assert.equal(finalGet.status, 200)
     assert.ok(Array.isArray(finalGet.body.servers))
 
+    // A container asks for a password of a few minutes ago at most.
+    const refused = await call(post('/pc/casa/v1/runtime', { action: 'container', id: '../etc', op: 'start' }, token))
+    assert.deepEqual([refused.status, refused.body.elevate, refused.body.fresh], [403, true, true])
+    assert.equal((await call(post('/v1/elevate', { password: PASSWORD }, token))).status, 200)
+
     // Forward POST /v1/runtime (validation error propagated cleanly)
     const pollPost = call(post('/host/casa/poll', { devices: hashes }, hostKey))
     const clientPost = call(post('/pc/casa/v1/runtime', { action: 'container', id: '../etc', op: 'start' }, token))
@@ -114,7 +122,7 @@ test('createRelay encaminha GET /v1/runtime e POST /v1/runtime para o host', asy
 test('HTTP loopback via createRelay + connectRelay atende GET e POST /v1/runtime', { skip: process.env.OTG_TEST_LOOPBACK !== '1' }, async () => {
   const app = workspace()
   const hostKey = secret()
-  const server = serve({ bind: '127.0.0.1', port: 0, web: false }, createRelay({ casa: digest(hostKey) }, { poll: 40, job: 1500, online: 2000 }))
+  const server = serve({ bind: '127.0.0.1', port: 0, web: false }, createRelay({ casa: digest(hostKey) }, { poll: 40, job: 1500, online: 2000 }, webPassword))
   const abort = new AbortController()
   let connector: Promise<void> | undefined
   try {
@@ -132,6 +140,7 @@ test('HTTP loopback via createRelay + connectRelay atende GET e POST /v1/runtime
     const body = await res.json()
     assert.ok(Array.isArray(body.servers))
 
+    await fetch(`${base}/v1/elevate`, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })
     const postRes = await fetch(`${base}/pc/casa/v1/runtime`, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -201,20 +210,23 @@ test('validações de segurança rejeitam entradas maliciosas e PIDs fora dos pr
 
 test('start-dev + logs + detecção de porta + stop-process em projeto com package.json', async () => {
   const app = workspace()
-  const prevPath = process.env.PATH
+  const prevPath = process.env.PATH, places = { ...unitPlaces }
   try {
-    // Isolate PATH to node/npm + system bins so local devctl is not invoked on the temp project.
-    const nodeBin = dirname(process.execPath)
-    process.env.PATH = [nodeBin, '/usr/bin', '/bin'].join(delimiter)
+    unitPlaces.system = join(app.path, 'nao-ha')
+    // No systemd in sight, so the server is a process of its own and nothing is written in the one of this machine.
+    const binDir = join(app.path, 'bin'), nodeBin = dirname(process.execPath)
+    mkdirSync(binDir)
+    for (const name of ['systemctl', 'systemd-run', 'devctl']) writeFileSync(join(binDir, name), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    process.env.PATH = [binDir, nodeBin, '/usr/bin', '/bin'].join(delimiter)
 
     writeFileSync(join(app.projectDir, 'server.mjs'), `
-import { createServer } from 'node:net';
-const srv = createServer();
-srv.listen(0, '127.0.0.1', () => {
+import { createServer } from 'node:http';
+const srv = createServer((_, reply) => reply.end('oi'));
+srv.listen(process.env.PORT, '127.0.0.1', () => {
   const addr = srv.address();
   console.log('DEV_READY:' + addr.port);
 });
-process.on('SIGTERM', () => { srv.close(() => process.exit(0)); });
+process.on('SIGTERM', () => { srv.closeAllConnections(); srv.close(() => process.exit(0)); });
 `)
     writeFileSync(join(app.projectDir, 'package.json'), JSON.stringify({
       name: 'app-teste',
@@ -251,6 +263,7 @@ process.on('SIGTERM', () => { srv.close(() => process.exit(0)); });
       return entry && entry.running === false ? entry : undefined
     })
   } finally {
+    Object.assign(unitPlaces, places)
     process.env.PATH = prevPath
     app.close()
   }
@@ -302,10 +315,12 @@ test('túnel SSH e modo dev-proxy com mocks seguros em PATH', async () => {
   const binDir = join(app.path, 'bin')
   mkdirSync(binDir, { recursive: true })
   try {
-    // 1) Mock ssh failing immediately -> 502
+    // 1) Mock ssh failing immediately -> 502. Starting a program can take a while in a busy machine.
+    tunnelTiming.settleMs = 30_000
     const sshPath = join(binDir, 'ssh')
     writeFileSync(sshPath, `#!/bin/sh
-echo "Permission denied (publickey)." >&2
+# The reason reaches the pipe after ssh is gone, which happens on a busy machine.
+(sleep 0.05; echo "Permission denied (publickey)." >&2) &
 exit 255
 `, { mode: 0o700 })
     process.env.PATH = [binDir, prevPath ?? ''].filter(Boolean).join(delimiter)
@@ -314,6 +329,7 @@ exit 255
     const failed = await app.host.handle(post('/v1/runtime', { action: 'tunnel-open', localPort: 5173 }, token))
     assert.equal(failed.status, 502)
     assert.match(failed.body.error, /Permission denied/)
+    tunnelTiming.settleMs = 800
 
     // 2) Mock ssh staying connected -> active tunnel + tunnel-close
     writeFileSync(sshPath, `#!/bin/sh

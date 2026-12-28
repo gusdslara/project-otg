@@ -1,6 +1,6 @@
 import { HttpError, string, type Data } from './common.ts'
 
-// Account boards served straight from the GitHub API, so the relay answers them without any PC online.
+// Account boards served straight from the GitHub API, so the relay answers them without any machine online.
 // The replies mirror the shapes the host produces with the GitHub CLI.
 
 const boardFields = 'id number title closed url owner { ... on User { login } ... on Organization { login } }'
@@ -24,7 +24,8 @@ export function createGithub(token: string, send: typeof fetch = fetch) {
         body: JSON.stringify({ query, variables }),
       })
     } catch { throw new HttpError(504, 'O GitHub demorou demais para responder.') }
-    if (response.status === 401) throw new HttpError(401, 'O token do GitHub salvo na VPS expirou ou foi revogado.')
+    // Not a 401: who asked would be taken out of the console because of it.
+    if (response.status === 401) throw new HttpError(409, 'O token do GitHub salvo na VPS expirou ou foi revogado.')
     const body = await response.json().catch(() => ({})) as Data
     const errors = (body.errors ?? []) as Data[]
     if (errors.some(error => error.type === 'INSUFFICIENT_SCOPES' || /scope/i.test(String(error.message)))) {

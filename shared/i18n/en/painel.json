@@ -1,0 +1,20 @@
+{
+  "A IA mandou um formulário.": "The AI sent a form.",
+  "Abrir o PR": "Open the PR",
+  "Abrir o card": "Open the card",
+  "Nada depende de você agora": "Nothing needs you now",
+  "O que as IAs concluírem hoje aparece aqui.": "What the AIs finish today shows up here.",
+  "Permitir em {{machine}}": "Allow on {{machine}}",
+  "Peça algo à máquina sem escolher um projeto. Não vira card.": "Ask the machine for something without choosing a project. No card is created.",
+  "Responder": "Answer",
+  "Tente de novo.": "Try again.",
+  "Terminou hoje": "Finished today",
+  "Ver o comando": "See the command",
+  "Ver os {{count}}_one": "See {{count}}",
+  "Ver os {{count}}_other": "See all {{count}}",
+  "Ver todas": "See all",
+  "{{count}} pararam sem terminar_one": "{{count}} stopped before finishing",
+  "{{count}} pararam sem terminar_other": "{{count}} stopped before finishing",
+  "{{online}} de {{count}} conectadas_one": "{{online}} of {{count}} connected",
+  "{{online}} de {{count}} conectadas_other": "{{online}} of {{count}} connected"
+}

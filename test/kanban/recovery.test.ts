@@ -8,7 +8,7 @@ await startPostgres()
 after(async () => { await stopCluster(); assert.deepEqual(errors, []) })
 
 test('queda antes ou depois de cada efeito: a retomada entrega sem duplicar nada', { skip }, async t => {
-  // Every operation that changes something outside the engine is a place where the PC may lose power.
+  // Every operation that changes something outside the engine is a place where the machine may lose power.
   const run = async (at: number, when: 'antes' | 'depois') => {
     const s = await scene(soma, { deployCommand: 'publicar', autoPublish: true })
     let count = 0

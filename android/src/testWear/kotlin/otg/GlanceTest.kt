@@ -113,7 +113,7 @@ class GlanceTest {
     @Test
     fun `sem o celular, a conexão contínua fica ligada mesmo com tudo parado`() {
         AlertCenter.configure(context, enabled = true, live = false)
-        // Quem contaria que um trabalho começou no PC é a própria conexão: desligada por não haver nada, ela não ligaria mais.
+        // Quem contaria que um trabalho começou na máquina é a própria conexão: desligada por não haver nada, ela não ligaria mais.
         Peer.store(context, Counts(0, 0), now)
         Peer.covered(context, false)
         assertTrue(Peer.alone)
@@ -235,7 +235,7 @@ class GlanceTest {
 
     private val ends = listOf("done", "error", "blocked", "interrupted")
 
-    /** O PC antes e depois de cada conversa parar por um motivo diferente. */
+    /** A máquina antes e depois de cada conversa parar por um motivo diferente. */
     private val before = snapshot(10, ends.map { row(it, "working", 10) } + row("s9", "working", 10))
     private val after = snapshot(30, ends.map { row(it, it, 20) } + row("s9", "question", 20), listOf(question("q1", "s9", "Sim", "Não")))
 

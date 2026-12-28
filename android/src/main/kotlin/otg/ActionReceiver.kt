@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
+import otg.project.R
 
 /** Executa o que foi tocado na notificação, sem abrir o app. */
 class ActionReceiver : BroadcastReceiver() {
@@ -25,7 +26,7 @@ class ActionReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         if (kind == "hush") return AlertCenter.hush(app, alert)
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TEXT)?.toString() ?: intent.getStringExtra(VALUE)
-        AlertCenter.show(app, alert, status = "Enviando…", step = AlertCenter.Step.SENDING)
+        AlertCenter.show(app, alert, status = tr(R.string.sending), step = AlertCenter.Step.SENDING)
         // Só existe quando o sistema entregou o pedido; chamado direto, não há o que segurar.
         val result: PendingResult? = goAsync()
         val sending = send(app, alert, kind, text)
@@ -71,7 +72,7 @@ class ActionReceiver : BroadcastReceiver() {
             }
         }!!
 
-        /** A mesma chave na repetição deste aviso: se a primeira tentativa chegou, o PC devolve a mesma resposta. */
+        /** A mesma chave na repetição deste aviso: se a primeira tentativa chegou, a máquina devolve a mesma resposta. */
         private fun key(alert: Alert, kind: String, text: String?) = "n-" + digest(listOf(alert.key, kind, text.orEmpty()).joinToString("|")).take(40)
 
         /** O endereço diferencia os PendingIntents: extras sozinhos não contam. */
@@ -94,14 +95,14 @@ class ActionReceiver : BroadcastReceiver() {
                     when {
                         // Faltou só a resposta: dizer que não foi enviado seria chute. Repetir com a mesma chave confere sem enviar em dobro.
                         unsure && left > 0 && (error.unsure || error.status == 0) -> {
-                            AlertCenter.show(context, alert, status = "Sem confirmação ainda, conferindo…", step = AlertCenter.Step.SENDING)
+                            AlertCenter.show(context, alert, status = tr(R.string.sending_unsure), step = AlertCenter.Step.SENDING)
                             Thread.sleep(pause)
                             null
                         }
                         // 409: outra tela já resolveu, ou o prazo passou. Não há mais o que responder aqui.
-                        error.status == 409 && alert.pending != null -> "Já foi resolvido em outro lugar."
+                        error.status == 409 && alert.pending != null -> tr(R.string.already_solved)
                         else -> {
-                            AlertCenter.show(context, alert, status = if (unsure) "Não deu para confirmar o envio. Repetir a mesma resposta não envia em dobro." else "Não foi enviado: " + error.message)
+                            AlertCenter.show(context, alert, status = if (unsure) tr(R.string.send_unsure) else tr(R.string.send_failed, error.message.orEmpty()))
                             return false
                         }
                     }
@@ -120,32 +121,32 @@ class ActionReceiver : BroadcastReceiver() {
             if (pending != null) {
                 val body = when {
                     kind == "allow" -> {
-                        if (alert.risk != null || Risk.reason(pending) != null) throw Failure(400, "Abra a conversa para ler antes de permitir.")
+                        if (alert.risk != null || Risk.reason(pending) != null) throw Failure(400, tr(R.string.read_before_allow))
                         pending.allowBody()
                     }
                     kind == "deny" -> pending.denyBody()
                     else -> text?.trim()?.takeIf { it.isNotEmpty() }?.let(pending::answerBody)
-                } ?: throw Failure(400, "Responda na conversa.")
+                } ?: throw Failure(400, tr(R.string.answer_in_talk))
                 api.post(machine(api, alert), "/v1/decision", body, key)
-                return if (kind == "allow") "Permitido" else if (kind == "deny") "Negado" else "Enviado"
+                return if (kind == "allow") tr(R.string.allowed) else if (kind == "deny") tr(R.string.denied) else tr(R.string.sent)
             }
             if (kind == "retry") {
                 api.kanban("/cards/${alert.card}/action", json("action" to "retry"), key = key)
-                return "Tentando de novo"
+                return tr(R.string.retrying)
             }
-            if (text.isNullOrBlank()) throw Failure(400, "Mensagem vazia.")
+            if (text.isNullOrBlank()) throw Failure(400, tr(R.string.empty_message))
             if (alert.card.isNotEmpty()) {
                 val reply = api.kanban("/cards/${alert.card}/comment", json("text" to text.trim(), "toSession" to true), key = key)
                 return when (reply.text("delivered")) {
-                    "next_round" -> "Enviado: a IA lê na próxima rodada"
-                    "reopened" -> "Enviado: o card voltou a andar"
-                    else -> "Enviado"
+                    "next_round" -> tr(R.string.sent_next_round)
+                    "reopened" -> tr(R.string.sent_reopened)
+                    else -> tr(R.string.sent)
                 }
             }
             val reply = api.post(machine(api, alert), "/v1/message", json("session" to alert.session, "text" to text.trim()), key)
-            return if (reply.optBoolean("queued")) "Enviado: entrou na fila" else "Enviado"
+            return if (reply.optBoolean("queued")) tr(R.string.sent_queued) else tr(R.string.sent)
         }
 
-        private fun machine(api: Api, alert: Alert) = api.vault.machine(alert.pc) ?: throw Failure(404, "Este PC não está mais neste aparelho.")
+        private fun machine(api: Api, alert: Alert) = api.vault.machine(alert.pc) ?: throw Failure(404, tr(R.string.machine_gone))
     }
 }

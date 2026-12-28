@@ -55,7 +55,7 @@ class SessionAlerts : JobService() {
             )
         }
 
-        /** Lê o estado de cada PC e do quadro uma vez. */
+        /** Lê o estado de cada máquina e do quadro uma vez. */
         fun check(context: Context, api: Api) {
             if (!Peer.shouldPoll(context)) return
             runCatching { Enrollment(api, Peer.deviceName).complete() }

@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { agentEnv as toolEnv, detectAgents } from './agents.ts'
 import { digest, id, string, type Data } from './common.ts'
+import { devOf } from './dev/index.ts'
 import { relayApi } from './engine/api.ts'
 import { Diary } from './engine/diary.ts'
 import { createGit } from './engine/git.ts'
@@ -10,18 +11,19 @@ import { createGithubCli } from './engine/github.ts'
 import { secretValues } from './engine/guard.ts'
 import { createEngine } from './engine/index.ts'
 import { serveCardMcp } from './engine/mcp.ts'
-import type { Api, Sessions } from './engine/ports.ts'
+import type { Api, DevServers, Sessions } from './engine/ports.ts'
 import { commandDeployer } from './engine/process.ts'
+import type { Scope } from './engine/scope.ts'
 import { parseCommand } from './kanban/command.ts'
 import type { createHost, TurnExtras } from './host.ts'
 import { findRepositories, isFolder } from './repos.ts'
 import { startSessionCards } from './session-cards.ts'
-import { workingText } from './situation.ts'
+import { away, workingText } from './situation.ts'
 import type { Store } from './store.ts'
 
 type Host = ReturnType<typeof createHost>
 
-/** What this PC knows about the conversation of a card: the last message already told and the ones the engine itself wrote. */
+/** What this machine knows about the conversation of a card: the last message already told and the ones the engine itself wrote. */
 type Talk = { sequence: number; mine: string[] }
 const talkName = (session: string) => 'engine:talk:' + session
 function talkOf(store: Store, session: string): Talk | undefined { try { return JSON.parse(store.setting(talkName(session)) ?? 'null') ?? undefined } catch { return undefined } }
@@ -70,7 +72,7 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
         return { id: String(saved.id) }
       }
       const project = host.projectAt(await repositoryOf(input.cwd))
-      if (!project) throw new Error('O repositório do card não está entre os projetos deste PC.')
+      if (!project) throw new Error('O repositório do card não está entre os projetos desta máquina.')
       const session = await automation.start({
         project: project.id, cwd: input.cwd, agent: input.agent, title: input.title, card: input.card, text: input.text,
         model: input.model ?? undefined, effort: input.effort ?? undefined, mode: input.mode === 'auto' ? 'auto' : undefined, extras: extras(input),
@@ -85,16 +87,18 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
     },
     async interrupt(session) { automation.interrupt(session) },
     async release(session) { automation.release(session) },
+    online: session => automation.online(session),
     async status(session) {
       const row = find(session)
       if (!row) return { state: 'missing' }
       const costUsd = typeof row.usage.costUsd === 'number' ? row.usage.costUsd : undefined
       const seen = { costUsd, todos: row.todos }
       if (row.waiting) return { ...seen, state: 'waiting', pending: automation.pendingTitle(session), pendingKind: row.situation === 'question' ? 'question' : 'permission' }
-      if (row.running || (row.status === 'pronta' && automation.queued(session))) return { ...seen, state: 'running', now: workingText(row.activity) }
+      if (row.running || row.status === 'entre turnos' || (row.status === 'pronta' && automation.queued(session))) return { ...seen, state: 'running', now: workingText(row.activity) }
       const reason = row.reason ?? undefined
+      Object.assign(seen, automation.progress(session))
       if (row.situation === 'blocked') return { ...seen, state: 'blocked', reason }
-      if (row.status === 'erro') return { ...seen, state: 'error', reason }
+      if (row.status === 'erro') return { ...seen, state: 'error', reason, network: away(String(reason ?? '')) }
       if (row.status !== 'pronta') return { ...seen, state: 'interrupted', stoppedBy: row.stoppedBy ?? undefined, reason }
       return { ...seen, state: 'idle', text: automation.lastAnswer(session) }
     },
@@ -110,7 +114,14 @@ export function remoteEnv(env: NodeJS.ProcessEnv, token?: string): NodeJS.Proces
     GIT_CONFIG_KEY_3: 'url.https://github.com/.insteadOf', GIT_CONFIG_VALUE_3: 'ssh://git@github.com/' }
 }
 
-export async function startAutomation(host: Host, store: Store, config: Data, connection?: Api) {
+/** The engine knows a project by its folder, and the dev servers by its id. */
+function devForCards(host: Host): DevServers | undefined {
+  const dev = devOf(host.context.services), at = ({ project, ...rest }: { card: string; project: string; cwd: string }) => ({ ...rest, project: host.projectAt(project)?.id ?? '' })
+  return dev && { act: ({ action, name, ...place }) => dev.forCard({ ...at(place), action, name }), named: ({ url, ...place }) => dev.named({ ...at(place), url }), zone: dev.ready, release: dev.release }
+}
+
+/** "scope" keeps the tests and the publications in units of their own of the system; without it they are only programs apart. */
+export async function startAutomation(host: Host, store: Store, config: Data, connection?: Api, scope?: Scope) {
   const settings = config.kanban === undefined ? {} : config.kanban
   if (settings === false || (!config.relay && !connection)) return undefined
   const folder = join(homedir(), 'dev')
@@ -128,9 +139,9 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
   const env = { ...toolEnv(), ...secrets }
   const remote = remoteEnv(toolEnv(), token())
   // The token saved in the settings can change while the service runs.
-  let saved = token(), current = createGit({ env: remote })
+  let saved = token(), current = createGit({ env: remote, cards: worktrees })
   const git = new Proxy({} as ReturnType<typeof createGit>, { get(_target, name) {
-    if (token() !== saved) { saved = token(); current = createGit({ env: remoteEnv(toolEnv(), saved) }) }
+    if (token() !== saved) { saved = token(); current = createGit({ env: remoteEnv(toolEnv(), saved), cards: worktrees }) }
     return current[name as keyof typeof current]
   } })
   const diary = new Diary(string(config.database, 'Banco local', 4096) + '.kanban')
@@ -141,7 +152,6 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
     if (text !== last) console.error('Kanban: ' + text)
     last = text
   }
-  const roots = (config.projects as Data[]).map(project => String(project.cwd))
   let engine: ReturnType<typeof createEngine>
   const mcp = await serveCardMcp({ handle: request => engine.mcp.handle(request) })
   const api = connection ?? relayApi(config.relay.url, id(config.id), config.relay.token)
@@ -150,12 +160,15 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
     agents: async () => Object.fromEntries((await detectAgents()).map(agent => [agent.id, agent.capabilities.cards])),
     sessions: createSessions(host, store, async cwd => join(await git.commonDir(cwd), '..')),
     git, github: createGithubCli({ env: toolEnv(), token }), diary, worktrees, env, onError,
-    deployer: commandDeployer({ parse: parseCommand, env: remote, secrets: secretValues(env) }),
-    projects: () => findRepositories(roots).map(({ name, cwd }) => ({ name, path: cwd })),
+    deployer: commandDeployer({ parse: parseCommand, folder: string(config.database, 'Banco local', 4096) + '.publicacoes', env: remote, secrets: secretValues(env), scope }), scope, mark: host.mark,
+    projects: () => findRepositories(host.roots()).filter(({ cwd }) => !host.isHidden(cwd)).map(({ name, cwd }) => ({ name, path: cwd })),
     capacity: Number.isInteger(settings.capacity) ? Math.min(20, Math.max(1, settings.capacity)) : 3,
     tickMs: settings.tickMs,
-    mcpUrl: mcp.url,
+    locked: () => !host.context.locks().ops,
+    quiet: host.automation.stopping,
+    mcpUrl: mcp.url, dev: devForCards(host),
   })
+  host.context.services.cards = { running: () => engine.running().map(({ path, ...run }) => ({ ...run, project: path ? host.projectAt(path)?.id ?? null : null })) }
   engine.start()
   const sessionCards = startSessionCards({ host, store, api, onError })
   const timers = new Map<string, NodeJS.Timeout>()

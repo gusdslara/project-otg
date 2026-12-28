@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { after, test } from 'node:test'
 import type { Data } from '../../src/common.ts'
 import { createKanban, type KanbanEvent } from '../../src/kanban/index.ts'
-import { migrate, migrationFiles } from '../../src/kanban/migrate.ts'
+import { migrate, migrateBoard, migrationFiles } from '../../src/kanban/migrate.ts'
 import { cluster, database, errors, kanban, skip, startPostgres, stopCluster, until } from './support.ts'
 
 await startPostgres()
@@ -27,6 +27,21 @@ test('migrations aplicam uma vez, também com vários processos juntos, e recusa
   const broken = await database()
   await assert.rejects(query(broken, client => migrate(client, [...files, { version: '29990101000000', name: 'x.sql', sql: 'create table kanban.x (a int); selec' }])))
   assert.equal(((await query(broken, client => client.query("select to_regclass('kanban.x') as x"))) as any).rows[0].x, null)
+})
+
+test('a pasta de migrations que a 0.3.1 confere fica como era nela: arquivo novo vai para src/kanban/later', { skip }, async () => {
+  // Version 0.3.1 does not open over a file it does not know, and the panel must be able to go back to it.
+  const known = ['20261223090000_kanban.sql', '20261224180000_v21.sql', '20261224230000_unknown_cost.sql']
+  assert.deepEqual(migrationFiles().map(file => file.name), known)
+  // Several services at once, several times: the file of one changes a table while another gives the permissions over it.
+  let url = ''
+  for (let turn = 0; turn < 8; turn++) {
+    url = await database()
+    const made = (await Promise.all([1, 2, 3, 4].map(() => query(url, client => migrateBoard(client)))) as string[][]).flat()
+    assert.deepEqual(made.filter(name => !known.includes(name)), ['20261228030000_docs.sql'])
+  }
+  assert.deepEqual(await query(url, client => migrateBoard(client)), [])
+  assert.deepEqual(((await query(url, client => client.query('select name from kanban.schema_migrations order by 1'))) as any).rows.map((row: Data) => row.name), known)
 })
 
 test('um tenant não lê, altera nem apaga dados de outro, nem direto no banco', { skip }, async () => {

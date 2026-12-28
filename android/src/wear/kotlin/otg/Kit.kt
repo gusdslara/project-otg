@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -67,9 +70,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -86,6 +93,8 @@ import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.LocalContentColor
+import androidx.wear.compose.material3.LocalTextStyle
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
@@ -152,20 +161,41 @@ internal class Rows(private val scope: TransformingLazyColumnScope, private val 
     fun button(
         label: String, @DrawableRes icon: Int? = null, second: String? = null, enabled: Boolean = true, key: Any? = null,
         colors: @Composable () -> ButtonColors = { ButtonDefaults.filledTonalButtonColors() }, click: () -> Unit,
-    ) = entry(label, second, key, enabled, colors, icon?.let { { Icon(painterResource(it), null, Modifier.size(ButtonDefaults.IconSize)) } }, click = click)
+    ) = entry(label, second, key, enabled, colors, icon?.let { { Icon(painterResource(it), null, Modifier.size(ButtonDefaults.IconSize)) } }, action = true, click = click)
 
-    /** Botão de lista com um sinal próprio na frente: ícone de estado ou anel de andamento. */
+    /** Botão de lista com um sinal próprio na frente: ícone de estado ou anel de andamento. `action`: o texto é o nome de uma ação, e não um título que alguém escreveu. */
     fun entry(
         label: String, second: String?, key: Any? = null, enabled: Boolean = true, colors: @Composable () -> ButtonColors = { ButtonDefaults.filledTonalButtonColors() },
-        lead: (@Composable BoxScope.() -> Unit)?, lines: Int = 2, click: () -> Unit,
+        lead: (@Composable BoxScope.() -> Unit)?, lines: Int = 2, action: Boolean = false, click: () -> Unit,
     ) = row(key) { modifier, shape ->
         Button(
             click, modifier, enabled = enabled, colors = colors(), transformation = shape, icon = lead,
             secondaryLabel = second?.takeIf { it.isNotBlank() }?.let { { Text(it, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis) } },
-        ) { Text(label, maxLines = lines, overflow = TextOverflow.Ellipsis) }
+        ) {
+            if (action) {
+                // Em outro idioma, ou com a letra grande, a ação pode ser mais comprida: a letra diminui antes de o texto ser cortado.
+                val style = LocalTextStyle.current
+                BasicText(label, style = style.copy(color = LocalContentColor.current), maxLines = lines, overflow = TextOverflow.Ellipsis, autoSize = Whole(style.fontSize))
+            } else {
+                Text(label, maxLines = lines, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 
     fun loading() = plain { modifier -> Box(modifier.heightIn(min = 48.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) } }
+}
+
+/** A maior letra, de `most` a 10 sp, em que o texto cabe inteiro e sem partir uma palavra no meio. Se nem na menor couber, fica `most`, com reticências. */
+private data class Whole(private val most: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val sizes = generateSequence(most.value) { it - 0.5f }.takeWhile { it >= 10f }.map { it.sp }
+        return sizes.firstOrNull { fits(performLayout(constraints, text, it), text.text) } ?: most
+    }
+
+    private fun fits(shown: TextLayoutResult, text: String) = !shown.hasVisualOverflow && (0 until shown.lineCount).none { line ->
+        val end = shown.getLineEnd(line)
+        shown.isLineEllipsized(line) || end in 1 until text.length && text[end - 1].isLetterOrDigit() && text[end].isLetterOrDigit()
+    }
 }
 
 /**
@@ -202,7 +232,7 @@ private fun Frame(edge: (@Composable () -> Unit)?, follow: Follow?, top: String,
                     // A lista some aos poucos atrás do botão, em vez de aparecer cortada.
                     Box(Modifier.fillMaxWidth().height(edgeRoom(small) + if (compact) 6.dp else 14.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black, Color.Black))))
                     CompositionLocalProvider(LocalGuard provides guard) {
-                        if (news != null) Edge(if (compact) "Nova" else "Ver nova", R.drawable.otg_arrow_down, colors = primary(), click = news) else edge?.invoke()
+                        if (news != null) Edge(if (compact) tr(R.string.fresh) else tr(R.string.see_fresh), R.drawable.otg_arrow_down, colors = primary(), click = news) else edge?.invoke()
                     }
                 }
             }
@@ -305,7 +335,12 @@ internal fun Edge(label: String, @DrawableRes icon: Int, enabled: Boolean = true
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.Center, Alignment.CenterVertically) {
             if (room) Icon(painterResource(icon), null, Modifier.padding(end = 6.dp).size(18.dp))
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Em outro idioma a ação pode ser mais comprida: a letra diminui antes de o texto ser cortado.
+            val style = LocalTextStyle.current
+            BasicText(
+                label, style = style.copy(color = LocalContentColor.current), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+            )
         }
     }
 }
@@ -365,9 +400,9 @@ internal fun Confirmation(ask: Confirm?, close: () -> Unit) {
             AlertDialogDefaults.ConfirmButton({
                 close()
                 shown?.run?.invoke()
-            }) { Icon(painterResource(R.drawable.otg_check), "Confirmar", Modifier.size(28.dp)) }
+            }) { Icon(painterResource(R.drawable.otg_check), tr(R.string.confirm), Modifier.size(28.dp)) }
         },
-        dismissButton = { AlertDialogDefaults.DismissButton(close) { Icon(painterResource(R.drawable.otg_x), "Cancelar", Modifier.size(28.dp)) } },
+        dismissButton = { AlertDialogDefaults.DismissButton(close) { Icon(painterResource(R.drawable.otg_x), tr(R.string.cancel), Modifier.size(28.dp)) } },
         title = { Text(shown?.title.orEmpty(), textAlign = TextAlign.Center) },
         text = shown?.text?.takeIf { it.isNotEmpty() }?.let { { Text(it, textAlign = TextAlign.Center) } },
     )
@@ -377,7 +412,7 @@ internal class Input(val speak: () -> Unit, val type: () -> Unit)
 
 /**
  * Fala ou teclado do sistema. Falar usa primeiro o reconhecimento do relógio: o serviço dele, com a tela daqui, ou a tela de
- * voz do sistema, quando só ela existe. Se nenhum resolver, grava e o PC transcreve ([Speech]). O que foi dito aparece para
+ * voz do sistema, quando só ela existe. Se nenhum resolver, grava e a máquina transcreve ([Speech]). O que foi dito aparece para
  * conferir antes de seguir; `review` desligado: a tela que pediu já mostra o texto e tem o próprio botão de enviar.
  */
 @Composable
@@ -404,7 +439,7 @@ internal fun rememberInput(model: WearModel, label: String, review: Boolean = tr
     }
     DisposableEffect(Unit) { onDispose(speech::cancel) }
     val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) speech.start() else heard = Heard.Failed("Sem acesso ao microfone. Libere nas permissões do app.", { heard = null }, "Fechar", R.drawable.otg_x)
+        if (granted) speech.start() else heard = Heard.Failed(tr(R.string.no_microphone), { heard = null }, tr(R.string.close), R.drawable.otg_x)
     }
     val listen = { if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) speech.start() else microphone.launch(Manifest.permission.RECORD_AUDIO) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
@@ -454,7 +489,7 @@ internal fun rememberInput(model: WearModel, label: String, review: Boolean = tr
 internal fun Notice(text: String?, seen: () -> Unit) {
     if (text == null) return
     LaunchedEffect(text) {
-        // Um aviso comprido, como o que diz o que configurar no PC, precisa de mais tempo de leitura.
+        // Um aviso comprido, como o que diz o que configurar na máquina, precisa de mais tempo de leitura.
         delay(2600L + 45L * (text.length - 40).coerceIn(0, 100))
         seen()
     }
@@ -474,7 +509,7 @@ internal fun Thumb(picture: Picture, modifier: Modifier, load: () -> Bitmap, cli
     val bitmap = image?.getOrNull()
     Box(
         modifier.aspectRatio(1.5f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClickLabel = "Ampliar", role = Role.Image, onClick = click).semantics { contentDescription = "Imagem: " + picture.caption.ifEmpty { "sem legenda" } },
+            .clickable(onClickLabel = tr(R.string.enlarge), role = Role.Image, onClick = click).semantics { contentDescription = tr(R.string.picture, picture.caption.ifEmpty { tr(R.string.no_caption) }) },
         Alignment.Center,
     ) {
         when {
@@ -500,10 +535,10 @@ internal fun age(at: Long, now: Long = System.currentTimeMillis()): String {
     val minutes = (now - at) / 60_000
     return when {
         at <= 0 -> ""
-        minutes < 1 -> "agora"
-        minutes < 60 -> "há $minutes min"
-        minutes < 48 * 60 -> "há ${minutes / 60} h"
-        else -> "há ${minutes / 1440} d"
+        minutes < 1 -> tr(R.string.age_now)
+        minutes < 60 -> tr(R.string.age_minutes, minutes)
+        minutes < 48 * 60 -> tr(R.string.age_hours, minutes / 60)
+        else -> tr(R.string.age_days, minutes / 1440)
     }
 }
 
@@ -513,7 +548,7 @@ internal fun short(agent: String) = agentName(agent).removeSuffix(" Code")
 /** Os testes em duas palavras, para o fim de uma linha. */
 internal fun seal(tests: Tests?): String? = when (tests?.state) {
     null -> null
-    TestState.RUNNING -> "testando"
-    TestState.PASSED -> "testes ok"
-    TestState.FAILED -> tests.failed?.takeIf { it > 0 }?.let { if (it == 1) "1 teste falhou" else "$it testes falharam" } ?: "testes falharam"
-}?.let { if (tests?.previous == true) "antes: $it" else it }
+    TestState.RUNNING -> tr(R.string.seal_running)
+    TestState.PASSED -> tr(R.string.seal_passed)
+    TestState.FAILED -> tests.failed?.takeIf { it > 0 }?.let { trn(R.plurals.tests_failed, it) } ?: tr(R.string.seal_failed)
+}?.let { if (tests?.previous == true) tr(R.string.seal_before, it) else it }

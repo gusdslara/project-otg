@@ -12,5 +12,5 @@ it('console antigo: o túnel não tem campo de destino nem manda target; o desti
   expect(script).toContain("{ action: 'tunnel-open', mode, localPort }")
 })
 it('console antigo: a tela de parear diz o que o pareamento dá', () => {
-  expect(read('index.html')).toContain('Um aparelho pareado tem acesso total aos projetos deste PC. Para ver o quadro de todos os PCs, o aparelho entra com a senha do site.')
+  expect(read('index.html')).toContain('Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o quadro de todas as máquinas, o aparelho entra com a senha do site.')
 })

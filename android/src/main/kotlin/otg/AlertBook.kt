@@ -6,6 +6,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import otg.project.R
 
 /** Um canal por jeito de tocar: o som de cada um é escolha do dono, nos ajustes do Android. */
 enum class Channel(val id: String) {
@@ -104,8 +105,8 @@ data class Counts(
     val active: Brief? = null,
 ) {
     val text get() = when {
-        needs == 0 && running == 0 -> "Tudo parado"
-        else -> (if (needs == 1) "1 espera" else "$needs esperam") + ", $running rodando"
+        needs == 0 && running == 0 -> tr(R.string.all_quiet)
+        else -> trn(R.plurals.waiting, needs) + ", " + trn(R.plurals.running_count, running)
     }
 
     /** Igual, sem olhar o que muda a toda hora: porcentagem, tarefas e texto do momento. */
@@ -119,7 +120,12 @@ data class Counts(
  * na bandeja. Avisa na mudança para um estado que interessa ao dono: cada pendência vira uma notificação, que some quando
  * alguém a resolve em outro lugar; a sessão ligada a um card avisa pela pendência ou pelo card, nunca pelos dois.
  */
-class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long = System::currentTimeMillis) {
+class AlertBook(
+    saved: JSONObject = JSONObject(),
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** O nome de uma máquina deste aparelho que ainda não respondeu desde que o app abriu. */
+    private val names: (String) -> String? = { null },
+) {
     private class Pc(
         var name: String,
         val pending: MutableMap<String, Alert> = linkedMapOf(),
@@ -189,7 +195,7 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
             val card = mark.card
             val brief = json(
                 "id" to card.id, "number" to card.number, "title" to card.title, "column" to card.column, "hold" to card.hold, "url" to card.url,
-                "project" to json("name" to card.project), "session" to json("id" to card.session, "host" to card.sessionHost),
+                "project" to json("name" to card.project, "host" to card.host), "session" to json("id" to card.session, "host" to card.sessionHost),
                 "situation" to card.situation.id, "situationText" to card.situationText, "situationAt" to card.situationAt,
                 "origin" to if (card.ofSession) "session" else "board", "progress" to card.progress?.let(::progress), "now" to card.now,
                 "stoppedBy" to card.stoppedBy,
@@ -201,7 +207,7 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
 
     private fun progress(value: Progress) = json("percent" to value.percent, "done" to value.done, "total" to value.total, "label" to value.label)
 
-    /** Um PC desligado ou que recusou este aparelho fica de fora, como na tela: não há como responder o que está nele. */
+    /** Uma máquina desligada ou que recusou este aparelho fica de fora, como na tela: não há como responder o que está nele. */
     val counts: Counts get() {
         val near = pcs.filterValues { it.away == 0L && !it.denied }
         val asks = near.flatMap { (id, pc) ->
@@ -217,7 +223,7 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
     fun standing(): List<Alert> =
         (pcs.values.flatMap { it.pending.values + it.stuck.values + listOfNotNull(it.gone) } + cards.values.mapNotNull { it.alert } + expired.values).filter { !it.hushed }
 
-    /** Estado inteiro de um PC. */
+    /** Estado inteiro de uma máquina. */
     fun inventory(machine: Machine, snapshot: JSONObject): List<Change> {
         val changes = back(machine).toMutableList()
         val pc = pcs.getOrPut(machine.id) { Pc(machine.name) }.also { it.name = machine.name }
@@ -279,8 +285,8 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
         val tag = if (machine.account) "x/conta" else "x/" + machine.id
         if (tag in expired) return emptyList()
         val alert = Alert(
-            tag, Channel.RESULTS, if (machine.account) "Sessão expirada" else "Acesso a ${machine.name} recusado",
-            "", "Entre de novo: os avisos pararam.", Links.LOGIN, pc = machine.id,
+            tag, Channel.RESULTS, if (machine.account) tr(R.string.session_expired) else tr(R.string.access_refused, machine.name),
+            if (machine.account) machine.name else "", tr(R.string.access_refused_about), Links.LOGIN, pc = machine.id,
         )
         expired[tag] = alert
         return listOf(Change.Show(alert))
@@ -288,17 +294,17 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
 
     fun refused(id: String) = "x/$id" in expired
 
-    /** PCs com a credencial recusada; "conta" é a sessão da senha. */
+    /** Máquinas com a credencial recusada; "conta" é a sessão da senha. */
     val refusals: Set<String> get() = expired.keys.map { it.removePrefix("x/") }.toSet()
 
-    /** O servidor respondeu que o PC está desligado, desde `since` quando ele sabe. */
+    /** O servidor respondeu que a máquina está desligada, desde `since` quando ele sabe. */
     fun away(machine: Machine, since: Long) {
         val pc = pcs[machine.id] ?: return
-        // Um PC que nunca respondeu a este aparelho não "saiu" do ar.
+        // Uma máquina que nunca respondeu a este aparelho não "saiu" do ar.
         if (pc.seen > 0 && pc.away == 0L) pc.away = since.takeIf { it > 0 } ?: clock()
     }
 
-    /** O PC respondeu com a credencial atual: está ligado e o acesso vale. */
+    /** A máquina respondeu com a credencial atual: está ligado e o acesso vale. */
     fun back(machine: Machine): List<Change> {
         val pc = pcs[machine.id]
         val tags = listOfNotNull(pc?.gone?.tag, expired.remove(if (machine.account) "x/conta" else "x/" + machine.id)?.tag)
@@ -308,21 +314,21 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
         return tags.map { Change.Cancel(it) }
     }
 
-    /** Um PC saiu deste aparelho. */
+    /** Uma máquina saiu deste aparelho. */
     fun forget(id: String): List<Change> {
         val pc = pcs.remove(id)
         val alerts = pc?.let { it.pending.values + it.stuck.values + listOfNotNull(it.gone) }.orEmpty() + listOfNotNull(expired.remove("x/$id"))
         return alerts.map { Change.Cancel(it.tag) }
     }
 
-    /** O que só o tempo revela: PC fora do ar por mais de 5 minutos e card que continua parado depois de respondido. */
+    /** O que só o tempo revela: máquina fora do ar por mais de 5 minutos e card que continua parado depois de respondido. */
     fun overdue(): List<Change> {
         val now = clock()
         val changes = mutableListOf<Change>()
         for ((id, pc) in pcs) {
             if (pc.away == 0L || pc.gone != null || now - pc.away < AWAY) continue
             val at = SimpleDateFormat(if (now - pc.away < DAY) "HH:mm" else "dd/MM HH:mm", Locale.ROOT).format(Date(pc.away))
-            val alert = Alert("h/$id", Channel.QUIET, "PC ${pc.name} saiu do ar", "", "Sem contato desde $at.", Links.HOME, id, situation = Situation.OFFLINE)
+            val alert = Alert("h/$id", Channel.QUIET, pc.name + " · " + Situation.OFFLINE.label, "", tr(R.string.offline_since, at), Links.HOME, id, situation = Situation.OFFLINE)
             pc.gone = alert
             changes += Change.Show(alert)
         }
@@ -430,7 +436,7 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
     }
 
     private fun alert(machine: Machine, session: Session) = Alert(
-        "s/${machine.id}/${session.id}", channel(session.situation), machine.name + " · " + session.situation.label, session.title, session.situationText,
+        "s/${machine.id}/${session.id}", channel(session.situation), machine.name + " · " + session.situation.label, session.title, said(session.situationText),
         Links.session(machine.id, session.id), machine.id, session.id, situation = session.situation, reply = !session.external,
     )
 
@@ -459,9 +465,12 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
         val worth = situation.needsYou || situation == Situation.DONE || situation == Situation.DELIVERED || situation == Situation.INTERRUPTED
         // Na primeira leitura só interessa o que está à espera de uma resposta, não o histórico.
         if (!worth || byOwner || first && (!situation.needsYou || situation == Situation.ERROR)) return null
-        val body = listOf(card.situationText, if (situation == Situation.DELIVERED) card.url else "").filter { it.isNotBlank() }.joinToString("\n")
+        val body = listOf(said(card.situationText), if (situation == Situation.DELIVERED) card.url else "").filter { it.isNotBlank() }.joinToString("\n")
+        // A máquina e o estado no título, como nas conversas; o projeto vai com o card, porque o título é cortado no fim.
+        val host = card.sessionHost.ifEmpty { card.host }
+        val machine = if (host.isEmpty()) "" else pcs[host]?.name ?: names(host) ?: host
         return Alert(
-            "c/" + card.id, channel(situation), card.project.ifEmpty { "Kanban" } + " · " + situation.label, card.name, body, Links.of(card), card.sessionHost,
+            "c/" + card.id, channel(situation), machine.ifEmpty { tr(R.string.kanban) } + " · " + situation.label, listOf(card.project, card.name).filter { it.isNotEmpty() }.joinToString(" · "), body, Links.of(card), card.sessionHost,
             card = card.id, situation = situation, reply = situation == Situation.QUESTION || card.ofSession,
         )
     }
@@ -480,7 +489,7 @@ class AlertBook(saved: JSONObject = JSONObject(), private val clock: () -> Long 
             return if (before == null) emptyList() else listOf(Change.Cancel(tag))
         }
         val pc = pcs[card.sessionHost]
-        // O pedido está na conversa e chega pelo PC, com os botões: só avisa pelo card se ele não vier.
+        // O pedido está na conversa e chega pela máquina, com os botões: só avisa pelo card se ele não vier.
         if (pc != null && next.sticky && (card.hold == "pending" || card.ofSession)) {
             cards[card.id] = Mark(card, null, clock() + GRACE)
             return if (before == null) emptyList() else listOf(Change.Cancel(tag))

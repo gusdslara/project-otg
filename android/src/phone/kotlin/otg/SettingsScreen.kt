@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -35,7 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import otg.project.BuildConfig
 import otg.project.R
-import pro.gustavolara.apps.AppUpdater
+import otg.updater.AppUpdater
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.padding(top = 8.dp)) {
@@ -56,18 +58,19 @@ private fun PcRow(app: OtgActivity, machine: Machine, remove: () -> Unit) = Row(
     Column(Modifier.weight(1f)) {
         Text(machine.name, style = MaterialTheme.typography.bodyLarge)
         val state = when {
-            refused -> "Acesso recusado: entre de novo"
-            machine.account -> "Acesso temporário até o PC ligar"
-            machine.remote.isEmpty() -> "Só na rede local"
+            refused -> tr(R.string.refused_sign_in)
+            machine.pending -> tr(R.string.waiting_approval_about)
+            machine.account -> tr(R.string.temporary_access)
+            machine.remote.isEmpty() -> tr(R.string.lan_only)
             else -> machine.remote.removePrefix("https://")
         }
         Text(state, style = MaterialTheme.typography.bodyMedium, color = if (refused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    TextButton(remove, Modifier.heightIn(min = 48.dp), enabled = !app.busy) { Text("Remover") }
+    TextButton(remove, Modifier.heightIn(min = 48.dp), enabled = !app.busy) { Text(tr(R.string.remove)) }
 }
 
 @Composable
-fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
+fun SettingsScreen(app: OtgActivity) = Page(tr(R.string.this_device), app::openConsole) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(AlertCenter.enabled(context)) }
     var live by remember { mutableStateOf(AlertCenter.live(context)) }
@@ -75,6 +78,7 @@ fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
     var watch by remember { mutableStateOf(Peer.sharing(context)) }
     var removing by remember { mutableStateOf<Machine?>(null) }
     var blocked by remember { mutableStateOf(false) }
+    var notices by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(app.showsLocked()) }
     // Volta dos ajustes do Android com a resposta nova.
     LifecycleResumeEffect(Unit) {
@@ -84,79 +88,90 @@ fun SettingsScreen(app: OtgActivity) = Page("Este aparelho", app::openConsole) {
     }
     val watches by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { Peer.watches(context) } }
     Problem(app.error)
-    Section("PCs") {
+    Section(tr(R.string.machines)) {
         for (machine in app.machines) PcRow(app, machine) { removing = machine }
-        OutlinedButton(app::openLogin, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Adicionar ou entrar de novo") }
+        OutlinedButton(app::openLogin, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Text(tr(R.string.add_or_sign_in)) }
     }
-    Section("Avisos") {
+    Section(tr(R.string.alerts)) {
         AlertChoice(if (live) 0 else if (enabled) 1 else 2) {
             enabled = it < 2
             live = it == 0
             app.alerts(enabled, live)
         }
         if (enabled && blocked) {
-            Problem("O Android está bloqueando as notificações deste app: nenhum aviso aparece.")
-            Button(app::openNotices, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Liberar as notificações") }
+            Problem(tr(R.string.android_blocks))
+            Button(app::openNotices, Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Text(tr(R.string.allow_notices)) }
         } else if (enabled) {
-            TextButton(app::openNotices, Modifier.heightIn(min = 48.dp)) { Text("Som de cada tipo de aviso") }
+            TextButton(app::openNotices, Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.alert_sounds)) }
         }
         if (enabled && !blocked && app.deviceSecure) {
             Text(
                 when (open) {
-                    true -> "Com o celular bloqueado, o Android está mostrando o conteúdo dos avisos: conversa, pergunta e comando."
-                    false -> "Com o celular bloqueado, aparece só que há algo à espera."
-                    null -> "Com o celular bloqueado, o Android decide se o conteúdo dos avisos aparece."
+                    true -> tr(R.string.lock_shows)
+                    false -> tr(R.string.lock_hides)
+                    null -> tr(R.string.lock_depends)
                 },
                 Modifier.padding(top = 8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
             )
-            TextButton(app::openLockScreen, Modifier.heightIn(min = 48.dp)) { Text(if (open == false) "Mudar na tela de bloqueio" else "Esconder na tela de bloqueio") }
+            TextButton(app::openLockScreen, Modifier.heightIn(min = 48.dp)) { Text(if (open == false) tr(R.string.lock_change) else tr(R.string.lock_hide)) }
         }
         if (live) {
             TextButton({ runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }, Modifier.heightIn(min = 48.dp)) {
-                Text("Avisos atrasando? Otimização de bateria")
+                Text(tr(R.string.battery_tip))
             }
         }
     }
-    Section("Segurança") {
+    Section(tr(R.string.security)) {
         val about = if (app.deviceSecure) {
-            "Biometria ou bloqueio do aparelho, depois de 5 minutos fora do app. Também esconde o app nas capturas de tela."
+            tr(R.string.lock_about)
         } else {
-            "Configure um PIN, senha ou biometria no Android para usar."
+            tr(R.string.lock_missing)
         }
-        Toggle("Pedir desbloqueio ao abrir", about, lock, app.deviceSecure) {
+        Toggle(tr(R.string.lock_on_open), about, lock, app.deviceSecure) {
             lock = it
             app.lockEnabled = it
         }
     }
-    Section("Relógio") {
+    Section(tr(R.string.watch)) {
         val near = watches
         val about = when {
             near == null -> ""
-            near.isEmpty() -> " Nenhum relógio conectado agora."
-            else -> " Conectado agora: ${near.joinToString()}."
+            near.isEmpty() -> " " + tr(R.string.no_watch_near)
+            else -> " " + tr(R.string.watch_near, near.joinToString())
         }
-        Toggle("Permitir o relógio pareado", "O relógio usa a conexão deste telefone para ver e responder os agentes.$about", watch) {
+        Toggle(tr(R.string.allow_watch), tr(R.string.allow_watch_about) + about, watch) {
             watch = it
             app.share(it)
         }
     }
-    Section("Aplicativo") {
+    Section(tr(R.string.app_section)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Versão " + BuildConfig.VERSION_NAME, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            TextButton({ AppUpdater.checkNow(app) }, Modifier.heightIn(min = 48.dp)) { Text("Procurar atualização") }
+            Text(tr(R.string.version, BuildConfig.VERSION_NAME), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            if (BuildConfig.UPDATES) TextButton({ AppUpdater.checkNow(app) }, Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.check_update)) }
         }
+        TextButton({ notices = true }, Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.notices)) }
+    }
+    if (notices) {
+        val parts by produceState(emptyList<String>()) {
+            value = withContext(Dispatchers.IO) { context.assets.open("licencas.txt").bufferedReader().use { it.readText() }.split("\n\n") }
+        }
+        AlertDialog(
+            { notices = false }, title = { Text(tr(R.string.notices)) },
+            text = { LazyColumn { items(parts) { Text(it, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodySmall) } } },
+            confirmButton = { TextButton({ notices = false }) { Text(tr(R.string.close)) } },
+        )
     }
     removing?.let { machine ->
         AlertDialog(
-            { removing = null }, title = { Text("Remover ${machine.name}?") },
-            text = { Text("Este aparelho perde o acesso e deixa de receber avisos desse PC. As conversas continuam nele.") },
+            { removing = null }, title = { Text(tr(R.string.remove_ask, machine.name)) },
+            text = { Text(tr(R.string.remove_about)) },
             confirmButton = {
                 TextButton({
                     removing = null
                     app.remove(machine)
-                }) { Text("Remover", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr(R.string.remove), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancelar") } },
+            dismissButton = { TextButton({ removing = null }) { Text(tr(R.string.cancel)) } },
         )
     }
 }

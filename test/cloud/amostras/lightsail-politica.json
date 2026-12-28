@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "OtgVer", "Effect": "Allow",
+      "Action": ["lightsail:GetInstances", "lightsail:GetInstance", "lightsail:GetInstanceState", "lightsail:GetInstanceMetricData", "lightsail:GetRegions", "lightsail:GetBundles", "lightsail:GetOperation", "lightsail:GetCostEstimate"],
+      "Resource": "*" },
+    { "Sid": "OtgLigarParar", "Effect": "Allow",
+      "Action": ["lightsail:StartInstance", "lightsail:StopInstance", "lightsail:RebootInstance"],
+      "Resource": "arn:aws:lightsail:*:123456789012:Instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/otg": "sim" } } }
+  ]
+}

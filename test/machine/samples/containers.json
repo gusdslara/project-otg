@@ -1,0 +1,175 @@
+[
+ {
+  "Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "Names": [
+   "/loja-web-1"
+  ],
+  "Image": "registry.exemplo.com/loja-web:3",
+  "ImageID": "sha256:1",
+  "Command": "servir --token abcdefgh12345678",
+  "Created": 1798263120,
+  "Ports": [
+   {
+    "IP": "0.0.0.0",
+    "PrivatePort": 3000,
+    "PublicPort": 3000,
+    "Type": "tcp"
+   },
+   {
+    "IP": "::",
+    "PrivatePort": 3000,
+    "PublicPort": 3000,
+    "Type": "tcp"
+   },
+   {
+    "PrivatePort": 9229,
+    "Type": "tcp"
+   }
+  ],
+  "Labels": {
+   "com.docker.compose.project": "loja",
+   "com.docker.compose.project.working_dir": "{{raiz}}/loja",
+   "com.docker.compose.service": "web",
+   "segredo.interno": "rotulo-que-nao-sai"
+  },
+  "State": "running",
+  "Status": "Up 3 hours (healthy)",
+  "HostConfig": {
+   "NetworkMode": "loja_default"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "loja_default": {
+     "Aliases": null,
+     "NetworkID": "1",
+     "IPAddress": "172.20.0.2"
+    }
+   }
+  },
+  "Mounts": []
+ },
+ {
+  "Id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "Names": [
+   "/loja-db-1"
+  ],
+  "Image": "postgres:18-alpine",
+  "ImageID": "sha256:1",
+  "Command": "servir --token abcdefgh12345678",
+  "Created": 1798263120,
+  "Ports": [
+   {
+    "IP": "127.0.0.1",
+    "PrivatePort": 5432,
+    "PublicPort": 5432,
+    "Type": "tcp"
+   }
+  ],
+  "Labels": {
+   "com.docker.compose.project": "loja",
+   "com.docker.compose.project.working_dir": "{{raiz}}/loja",
+   "com.docker.compose.service": "db",
+   "segredo.interno": "rotulo-que-nao-sai"
+  },
+  "State": "running",
+  "Status": "Up 3 hours (unhealthy)",
+  "HostConfig": {
+   "NetworkMode": "loja_default"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "loja_default": {
+     "Aliases": null,
+     "NetworkID": "1",
+     "IPAddress": "172.20.0.3"
+    }
+   }
+  },
+  "Mounts": [
+   {
+    "Type": "volume",
+    "Name": "loja_dados",
+    "Source": "/var/lib/docker/volumes/loja_dados/_data",
+    "Destination": "/var/lib/postgresql/data"
+   }
+  ]
+ },
+ {
+  "Id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "Names": [
+   "/blog-api-1"
+  ],
+  "Image": "blog-api",
+  "ImageID": "sha256:1",
+  "Command": "servir --token abcdefgh12345678",
+  "Created": 1798263120,
+  "Ports": [],
+  "Labels": {
+   "com.docker.compose.project": "blog",
+   "com.docker.compose.project.working_dir": "{{raiz}}/blog",
+   "com.docker.compose.service": "api",
+   "segredo.interno": "rotulo-que-nao-sai"
+  },
+  "State": "exited",
+  "Status": "Exited (1) 2 hours ago",
+  "HostConfig": {
+   "NetworkMode": "blog_default"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "blog_default": {
+     "Aliases": null,
+     "NetworkID": "1",
+     "IPAddress": ""
+    }
+   }
+  },
+  "Mounts": []
+ },
+ {
+  "Id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "Names": [
+   "/caddy"
+  ],
+  "Image": "caddy:2",
+  "ImageID": "sha256:1",
+  "Command": "servir --token abcdefgh12345678",
+  "Created": 1798263120,
+  "Ports": [
+   {
+    "IP": "0.0.0.0",
+    "PrivatePort": 443,
+    "PublicPort": 443,
+    "Type": "tcp"
+   },
+   {
+    "IP": "0.0.0.0",
+    "PrivatePort": 443,
+    "PublicPort": 443,
+    "Type": "udp"
+   }
+  ],
+  "Labels": {},
+  "State": "running",
+  "Status": "Up 2 days",
+  "HostConfig": {
+   "NetworkMode": "loja_default"
+  },
+  "NetworkSettings": {
+   "Networks": {
+    "loja_default": {
+     "Aliases": null,
+     "NetworkID": "1",
+     "IPAddress": "172.20.0.9"
+    }
+   }
+  },
+  "Mounts": [
+   {
+    "Type": "bind",
+    "Source": "{{raiz}}/www",
+    "Destination": "/srv"
+   }
+  ]
+ }
+]

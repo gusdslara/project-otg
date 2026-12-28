@@ -1,0 +1,10 @@
+{
+  "Name": "Project OTG - ligar e parar", "IsCustom": true, "Description": "Liga, para sem cobrança e reinicia.",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/deallocate/action",
+    "Microsoft.Compute/virtualMachines/restart/action"
+  ],
+  "NotActions": [], "DataActions": [], "NotDataActions": [],
+  "AssignableScopes": ["/subscriptions/{subscriptionId}/resourceGroups/{grupo}"]
+}

@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { login } from './helpers'
+import { login, quickCommand } from './helpers'
 
-const REASON = 'Rode scripts/install-voice.sh neste PC, uma vez, ou cadastre uma chave OpenAI ou Gemini nas configurações.'
+const REASON = 'Rode scripts/install-voice.sh nesta máquina, uma vez, ou cadastre uma chave OpenAI ou Gemini nas configurações.'
 
 /** O motivo aparece inteiro (sem reticências nem corte), dentro da tela, e o campo continua largo. */
 async function explains(area: Locator, field: Locator) {
@@ -17,17 +17,16 @@ async function explains(area: Locator, field: Locator) {
   expect(input.width).toBeGreaterThan(200)
 }
 
-test('sem ditado neste PC, o motivo diz o que fazer e cabe em todo campo com microfone', async ({ page }) => {
+test('sem ditado nesta máquina, o motivo diz o que fazer e cabe em todo campo com microfone', async ({ page }) => {
   await page.addInitScript(() => { Object.assign(window, { SpeechRecognition: undefined, webkitSpeechRecognition: undefined }) })
   await page.route('**/v1/inventory*', async route => {
     const response = await route.fetch()
     await route.fulfill({ response, body: (await response.text()).replace(/"transcription":\{"ready":(true|false),"reason":(null|"[^"]*")\}/g, '"transcription":' + JSON.stringify({ ready: false, reason: REASON })) })
   })
-  await login(page, '#/')
+  await login(page, '#/sessoes?situacao=voce')
   const answer = page.getByLabel('Outra resposta').first()
   await explains(page.locator('form').filter({ has: answer }), answer)
-  await page.getByRole('button', { name: 'Comando', exact: true }).first().click()
-  const command = page.getByRole('dialog', { name: 'Comando rápido' })
+  const command = await quickCommand(page)
   await explains(command, command.getByLabel('O que você quer fazer?'))
   await page.keyboard.press('Escape')
   await expect(command).toBeHidden()

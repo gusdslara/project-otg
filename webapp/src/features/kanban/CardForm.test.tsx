@@ -116,19 +116,19 @@ it('quem não pode programar ou revisar aparece desligado na escolha, com o moti
   const ready = { ready: true, reason: null, modes: [], attachments: [], questions: true, plan: true, cards: { coder: true, reviewer: true, reason: null } }
   const inventory = { machine: { id: 'casa', name: 'Casa' }, projects: [], sessions: [], pending: [], agents: [
     { id: 'claude', available: true, capabilities: ready },
-    { id: 'antigravity', available: true, capabilities: { ...ready, ready: false, reason: 'Faça login no Antigravity neste PC.' } },
-    { id: 'codex', available: true, capabilities: { ...ready, cards: { coder: false, reviewer: true, reason: 'O sandbox do Codex não funciona neste PC.' } } },
+    { id: 'antigravity', available: true, capabilities: { ...ready, ready: false, reason: 'Faça login no Antigravity nesta máquina.' } },
+    { id: 'codex', available: true, capabilities: { ...ready, cards: { coder: false, reviewer: true, reason: 'O sandbox do Codex não funciona nesta máquina.' } } },
   ] }
   try {
     mount(<CardForm projects={[{ id: 'k1', name: 'Project OTG', host: 'casa' }]} submitLabel="Criar card" onSubmit={vi.fn(async () => {})} onCancel={vi.fn()} />, '/', queries => { queries.setQueryData(keys.inventory('casa'), inventory) })
     const role = (name: string) => within(screen.getByRole('group', { name }))
     const options = (name: string) => within(role(name).getByRole('combobox', { name: 'Agente' })).getAllByRole<HTMLOptionElement>('option').map(option => [option.textContent, option.disabled])
     expect(options('Quem programa')).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity (indisponível)', true], ['Codex (indisponível)', true]])
-    const off = role('Quem programa').getByRole('list', { name: 'Indisponíveis em quem programa' })
-    expect(off).toHaveTextContent('Antigravity indisponível: Faça login no Antigravity neste PC.')
-    expect(off).toHaveTextContent('Codex indisponível: O sandbox do Codex não funciona neste PC.')
+    const off = role('Quem programa').getByRole('list', { name: 'Quem programa: indisponíveis' })
+    expect(off).toHaveTextContent('Antigravity indisponível: Faça login no Antigravity nesta máquina.')
+    expect(off).toHaveTextContent('Codex indisponível: O sandbox do Codex não funciona nesta máquina.')
     // Revisar o Codex pode: ali ele aparece ligado, e só o agente sem login fica de fora.
     expect(options('Quem revisa')).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity (indisponível)', true], ['Codex', false]])
-    expect(role('Quem revisa').getByRole('list', { name: 'Indisponíveis em quem revisa' })).not.toHaveTextContent('Codex')
+    expect(role('Quem revisa').getByRole('list', { name: 'Quem revisa: indisponíveis' })).not.toHaveTextContent('Codex')
   } finally { access.set(current => ({ ...current, devices: [] })) }
 })

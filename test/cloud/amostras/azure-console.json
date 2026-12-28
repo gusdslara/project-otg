@@ -1,0 +1,1 @@
+{ "consoleScreenshotBlobUri": "https://storageuri/vm.screenshot.bmp?{sasKey}", "serialConsoleLogBlobUri": "https://storageuri/vm.serialconsole.log?{sasKey}" }

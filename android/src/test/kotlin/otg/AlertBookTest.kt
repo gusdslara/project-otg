@@ -8,11 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class AlertBookTest {
     private var now = 1_000_000L
-    private var book = AlertBook(clock = { now })
+    /** As máquinas que este aparelho conhece, pelo ID. */
+    private val names = mutableMapOf("casa" to "Casa")
+    private var book = AlertBook(names = names::get, clock = { now })
 
     private fun session(row: JSONObject, at: Long = row.optLong("situationAt")) = book.event(casa, json("type" to "session", "at" to at, "session" to row))
 
@@ -30,7 +33,7 @@ class AlertBookTest {
     private fun List<Change>.canceled() = filterIsInstance<Change.Cancel>().map { it.tag }
 
     private fun restart() {
-        book = AlertBook(JSONObject(book.save().toString()), clock = { now })
+        book = AlertBook(JSONObject(book.save().toString()), names = names::get, clock = { now })
     }
 
     @Test
@@ -144,8 +147,8 @@ class AlertBookTest {
         for ((index, situation) in listOf("question", "blocked", "error", "publish", "review", "done", "delivered").withIndex()) {
             val row = card("c1", situation, 10L + index, "situationText" to "motivo")
             val alert = boardCard(row).alert()
-            assertEquals("OTG · " + Situation.of(situation)!!.label, alert.title)
-            assertEquals("#5 Tela de login" to "otg://card/c1", alert.name to alert.link)
+            assertEquals("Casa · " + Situation.of(situation)!!.label, alert.title)
+            assertEquals("OTG · #5 Tela de login" to "otg://card/c1", alert.name to alert.link)
             assertEquals(situation == "question", alert.reply)
             assertEquals(emptyList<String>(), boardCard(row).rang())
             restart()
@@ -153,6 +156,23 @@ class AlertBookTest {
         }
         assertEquals(1, boardCard(card("c1", "error", 90)).rang().size)
         assertEquals(1, boardCard(card("c1", "error", 91)).rang().size)
+    }
+
+    @Test
+    fun `o aviso de card diz a máquina, mesmo a que este aparelho não conhece pelo nome`() {
+        fun title(host: String?) = card("c-$host", "question", 5).put("project", json("name" to "Loja", "host" to host)).let { boardCard(it).alert() }.let { it.title to it.name }
+        assertEquals("Casa · Tem pergunta" to "Loja · #5 Tela de login", title("casa"))
+        assertEquals("sem nome, o ID que o quadro dá", "vps-dev · Tem pergunta", title("vps-dev").first)
+        assertEquals("sem máquina, de onde ele vem", "Kanban · Tem pergunta", title(null).first)
+    }
+
+    @Test
+    fun `evento e estado que este app não conhece passam sem aviso e sem derrubar`() {
+        assertEquals(emptyList<Change>(), book.event(casa, json("type" to "machine.metrics", "at" to 9, "novo" to json("a" to 1))))
+        assertEquals(emptyList<Change>(), book.boardEvent(json("type" to "roadmap", "items" to list())))
+        assertEquals(emptyList<String>(), session(row("s9", "sonhando", 10, "campo" to list(json("x" to true)))).rang())
+        assertEquals(emptyList<String>(), boardCard(card("c9", "sonhando", 10, "campo" to 1)).rang())
+        assertEquals("um campo a mais não muda o aviso", "Casa · Tem pergunta", pending(question("q9", "s9").put("campo", json("y" to 2))).alert().title)
     }
 
     @Test
@@ -287,7 +307,7 @@ class AlertBookTest {
         restart()
         now += 1
         val alert = book.overdue().alert()
-        assertEquals(listOf("PC Casa saiu do ar", Channel.QUIET, Situation.OFFLINE), listOf(alert.title, alert.channel, alert.situation))
+        assertEquals(listOf("Casa · Sem conexão", Channel.QUIET, Situation.OFFLINE), listOf(alert.title, alert.channel, alert.situation))
         assertEquals("o que rodava lá não conta mais", 0, book.counts.running)
         restart()
         now += AlertBook.AWAY
@@ -367,7 +387,7 @@ class AlertBookTest {
         boardCard(card("c1", "blocked", now, "session" to json("id" to "s1", "host" to "casa")))
         assertEquals(1, book.counts.needs)
         book.away(casa, now)
-        assertEquals("do PC desligado sobra só o card, que o servidor conhece", 1 to 0, book.counts.let { it.needs to it.running })
+        assertEquals("da máquina desligada sobra só o card, que o servidor conhece", 1 to 0, book.counts.let { it.needs to it.running })
         book.back(casa)
         assertEquals(1 to 1, book.counts.let { it.needs to it.running })
         book.refused(casa)
@@ -404,5 +424,14 @@ class AlertBookTest {
         assertEquals("#/kanban/c1", Links.hash("otg", "card", listOf("c1")))
         assertEquals(null, Links.hash("otg", "card", listOf("../x")))
         assertEquals(null, Links.hash("https", "card", listOf("c1")))
+    }
+
+    @Test
+    fun `em inglês, o aviso da conversa e o do card dizem o motivo em inglês`() {
+        RuntimeEnvironment.setQualifiers("en")
+        session(row("s1", "working", 10))
+        assertEquals("Couldn't read this conversation on the machine.", session(row("s1", "error", 20, "situationText" to "Não foi possível ler esta conversa na máquina.")).alert().body)
+        assertEquals("3 of 12 tests failed.", boardCard(card("c1", "blocked", 1, "situationText" to "3 de 12 testes falharam.")).alert().body)
+        assertEquals("3 of 12 tests failed.", book.counts.urgent?.text)
     }
 }

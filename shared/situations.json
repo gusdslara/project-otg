@@ -95,8 +95,8 @@
       "sound": true
     },
     "offline": {
-      "label": "PC desligado",
-      "short": "PC desligado",
+      "label": "Sem conexão",
+      "short": "Sem conexão",
       "tone": "muted",
       "icon": "unplug",
       "needsYou": false,

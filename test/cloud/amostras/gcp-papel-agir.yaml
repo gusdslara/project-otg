@@ -1,0 +1,6 @@
+title: Project OTG - ligar e parar
+stage: GA
+includedPermissions:
+- compute.instances.start
+- compute.instances.stop
+- compute.instances.reset

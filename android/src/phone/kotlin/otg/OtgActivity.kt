@@ -82,6 +82,10 @@ class OtgActivity : ComponentActivity() {
     var route by mutableStateOf("")
         private set
 
+    /** O que o servidor do formulário pede além da senha. */
+    var form by mutableStateOf(Enrollment.Asks())
+        private set
+
     /** Convite de pareamento recebido por link ou QR, à espera de confirmação. */
     var invite by mutableStateOf<Uri?>(null)
     val machines = mutableStateListOf<Machine>()
@@ -127,7 +131,7 @@ class OtgActivity : ComponentActivity() {
     private val audioPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         onMicrophone?.invoke(granted)
         onMicrophone = null
-        if (!granted) say("Sem acesso ao microfone.", "Abrir ajustes") { system(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) }
+        if (!granted) say(tr(R.string.microphone_denied), tr(R.string.open_settings)) { system(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) }
     }
 
     /** O pedido de notificar sumiu sem resposta: um link abriu o app por cima dele. */
@@ -135,7 +139,7 @@ class OtgActivity : ComponentActivity() {
     private val noticePermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
         unanswered = answer.isEmpty()
         // O que já esperava resposta ainda não tinha como aparecer.
-        if (answer.values.any { it }) AlertCenter.restore(this) else if (!unanswered) say("As notificações estão bloqueadas no Android.", "Abrir ajustes", ::openNotices)
+        if (answer.values.any { it }) AlertCenter.restore(this) else if (!unanswered) say(tr(R.string.notices_blocked), tr(R.string.open_settings), ::openNotices)
     }
 
     override fun onCreate(state: Bundle?) {
@@ -150,6 +154,8 @@ class OtgActivity : ComponentActivity() {
         // Recriada pelo sistema, volta para onde estava; o pedido que a abriu da primeira vez já foi atendido.
         if (state == null) receive(intent) else pendingHash = state.getString(ROUTE)
         lifecycleScope.launch { AlertCenter.refusals.collect { mark() } }
+        // Quem aprova é um administrador, em outro lugar: só a primeira resposta aceita conta que já valeu.
+        lifecycleScope.launch { Vault.approved.collect { reload() } }
         onBackPressedDispatcher.addCallback(this) { back() }
         setContent { PhoneApp(this@OtgActivity) }
         if (screen == Screen.CONSOLE && !locked) show()
@@ -186,7 +192,7 @@ class OtgActivity : ComponentActivity() {
         if (screen == Screen.CONSOLE && console == null && !locked) show()
         lifecycleScope.launch {
             val added = withContext(Dispatchers.IO) { runCatching { Enrollment(api, Peer.deviceName).complete().added }.getOrDefault(emptyList()) }
-            if (added.isNotEmpty()) changed("Agora com acesso próprio: " + added.joinToString())
+            if (added.isNotEmpty()) changed(tr(R.string.own_access, added.joinToString()))
             LiveService.sync(this@OtgActivity)
             findWatch()
         }
@@ -255,12 +261,12 @@ class OtgActivity : ComponentActivity() {
         runCatching(::prompt).onFailure {
             prompting = false
             dismissed = SystemClock.elapsedRealtime()
-            lockProblem = "O Android não abriu o desbloqueio. Tente de novo."
+            lockProblem = tr(R.string.unlock_failed)
         }
     }
 
     private fun prompt() {
-        val prompt = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Project OTG").setSubtitle("Desbloqueie para controlar seus PCs")
+        val prompt = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Project OTG").setSubtitle(tr(R.string.unlock_about))
             .setAllowedAuthenticators(
                 android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
                     android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
@@ -293,7 +299,7 @@ class OtgActivity : ComponentActivity() {
         mark()
     }
 
-    /** Quais PCs recusaram a credencial, segundo o serviço de avisos ou o próprio console. */
+    /** Quais máquinas recusaram a credencial, segundo o serviço de avisos ou o próprio console. */
     private fun mark() {
         refused.clear()
         refused += machines.filter { AlertCenter.isRefused(this, if (it.account) "conta" else it.id) }.map { it.id }
@@ -306,17 +312,17 @@ class OtgActivity : ComponentActivity() {
             api.vault.server = value
         }
 
-    /** Por que é preciso entrar de novo, ou nulo quando nenhum PC recusou este aparelho. */
+    /** Por que é preciso entrar de novo, ou nulo quando nenhuma máquina recusou este aparelho. */
     val refusal: String? get() {
         val gone = machines.filter { it.id in refused }
         return when {
             gone.isEmpty() -> null
             gone.any { it.account } -> Api.EXPIRED
-            else -> "O acesso a ${gone.joinToString { it.name }} expirou ou foi revogado. Entre de novo."
+            else -> tr(R.string.access_ended, gone.joinToString { it.name })
         }
     }
 
-    /** O PC a que o quadro se limita, quando este aparelho entrou só com código. Nulo também depois de o dono dispensar o aviso. */
+    /** A máquina a que o quadro se limita, quando este aparelho entrou só com código. Nulo também depois de o dono dispensar o aviso. */
     var narrow by mutableStateOf<String?>(null)
         private set
 
@@ -327,7 +333,7 @@ class OtgActivity : ComponentActivity() {
 
     val waiting get() = machines.filter { it.account }
 
-    private fun work(task: () -> String?, done: (String?) -> Unit) {
+    private fun work(task: () -> String?, failed: () -> Unit = {}, done: (String?) -> Unit) {
         busy = true
         error = null
         lifecycleScope.launch {
@@ -336,22 +342,71 @@ class OtgActivity : ComponentActivity() {
                 done(message)
             } catch (failure: Failure) {
                 error = failure.message
+                failed()
             } catch (_: Exception) {
-                error = "Não foi possível concluir. Tente de novo."
+                error = tr(R.string.failed_try_again)
+                failed()
             } finally {
                 busy = false
             }
         }
     }
 
-    fun login(address: String, password: String, terminal: Boolean) = work({
-        val result = Enrollment(api, Peer.deviceName).login(address, password, terminal, renew = refused.toSet())
-        if (result.waiting.isEmpty()) null else "Desligado agora: ${result.waiting.joinToString()}. Entra sozinho quando ligar."
-    }) { entered(it) }
+    /** Confere o que o servidor pede. O campo do código, que só aparece depois da senha certa, continua. */
+    suspend fun look(address: String) {
+        val asks = withContext(Dispatchers.IO) { Enrollment(api, Peer.deviceName).asks(address) }
+        form = asks.keeping(form)
+    }
 
-    fun pair(link: Uri) = work({ api.pair(link, Peer.deviceName).name + " pareado" }) {
+    /** O servidor ou o e-mail do formulário mudou: o código pedido para outros não vale. */
+    fun typed(address: String, email: String) {
+        form = form.of(address, email)
+    }
+
+    /** O formulário saiu da tela e a senha com ele: o servidor pede o código de novo se for o caso. */
+    fun forgetCode() {
+        form = form.forget()
+    }
+
+    /** `refused` recebe se vale a pena guardar a senha digitada: falta só o e-mail ou o código. */
+    fun login(address: String, password: String, terminal: Boolean, email: String = "", code: String = "", refused: (keep: Boolean) -> Unit = {}) {
+        var more = false
+        work({
+            val renew = this.refused.toSet()
+            val result = try {
+                Enrollment(api, Peer.deviceName, ::swapped).login(address, password, terminal, renew, email, code)
+            } catch (error: Failure) {
+                more = error.needsCode || error.needsEmail
+                form = form.after(error, address, email)
+                throw error
+            }
+            if (result.waiting.isEmpty()) null else tr(R.string.waiting_offline, result.waiting.joinToString())
+        }, { refused(more) }) {
+            form = Enrollment.Asks()
+            entered(it)
+        }
+    }
+
+    fun pair(link: Uri) = work({ api.pair(link, Peer.deviceName).let { tr(if (it.kept) R.string.already_here else if (it.machine.pending) R.string.paired_waiting else R.string.paired_name, it.machine.name) } }) {
         invite = null
         entered(it)
+    }
+
+    /** Outra pessoa entrou neste servidor: o que a anterior escreveu, leu e deixou aberto não passa para ela. */
+    private fun swapped(remote: String, ids: Set<String>) {
+        AlertCenter.swapped(this, ids)
+        runOnUiThread { wipe(Origin(remote).rule) }
+    }
+
+    /** Apaga o que o console guardou. O rascunho sai só do servidor pedido; o resto do armazenamento da página não se separa por servidor. */
+    private fun wipe(rule: String?) {
+        // Primeiro a página: aberta, ela ainda poderia mandar o rascunho de volta.
+        console?.view?.clearCache(true)
+        console?.destroy()
+        console = null
+        route = ""
+        android.webkit.WebStorage.getInstance().deleteAllData()
+        getSharedPreferences(Console.DRAFTS, MODE_PRIVATE).edit(commit = true) { if (rule == null) clear() else remove(rule) }
     }
 
     private fun entered(message: String?) {
@@ -385,23 +440,23 @@ class OtgActivity : ComponentActivity() {
     }
 
     fun remove(machine: Machine) = work({
-        // Sem rede a credencial some só daqui; o aviso explica como revogar no PC.
+        // Sem rede a credencial some só daqui; o aviso explica como revogar na máquina.
         val revoked = machine.account || runCatching { api.post(machine, "/v1/revoke", json()) }.isSuccess
         api.vault.forget(machine.id)
         AlertCenter.forget(this, machine.id)
-        if (revoked) "${machine.name} removido" else "${machine.name} removido só deste aparelho: o PC não respondeu para revogar o acesso."
+        tr(if (revoked) R.string.removed_name else R.string.removed_here_only, machine.name)
     }) { message ->
         changed(message)
         if (machines.isEmpty()) {
-            android.webkit.WebStorage.getInstance().deleteAllData()
-            getSharedPreferences(Console.DRAFTS, MODE_PRIVATE).edit { clear() }
+            wipe(null)
             theme("system")
-            console?.view?.clearCache(true)
-            console?.destroy()
-            console = null
             screen = Screen.LOGIN
-        } else if (console?.origin !in Origin.all(machines)) {
-            show()
+        } else {
+            // Era a última deste servidor: quem entrar nele depois pode ser outra pessoa.
+            Origin.of(machine)?.takeIf { it !in Origin.all(machines) }?.let { gone ->
+                if (console?.origin == gone) wipe(gone.rule) else getSharedPreferences(Console.DRAFTS, MODE_PRIVATE).edit { remove(gone.rule) }
+            }
+            if (console?.origin !in Origin.all(machines)) show()
         }
     }
 
@@ -455,7 +510,7 @@ class OtgActivity : ComponentActivity() {
     fun share(enabled: Boolean) {
         watch = false
         Peer.share(this, enabled)
-        if (enabled) say("Relógio liberado. Nele, abra o Project OTG e toque em Usar o celular.")
+        if (enabled) say(tr(R.string.watch_allowed))
     }
 
     // ---------- Navegação ----------
@@ -518,9 +573,9 @@ class OtgActivity : ComponentActivity() {
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val shared = Shared.of(intent)
                 val safe = shared.files.filter(::foreign)
-                if (safe.size > 10) say("Cada mensagem aceita até 10 arquivos: os demais ficaram de fora.")
+                if (safe.size > 10) say(tr(R.string.too_many_files))
                 if (safe.isNotEmpty() || shared.text != null) pendingShare = Shared(safe.take(10), shared.text)
-                if (machines.isEmpty()) say("Entre primeiro; o que você compartilhou fica guardado.")
+                if (machines.isEmpty()) say(tr(R.string.sign_in_first))
             }
             Intent.ACTION_VIEW -> {
                 val link = intent.data ?: return
@@ -588,7 +643,7 @@ class OtgActivity : ComponentActivity() {
     /** O console não abriu. Tenta de novo sozinho, cada vez mais devagar, e na hora em que a rede voltar. */
     fun offline(reason: String) {
         val online = getSystemService(ConnectivityManager::class.java).activeNetwork != null
-        trouble = if (online) reason else "O celular está sem internet."
+        trouble = if (online) reason else tr(R.string.phone_offline)
         trying = false
         page = Page.OFFLINE
         retrying?.cancel()
@@ -606,9 +661,9 @@ class OtgActivity : ComponentActivity() {
         val now = SystemClock.elapsedRealtime()
         crashes.removeAll { now - it > 60_000 }
         crashes += now
-        if (crashes.size >= 3) return offline("O console parou várias vezes seguidas.")
+        if (crashes.size >= 3) return offline(tr(R.string.console_crashing))
         show()
-        say("O console foi reiniciado.")
+        say(tr(R.string.console_restarted))
     }
 
     /** O console recebeu 401. Confere antes de incomodar: pode ter sido uma falha passageira. */
@@ -618,7 +673,7 @@ class OtgActivity : ComponentActivity() {
             if (withContext(Dispatchers.IO) { runCatching { api.authorized(machine) }.getOrDefault(true) }) return@launch
             AlertCenter.refused(this@OtgActivity, machine)
             mark()
-            // Nenhum PC aceita mais este aparelho: no console não há o que fazer.
+            // Nenhuma máquina aceita mais este aparelho: no console não há o que fazer.
             if (screen == Screen.CONSOLE && refused.size == machines.size) openLogin()
         }
     }
@@ -629,7 +684,7 @@ class OtgActivity : ComponentActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
-            say("Nenhum app abre este endereço.")
+            say(tr(R.string.no_app_address))
         }
     }
 
@@ -677,7 +732,7 @@ class OtgActivity : ComponentActivity() {
             if (shots.size == 1) {
                 shots[0]
             } else {
-                Intent.createChooser(shots[0], "Foto ou vídeo").putExtra(Intent.EXTRA_INITIAL_INTENTS, shots.drop(1).toTypedArray())
+                Intent.createChooser(shots[0], tr(R.string.photo_or_video)).putExtra(Intent.EXTRA_INITIAL_INTENTS, shots.drop(1).toTypedArray())
             }
         } else {
             Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(types.singleOrNull() ?: "*/*")
@@ -689,7 +744,7 @@ class OtgActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) {
             chooser = null
             callback.onReceiveValue(null)
-            say(if (params.isCaptureEnabled) "Nenhum app de câmera disponível." else "Nenhum app de arquivos disponível.")
+            say(if (params.isCaptureEnabled) tr(R.string.no_camera) else tr(R.string.no_files_app))
         }
         return true
     }

@@ -1,0 +1,12 @@
+{
+  "Atualizar {{count}}_one": "Atualizar {{count}}",
+  "Atualizar {{count}}_other": "Atualizar {{count}}",
+  "{{count}} de {{total}} itens pedem atenção._one": "{{count}} de {{total}} itens pede atenção.",
+  "{{count}} de {{total}} itens pedem atenção._other": "{{count}} de {{total}} itens pedem atenção.",
+  "{{count}} domínios na conta._one": "{{count}} domínio na conta.",
+  "{{count}} domínios na conta._other": "{{count}} domínios na conta.",
+  "{{count}} não deu para conferir._one": "{{count}} não deu para conferir.",
+  "{{count}} não deu para conferir._other": "{{count}} não deu para conferir.",
+  "{{count}} versões_one": "{{count}} versão",
+  "{{count}} versões_other": "{{count}} versões"
+}

@@ -1,0 +1,14 @@
+{
+  "Criar commit com {{count}} arquivos_one": "Criar commit com {{count}} arquivo",
+  "Criar commit com {{count}} arquivos_other": "Criar commit com {{count}} arquivos",
+  "Mostrar mais {{count}} linhas_one": "Mostrar mais {{count}} linha",
+  "Mostrar mais {{count}} linhas_other": "Mostrar mais {{count}} linhas",
+  "{{count}} anexos_one": "{{count}} anexo",
+  "{{count}} anexos_other": "{{count}} anexos",
+  "{{count}} ações_one": "{{count}} ação",
+  "{{count}} ações_other": "{{count}} ações",
+  "{{count}} commits vão de {{branch}} para {{upstream}}._one": "{{count}} commit vai de {{branch}} para {{upstream}}.",
+  "{{count}} commits vão de {{branch}} para {{upstream}}._other": "{{count}} commits vão de {{branch}} para {{upstream}}.",
+  "{{count}} mensagens na fila_one": "{{count}} mensagem na fila",
+  "{{count}} mensagens na fila_other": "{{count}} mensagens na fila"
+}

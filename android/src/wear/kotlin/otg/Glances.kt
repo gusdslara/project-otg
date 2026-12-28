@@ -47,14 +47,13 @@ object Glance {
     fun title(counts: Counts, at: Long, small: Boolean = false) = when {
         at == 0L -> "Project OTG"
         // Na tela pequena com a letra grande cabem poucas letras: fica o número e o verbo.
-        small && counts.needs > 0 -> if (counts.needs == 1) "1 espera" else "${counts.needs} esperam"
+        small && counts.needs > 0 -> trn(R.plurals.waiting, counts.needs)
         else -> title(counts)
     }
 
     fun title(counts: Counts) = when (counts.needs) {
-        0 -> if (counts.running == 0) "Tudo parado" else "Nada espera você"
-        1 -> "1 espera você"
-        else -> "${counts.needs} esperam você"
+        0 -> if (counts.running == 0) tr(R.string.all_quiet) else tr(R.string.nothing_waits)
+        else -> trn(R.plurals.wait_for_you, counts.needs)
     }
 
     /**
@@ -71,7 +70,7 @@ object Glance {
             active?.let { Row(listOfNotNull(it.percent?.let { percent -> "$percent%" }, it.title).joinToString(" · "), Tone.BUSY.takeIf { urgent == null }, strong = urgent == null, Situation.WORKING.takeIf { urgent == null }) },
             active?.takeIf { urgent == null }?.let { listOf(it.tasks, it.text.takeIf { text -> text != active.situation.label }.orEmpty()).filter(String::isNotBlank).joinToString(" · ") }
                 ?.takeIf { it.isNotEmpty() }?.let { Row(it) },
-            Row(if (counts.running == 1) "1 rodando" else "${counts.running} rodando").takeIf { counts.running > 0 && active == null },
+            Row(trn(R.plurals.running_count, counts.running)).takeIf { counts.running > 0 && active == null },
         )
         return rows.take(if (old == null) ROWS else ROWS - 1) + listOfNotNull(old)
     }
@@ -80,24 +79,24 @@ object Glance {
 
     /** Um número velho não pode parecer atual. */
     fun stale(at: Long, now: Long = System.currentTimeMillis()): String? = when {
-        at == 0L -> "Abra para atualizar"
+        at == 0L -> tr(R.string.open_to_update)
         now - at < 20 * 60_000 -> null
-        now - at < 24 * 3_600_000 -> "Visto às " + SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(at))
-        else -> "Sem notícias desde ontem"
+        now - at < 24 * 3_600_000 -> tr(R.string.seen_at, SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(at)))
+        else -> tr(R.string.no_news)
     }
 
     /** O botão do bloco e para onde ele leva: responder a quem perguntou, abrir o que espera por outro motivo, falar quando nada espera. */
     fun door(counts: Counts, small: Boolean = false): Pair<String, String> = when {
-        counts.needs == 0 -> "Falar" to SPEAK
-        small || counts.urgent?.situation.let { it != Situation.QUESTION && it != Situation.PERMISSION } -> "Abrir" to NEEDS
-        else -> "Responder" to NEEDS
+        counts.needs == 0 -> tr(R.string.speak) to SPEAK
+        small || counts.urgent?.situation.let { it != Situation.QUESTION && it != Situation.PERMISSION } -> tr(R.string.open) to NEEDS
+        else -> tr(R.string.answer) to NEEDS
     }
 
     /** Poucos caracteres: quantos esperam ou, sem ninguém esperando, o andamento do que roda. */
     fun short(counts: Counts): Pair<String, String> = when {
-        counts.needs > 0 -> "${counts.needs}" to if (counts.needs == 1) "espera" else "esperam"
-        counts.running > 0 -> (counts.active?.percent?.let { "$it%" } ?: "${counts.running}") to "rodando"
-        else -> "0" to "esperam"
+        counts.needs > 0 -> "${counts.needs}" to trn(R.plurals.number_waiting, counts.needs)
+        counts.running > 0 -> (counts.active?.percent?.let { "$it%" } ?: "${counts.running}") to tr(R.string.number_running)
+        else -> "0" to trn(R.plurals.number_waiting, 0)
     }
 
     fun long(counts: Counts): String {
@@ -194,7 +193,7 @@ class OtgComplication : ComplicationDataSourceService() {
     }
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? =
-        data(type, Counts(1, 2, Brief(Situation.QUESTION, "Corrigir o login", "", null, ""), Brief(Situation.WORKING, "Fila de mensagens", "", 62, "")))
+        data(type, Counts(1, 2, Brief(Situation.QUESTION, tr(R.string.sample_title), "", null, ""), Brief(Situation.WORKING, tr(R.string.sample_work), "", 62, "")))
 
     private fun data(type: ComplicationType, counts: Counts): ComplicationData? {
         val (value, unit) = Glance.short(counts)

@@ -1,0 +1,227 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { liveFor } from '@/features/auth/access'
+import { Dialogs } from '@/features/shell/feedback'
+import { onOpenSheet } from '@/features/shell/sheets'
+import * as sessions from '@/features/sessions/NewSession'
+import type { Machine, ProjectDetail, ProjectInfo } from '@/lib/contract'
+import { createStore } from '@/lib/store'
+import type { Inventory } from '@/lib/types'
+import { keys } from '@/live/live'
+import { enter, inventory, leave, online, pc, touchScreen } from '@/test/app'
+import { json } from '@/test/helpers'
+import { listMachines, machine } from '@/test/machines'
+import { mount } from '@/test/render'
+import { fixedIn, fixRequest, workPlace } from './actions'
+import ProjectSheet from './ProjectSheet'
+import ProjectsPage from './ProjectsPage'
+import { joined, projectsOf } from './useProjects'
+
+const at = Date.now(), MB = 1024 ** 2
+const info = (change: Partial<ProjectInfo> = {}): ProjectInfo => ({
+  id: 'p1', name: 'Loja', machine: 'casa', path: '/home/devops/loja', repo: 'exemplo/loja', state: 'running', urls: [], stack: [{ id: 'nextdotjs', name: 'Next.js', version: '16' }],
+  usage: { cpu: { value: 4, at }, ram: { value: { used: 100 * MB }, at }, disk: { value: { total: 900 * MB, redo: 0 }, at }, net: { unknown: 'unsupported' } },
+  deps: { value: { vulnerable: 0, outdated: 0 }, at }, units: [], canTest: true, links: [], ...change,
+})
+const listed = (...projects: { id: string; name: string; repos?: string[] }[]) => inventory({ protocol: 3, projects } as Partial<Inventory>)
+
+describe('o mesmo projeto em duas máquinas', () => {
+  const inventories = new Map([['casa', listed({ id: 'p1', name: 'Loja', repos: ['exemplo/loja'] }, { id: 'p2', name: 'API', repos: ['exemplo/api'] })], ['vps', listed({ id: 'p9', name: 'loja-web', repos: ['Exemplo/Loja'] }, { id: 'p3', name: 'pasta', repos: ['exemplo/api', 'exemplo/outro'] })]])
+  const all = (casa = [info()], vps = [info({ id: 'p9', name: 'loja-web', state: 'live', links: [] })]) => [...projectsOf('casa', inventories.get('casa')!.projects, casa, inventories), ...projectsOf('vps', inventories.get('vps')!.projects, vps, inventories)]
+  it('o repositório junta, com o que está no ar na frente; uma pasta com vários repositórios não é o projeto de nenhum', () => {
+    const entries = joined(all())
+    expect(entries.map(entry => entry.places.map(place => place.machine + '/' + place.id))).toEqual([['vps/p9', 'casa/p1'], ['casa/p2'], ['vps/p3']])
+    expect(entries[0]!.name).toBe('loja-web')
+  })
+  it('a pasta com vários repositórios não aparece com o nome de um deles', () => {
+    const [folder] = projectsOf('vps', [{ id: 'p3', name: 'pasta', repos: ['exemplo/api', 'exemplo/outro'] }], [info({ id: 'p3', name: 'pasta', repo: undefined })], new Map())
+    expect(folder!.repo).toBeUndefined()
+  })
+  it('o vínculo feito à mão junta mesmo sem repositório, e basta um dos lados contar', () => {
+    const entries = joined(all([info(), info({ id: 'p2', name: 'API', repo: undefined, links: [{ machine: 'vps', project: 'p3', manual: true }] })]))
+    expect(entries.find(entry => entry.places.some(place => place.id === 'p3'))!.places.map(place => place.id).sort()).toEqual(['p2', 'p3'])
+  })
+  it('a chave não muda quando um lugar para: a linha aberta continua aberta', () => {
+    const before = joined(all())[0]!.key
+    expect(joined(all([info()], [info({ id: 'p9', name: 'loja-web', state: 'stopped' })])).find(entry => entry.places.length === 2)!.key).toBe(before)
+  })
+})
+
+describe('pedir a correção', () => {
+  const issue = (id: string, fixed?: string) => ({ id, severity: 'high' as const, ...(fixed ? { fixedIn: fixed } : {}) })
+  it('leva a lista inteira, com a versão que corrige todas as falhas de cada uma', () => {
+    const items = [{ name: 'a', ecosystem: 'npm', current: '1.9.0', issues: [issue('X-1', '1.9.2'), issue('X-2', '1.10.0')] }, { name: 'b', ecosystem: 'npm', current: '2.0.0', issues: [issue('X-3', '2.0.1'), issue('X-4')] }, { name: 'c', ecosystem: 'npm', current: '1.0.0', latest: '2.0.0', jump: 'major' as const }]
+    expect(items.map(fixedIn)).toEqual(['1.10.0', undefined, undefined])
+    const text = fixRequest(items)
+    expect(text).toContain('- a 1.9.0 (npm): corrigida na 1.10.0, X-1 alta, X-2 alta')
+    expect(text).toContain('- b 2.0.0 (npm): sem versão que corrija tudo')
+    expect(text).not.toContain('- c ')
+  })
+  it('vai para a máquina em que se programa, não para a que serve o site', () => {
+    const vps = { ...machine({ id: 'vps', role: 'deploy' }), outdated: false }, casa = { ...machine(), outdated: false }, project = { id: 'p9', name: 'Loja', machine: 'vps', links: [{ machine: 'casa', project: 'p1' }] }
+    expect(workPlace(project, [vps, casa], true)).toEqual({ machine: 'casa', project: 'p1' })
+    expect(workPlace(project, [vps, { ...casa, state: 'offline' }], true)).toEqual({ machine: 'vps', project: 'p9' })
+    expect(workPlace(project, [vps, { ...casa, can: [] }], false)).toBeUndefined()
+  })
+})
+
+describe('telas', () => {
+  const sent: { path: string; body?: unknown }[] = []
+  let answers: Record<string, unknown>
+  beforeEach(() => {
+    sent.length = 0; answers = {}
+    touchScreen(); enter(pc(), pc('vps', 'VPS')); online()
+    vi.stubGlobal('fetch', vi.fn((url: string, options?: RequestInit) => {
+      const path = url.replace(/^.*\/v1\//, ''), key = /\/pc\/([^/]+)/.exec(url)?.[1] + ' ' + path
+      if (options?.method === 'POST') sent.push({ path: key, body: JSON.parse(String(options.body)) })
+      return Promise.resolve(json(answers[(options?.method === 'POST' ? 'POST ' : '') + key] ?? { items: [] }))
+    }))
+  })
+  afterEach(() => { leave(); onOpenSheet(undefined); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+  const seed = (ui: React.ReactElement, casa: ProjectInfo[], vps: ProjectInfo[], route = '/projetos', change: Partial<Machine> = {}) => mount(<>{ui}<Dialogs /></>, route, queries => {
+    listMachines(queries, [machine({ name: 'vps-dev', ...change }), machine({ id: 'vps', name: 'vps-deploy', role: 'deploy', ...change })], ['casa', 'vps'])
+    for (const [id, items] of [['casa', casa], ['vps', vps]] as const) {
+      const known = listed(...items.map(item => ({ id: item.id, name: item.name, repos: item.repo ? [item.repo] : [] })))
+      queries.setQueryData(keys.inventory(id), known); queries.setQueryData(keys.machine(id, 'projects'), { items })
+      Object.assign(answers, { [id + ' inventory']: known, [id + ' projects']: { items } })
+    }
+  })
+  const names = () => screen.getAllByRole('rowheader').flatMap(cell => within(cell).queryAllByRole('link').map(link => link.textContent))
+
+  it('um projeto em duas máquinas é uma linha com dois lugares; os parados ficam recolhidos', async () => {
+    seed(<ProjectsPage />, [info(), info({ id: 'p2', name: 'Velho', repo: 'exemplo/velho', state: 'stopped' })], [info({ id: 'p9', state: 'live', machine: 'vps', urls: ['https://loja.exemplo.com'] })])
+    expect(names()).toEqual(['Loja'])
+    expect(screen.getByText('2 projetos em 2 máquinas')).toBeTruthy()
+    const row = document.querySelector<HTMLElement>('[data-project]')!
+    expect(within(row).getAllByText('No ar em').length).toBeGreaterThan(0)
+    expect(within(row).getAllByText('Código em').length).toBeGreaterThan(0)
+    await userEvent.click(screen.getByRole('button', { name: /^Parados/ }))
+    expect(names()).toEqual(['Loja', 'Velho'])
+  })
+  it('sem nada rodando, os parados já aparecem abertos', () => {
+    seed(<ProjectsPage />, [info({ state: 'stopped' })], [])
+    expect(names()).toEqual(['Loja'])
+  })
+  it('filtra pelo que tem aviso e pela linguagem, e o que o filtro acha nunca fica escondido', async () => {
+    seed(<ProjectsPage />, [info(), info({ id: 'p2', name: 'API', repo: 'exemplo/api', state: 'stopped', stack: [{ id: 'go', name: 'Go' }], deps: { value: { vulnerable: 1, worst: 'low', outdated: 0 }, at } })], [])
+    await userEvent.click(screen.getByRole('button', { name: 'Só com aviso' }))
+    expect(names()).toEqual(['API'])
+    await userEvent.click(screen.getByRole('button', { name: 'Só com aviso' }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Linguagem ou framework' }), 'nextdotjs')
+    expect(names()).toEqual(['Loja'])
+  })
+  it('ordena por memória e, pelo cabeçalho, pelo que se pedir', async () => {
+    const using = (used: number, cpu: number) => ({ ...info().usage, ram: { value: { used: used * MB }, at }, cpu: { value: cpu, at } })
+    seed(<ProjectsPage />, [info({ usage: using(100, 9) }), info({ id: 'p2', name: 'API', repo: 'exemplo/api', usage: using(300, 1) })], [])
+    expect(names()).toEqual(['API', 'Loja'])
+    await userEvent.click(screen.getByRole('button', { name: 'CPU' }))
+    expect(names()).toEqual(['Loja', 'API'])
+    expect(screen.getByRole('button', { name: 'CPU' }).closest('th')!.getAttribute('aria-sort')).toBe('descending')
+  })
+  it('sem projeto, oferece clonar ou usar uma pasta; a pasta vira projeto na máquina escolhida', async () => {
+    seed(<ProjectsPage />, [], [])
+    const opened = vi.fn(); onOpenSheet(opened)
+    answers['POST casa projects'] = { project: info({ id: 'p5', name: 'nova' }) }
+    await userEvent.click(await screen.findByRole('button', { name: 'Usar uma pasta' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Pôr um projeto no painel' }))
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Pôr no painel' }).disabled).toBe(true)
+    await userEvent.type(dialog.getByRole('textbox', { name: /^Caminho completo/ }), '/home/devops/nova')
+    await userEvent.click(dialog.getByRole('button', { name: 'Pôr no painel' }))
+    await waitFor(() => expect(opened).toHaveBeenCalledWith('projeto', 'casa/p5'))
+    expect(sent).toEqual([{ path: 'casa projects', body: { action: 'add', path: '/home/devops/nova' } }])
+  })
+  it('com as operações travadas no host.json, clonar diz o motivo e não envia', async () => {
+    seed(<ProjectsPage />, [], [], '/projetos', { features: { ops: { ready: false, reason: 'Travado no host.json.' } } as never })
+    await userEvent.click(await screen.findByRole('button', { name: 'Clonar do GitHub' }))
+    const dialog = within(screen.getByRole('dialog'))
+    await userEvent.type(dialog.getByRole('textbox', { name: /^Repositório/ }), 'exemplo/loja')
+    expect(dialog.getByRole('alert').textContent).toBe('Travado no host.json.')
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Clonar' }).disabled).toBe(true)
+    expect(sent).toEqual([])
+    // A janela é de um estado global: aberta, ela esconderia a tela dos testes seguintes.
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancelar' }))
+  })
+  it('quem não administra projetos não vê como pôr nem tirar', async () => {
+    seed(<ProjectsPage />, [info()], [], '/projetos', { can: ['published.view', 'machines.view'] })
+    expect(screen.queryByRole('button', { name: 'Adicionar projeto' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Ações de Loja' }))
+    expect(screen.queryByRole('menuitem', { name: 'Tirar do painel' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Rodar os testes' })).toBeNull()
+  })
+
+  const detail = (change: Partial<ProjectDetail> = {}): ProjectDetail => ({
+    ...info(), deps: { value: { vulnerable: 1, worst: 'high', outdated: 1 }, at }, languages: [{ id: 'typescript', percent: 82 }, { id: 'shell', percent: 18 }],
+    dependencies: { value: [{ name: 'exemplo-http', ecosystem: 'npm', current: '4.1.0', issues: [{ id: 'GHSA-x', severity: 'high', fixedIn: '4.1.2', url: 'https://exemplo.com/a' }] }, { name: 'exemplo-ui', ecosystem: 'npm', current: '18.0.0', latest: '19.0.0', jump: 'major' }], at },
+    checks: { from: ['package.json'], locked: false, total: 40, withheld: 3, busy: [] }, ...change,
+  })
+  const sheet = (change: Partial<ProjectDetail> = {}) => {
+    const project = detail(change)
+    answers['casa projects/p1'] = { project }
+    return seed(<ProjectSheet pc="casa" item="p1" onClose={() => {}} />, [project], [])
+  }
+  it('as dependências dizem quando e de onde, o que não foi consultado e levam a lista para a sessão', async () => {
+    const start = vi.spyOn(sessions, 'newSession').mockImplementation(() => {})
+    sheet()
+    await userEvent.click(screen.getByRole('tab', { name: 'Dependências 1' }))
+    const weak = within(await screen.findByRole('region', { name: 'Vulneráveis' }))
+    expect(weak.getByText('exemplo-http')).toBeTruthy()
+    expect(weak.getByRole('link', { name: 'GHSA-x' }).getAttribute('href')).toBe('https://exemplo.com/a')
+    expect(within(screen.getByRole('region', { name: 'Atrasadas: Mudança grande' })).getByText('exemplo-ui')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toMatch(/^Conferidas hoje às .*40 pacotes lidos, de package\.json\.$/)
+    expect(screen.getByText(/não tem arquivo de trava/)).toBeTruthy()
+    expect(screen.getByText('3 pacotes não foram consultados porque podem ser privados.')).toBeTruthy()
+    await userEvent.click(weak.getByRole('button', { name: 'Pedir a correção' }))
+    await waitFor(() => expect(start).toHaveBeenCalled())
+    expect(start.mock.calls[0]![0]).toMatchObject({ pc: 'casa', project: 'p1' })
+    expect(start.mock.calls[0]![0]!.text).toContain('- exemplo-http 4.1.0 (npm): corrigida na 4.1.2, GHSA-x alta')
+  })
+  it('com o servidor de dev ligado e nenhum serviço ainda na lista, não diz que nada está rodando', async () => {
+    const nothing = /^Nada deste projeto está rodando/, server = { id: 'dev-1', project: 'p1', name: 'web', policy: 'manual', wanted: true, state: 'running', port: 24001, access: 'team', cwd: '/x', command: ['bun', 'run', 'dev'] }
+    answers['casa dev'] = { items: [] }
+    const off = sheet({ units: [] })
+    await userEvent.click(screen.getByRole('tab', { name: 'Serviços' }))
+    expect(await screen.findByText(nothing)).toBeTruthy()
+    off.unmount()
+    answers['casa dev'] = { items: [server] }
+    sheet({ units: [] })
+    await userEvent.click(screen.getByRole('tab', { name: 'Serviços' }))
+    await waitFor(() => expect(screen.queryByText(nothing)).toBeNull())
+    expect(screen.getByRole('region', { name: 'Servidor de dev' })).toBeTruthy()
+  })
+  it('a conferência que falhou não esconde o que a anterior achou, e diz por quê', async () => {
+    sheet({ checks: { from: ['bun.lock'], locked: true, total: 40, withheld: 0, error: { text: 'O verificador de dependências não conseguiu consultar a base de falhas. Confira a internet desta máquina.' }, busy: [] } })
+    await userEvent.click(screen.getByRole('tab', { name: 'Dependências 1' }))
+    expect(within(await screen.findByRole('region', { name: 'Vulneráveis' })).getByText('exemplo-http')).toBeTruthy()
+    expect(screen.getByText(/^A última conferência falhou, e o que aparece é de antes dela\. O verificador de dependências não conseguiu/)).toBeTruthy()
+  })
+  it('nunca conferidas: nada sai da máquina antes do pedido, e a tela diz o que sai', async () => {
+    sheet({ dependencies: { unknown: 'pending', why: { text: 'Ainda não conferidas.' } }, deps: { unknown: 'pending' }, checks: { from: [], locked: false, total: 40, withheld: 0, busy: [] } })
+    await userEvent.click(screen.getByRole('tab', { name: 'Dependências' }))
+    expect((await screen.findByRole('status')).textContent).toBe('Ainda não conferidas.')
+    expect(screen.getByText(/envia o nome e a versão dos pacotes públicos/)).toBeTruthy()
+    expect(sent).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Conferir agora' }))
+    await waitFor(() => expect(sent).toEqual([{ path: 'casa projects', body: { action: 'refresh', project: 'p1', what: 'dependencies' } }]))
+  })
+  it('sem linguagem conhecida, diz isso; a que não tem marca aparece com o nome escrito', async () => {
+    sheet({ stack: [] })
+    expect(screen.getByText('Linguagem não reconhecida')).toBeTruthy()
+    expect(await screen.findByText('Shell 18%')).toBeTruthy()
+  })
+  it('sem máquina conectada, a lista vazia diz isso, e não que falta alguém para pôr um projeto', async () => {
+    vi.mocked(liveFor).mockImplementation(id => ({ device: pc(id), skew: 0, status: createStore({ link: 'offline', lastSync: 0 }), on: () => () => {}, fetchInventory: async () => { throw new Error('Máquina sem conexão.') } }) as never)
+    mount(<ProjectsPage />, '/', queries => listMachines(queries, [machine({ id: 'casa', state: 'waiting' }), machine({ id: 'vps', state: 'offline' })]))
+    expect(await screen.findByText('Nenhuma máquina conectada')).toBeTruthy()
+  })
+  it('tirar do painel pergunta antes, diz que nada é apagado, e só então envia', async () => {
+    sheet()
+    await userEvent.click(screen.getByRole('button', { name: 'Ações de Loja' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Tirar do painel' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Tirar Loja do painel?' }))
+    expect(dialog.getByText(/Nenhum arquivo é apagado/)).toBeTruthy()
+    expect(sent).toEqual([])
+    await userEvent.click(dialog.getByRole('button', { name: 'Tirar do painel' }))
+    await waitFor(() => expect(sent).toEqual([{ path: 'casa projects', body: { action: 'remove', project: 'p1' } }]))
+  })
+})

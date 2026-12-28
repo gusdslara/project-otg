@@ -21,7 +21,7 @@ declare global {
     otgOpen?: (hash: string) => void
     otgShare?: (files: unknown, text?: string) => void
     otgDictation?: (event: DictationEvent) => void
-    /** O app avisa que as credenciais mudaram (PC pareado, removido ou token novo); com ela definida ele não recarrega a página. */
+    /** O app avisa que as credenciais mudaram (máquina pareada, removida ou token novo); com ela definida ele não recarrega a página. */
     otgSession?: (session: string) => void
   }
 }
@@ -38,7 +38,7 @@ export function tell<K extends Told>(method: K, value: Parameters<NonNullable<Ot
     return true
   } catch { return false }
 }
-/** Do que o app manda em session(), o console só lê os PCs. O tema que vem junto não é usado: a WebView já segue prefers-color-scheme. */
+/** Do que o app manda em session(), o console só lê as máquinas. O tema que vem junto não é usado: a WebView já segue prefers-color-scheme. */
 export interface NativeSession {
   pcs: { id: string; name: string; prefix: string; token: string }[]
 }

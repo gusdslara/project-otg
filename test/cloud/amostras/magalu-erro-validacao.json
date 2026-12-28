@@ -1,0 +1,12 @@
+{
+  "detail": [
+    {
+      "loc": [
+        "path",
+        "id"
+      ],
+      "msg": "value is not a valid uuid",
+      "type": "type_error.uuid"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 package otg
 
 import android.content.Context
+import otg.project.R
 
 /**
  * Ditado pedido pelo console. Um de cada vez, com o microfone solto assim que ninguém mais espera por ele. Todo pedido
@@ -27,7 +28,7 @@ class Voice(context: Context, private val microphone: ((Boolean) -> Unit) -> Uni
         microphone { granted ->
             if (id != next) return@microphone
             open = granted
-            if (granted) dictation.start() else report(Dictation.State.ERROR, "Sem acesso ao microfone. Libere nas permissões do app.")
+            if (granted) dictation.start() else report(Dictation.State.ERROR, tr(R.string.no_microphone))
         }
     }
 

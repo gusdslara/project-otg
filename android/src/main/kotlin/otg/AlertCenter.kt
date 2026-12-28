@@ -53,7 +53,7 @@ object AlertCenter {
 
     private val denied = MutableStateFlow(emptySet<String>())
 
-    /** PCs que recusaram a credencial ("conta" é a sessão da senha): a tela oferece entrar de novo assim que muda. */
+    /** Máquinas que recusaram a credencial ("conta" é a sessão da senha): a tela oferece entrar de novo assim que muda. */
     val refusals: StateFlow<Set<String>> = denied
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -83,7 +83,7 @@ object AlertCenter {
         if (!enabled) clear(app)
         if (fresh) {
             // Mostra o que já está esperando; o resto conta a partir de agora.
-            book = AlertBook()
+            book = AlertBook(names = named(app))
             cursorFile(app).edit { clear() }
         }
         LiveService.sync(app)
@@ -100,11 +100,11 @@ object AlertCenter {
         }
         manager.createNotificationChannels(
             listOf(
-                channel(Channel.NEEDS.id, "Precisa de você", "Perguntas, permissões, falhas e cards parados à sua espera", NotificationManager.IMPORTANCE_HIGH),
-                channel(Channel.RESULTS.id, "Interrupções e acesso", "Trabalho interrompido sem você pedir e acesso expirado", NotificationManager.IMPORTANCE_DEFAULT),
-                channel(Channel.DONE.id, "Concluídas e entregues", "Conversas e cards que terminaram", NotificationManager.IMPORTANCE_DEFAULT),
-                channel(Channel.QUIET.id, "Sem som", "PC fora do ar e outras informações", NotificationManager.IMPORTANCE_LOW),
-                channel(LINK_CHANNEL, "Conexão", "Mostra que os avisos quase imediatos estão ligados", NotificationManager.IMPORTANCE_MIN),
+                channel(Channel.NEEDS.id, tr(R.string.channel_needs), tr(R.string.channel_needs_about), NotificationManager.IMPORTANCE_HIGH),
+                channel(Channel.RESULTS.id, tr(R.string.channel_results), tr(R.string.channel_results_about), NotificationManager.IMPORTANCE_DEFAULT),
+                channel(Channel.DONE.id, tr(R.string.channel_done), tr(R.string.channel_done_about), NotificationManager.IMPORTANCE_DEFAULT),
+                channel(Channel.QUIET.id, tr(R.string.channel_quiet), tr(R.string.channel_quiet_about), NotificationManager.IMPORTANCE_LOW),
+                channel(LINK_CHANNEL, tr(R.string.channel_link), tr(R.string.channel_link_about), NotificationManager.IMPORTANCE_MIN),
             ),
         )
         // "done" nasceu sem som e um canal não ganha som depois de criado.
@@ -119,7 +119,7 @@ object AlertCenter {
 
     fun boardEvent(context: Context, item: JSONObject) = apply(context, save = item.text("type") != "card.live") { it.boardEvent(item) }
 
-    /** Um PC não respondeu. Recusa e PC desligado mudam a conta e o que avisar; uma queda de rede não diz nada sobre ele. */
+    /** Uma máquina não respondeu. Recusa e máquina desligada mudam a conta e o que avisar; uma queda de rede não diz nada sobre ele. */
     fun failed(context: Context, machine: Machine, error: Failure) {
         if (error.status == 401) refused(context, machine)
         if (error.pcOff) away(context, machine, error.data.optLong("since"))
@@ -127,20 +127,28 @@ object AlertCenter {
 
     fun refused(context: Context, machine: Machine) = apply(context) { it.refused(machine) }
 
-    /** O servidor respondeu que o PC está desligado. */
+    /** O servidor respondeu que a máquina está desligada. */
     fun away(context: Context, machine: Machine, since: Long) = apply(context) {
         it.away(machine, since)
         emptyList()
     }
 
-    /** O PC respondeu: está ligado e a credencial vale. */
+    /** A máquina respondeu: está ligado e a credencial vale. */
     fun back(context: Context, machine: Machine) = apply(context) { it.back(machine) }
 
-    /** Esquece o PC e até onde os eventos dele foram lidos: se ele voltar, o que espera resposta avisa de novo. */
+    /** Esquece a máquina e até onde os eventos dela foram lidos: se ela voltar, o que espera resposta avisa de novo. */
     fun forget(context: Context, id: String) {
         val file = cursorFile(context)
         file.edit { for (source in file.all.keys) if (source.startsWith("pc:$id ")) remove(source) }
         apply(context) { it.forget(id) }
+    }
+
+    /** Outra pessoa entrou: os avisos das conversas e dos cards da anterior saem daqui, e o que espera a nova chega com o estado dela. */
+    fun swapped(context: Context, machines: Set<String>) {
+        for (id in machines) forget(context, id)
+        forget(context, "conta")
+        apply(context) { it.board(JSONObject()) }
+        Pictures.clear()
     }
 
     fun answered(context: Context, alert: Alert) = apply(context) {
@@ -175,8 +183,14 @@ object AlertCenter {
     @Synchronized
     fun isRefused(context: Context, id: String): Boolean = load(context).refused(id)
 
-    private fun load(context: Context): AlertBook = book ?: runCatching { AlertBook(JSONObject(prefs(context).getString("book", null) ?: "{}")) }
-        .getOrElse { AlertBook() }.also { book = it }
+    private fun load(context: Context): AlertBook = book ?: named(context).let { names ->
+        runCatching { AlertBook(JSONObject(prefs(context).getString("book", null) ?: "{}"), names = names) }.getOrElse { AlertBook(names = names) }.also { book = it }
+    }
+
+    private fun named(context: Context): (String) -> String? {
+        val app = context.applicationContext
+        return { id -> Otg.api(app).vault.machine(id)?.name }
+    }
 
     @Synchronized
     private fun apply(context: Context, save: Boolean = true, work: (AlertBook) -> List<Change>) {
@@ -276,17 +290,17 @@ object AlertCenter {
     private fun summary(context: Context, alerts: List<Alert>): Notification {
         val worst = alerts.first()
         val waiting = alerts.count { it.channel == Channel.NEEDS }
-        val text = if (waiting == 0) "Toque para ver as novidades" else if (waiting == 1) "1 precisa de você" else "$waiting precisam de você"
+        val text = if (waiting == 0) tr(R.string.tap_for_news) else trn(R.plurals.needs_you, waiting)
         val lines = Notification.InboxStyle().setSummaryText(text)
         for (alert in alerts.take(6)) lines.addLine(alert.title + if (alert.name.isBlank()) "" else ": " + alert.name)
         fun builder() = Notification.Builder(context, worst.channel.id).setSmallIcon(worst.situation?.icon ?: R.drawable.otg_notification)
-            .setColor(worst.situation?.tone?.light ?: COLOR).setContentTitle("${alerts.size} avisos").setContentText(text)
+            .setColor(worst.situation?.tone?.light ?: COLOR).setContentTitle(trn(R.plurals.alerts_count, alerts.size)).setContentText(text)
         return builder().setStyle(lines).setGroup(GROUP).setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(true).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(builder().build())
             .setContentIntent(open(context, Links.HOME)).build()
     }
 
-    /** `OPEN` aceita ação; `SENDING` espera o PC; `SENT` só confirma, até [settle]. */
+    /** `OPEN` aceita ação; `SENDING` espera a máquina; `SENT` só confirma, até [settle]. */
     enum class Step { OPEN, SENDING, SENT }
 
     @Synchronized
@@ -336,9 +350,9 @@ object AlertCenter {
         val choices = alert.pending?.simpleQuestion?.options.orEmpty()
         val text = listOfNotNull(alert.name, alert.body, *choices.map { "• $it" }.toTypedArray(), alert.risk).filter { it.isNotBlank() }
         val hidden = when (alert.channel) {
-            Channel.NEEDS -> "Um agente precisa de você"
-            Channel.RESULTS, Channel.QUIET -> "Há uma novidade em um projeto"
-            Channel.DONE -> "Um agente terminou"
+            Channel.NEEDS -> tr(R.string.hidden_needs)
+            Channel.RESULTS, Channel.QUIET -> tr(R.string.hidden_news)
+            Channel.DONE -> tr(R.string.hidden_done)
         }
         val icon = alert.situation?.icon ?: R.drawable.otg_notification
         val color = alert.situation?.tone?.light ?: COLOR
@@ -369,9 +383,9 @@ object AlertCenter {
         val list = mutableListOf<Notification.Action>()
         val pending = alert.pending
         if (pending != null && pending.permission) {
-            if (alert.risk == null) list += button(context, alert, "allow", "Permitir desta vez", R.drawable.otg_check)
-            list += button(context, alert, "deny", "Negar", R.drawable.otg_x)
-            if (alert.risk != null) list += action("Abrir para ler", R.drawable.otg_message, open(context, alert.link)).build()
+            if (alert.risk == null) list += button(context, alert, "allow", tr(R.string.allow_once), R.drawable.otg_check)
+            list += button(context, alert, "deny", tr(R.string.deny), R.drawable.otg_x)
+            if (alert.risk != null) list += action(tr(R.string.open_to_read), R.drawable.otg_message, open(context, alert.link)).build()
             return list
         }
         val options = pending?.simpleQuestion?.options.orEmpty()
@@ -380,13 +394,13 @@ object AlertCenter {
         for ((index, option) in buttons.withIndex()) list += button(context, alert, "answer$index", option, R.drawable.otg_check, option)
         if (alert.situation == Situation.ERROR && alert.card.isNotEmpty() && !alert.reply) list += button(context, alert, "retry", CardAction.RETRY.label, R.drawable.otg_refresh)
         if (alert.reply) {
-            val input = RemoteInput.Builder(ActionReceiver.TEXT).setLabel(if (alert.sticky) "Sua resposta" else "Mensagem")
+            val input = RemoteInput.Builder(ActionReceiver.TEXT).setLabel(if (alert.sticky) tr(R.string.your_answer) else tr(R.string.message))
                 .setChoices(options.takeIf { buttons.isEmpty() && it.isNotEmpty() }?.toTypedArray<CharSequence>())
                 .setEditChoicesBeforeSending(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED).build()
             val intent = broadcast(context, alert, "reply", null, if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            list += action("Responder", R.drawable.otg_send, intent).addRemoteInput(input).build()
+            list += action(tr(R.string.answer), R.drawable.otg_send, intent).addRemoteInput(input).build()
         }
-        if (list.isEmpty()) list += action("Abrir", R.drawable.otg_message, open(context, alert.link)).build()
+        if (list.isEmpty()) list += action(tr(R.string.open), R.drawable.otg_message, open(context, alert.link)).build()
         return list
     }
 

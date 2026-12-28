@@ -4,11 +4,19 @@ import { createServer as createHttpsServer } from 'node:https'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
+import type { JobExtras, Principal } from '../shared/contract.ts'
 
 const compress = promisify(gzip)
 
 export type Data = Record<string, any>
-export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean; ip?: string; signal?: AbortSignal; query?: Record<string, string>; elevated?: boolean }
+export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean; ip?: string; signal?: AbortSignal; query?: Record<string, string>; elevated?: boolean
+  /** Who asks, already resolved by the relay for this machine. It is never read from the network by whoever listens on a port. */
+  principal?: Principal
+  channel?: JobExtras['channel']
+  /** The address the client used, to write a command that works from outside. */
+  origin?: string
+  /** The time on the clock of the relay when it handed the request, since the clocks of the two machines may differ. */
+  at?: number }
 export type Reply = {
   status: number
   body: Data
@@ -61,6 +69,8 @@ export function errorReply(error: unknown): Reply {
 }
 
 const BODY_LIMIT = 512 * 1024
+/** Somebody without a credential only needs to send a password or a code. */
+export const STRANGER_LIMIT = 16 * 1024
 
 // Behind a local proxy the client is the last forwarded hop; a public peer cannot choose its own address.
 function clientIp(req: IncomingMessage): string {
@@ -69,6 +79,16 @@ function clientIp(req: IncomingMessage): string {
   const local = /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/i.test(peer)
   if (!local || !forwarded) return peer
   return String(forwarded).split(',').at(-1)!.trim() || peer
+}
+
+/** The client came by HTTPS: here, or up to the proxy in front. */
+const isSecure = (req: IncomingMessage, tls: boolean) => tls || String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim() === 'https'
+
+/** Only a plain host name goes in the commands the console shows. */
+function originOf(req: IncomingMessage, secure: boolean): { origin?: string } {
+  const host = String(req.headers.host ?? '')
+  if (!/^[a-z0-9.-]{1,253}(:\d{1,5})?$/i.test(host)) return {}
+  return { origin: (secure ? 'https://' : 'http://') + host }
 }
 
 async function parseBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<Data | undefined> {
@@ -90,20 +110,21 @@ async function parseBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<Data
 
 const MEDIA: Record<string, string> = {
   html: 'text/html', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml', ico: 'image/x-icon', png: 'image/png', webp: 'image/webp',
-  woff2: 'font/woff2', wasm: 'application/wasm', json: 'application/json', webmanifest: 'application/manifest+json',
+  txt: 'text/plain', woff2: 'font/woff2', wasm: 'application/wasm', json: 'application/json', webmanifest: 'application/manifest+json',
 }
-const installer: [string, string] = ['../scripts/install-host.sh', 'text/x-shellscript']
+/** The scripts anybody may download to install, with the ones present at start. */
+const installers = (): [string, string[]][] => [['/install.sh', '../scripts/install-host.sh'], ['/instalar.sh', '../scripts/instalar.sh']]
+  .filter(([, file]) => existsSync(new URL(file, import.meta.url))).map(([path, file]) => [path, [file, 'text/x-shellscript']])
 
-/** The built console. Only files present at start are served, so a request can never name another path. */
-function builtAssets(): Map<string, string[]> | undefined {
-  const root = new URL('../webapp/dist/', import.meta.url)
+/** The built console. Only files found in its folder are served, so a request can never name another path. */
+function builtAssets(root: URL): Map<string, string[]> | undefined {
   if (!existsSync(new URL('index.html', root))) return
-  const found = new Map<string, string[]>([['/', ['../webapp/dist/index.html', 'text/html']], ['/install.sh', installer]])
+  const found = new Map<string, string[]>([['/', [new URL('index.html', root).href, 'text/html']], ...installers()])
   for (const entry of readdirSync(root, { withFileTypes: true, recursive: true })) {
     const media = MEDIA[entry.name.split('.').at(-1)!]
     if (!entry.isFile() || !media || entry.name === 'index.html') continue
     const path = decodeURIComponent(new URL('file://' + entry.parentPath).pathname).slice(decodeURIComponent(root.pathname).length - 1).replace(/\/$/, '') + '/' + entry.name
-    found.set(path.startsWith('/') ? path : '/' + path, ['../webapp/dist' + (path.startsWith('/') ? path : '/' + path), media])
+    found.set(path.startsWith('/') ? path : '/' + path, [new URL('.' + (path.startsWith('/') ? path : '/' + path).split('/').map(encodeURIComponent).join('/'), root).href, media])
   }
   return found
 }
@@ -118,24 +139,35 @@ const oldAssets = new Map<string, string[]>([
   ['/icon-192.png', ['../web/icon-192.png', 'image/png']],
   ['/icon-512.png', ['../web/icon-512.png', 'image/png']],
   ['/manifest.webmanifest', ['../web/manifest.webmanifest', 'application/manifest+json']],
-  ['/install.sh', installer],
+  ...installers(),
 ])
 
 const isTextAsset = (media: string) =>
   media.startsWith('text/') || media === 'application/manifest+json' || media === 'image/svg+xml'
 
 export function serve(
-  address: { bind: string; port: number; tls?: { key: string; cert: string }; web?: boolean },
+  /** built: the folder of the built console, which is the one of this copy of the OTG unless said otherwise. */
+  address: { bind: string; port: number; tls?: { key: string; cert: string }; web?: boolean; built?: URL },
   handler: (request: Request) => Promise<Reply> | Reply,
   bodyLimit?: (method: string, path: string, token: string) => number | undefined,
 ) {
-  const webAssets = builtAssets() ?? oldAssets
+  const built = address.built ?? new URL('../webapp/dist/', import.meta.url)
+  let webAssets = builtAssets(built) ?? oldAssets, looked = Date.now()
+  // The page is read again at each visit. After a new build with the service running it asks for files with other names: they are looked for once in a while.
+  const assetOf = (path: string) => {
+    if (!webAssets.has(path) && path.startsWith('/assets/') && Date.now() - looked > 1000) { webAssets = builtAssets(built) ?? webAssets; looked = Date.now() }
+    return webAssets.get(path)
+  }
   const respond = async (req: IncomingMessage, res: ServerResponse) => {
+    const secure = isSecure(req, Boolean(address.tls))
     let result: Reply
+    // In every answer: an error, a page and a stream too.
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    if (secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000')
     try {
       const url = new URL(req.url ?? '/', 'http://otg.invalid')
       const path = url.pathname
-      const asset = address.web && req.method === 'GET' ? webAssets.get(path) : undefined
+      const asset = address.web && req.method === 'GET' ? assetOf(path) : undefined
       if (asset) {
         const [file, media] = asset
         const content = readFileSync(new URL(file, import.meta.url))
@@ -144,7 +176,7 @@ export function serve(
           // Hashed files never change; the page itself is always asked again.
           'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : webAssets === oldAssets ? 'no-store' : 'no-cache',
           'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-          'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
         })
         res.end(content)
         return
@@ -158,6 +190,7 @@ export function serve(
         path,
         token,
         ip: clientIp(req),
+        ...originOf(req, secure),
         query: Object.fromEntries(url.searchParams),
         signal: gone.signal,
         requestId: typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : undefined,
@@ -182,6 +215,7 @@ export function serve(
     res.writeHead(result.status, {
       'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding',
       ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
+      ...(result.status === 429 ? { 'Retry-After': String(result.body.retryAfter ?? 60) } : {}),
     })
     res.end(content)
   }

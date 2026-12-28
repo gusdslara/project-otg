@@ -32,11 +32,15 @@ export const saved = {
 /**
  * Rascunhos. O da mensagem de uma conversa (otg-draft/<pc>/<conversa>) é durável: fica no localStorage, sobrevive a fechar
  * a aba ou o navegador, e some ao enviar e ao sair da conta. Os outros (card, comentário, conversa nova) valem só para a aba.
+ * Todos são de uma pessoa: quem entra depois dela neste navegador não os encontra.
  * O app Android guarda uma cópia do sessionStorage e a devolve ao abrir; por isso o rascunho durável nunca fica lá:
  * um que venha de lá (cópia antiga do app) é mudado para o localStorage na primeira leitura, e enviar apaga dos dois lados.
  */
 const DURABLE = 'otg-draft/'
 const durable = (key: string) => key.startsWith(DURABLE)
+const OWNER = 'otg-drafts-of'
+/** Na aba, tudo o que é do OTG foi escrito ou aberto por quem estava nela. No navegador ficam também tema, idioma e larguras, que não são de ninguém. */
+const wipe = (store: Storage) => { for (const key of Object.keys(store)) if (store === sessionStorage ? key.startsWith('otg-') : durable(key) || key === OWNER) store.removeItem(key) }
 export const drafts = {
   get(key: string): string {
     try {
@@ -53,8 +57,18 @@ export const drafts = {
       if (durable(key)) sessionStorage.removeItem(key)
     } catch { /* sem armazenamento */ }
   },
-  /** Ao sair da conta: nenhum rascunho de conversa fica para quem usar o navegador depois. */
-  clear() {
-    try { for (const store of [localStorage, sessionStorage]) for (const key of Object.keys(store)) if (durable(key)) store.removeItem(key) } catch { /* sem armazenamento */ }
+  /** Ao sair da conta: nada do que foi escrito fica para quem usar o navegador depois. */
+  clear() { try { wipe(localStorage); wipe(sessionStorage) } catch { /* sem armazenamento */ } },
+  /** Quem entrou. Verdadeiro: havia rascunhos de outra pessoa, como quando o login dela venceu, e eles foram apagados. */
+  own(person: string): boolean {
+    let others = false
+    try {
+      for (const store of [localStorage, sessionStorage]) {
+        const before = store.getItem(OWNER)
+        if (before !== null && before !== person) { others = true; wipe(store) }
+        store.setItem(OWNER, person)
+      }
+    } catch { /* sem armazenamento */ }
+    return others
   },
 }

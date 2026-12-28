@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Recorta respostas do PC para o relógio, sem perder o fio: o que ficou de fora continua alcançável pelo cursor. O que o
+ * Recorta respostas da máquina para o relógio, sem perder o fio: o que ficou de fora continua alcançável pelo cursor. O que o
  * celular já recortou passa direto.
  */
 object Trim {
@@ -37,7 +37,7 @@ object Trim {
 
     /**
      * Deixa as últimas mensagens da conversa. O cursor `before` passa a apontar para a primeira que ficou: mantê-lo como
-     * veio do PC pulava tudo o que foi cortado. Ferramentas não ocupam o lugar das mensagens: viram um resumo em `tools`
+     * veio da máquina pulava tudo o que foi cortado. Ferramentas não ocupam o lugar das mensagens: viram um resumo em `tools`
      * na mensagem seguinte, com as imagens que produziram; as que vieram depois da última ficam no `tools` da resposta.
      */
     fun detail(source: JSONObject, older: Boolean = false): JSONObject = once(source) {

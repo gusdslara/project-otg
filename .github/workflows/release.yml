@@ -1,0 +1,29 @@
+# Uma etiqueta v1.2.3 vira um rascunho de release com o que o instalador baixa. Quem mantém o projeto revisa e publica.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+
+jobs:
+  conferir:
+    uses: ./.github/workflows/ci.yml
+
+  pacote:
+    needs: conferir
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: A etiqueta é a versão do código
+        run: test "v$(node scripts/versao.ts)" = "$GITHUB_REF_NAME"
+      - run: sh scripts/pacote.sh "$RUNNER_TEMP/saida"
+      - name: Rascunho da release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes "$RUNNER_TEMP"/saida/* scripts/atualizar-pc.sh

@@ -40,6 +40,7 @@ import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import otg.project.R
 
 /** O console web dentro do app. Só a origem configurada carrega aqui e só ela enxerga a ponte. */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
@@ -128,8 +129,13 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         val source = activity.assets.open("otg-native.js").bufferedReader().use { it.readText() }
         script?.remove()
         // JSON dentro de aspas JSON: o texto das credenciais nunca vira código.
-        script = WebViewCompat.addDocumentStartJavaScript(view, source.replace("__SESSION__", JSONObject.quote(session)).replace("__KEPT__", JSONObject.quote(kept)), setOf(origin.rule))
+        script = WebViewCompat.addDocumentStartJavaScript(view, source.replace("__TEXTS__", texts()).replace("__SESSION__", JSONObject.quote(session)).replace("__KEPT__", JSONObject.quote(kept)), setOf(origin.rule))
     }
+
+    /** O que a ponte diz à pessoa, no idioma do aparelho. */
+    private fun texts() = json(
+        "refused" to tr(R.string.share_refused), "notTaken" to tr(R.string.share_not_taken), "notSaved" to tr(R.string.save_failed), "file" to tr(R.string.file),
+    ).toString()
 
     private fun post(message: JSONObject) {
         proxy?.postMessage(message.toString()) ?: queue.addLast(message)
@@ -153,13 +159,17 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         post(json("t" to "share", "id" to id, "files" to JSONArray(list), "text" to text.orEmpty()))
     }
 
-    /** Pergunta ao console se ele trata o voltar. Sem resposta a tempo, o app decide. */
+    /**
+     * Pergunta ao console se ele trata o voltar. Sem resposta a tempo, o app decide. Um painel lateral aberto está no endereço
+     * da página: se o console não o fechou, voltar uma página fecha, e o app nunca sai com ele na tela.
+     */
     fun back(otherwise: () -> Unit) {
         var answered = false
+        val leave = { if (hasPanel(activity.route) && view.canGoBack()) view.goBack() else otherwise() }
         val fallback = Runnable {
             if (!answered) {
                 answered = true
-                otherwise()
+                leave()
             }
         }
         view.postDelayed(fallback, 700)
@@ -170,7 +180,7 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             when {
                 result == "true" -> Unit
                 result == "null" && view.canGoBack() -> view.goBack()
-                else -> otherwise()
+                else -> leave()
             }
         }
     }
@@ -209,7 +219,7 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             "theme" -> activity.theme(data.text("a"))
             "badge" -> badge(data.text("a"))
             "shared" -> Unit
-            "share-failed" -> activity.say(data.text("a").take(200).ifEmpty { "Não foi possível anexar." })
+            "share-failed" -> activity.say(data.text("a").take(200).ifEmpty { tr(R.string.attach_failed) })
             "save", "save-part", "save-end", "save-cancel" -> data.optJSONObject("a")?.let { save(data.text("m"), it, reply) }
         }
     }
@@ -237,14 +247,14 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
                     else -> saving.remove(id)?.let(::discard)
                 }
             }.isSuccess
-            if (step == "save-cancel") activity.say("Não foi possível salvar o arquivo.")
+            if (step == "save-cancel") activity.say(tr(R.string.save_failed))
             view.post { runCatching { reply.postMessage(json("t" to "ack", "id" to id, "ok" to ok).toString()) } }
         }
     }
 
     private fun begin(name: String, mime: String, size: Long): Saving {
         require(size in 0..MAX_SAVE)
-        val clean = name.substringAfterLast('/').replace(Regex("[\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').take(120).ifEmpty { "arquivo" }
+        val clean = name.substringAfterLast('/').replace(Regex("[\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.').take(120).ifEmpty { tr(R.string.file) }
         val type = mime.substringBefore(';').ifEmpty { "application/octet-stream" }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, clean)
@@ -259,13 +269,13 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     private fun finish(item: Saving) {
         item.stream.close()
         activity.contentResolver.update(item.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        activity.say("Salvo em Downloads: " + item.name, "Abrir") {
+        activity.say(tr(R.string.saved_to, item.name), tr(R.string.open)) {
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentUris.parseId(item.uri)), item.mime)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             try {
                 activity.startActivity(intent)
             } catch (_: ActivityNotFoundException) {
-                activity.say("Nenhum app abre este tipo de arquivo.")
+                activity.say(tr(R.string.no_app_file))
             }
         }
     }
@@ -313,22 +323,22 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         }
 
         override fun onReceivedError(web: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (needed(request)) fail("O servidor não respondeu.")
+            if (needed(request)) fail(tr(R.string.server_no_reply))
         }
 
         override fun onReceivedHttpError(web: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (needed(request)) fail("O servidor respondeu com o erro ${response.statusCode}.")
+            if (needed(request)) fail(tr(R.string.server_error, response.statusCode))
         }
 
         /** Sem o próprio endereço ou sem o código dele o console seria uma tela vazia. */
         private fun needed(request: WebResourceRequest) =
             request.isForMainFrame || !opened && origin.contains(request.url) && request.url.path.orEmpty().endsWith(".js") && request.url.path != "/sw.js"
 
-        /** Só o PC pareado pela rede local usa certificado próprio, e ele tem de ser exatamente o do pareamento. */
+        /** Só a máquina pareada pela rede local usa certificado próprio, e ele tem de ser exatamente o do pareamento. */
         override fun onReceivedSslError(web: WebView, handler: SslErrorHandler, error: SslError) {
             if (origin.contains(Uri.parse(error.url)) && Api.matches(error.certificate.x509Certificate, origin.pin)) return handler.proceed()
             handler.cancel()
-            if (!opened) fail("O certificado do servidor não confere.")
+            if (!opened) fail(tr(R.string.bad_certificate))
         }
 
         override fun onRenderProcessGone(web: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -358,6 +368,9 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     }
 
     companion object {
+        /** `?lado=tipo:id` no endereço: há um painel lateral por cima da tela. */
+        fun hasPanel(route: String) = Regex("[?&]lado=[^&]").containsMatchIn(route)
+
         private const val SHARE = "/.otg-compartilhado/"
         /** Arquivo com os rascunhos guardados. */
         const val DRAFTS = "drafts"

@@ -3,10 +3,12 @@ import { createServer, type IncomingMessage, type Server as HttpServer } from 'n
 import type { Server as HttpsServer } from 'node:https'
 import { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
+import { refuseUpgrade as rejectHttp, routeUpgrades } from './upgrade.ts'
 
 export type WearPhoneRole = 'phone' | 'watch'
 
 export type WearPhoneRelayOptions = {
+  /** On only with a tokenHash: true without one stops the service, and nothing at all leaves the channel off. */
   enabled?: boolean
   tokenHash?: string
   maxRooms?: number
@@ -35,27 +37,12 @@ type Room = {
 }
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
-const WEARPHONE_PATH = '/wearphone/ws'
+export const WEARPHONE_PATH = '/wearphone/ws'
 const DEFAULT_MAX_ROOMS = 64
 const DEFAULT_MAX_PAYLOAD = 4 * 1024 * 1024 + 1024
 const DEFAULT_PING_INTERVAL_MS = 25_000
 const ROOM_RE = /^[a-f0-9]{64}$/i
 const TOKEN_HASH_RE = /^[a-f0-9]{64}$/i
-
-function rejectHttp(socket: Duplex, status: number, message: string) {
-  if (socket.writable && !socket.destroyed) {
-    socket.end(
-      `HTTP/1.1 ${status} ${message}\r\n` +
-      'Connection: close\r\n' +
-      'Content-Type: text/plain; charset=utf-8\r\n' +
-      `Content-Length: ${Buffer.byteLength(message)}\r\n` +
-      '\r\n' +
-      message,
-    )
-    return
-  }
-  socket.destroy()
-}
 
 function writeFrame(socket: Duplex, opcode: number, payload: Buffer) {
   if (!socket.writable || socket.destroyed) return
@@ -175,8 +162,8 @@ function validCloseCode(code: number): boolean {
   return true
 }
 
-export function attachWearPhoneRelay(server: HttpServer | HttpsServer, options: WearPhoneRelayOptions = {}) {
-  const enabled = options.enabled !== false
+/** The channel by itself: who listens on the port decides which path comes here. */
+export function createWearPhoneRelay(options: WearPhoneRelayOptions = {}) {
   const maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS
   const maxPayloadBytes = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD
   const pingIntervalMs = options.pingIntervalMs ?? DEFAULT_PING_INTERVAL_MS
@@ -198,6 +185,9 @@ export function attachWearPhoneRelay(server: HttpServer | HttpsServer, options: 
     }
     expectedTokenHash = Buffer.from(options.tokenHash.toLowerCase(), 'hex')
   }
+  // Without a token anybody who guesses a room would listen to it.
+  if (options.enabled === true && !expectedTokenHash) throw new Error('O canal do WearPhone está ligado sem token. Defina wearphone.tokenHash ou tire "enabled".')
+  const enabled = options.enabled !== false && expectedTokenHash !== undefined
 
   const rooms = new Map<string, Room>()
 
@@ -380,31 +370,17 @@ export function attachWearPhoneRelay(server: HttpServer | HttpsServer, options: 
   }, pingIntervalMs)
   keepalive.unref()
 
-  server.once('close', () => {
+  function close() {
     clearInterval(keepalive)
     for (const room of rooms.values()) {
       if (room.phone) closePeer(room.phone, 1001, 'Server shutting down')
       if (room.watch) closePeer(room.watch, 1001, 'Server shutting down')
     }
     rooms.clear()
-  })
+  }
 
-  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    let url: URL
-    try {
-      url = new URL(req.url ?? '/', 'http://wearphone.invalid')
-    } catch {
-      rejectHttp(socket, 400, 'Bad Request')
-      return
-    }
-
-    if (url.pathname !== WEARPHONE_PATH) {
-      if (server.listenerCount('upgrade') === 1) {
-        rejectHttp(socket, 404, 'Not Found')
-      }
-      return
-    }
-
+  function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+    const url = new URL(req.url ?? '/', 'http://wearphone.invalid')
     if (!enabled) {
       rejectHttp(socket, 404, 'Not Found')
       return
@@ -520,7 +496,15 @@ export function attachWearPhoneRelay(server: HttpServer | HttpsServer, options: 
     if (head.length > 0) {
       feed(head)
     }
-  })
+  }
+  return { upgrade, close }
+}
+
+/** For a server that only has this channel. */
+export function attachWearPhoneRelay(server: HttpServer | HttpsServer, options: WearPhoneRelayOptions = {}) {
+  const { upgrade, close } = createWearPhoneRelay(options)
+  routeUpgrades(server, { [WEARPHONE_PATH]: upgrade })
+  server.once('close', close)
 }
 
 export function createWearPhoneServer(options: WearPhoneServerOptions = {}): HttpServer {

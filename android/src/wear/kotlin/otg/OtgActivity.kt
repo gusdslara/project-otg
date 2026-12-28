@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import otg.project.R
 
 class OtgActivity : ComponentActivity() {
     private val model by lazy { WearModel(applicationContext, Otg.api(this)) }
@@ -102,7 +103,7 @@ class OtgActivity : ComponentActivity() {
         val app = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         runCatching { startActivity(app) }
             .recoverCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
-            .onFailure { model.say("Permita as notificações do Project OTG nos ajustes do relógio.") }
+            .onFailure { model.say(tr(R.string.allow_in_watch_settings)) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -122,7 +123,7 @@ class OtgActivity : ComponentActivity() {
                 }
             }.isSuccess
             model.haptic(ok)
-            model.say(if (ok) "Aberto no celular" else "Celular fora de alcance")
+            model.say(if (ok) tr(R.string.opened_on_phone) else tr(R.string.phone_away))
         }
     }
 

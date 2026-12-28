@@ -1,6 +1,6 @@
 {
   "name": "project-otg",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,12 +15,17 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.331"
   },
   "dependencies": {
-    "pg": "^8.23.1"
+    "aws4fetch": "1.0.20",
+    "fast-xml-parser": "5.12.2",
+    "otpauth": "9.6.0",
+    "pg": "^8.23.1",
+    "ws": "^8.23.4"
   },
   "trustedDependencies": ["@embedded-postgres/linux-x64"],
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "embedded-postgres": "^19.0.0-beta.20",
     "typescript": "^7.1.2"
   }

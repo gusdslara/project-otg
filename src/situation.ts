@@ -39,10 +39,23 @@ export function workingText(activity: Data | undefined): string {
 const LIMIT = /\b(usage|rate|session|weekly|token|context|spending) limit|limit (reached|exceeded)|hit your limit|quota|too many requests|limite de (uso|tokens)|\bcota\b/i
 const LOGIN = /not logged in|\/login\b|log ?in again|invalid api key|authentication_error|token (has )?expired|login (vencido|expirado)|\b401\b|unauthorized/i
 
+const NETWORK = /\b(ECONN(REFUSED|RESET|ABORTED)|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EPIPE)\b|network (issue|error|failure|is unreachable)|connection (error|refused|reset|closed|lost|failed|timed out)|(unable|failed) to connect|(issue|error|problem|trouble) connecting|error sending request|stream disconnected|fetch failed|socket hang up|sem (rede|internet|conexão)\b/i
+/** The words of a program that did not reach its service. */
+export const offline = (text: string) => NETWORK.test(text)
+
+/** From the reason kept of a turn that ended: its service did not answer, or answered that it cannot now. */
+export const away = (reason: string) => offline(reason) || /fora do ar|sobrecarregado|overloaded|service unavailable|bad gateway|gateway time-?out|\b(status|error|http)( code)?[: ]+5\d\d\b/i.test(reason)
+
 /** A failure the owner can solve (a limit, a login) is "blocked"; the rest is an error. Used when the adapter did not say it. */
 export function failure(message: string): Outcome {
-  return { situation: LIMIT.test(message) || LOGIN.test(message) ? 'blocked' : 'error', reason: brief(message) || 'A IA parou com erro.' }
+  const blocked = LIMIT.test(message) || LOGIN.test(message)
+  return { situation: blocked ? 'blocked' : 'error', reason: brief(message) || 'A IA parou com erro.', ...(!blocked && offline(message) ? { network: true } : {}) }
 }
+
+/** What a CLI says by itself: one line that starts with the sign. When it is the whole answer, speaking of the network is enough. */
+const NOTICE = /^\s*⚠[^\n]{1,600}\s*$/
+const ABOUT_NETWORK = /\b(network|connect(ion|ing|ed)?|internet|offline|unreachable|rede|conexão|servidor|server)\b/i
+export const networkNotice = (text: string, alone: boolean) => NOTICE.test(text) && (alone ? ABOUT_NETWORK.test(text) : offline(text))
 
 /** How an ACP turn ended. */
 export function stopOutcome(reason: unknown): Outcome {

@@ -1,6 +1,8 @@
 package otg
 
-/** Uma conversa em um PC. As telas e os avisos guardam a conversa cada um do seu jeito; a conta só precisa disto. */
+import otg.project.R
+
+/** Uma conversa em uma máquina. As telas e os avisos guardam a conversa cada um do seu jeito; a conta só precisa disto. */
 interface Seat {
     val pc: String
     val session: Session
@@ -36,7 +38,7 @@ object Tally {
         val card = card(cards, seat)
         // Card do motor que ainda não chegou aqui: melhor nenhum número do que o errado.
         if (card == null && session.card.isEmpty()) return Pace(session.progress?.percent)
-        return Pace(card?.progress?.percent, session.progress?.takeIf { it.total > 0 }?.let { "${it.done} de ${it.total} " + if (it.total == 1) "tarefa" else "tarefas" }.orEmpty(), true)
+        return Pace(card?.progress?.percent, session.progress?.takeIf { it.total > 0 }?.let { trn(R.plurals.tasks_of, it.total, it.done, it.total) }.orEmpty(), true)
     }
 
     fun moving(cards: List<Card>): List<Card> = cards.filter { it.situation == Situation.WORKING }

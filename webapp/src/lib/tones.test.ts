@@ -1,5 +1,6 @@
 /// <reference types="node" />
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import table from '../../../shared/situations.json'
@@ -50,6 +51,16 @@ describe('tons de estado', () => {
 })
 
 describe('tokens da base', () => {
+  it('nenhuma cor é escrita fora dos tokens, a não ser nas marcas', () => {
+    // O tema apaga a paleta do Tailwind, então uma classe como bg-red-500 nem existe: só sobra a cor escrita à mão.
+    expect(css).toContain('--color-*: initial;')
+    const root = fileURLToPath(import.meta.resolve('..')), color = /(?<![\w&/])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?![-/])|\b(?:rgba?|hsla?|oklch|oklab)\(\s*[\d.]/gi
+    // O QR é preto no branco, que é o que a câmera lê, e o cinza do terminal só vale onde não há canvas para ler o token.
+    const meant = ['features/auth/SecondFactor.tsx #000', 'features/auth/SecondFactor.tsx #fff', 'features/terminal/Screen.tsx #888888']
+    const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(name => /\.tsx?$/.test(name) && !/\.test\.|^test[\\/]|^lib[\\/]brands/.test(name))
+    expect(files.length).toBeGreaterThan(150)
+    expect([...new Set(files.flatMap(name => [...readFileSync(join(root, name), 'utf8').matchAll(color)].map(found => name + ' ' + found[0])))].sort()).toEqual(meant)
+  })
   it.each(themes)('contraste AA no tema %s: texto, texto secundário e cores de ação sobre todos os fundos', theme => {
     const token = tokens(css, theme)
     // tok-*: cores do código e, com as de ação, as 16 cores do terminal.

@@ -1,0 +1,14 @@
+{
+  "{{back}} de {{count}} serviços voltaram com ele._one": "{{back}} de {{count}} serviço voltou com ele.",
+  "{{back}} de {{count}} serviços voltaram com ele._other": "{{back}} de {{count}} serviços voltaram com ele.",
+  "{{back}} de {{count}} serviços_one": "{{back}} de {{count}} serviço",
+  "{{back}} de {{count}} serviços_other": "{{back}} de {{count}} serviços",
+  "{{count}} cards continuaram_one": "{{count}} card continuou",
+  "{{count}} cards continuaram_other": "{{count}} cards continuaram",
+  "{{count}} cards esperam você_one": "{{count}} card espera você",
+  "{{count}} cards esperam você_other": "{{count}} cards esperam você",
+  "{{count}} conversas retomadas_one": "{{count}} conversa retomada",
+  "{{count}} conversas retomadas_other": "{{count}} conversas retomadas",
+  "{{count}} itens certos_one": "{{count}} item certo",
+  "{{count}} itens certos_other": "{{count}} itens certos"
+}

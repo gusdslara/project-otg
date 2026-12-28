@@ -1,0 +1,2 @@
+{ "interval": "PT5M", "timespan": "2026-12-26T01:00:00Z/2026-12-26T01:10:00Z", "value": [{ "name": { "value": "Percentage CPU", "localizedValue": "Percentage CPU" }, "unit": "Percent",
+  "timeseries": [{ "metadatavalues": [], "data": [{ "timeStamp": "2026-12-26T01:00:00Z", "average": 4.2 }, { "timeStamp": "2026-12-26T01:05:00Z" }] }] }] }

@@ -74,7 +74,7 @@ test('com o motor instalado, a fala vira texto neste PC sem chave, e desligar co
     const heard = await a.call('POST', 'transcribe', { upload })
     assert.deepEqual([heard.status, heard.body], [200, { text: 'Crie uma branch nova.' }])
 
-    // A saved key does not send the voice out while this PC can do it, and the owner may still choose who does.
+    // A saved key does not send the voice out while this machine can do it, and the owner may still choose who does.
     await a.call('POST', 'settings', { key: 'openaiKey', value: 'chave-de-teste' })
     assert.equal((await look()).dictation, 'local')
     await set('openai')

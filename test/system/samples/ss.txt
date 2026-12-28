@@ -1,0 +1,12 @@
+udp   UNCONN 0      0                          127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=600,fd=13))
+udp   UNCONN 0      0                      10.0.0.5%enp1s0:68         0.0.0.0:*    users:(("systemd-network",pid=580,fd=15))
+udp   UNCONN 0      0                                    *:443              *:*    users:(("docker-proxy",pid=2001,fd=7))
+udp   UNCONN 0      0                              0.0.0.0:51820      0.0.0.0:*
+udp   UNCONN 0      0              [fe80::1%enp1s0]:546               [::]:*    users:(("systemd-network",pid=580,fd=20))
+tcp   LISTEN 0      4096                         127.0.0.1:2019       0.0.0.0:*    users:(("caddy",pid=900,fd=6))
+tcp   LISTEN 0      4096                           0.0.0.0:2222       0.0.0.0:*    users:(("sshd",pid=700,fd=3))
+tcp   LISTEN 0      4096                              [::]:2222          [::]:*    users:(("sshd",pid=700,fd=4))
+tcp   LISTEN 0      511                            0.0.0.0:3000       0.0.0.0:*    users:(("node",pid=1200,fd=21))
+tcp   LISTEN 0      4096                           0.0.0.0:443        0.0.0.0:*    users:(("docker-proxy",pid=2000,fd=7))
+tcp   LISTEN 0      4096                           0.0.0.0:5432       0.0.0.0:*    users:(("docker-proxy",pid=2002,fd=7))
+tcp   LISTEN 0      200                          127.0.0.1:6379       0.0.0.0:*    users:(("redis-server",pid=1300,fd=6))

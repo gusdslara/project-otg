@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { digest, type Data } from '../src/common.ts'
+import { trText } from '../src/i18n.ts'
 import { createPush, type Push } from '../src/push.ts'
 import { createRelay } from '../src/relay.ts'
 import { until } from './host-app.ts'
@@ -74,7 +75,7 @@ test('aviso chega cifrado só ao navegador inscrito, assinado, e some se resolvi
   } finally { rmSync(path, { recursive: true, force: true }) }
 })
 
-/** A relay with one PC and one browser, and the notices as the browser reads them. */
+/** A relay with one machine and one browser, and the notices as the browser reads them. */
 function station(file: string, options: Data = {}, timing = { poll: 40, job: 400, online: 60, grace: 20, away: 120 }) {
   const phone = browser(), sent: Data[] = []
   const request = (async (_url: string, init: Data) => { sent.push(phone.read(Buffer.from(init.body))); return new Response(null, { status: 201 }) }) as unknown as typeof fetch
@@ -172,7 +173,7 @@ test('PC fora do ar responde na hora com desde quando, avisa uma vez e retira o 
     assert.deepEqual([answer.body.offline, Math.abs(answer.body.since - since) < 80], [true, true])
     await wait(400)
     assert.deepEqual(s.sent.map(item => item.title), ['PC de Casa saiu do ar'])
-    // A restart of the relay while the PC is still off.
+    // A restart of the relay while the machine is still off.
     r = s.open({ records, onRecords: (value: Data) => { records = value } })
     await wait(300)
     assert.equal(s.sent.length, 1, 'o reinício não repete')
@@ -185,17 +186,53 @@ test('PC fora do ar responde na hora com desde quando, avisa uma vez e retira o 
 test('sem ajuste nenhum, o PC só é dado como fora do ar depois de cinco minutos, e uma vez', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 1_700_000_000_000 })
   const told: string[] = []
-  const push = { notify({ title }: Data) { told.push(title) } } as unknown as Push
+  const push = { notify({ title }: Data) { told.push(trText('pt-BR', title)) } } as unknown as Push
   const relay = createRelay({ casa: digest('k') }, undefined, undefined, undefined, undefined, { push })
   const poll = relay({ method: 'POST', path: '/host/casa/poll', token: 'k', body: { devices: [], instance: 'a', received: [], name: 'Casa' } })
   const minutes = (count: number) => { for (let i = 0; i < count * 2; i++) t.mock.timers.tick(30_000) }
   minutes(4)
   assert.deepEqual(told, [], 'uma queda curta não incomoda')
   minutes(2)
-  assert.deepEqual(told, ['PC Casa saiu do ar'])
+  assert.deepEqual(told, ['Casa saiu do ar'])
   minutes(30)
   assert.equal(told.length, 1, 'enquanto continua fora, não repete')
   await poll
+})
+
+test('cada pessoa recebe só o que é dela, no idioma dela, e quem saiu não recebe mais neste navegador', async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
+  try {
+    const file = join(path, 'push.json'), phones = { ana: browser(), bia: browser(), antigo: browser() }, sent: Data[] = []
+    writeFileSync(file, JSON.stringify({ key: createECDH('prime256v1').generateKeys() && randomBytes(32).toString('base64url').replace(/^./, 'A'), items: [{ endpoint: phones.antigo.subscription.endpoint, ...phones.antigo.subscription.keys }], rings: {} }))
+    const request = (async (url: string, init: Data) => {
+      const [name, phone] = Object.entries(phones).find(([, item]) => item.subscription.endpoint === url)!
+      sent.push({ name, ...phone.read(Buffer.from(init.body)) })
+      return new Response(null, { status: 201 })
+    }) as unknown as typeof fetch
+    const push = createPush(file, request, 10)
+    push.route((user, to) => 'admins' in to ? user === 'ana' ? 'en' : user === null ? 'pt-BR' : undefined : user === 'bia' ? 'es' : undefined)
+    const subscribe = (name: 'ana' | 'bia', as = name) => push.handle({ method: 'POST', path: '/v1/push', token: '', body: { action: 'subscribe', subscription: phones[name].subscription } }, { user: as, credential: 'login-' + as })
+    subscribe('ana'); subscribe('bia')
+    const ring = async (tag: string, more: Data = {}) => { sent.length = 0; push.notify({ title: { text: 'Senha inválida.' }, body: { text: 'x' }, tag, hash: '#/', ...more }, tag); await settled(file); return sent.map(item => [item.name, item.title]).sort() }
+    assert.deepEqual(await ring('a'), [['ana', 'Wrong password.'], ['antigo', 'Senha inválida.']])
+    assert.deepEqual(await ring('b', { to: { machine: 'casa', can: 'machines.view' } }), [['bia', 'Contraseña inválida.']].map(([name]) => [name, sent[0].title]))
+    assert.notEqual(sent[0].title, 'Senha inválida.')
+    assert.ok(!('to' in sent[0]), 'para quem é não vai ao navegador')
+    // Bia enters in the browser of Ana: it is hers from now on, and of nobody after she leaves.
+    subscribe('ana', 'bia')
+    assert.deepEqual(await ring('c'), [['antigo', 'Senha inválida.']])
+    push.forget('login-bia')
+    assert.deepEqual(await ring('d', { to: { machine: 'casa', can: 'machines.view' } }), [])
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+test('conversa geral que virou card continua avisando: o card dela não acompanha a conversa', async () => {
+  const told: string[] = [], seen = new Map<string, string>()
+  const push = { last: (tag: string) => seen.get(tag), seen: (tag: string, key: string) => { seen.set(tag, key) }, cancel() {}, notify(notice: Data, key: string) { seen.set(notice.tag, key); told.push(notice.tag + ' ' + notice.title.text) } } as unknown as Push
+  const relay = createRelay({ casa: digest('k') }, undefined, undefined, undefined, undefined, { push, kanban: {} as never })
+  const line = (id: string, kind: string, situation: string) => ({ type: 'session', session: { id, kind, situation, situationAt: Date.now(), cardRef: { id: 'c1', number: 9, title: 'Card' } } })
+  await relay({ method: 'POST', path: '/host/casa/events', token: 'k', body: { epoch: 'e', items: [line('g', 'general', 'done'), line('f', 'general', 'error'), line('p', 'project', 'done')].map((item, index) => ({ ...item, seq: index + 1 })) } })
+  assert.deepEqual(told, ['session:casa:g Concluída', 'session:casa:f Falhou'])
 })
 
 test('arquivo de avisos estragado é guardado de lado e o serviço segue', () => {

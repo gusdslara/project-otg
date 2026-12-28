@@ -154,7 +154,7 @@ test('ditado pelo reconhecimento do navegador entra no cursor, sem apagar o que 
   await expect(voice.getByRole('button', { name: 'Ditar' })).toHaveAttribute('aria-pressed', 'false')
 })
 
-test('sem reconhecimento no navegador, grava, envia ao PC e escreve a transcrição', async ({ page }) => {
+test('sem reconhecimento no navegador, grava, envia à máquina e escreve a transcrição', async ({ page }) => {
   await page.addInitScript(() => { for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) Reflect.deleteProperty(window, name) })
   await page.request.post('/__mock/speech', { data: { text: 'abra o card da fila' } })
   await open(page)

@@ -3,11 +3,13 @@ import { useLocation, useNavigate, useParams } from 'react-router'
 import { Splitter } from '@/components/ui/split'
 import { panesPath, parsePanes } from '@/features/sessions/panes'
 import { useMedia } from '@/features/shell/media'
+import { useT } from '@/lib/i18n'
 import { ChatView } from './ChatView'
 
 const MIN = 300
 
 export default function ChatPage() {
+  const t = useT()
   const { pc = '', id = '' } = useParams()
   const { search } = useLocation()
   const navigate = useNavigate()
@@ -29,7 +31,7 @@ export default function ChatPage() {
     <div ref={box} className="flex h-full min-w-0">
       {panes.map((pane, index) => (
         <Fragment key={pane.pc + '/' + pane.id}>
-          {index ? <Splitter label={'Largura da conversa ' + index} value={px(share[index - 1]!)} min={Math.min(MIN, width / panes.length)} max={px(share[index - 1]! + share[index]!) - Math.min(MIN, width / panes.length)}
+          {index ? <Splitter label={t('Largura da conversa {{index}}', { index })} value={px(share[index - 1]!)} min={Math.min(MIN, width / panes.length)} max={px(share[index - 1]! + share[index]!) - Math.min(MIN, width / panes.length)}
             onChange={value => { const next = [...share]; const both = next[index - 1]! + next[index]!; next[index - 1] = value / width * sum; next[index] = both - next[index - 1]!; setWeights(next) }} /> : null}
           <div className="min-w-0 basis-0" style={{ flexGrow: share[index] }}>
             <ChatView pc={pane.pc} id={pane.id} several={panes.length > 1} onClose={() => void navigate(panesPath(panes.filter((_, i) => i !== index)))}

@@ -1,0 +1,7 @@
+# As regras de fábrica, menos os valores de mentira dos testes e do simulador.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Credenciais inventadas, só em testes e no simulador"
+paths = ['''^test/''', '''^webapp/mock/''', '''^webapp/e2e/''', '''\.test\.tsx?$''', '''^android/src/test''']

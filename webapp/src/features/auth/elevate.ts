@@ -1,39 +1,39 @@
 import { textDialog } from '@/features/shell/feedback'
-import { ApiError, rootRequest } from '@/lib/api'
-import { native } from '@/lib/native'
+import { ApiError, onElevation, rootRequest, type Confirmation } from '@/lib/api'
+import type { Device } from '@/lib/types'
+import { tr } from '@/lib/i18n'
 import { access } from './access'
 
-/** Só quem entrou com a senha do site pode confirmá-la de novo; os outros aparelhos são liberados por ele. */
-export const canElevate = () => access.get().passwordLogin && !native()
-export const NEEDS_RELEASE = 'Este aparelho ainda não foi liberado. Entre no console pelo navegador, com a senha do site, e libere o terminal dele em Ajustes, na lista de aparelhos.'
+/** O relay ou o acesso direto que não aceita a senha deste aparelho (0.3.1): só quem entrou pelo navegador libera. */
+export const needsRelease = () => tr('Este aparelho ainda não foi liberado. Entre no console pelo navegador, com a senha do site, e libere o terminal dele em Ajustes, na lista de aparelhos.')
 
-const TERMINAL = 'O terminal e a lista de aparelhos dão controle total do PC.'
-async function ask(why: string): Promise<boolean> {
-  let hint = why + ' A confirmação vale por 1 hora e se renova com o uso.'
+async function ask({ device, why, fresh }: Confirmation): Promise<boolean> {
+  const lasts = fresh ? tr('A confirmação vale por 5 minutos.') : tr('A confirmação vale por 1 hora e se renova com o uso.')
+  let hint = (why ? tr(why) + ' ' : '') + lasts
   for (;;) {
-    const password = await textDialog({ title: 'Confirme a sua senha', label: 'Senha do site', password: true, confirm: 'Confirmar', hint })
+    const password = await textDialog({ title: tr('Confirme a sua senha'), label: tr('Senha do site'), password: true, confirm: tr('Confirmar'), hint })
     if (!password) return false
-    try { await rootRequest(access.get().devices[0]!, 'elevate', { password }, { keepSession: true }); return true }
+    try { await rootRequest(device as Device, 'elevate', { password }, { keepSession: true, password: false }); return true }
     catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401 || !/senha inválida/i.test(error.message)) throw error
-      hint = 'Senha incorreta. Tente de novo.'
+      if (!(error instanceof ApiError)) throw error
+      // A 0.3.1 só confirma a senha de quem entrou com ela; um aparelho pareado recebe outra recusa.
+      if ([403, 404, 405, 501].includes(error.status) || (error.status === 401 && !/inválida|incorreta/i.test(error.body.template ?? error.message))) throw new Error(needsRelease(), { cause: error })
+      if (error.status !== 401) throw error
+      hint = tr('Senha incorreta. Tente de novo.')
     }
   }
 }
-let asking: Promise<boolean> | undefined
-/** why: o que a senha libera, dito na janela que a pede. */
-export function elevate(why = TERMINAL): Promise<boolean> {
-  if (!canElevate()) return Promise.reject(new Error(NEEDS_RELEASE))
-  return asking ??= ask(why).finally(() => { asking = undefined })
+/** Uma janela por vez, por credencial: três chamadas recusadas juntas perguntam uma vez só. */
+const asking = new Map<string, Promise<boolean>>()
+function elevation(input: Confirmation): Promise<boolean> {
+  const open = asking.get(input.device.token)
+  if (open) return open
+  const next = ask(input).finally(() => { asking.delete(input.device.token) })
+  asking.set(input.device.token, next)
+  return next
 }
-export const refused = (error: unknown) => error instanceof ApiError && error.status === 403
-/** O 403 que o próprio servidor diz ser falta da senha (elevate: true); os outros 403 são recusa de verdade. */
-export const asksPassword = (error: unknown) => refused(error) && (error as ApiError).body.elevate === true
-/** Faz a chamada; se o PC exigir a senha, pergunta uma vez e repete. why é o que a janela da senha explica; when, qual recusa pede a senha. */
-export async function withElevation<T>(call: () => Promise<T>, why?: string, when = refused): Promise<T> {
-  const denied = Symbol('denied')
-  const result = await call().catch((error: unknown) => { if (when(error)) return denied; throw error })
-  if (result !== denied) return result as T
-  if (!await elevate(why)) throw new Error('Sem a senha não dá para continuar.')
-  return call()
-}
+/** Toda chamada passa por aqui quando o servidor pede a senha (lib/api). Vale no navegador e dentro do app. */
+onElevation(elevation)
+
+/** Para uma tela que mostra o botão "Confirmar senha" no lugar do conteúdo. */
+export const elevate = (device: Pick<Device, 'prefix' | 'token'> = access.get().devices[0]!, why?: string) => elevation({ device, why, fresh: false })

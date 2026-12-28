@@ -19,7 +19,9 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
       'no-restricted-syntax': ['error',
         { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: 'Nunca renderize HTML vindo de agentes.' },
-        { selector: "AssignmentExpression[left.property.name='innerHTML']", message: 'Nunca renderize HTML vindo de agentes.' }],
+        { selector: "AssignmentExpression[left.property.name='innerHTML']", message: 'Nunca renderize HTML vindo de agentes.' },
+        // A recusa do servidor chega em português: errorText() a mostra no idioma da tela.
+        { selector: 'JSXExpressionContainer MemberExpression[property.name="message"]:matches([object.name=/^(error|failure)$/], [object.property.name="error"])', message: 'Mostre a falha com errorText(error), que a traduz.' }],
     },
   },
 )

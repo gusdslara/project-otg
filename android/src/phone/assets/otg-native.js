@@ -3,6 +3,7 @@
   const port = window.OtgPort
   if (!port || window !== window.top || window.OtgNative) return
   let session = __SESSION__
+  const texts = __TEXTS__
   const send = (m, a) => { port.postMessage(JSON.stringify({ m, a })) ; return '' }
   const acks = new Map()
 
@@ -26,11 +27,11 @@
     const list = []
     for (const item of files) {
       const response = await fetch(item.url)
-      if (!response.ok) throw new Error('O outro app não liberou o arquivo.')
+      if (!response.ok) throw new Error(texts.refused)
       list.push(new File([await response.blob()], item.name, { type: item.mime }))
     }
     const take = await when('otgShare', 15000)
-    if (!take) throw new Error('O console não aceitou o que foi compartilhado.')
+    if (!take) throw new Error(texts.notTaken)
     await take(list, text)
   }
   port.onmessage = event => {
@@ -70,7 +71,7 @@
   })
   let count = 0
   const step = (m, a) => new Promise((resolve, reject) => {
-    acks.set(a.id, ok => ok ? resolve() : reject(new Error('Não foi possível salvar.')))
+    acks.set(a.id, ok => ok ? resolve() : reject(new Error(texts.notSaved)))
     send(m, a)
   })
   const save = async (blob, name) => {
@@ -84,7 +85,7 @@
   const take = link => {
     const blob = link && link.href.startsWith('blob:') && blobs.get(link.href)
     if (!blob) return false
-    void save(blob, link.download || 'arquivo')
+    void save(blob, link.download || texts.file)
     return true
   }
   addEventListener('click', event => {

@@ -1,12 +1,12 @@
-// gl-updater: atualização automática e avisos (push por polling) a partir de apps.gustavolara.pro.
-// Módulo vendorizado: a cópia oficial fica em apps-hub/android/gl-updater; sincronize com apps-hub/tools/sync-android.sh.
+// gl-updater: atualização automática e avisos (push por polling) a partir do servidor que o app declara em BASE_URL.
+// Módulo trazido de fora e adaptado: aqui o pacote é otg.updater. Ao trazer uma versão nova dele, troque o pacote e os nomes de meta-data de novo.
 // Só Java + APIs do framework (sem AndroidX), então serve para apps Compose, Views, NativeActivity, Tauri e Wear OS.
 plugins {
     id("com.android.library")
 }
 
 android {
-    namespace = "pro.gustavolara.apps"
+    namespace = "otg.updater"
     compileSdk = 34 // código usa APIs até 34; 34 funciona do AGP 8.1 ao 9.x
     defaultConfig {
         minSdk = 21

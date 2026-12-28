@@ -11,7 +11,7 @@ class Origin(val base: String, val pin: String = "") {
 
     private val path = uri.encodedPath.orEmpty().trimEnd('/')
 
-    // Na rede local o endereço do PC muda com o roteador; quem o identifica é o certificado.
+    // Na rede local o endereço da máquina muda com o roteador; quem o identifica é o certificado.
     override fun equals(other: Any?) = other is Origin && pin.equals(other.pin, true) && (pin.isNotEmpty() || base == other.base)
 
     override fun hashCode() = if (pin.isNotEmpty()) pin.lowercase().hashCode() else base.hashCode()
@@ -28,7 +28,7 @@ class Origin(val base: String, val pin: String = "") {
     }
 
     companion object {
-        /** Um endereço por servidor. PCs pareados só pela rede local abrem o console do próprio PC. */
+        /** Um endereço por servidor. Máquinas pareadas só pela rede local abrem o console da própria máquina. */
         fun all(machines: List<Machine>): List<Origin> = machines.filter { !it.viaPhone }
             .map { if (it.remote.isNotEmpty()) Origin(it.remote) else Origin(Api.lan[it.id] ?: it.local, it.pin) }
             .filter { it.base.isNotEmpty() }.distinct()

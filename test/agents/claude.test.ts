@@ -54,7 +54,16 @@ test('criação recusada sai da lista e TaskList corrige o que faltava', () => {
 
 test('uso é o total da conversa, sem pedir soma a quem recebe', async () => {
   const seen = await turn(async function* () { yield { ...success, total_cost_usd: 0.5, modelUsage: { haiku: { inputTokens: 10, cacheReadInputTokens: 5, outputTokens: 3, contextWindow: 200_000 } } } })
-  assert.deepEqual(seen.usage, [{ contextWindow: 200_000, inputTokens: 15, outputTokens: 3, costUsd: 0.5 }])
+  assert.deepEqual(seen.usage, [{ contextWindow: 200_000, inputTokens: 15, cacheReadTokens: 5, cacheWriteTokens: 0, outputTokens: 3, costUsd: 0.5 }])
+})
+
+test('a janela é a do modelo da última resposta, e não a maior entre os que a conversa já usou', async () => {
+  const answer = (model: string, helper?: string): Data => ({ type: 'assistant', session_id: 's', parent_tool_use_id: helper, message: { model, usage: { input_tokens: 90 }, content: [{ type: 'text', text: 'ok' }] } })
+  const modelUsage = { 'claude-opus-5-6[1m]': { contextWindow: 1_000_000 }, 'claude-haiku-4-5': { contextWindow: 200_000 } }
+  const seen = await turn(async function* () { yield answer('claude-haiku-4-5'); yield answer('claude-opus-5-6', 'ajudante'); yield { ...success, modelUsage } })
+  assert.equal(seen.usage.at(-1).contextWindow, 200_000)
+  const other = await turn(async function* () { yield answer('claude-novo'); yield { ...success, modelUsage } })
+  assert.equal(other.usage.at(-1).contextWindow, undefined, 'sem saber qual é, nenhuma é dita')
 })
 
 test('imagem devolvida por uma ferramenta é entregue com o id dela', async () => {

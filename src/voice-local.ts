@@ -2,7 +2,7 @@ import { createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 
-// Turns speech into text on this PC, in a process of its own: node voice-local.ts <folder> <16 kHz mono WAV>, answers {text} as JSON.
+// Turns speech into text on this machine, in a process of its own: node voice-local.ts <folder> <16 kHz mono WAV>, answers {text} as JSON.
 // The engine and the model come from scripts/install-voice.sh and stay outside of the repository. Without a WAV it only checks that they load.
 const [, , folder, track] = process.argv
 const engine = createRequire(join(folder, 'motor', 'carregar.js'))('sherpa-onnx-node')
@@ -55,7 +55,7 @@ const load = () => new engine.OfflineRecognizer({
   modelConfig: {
     transducer: { encoder: model('encoder.int8.onnx'), decoder: model('decoder.int8.onnx'), joiner: model('joiner.int8.onnx') },
     tokens: model('tokens.txt'), modelType: 'nemo_transducer', modelingUnit: 'bpe', bpeVocab: model('bpe.vocab'),
-    // Half of the PC at most stays with the voice, so the conversations go on.
+    // Half of the machine at most stays with the voice, so the conversations go on.
     numThreads: Math.max(1, Math.min(4, availableParallelism() >> 1)),
   },
   decodingMethod: 'modified_beam_search', maxActivePaths: 4, hotwordsScore: 2,

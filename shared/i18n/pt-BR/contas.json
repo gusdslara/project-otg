@@ -1,0 +1,14 @@
+{
+  "Faltam {{count}} caracteres._one": "Falta {{count}} caractere.",
+  "Faltam {{count}} caracteres._other": "Faltam {{count}} caracteres.",
+  "o convite vence em {{count}} dias_one": "o convite vence em {{count}} dia",
+  "o convite vence em {{count}} dias_other": "o convite vence em {{count}} dias",
+  "{{count}} máquinas cadastradas, todas sem conexão._one": "{{count}} máquina cadastrada, sem conexão.",
+  "{{count}} máquinas cadastradas, todas sem conexão._other": "{{count}} máquinas cadastradas, todas sem conexão.",
+  "{{count}} máquinas_one": "{{count}} máquina",
+  "{{count}} máquinas_other": "{{count}} máquinas",
+  "{{count}} pastas_one": "{{count}} pasta",
+  "{{count}} pastas_other": "{{count}} pastas",
+  "{{count}} pessoas_one": "{{count}} pessoa",
+  "{{count}} pessoas_other": "{{count}} pessoas"
+}

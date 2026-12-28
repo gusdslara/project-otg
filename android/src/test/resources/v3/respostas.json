@@ -1,0 +1,366 @@
+{
+  "access.one": {
+    "route": "GET /v1/access",
+    "status": 200,
+    "body": {
+      "passwordLogin": true,
+      "protocol": 3,
+      "accounts": true,
+      "email": "hidden"
+    }
+  },
+  "login.wrong": {
+    "route": "POST /v1/login",
+    "status": 401,
+    "body": {
+      "error": "Senha inválida."
+    }
+  },
+  "login.password": {
+    "route": "POST /v1/login",
+    "status": 200,
+    "body": {
+      "token": "sessao",
+      "user": {
+        "id": "e117099f-097b-496a-b4c5-51b0670e4cd3",
+        "name": "Administrador",
+        "role": "admin",
+        "language": "pt-BR"
+      },
+      "machines": [
+        {
+          "id": "casa",
+          "online": true,
+          "name": "Casa"
+        },
+        {
+          "id": "outro",
+          "online": false
+        }
+      ]
+    }
+  },
+  "elevate": {
+    "route": "POST /v1/elevate",
+    "status": 200,
+    "body": {
+      "ok": true,
+      "expiresAt": 1798291232341,
+      "freshUntil": 1798287932341
+    }
+  },
+  "devices.create": {
+    "route": "POST /pc/casa/v1/devices",
+    "status": 201,
+    "body": {
+      "token": "token-do-aparelho",
+      "id": "aparelho",
+      "machine": {
+        "id": "casa",
+        "name": "Casa"
+      }
+    }
+  },
+  "devices.terminal": {
+    "route": "POST /pc/casa/v1/devices",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  "inventory": {
+    "route": "GET /pc/casa/v1/inventory",
+    "status": 200,
+    "body": {
+      "sessionsTotal": 0,
+      "machine": {
+        "id": "casa",
+        "name": "Casa",
+        "role": "dev",
+        "user": "pessoa",
+        "os": {
+          "id": "ubuntu",
+          "name": "Ubuntu",
+          "version": "24.04",
+          "arch": "x64"
+        },
+        "cores": 8,
+        "bootedAt": 1797028020000,
+        "limits": {
+          "load": [
+            1,
+            2
+          ],
+          "ram": [
+            80,
+            90
+          ],
+          "swap": [
+            50,
+            80
+          ],
+          "disk": [
+            80,
+            90
+          ]
+        },
+        "address": "203.0.113.10",
+        "addresses": [
+          "203.0.113.10"
+        ],
+        "otg": {
+          "version": "0.1.0",
+          "protocol": 3
+        },
+        "features": {
+          "metrics": {
+            "ready": true
+          },
+          "docker": {
+            "ready": false,
+            "reason": "Ainda medindo."
+          },
+          "services": {
+            "ready": false,
+            "reason": "Ainda medindo."
+          },
+          "caddy": {
+            "ready": false,
+            "reason": "Ainda medindo."
+          },
+          "updates": {
+            "ready": true
+          },
+          "ops": {
+            "ready": true
+          },
+          "inspect": {
+            "ready": false,
+            "reason": "A leitura com root não foi liberada nesta máquina."
+          },
+          "admin": {
+            "ready": false,
+            "reason": "Falta o ajudante com root nesta máquina."
+          },
+          "terminal": {
+            "ready": true,
+            "reason": null
+          },
+          "desktop": {
+            "ready": false,
+            "reason": "Faltam o XFCE, uma área de trabalho leve, e o TigerVNC, que mostra a tela aqui."
+          },
+          "dependencies": {
+            "ready": true
+          }
+        }
+      },
+      "protocol": 3,
+      "settings": {
+        "codexPolicy": "default",
+        "transcription": "off",
+        "autoResume": "on",
+        "autoCards": "all",
+        "effective": {
+          "local": false,
+          "transcription": null,
+          "dictation": null,
+          "command": "claude"
+        },
+        "configured": []
+      },
+      "discovering": false,
+      "now": 1798287632864,
+      "agents": [
+        {
+          "id": "claude",
+          "name": "Claude Code",
+          "available": true,
+          "version": "2.1.0",
+          "models": [
+            {
+              "id": "default",
+              "label": "Padrão"
+            }
+          ],
+          "modelsReason": "Perguntando ao Claude Code quais modelos ele tem.",
+          "switching": "next",
+          "efforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "capabilities": {
+            "ready": true,
+            "reason": null,
+            "modes": [
+              "default",
+              "acceptEdits",
+              "plan",
+              "auto"
+            ],
+            "attachments": [
+              "image",
+              "pdf",
+              "video",
+              "audio",
+              "file"
+            ],
+            "questions": true,
+            "plan": true,
+            "cards": {
+              "coder": true,
+              "reviewer": true,
+              "reason": null
+            }
+          }
+        }
+      ],
+      "capabilities": {
+        "command": {
+          "ready": true,
+          "reason": null
+        },
+        "transcription": {
+          "ready": false,
+          "reason": "Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG desta máquina. Ou salve uma chave do Gemini ou da OpenAI em Ajustes."
+        },
+        "terminal": {
+          "ready": true,
+          "reason": null
+        },
+        "images": {
+          "ready": true,
+          "reason": null
+        }
+      },
+      "projects": [
+        {
+          "id": "otg",
+          "name": "OTG",
+          "repos": [],
+          "available": true,
+          "reason": null
+        }
+      ],
+      "sessions": [],
+      "pending": []
+    }
+  },
+  "logout": {
+    "route": "POST /v1/logout",
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  },
+  "access.named": {
+    "route": "GET /v1/access",
+    "status": 200,
+    "body": {
+      "passwordLogin": true,
+      "protocol": 3,
+      "accounts": true,
+      "email": "required"
+    }
+  },
+  "login.noEmail": {
+    "route": "POST /v1/login",
+    "status": 401,
+    "body": {
+      "error": "Atualize o aplicativo para entrar com segundo fator."
+    }
+  },
+  "login.needsCode": {
+    "route": "POST /v1/login",
+    "status": 401,
+    "body": {
+      "needsCode": true,
+      "error": "Digite o código do aplicativo autenticador."
+    }
+  },
+  "login.badCode": {
+    "route": "POST /v1/login",
+    "status": 401,
+    "body": {
+      "needsCode": true,
+      "error": "O código não confere ou já foi usado. Espere o próximo e tente de novo."
+    }
+  },
+  "login.code": {
+    "route": "POST /v1/login",
+    "status": 200,
+    "body": {
+      "token": "sessao-com-codigo",
+      "user": {
+        "id": "e117099f-097b-496a-b4c5-51b0670e4cd3",
+        "name": "Ana",
+        "role": "admin",
+        "language": "pt-BR"
+      },
+      "machines": [
+        {
+          "id": "casa",
+          "online": true,
+          "name": "Casa"
+        },
+        {
+          "id": "outro",
+          "online": false
+        }
+      ]
+    }
+  },
+  "access.many": {
+    "route": "GET /v1/access",
+    "status": 200,
+    "body": {
+      "passwordLogin": true,
+      "protocol": 3,
+      "accounts": true,
+      "email": "required"
+    }
+  },
+  "login.many": {
+    "route": "POST /v1/login",
+    "status": 401,
+    "body": {
+      "error": "Atualize o aplicativo para entrar com segundo fator."
+    }
+  },
+  "pair.pending": {
+    "route": "POST /pc/casa/v1/pair",
+    "status": 200,
+    "body": {
+      "token": "token-pendente",
+      "machine": {
+        "id": "casa",
+        "name": "Casa"
+      },
+      "pending": true
+    }
+  },
+  "inventory.waiting": {
+    "route": "GET /pc/casa/v1/inventory",
+    "status": 403,
+    "body": {
+      "error": "Espere um administrador aprovar este aparelho."
+    }
+  },
+  "board.waiting": {
+    "route": "GET /v1/kanban/board",
+    "status": 403,
+    "body": {
+      "error": "Espere um administrador aprovar este aparelho."
+    }
+  },
+  "inventory.refused": {
+    "route": "GET /pc/casa/v1/inventory",
+    "status": 401,
+    "body": {
+      "error": "Dispositivo não pareado."
+    }
+  }
+}

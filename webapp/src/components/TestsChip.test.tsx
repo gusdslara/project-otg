@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
+import { setLanguage } from '@/lib/i18n'
 import type { TestReport } from '@/lib/types'
 import { TestsChip } from './TestsChip'
 
@@ -46,4 +47,11 @@ it('relay antigo manda só estado e resumo: mostra o rótulo; sem testes não de
   const { container } = render(<><TestsChip tests={{ state: 'passed', summary: '64 testes passaram' }} /><TestsChip tests={null} /><TestsChip tests={undefined} /></>)
   expect(screen.getByText('Testes passaram')).toBeVisible()
   expect(container.querySelectorAll('[data-tests]')).toHaveLength(1)
+})
+it('em inglês, o resumo que o servidor escreveu aparece em inglês', async () => {
+  await setLanguage('en', false)
+  try {
+    render(<TestsChip details tests={report({ state: 'failed', total: 131, passed: 127, failed: 4, summary: '4 de 131 testes falharam.' })} />)
+    expect(screen.getByText('4 of 131 tests failed.')).toBeVisible()
+  } finally { await setLanguage('pt-BR', false) }
 })

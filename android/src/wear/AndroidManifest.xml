@@ -44,7 +44,7 @@
         </service>
         <service android:name="otg.LiveService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Sem o celular por perto, mantém a conexão com os PCs do próprio usuário para avisar quando um agente precisa de resposta"/>
+                android:value="Sem o celular por perto, mantém a conexão com as máquinas do próprio usuário para avisar quando um agente precisa de resposta"/>
         </service>
     </application>
 </manifest>

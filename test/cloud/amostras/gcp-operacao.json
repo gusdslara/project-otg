@@ -1,0 +1,1 @@
+{ "kind": "compute#operation", "id": "5231984412741458271", "name": "operation-1798250400000-abc", "operationType": "stop", "status": "RUNNING", "progress": 0, "targetId": "7414582710231984412", "insertTime": "2026-12-26T03:00:00.000-03:00" }

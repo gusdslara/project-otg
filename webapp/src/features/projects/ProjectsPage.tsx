@@ -1,64 +1,232 @@
-import { CircleDot, FolderGit2, FolderX, Plus, Search, SlidersHorizontal, SquareKanban } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
-import { Badge, Empty, Input, Mono, PageHead, Skeletons } from '@/components/ui/basics'
-import { Button, LinkButton } from '@/components/ui/button'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleAlert, CircleX, ExternalLink, FolderGit2, Hand, Plus, Search, SquareKanban, TriangleAlert } from 'lucide-react'
+import { useId, useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation } from 'react-router'
+import { Plate } from '@/components/Brand'
+import { Copy } from '@/components/Copy'
+import { Origin } from '@/components/Origin'
+import { Empty, Input, PageHead, Select, Skeletons, Tabs } from '@/components/ui/basics'
+import { Button, IconButton, LinkButton } from '@/components/ui/button'
+import { isAsleep } from '@/features/cloud/moment'
 import { useBoard } from '@/features/kanban/api'
 import { tally } from '@/features/kanban/model'
+import { Trouble } from '@/features/machines/state'
 import { newSession } from '@/features/sessions/NewSession'
+import { useAddressParams } from '@/features/shell/nav'
+import { sheetLink } from '@/features/shell/sheets'
 import { Page, PcFilter } from '@/features/shell/Shell'
-import { busy } from '@/lib/agents'
-import { ago } from '@/lib/time'
-import { plural } from '@/lib/utils'
-import { useFleet } from '@/live/hooks'
+import type { ProjectUsage } from '@/lib/contract'
+import { bytes, percent, traffic } from '@/lib/format'
+import { heard } from '@/lib/heard'
+import { msg, tr, useT } from '@/lib/i18n'
+import { known } from '@/lib/measures'
+import { useStore } from '@/lib/store'
+import { cn, safeUrl } from '@/lib/utils'
+import { pcFilter, useFleet } from '@/live/hooks'
+import { useMachine, useMachines, useProjectUsage } from '@/live/machines'
+import { ProjectMenu } from './actions'
+import { addProject, canAdd } from './AddProject'
+import { OpenProject, ProjectState, type ProjectView } from './ProjectRow'
+import { placeKey, useEveryProject, type Entry } from './useProjects'
 
+type Order = 'uso' | 'cpu' | 'disco' | 'rede' | 'avisos' | 'nome'
+const orders: { id: Order; label: string }[] = [{ id: 'uso', label: msg('RAM') }, { id: 'cpu', label: msg('CPU') }, { id: 'disco', label: msg('Disco') }, { id: 'rede', label: msg('Rede') }, { id: 'avisos', label: msg('Avisos') }, { id: 'nome', label: msg('Nome') }]
+type Group = 'air' | 'work' | 'idle' | 'unknown'
+const groups: { id: Group; label: string }[] = [{ id: 'air', label: msg('No ar') }, { id: 'work', label: msg('Em desenvolvimento') }, { id: 'idle', label: msg('Parados') }, { id: 'unknown', label: msg('Sem estado') }]
+/** Colunas que só cabem a partir de 56rem. Abaixo disso o que elas dizem desce para dentro da linha, e a tabela é a mesma. */
+const WIDE = 'hidden @min-[56rem]:table-cell', NARROW = '@min-[56rem]:hidden'
+
+const total = (entry: Entry, of: (usage: ProjectUsage) => number | undefined) => entry.places.reduce((sum, place) => sum + (place.usage && of(place.usage) || 0), 0)
+/** Pela leitura da lista, e não pela de cada segundo: com ela as linhas trocariam de lugar debaixo do dedo. */
+const weights: Record<Exclude<Order, 'nome' | 'avisos'>, (entry: Entry) => number> = {
+  uso: entry => total(entry, usage => known(usage.ram)?.used), cpu: entry => total(entry, usage => known(usage.cpu)), disco: entry => total(entry, usage => known(usage.disk)?.total),
+  rede: entry => total(entry, usage => { const net = known(usage.net); return net && net.down + net.up }),
+}
+/** Em que parte da lista ele entra. O que caiu na máquina que serve os sites conta como no ar: é lá que faz falta. */
+function groupOf(entry: Entry, deploys: Set<string>): Group {
+  const states = entry.places.map(place => place.state)
+  if (entry.places.some(place => place.state === 'live' || place.state === 'failed' && deploys.has(place.machine))) return 'air'
+  return states.some(state => state === 'running' || state === 'failed') ? 'work' : states.some(state => state === 'stopped') ? 'idle' : 'unknown'
+}
+interface Notes { vulnerable: number; outdated: number; failed: boolean; gone?: string; you: number }
+
+/** Todos os projetos das máquinas ao alcance: um por linha, mesmo o que está em duas. A seta abre no lugar; o nome abre ao lado. */
 export default function ProjectsPage() {
-  const fleet = useFleet()
-  const board = useBoard()
+  const t = useT()
+  const fleet = useFleet(true)
+  const { machines: all, loading: finding } = useMachines()
+  const chosen = useStore(pcFilter)
+  const [params, set] = useAddressParams()
   const [term, setTerm] = useState('')
-  const stats = useMemo(() => {
-    const map = new Map<string, { count: number; active: number; last: number }>()
-    for (const row of fleet.sessions) {
-      const key = row.pc + '/' + row.project
-      const item = map.get(key) ?? { count: 0, active: 0, last: 0 }
-      item.count++; if (busy(row)) item.active++; item.last = Math.max(item.last, Number(row.updated ?? 0))
-      map.set(key, item)
-    }
-    return map
-  }, [fleet.sessions])
+  const [open, setOpen] = useState('')
+  const [shut, setShut] = useState<Partial<Record<Group, boolean>>>({})
+  const board = useBoard()
+  const place = params.get('maquina') ?? chosen
+  const { entries, loading, failed } = useEveryProject(all, fleet)
+  const deploys = useMemo(() => new Set(all.filter(machine => machine.role === 'deploy').map(machine => machine.id)), [all])
+  const here = place ? entries.filter(entry => entry.places.some(item => item.machine === place)) : entries
+  const machine = all.find(item => item.id === place)
+
+  const made = params.get('feito') ?? '', warned = params.get('aviso') === '1'
+  const order = orders.find(item => item.id === params.get('ordem'))?.id ?? 'uso'
+  const techs = [...new Map(here.flatMap(entry => entry.places.flatMap(item => item.stack ?? [])).map(tech => [tech.id, tech.name]))].sort((a, b) => a[1].localeCompare(b[1]))
+  const notesOf = (entry: Entry): Notes => {
+    const ids = new Set(entry.places.map(item => item.id)), repos = new Set(entry.places.flatMap(item => item.repo ?? []))
+    // As mesmas dependências nos dois lugares são um aviso só.
+    const deps = entry.places.map(item => known(item.deps)), most = (of: 'vulnerable' | 'outdated') => Math.max(0, ...deps.map(item => item?.[of] ?? 0))
+    const gone = entry.places.find(item => item.available === false)
+    return { vulnerable: most('vulnerable'), outdated: most('outdated'), failed: entry.places.some(item => item.state === 'failed'), gone: gone && (heard(gone.reason ?? '') || t('A pasta deste projeto não pode ser lida nesta máquina.')),
+      you: tally(board.data?.cards.filter(card => ids.has(card.project.id) || card.project.repo && repos.has(card.project.repo)) ?? []).you }
+  }
+  const alarm = (notes: Notes) => Number(notes.failed) * 1000 + Number(Boolean(notes.gone)) * 500 + notes.vulnerable * 10 + notes.you
   const wanted = term.trim().toLocaleLowerCase()
-  const projects = fleet.projects.filter(p => !wanted || (p.name + ' ' + (p.repos ?? []).join(' ')).toLocaleLowerCase().includes(wanted))
-    .sort((a, b) => (stats.get(b.pc + '/' + b.id)?.last ?? 0) - (stats.get(a.pc + '/' + a.id)?.last ?? 0) || a.name.localeCompare(b.name))
-  const repos = new Set(fleet.projects.flatMap(p => p.repos ?? []))
+  const rows = here.map(entry => ({ entry, notes: notesOf(entry), group: groupOf(entry, deploys) }))
+    .filter(({ entry, notes }) => (!wanted || entry.places.some(item => (item.name + ' ' + (item.repo ?? '')).toLocaleLowerCase().includes(wanted)))
+      && (!made || entry.places.some(item => item.stack?.some(tech => tech.id === made))) && (!warned || alarm(notes) > 0))
+    .sort((a, b) => (order === 'nome' ? 0 : order === 'avisos' ? alarm(b.notes) - alarm(a.notes) : weights[order](b.entry) - weights[order](a.entry)) || a.entry.name.localeCompare(b.entry.name))
+  const filtering = Boolean(wanted || made || warned)
+  const places = new Set(here.flatMap(entry => entry.places.map(item => item.machine)))
+  const able = all.filter(item => canAdd(item) && (!place || item.id === place)), adders = able.length ? able : place ? [] : all.filter(canAdd)
+  const clear = () => { setTerm(''); set('feito', null); set('aviso', null) }
+  const first = <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => void addProject(adders, 'clone', place)}>{t('Clonar do GitHub')}</Button><Button onClick={() => void addProject(adders, 'add', place)}>{t('Usar uma pasta')}</Button></div>
+
   return (
-    <Page width="max-w-5xl">
-      <PageHead title="Projetos" subtitle={plural(fleet.projects.length, 'projeto', 'projetos') + ' · ' + plural(repos.size, 'repositório', 'repositórios')}><div className="lg:hidden"><PcFilter fleet={fleet} /></div><LinkButton href="#/quadro" icon={SquareKanban}>Quadro GitHub</LinkButton></PageHead>
-      <label className="relative"><span className="sr-only">Buscar projeto ou repositório</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /><Input type="search" className="pl-9" placeholder="Buscar projeto ou repositório" value={term} onChange={event => setTerm(event.target.value)} /></label>
-      {fleet.loading && !projects.length ? <Skeletons /> : projects.length ? (
-        <ul className="divide-y border-y">{projects.map(project => {
-          const item = stats.get(project.pc + '/' + project.id)
-          const kanbanId = board.data?.projects.find(p => p.id === project.id || project.repos?.includes(p.repo ?? ''))?.id
-          const cards = tally(board.data?.cards.filter(c => c.project.id === project.id || project.repos?.includes(c.project.repo ?? '')) ?? [])
-          const gone = project.available === false
-          const boardHref = '#/kanban?projeto=' + encodeURIComponent(kanbanId ?? '')
-          return (
-            <li key={project.pc + project.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-              <Link to={'/sessoes?busca=' + encodeURIComponent(project.name)} className="group min-w-0 flex-1 basis-64">
-                <span className="flex items-center gap-2 font-medium group-hover:underline"><span className={gone ? 'truncate text-muted' : 'truncate'}>{project.name}</span>{gone ? <Badge tone="error"><FolderX aria-hidden />Indisponível</Badge> : null}{item?.active ? <Badge tone="busy">{plural(item.active, 'ativa', 'ativas')}</Badge> : null}</span>
-                <Mono className="block truncate">{project.repos?.length ? project.repos.join(' · ') : 'Sem repositório GitHub'}</Mono>
-                <span className="text-xs text-muted">{[fleet.devices.length > 1 ? project.pcName : '', plural(item?.count ?? 0, 'sessão', 'sessões'), item?.last ? ago(item.last) : ''].filter(Boolean).join(' · ')}</span>
-                {gone ? <span className="block text-xs text-danger">{project.reason || 'A pasta deste projeto não pode ser lida neste PC.'}</span> : null}
-              </Link>
-              <div className="flex flex-wrap gap-1.5">
-                {kanbanId ? <LinkButton size="sm" variant="ghost" href={boardHref} icon={SquareKanban}>{cards.open ? plural(cards.open, 'card', 'cards') : 'Kanban'}{cards.you ? <Badge tone="warn">{cards.you === 1 ? '1 precisa de você' : cards.you + ' precisam de você'}</Badge> : cards.working ? <Badge tone="busy">{plural(cards.working, 'andando', 'andando')}</Badge> : null}</LinkButton> : null}
-                {kanbanId ? <LinkButton size="sm" variant="ghost" href={boardHref + '&ajustes=' + encodeURIComponent(kanbanId)} icon={SlidersHorizontal}>Ajustes</LinkButton> : null}
-                {project.repos?.length ? <LinkButton size="sm" variant="ghost" href={'#/issues/' + encodeURIComponent(project.pc) + '/' + encodeURIComponent(project.id)} icon={CircleDot}>Issues</LinkButton> : null}
-                <Button size="sm" variant="tonal" icon={Plus} disabled={gone} title={gone ? 'Projeto indisponível neste PC' : undefined} onClick={() => newSession({ pc: project.pc, project: project.id })}>Nova sessão</Button>
-              </div>
-            </li>
-          )
-        })}</ul>
-      ) : <Empty icon={FolderGit2} title={wanted ? 'Nenhum projeto encontrado' : 'Nenhum projeto cadastrado'}>{wanted ? 'Tente outro nome ou repositório.' : 'Cadastre pastas no host.json do PC (ou use --dir no setup) para elas aparecerem aqui.'}</Empty>}
+    <Page width="max-w-6xl" className="gap-5">
+      <PageHead title={t('Projetos')} subtitle={here.length ? places.size > 1 ? t('{{projects}} em {{machines}}', { projects: t('{{count}} projetos', { count: here.length }), machines: t('{{count}} máquinas', { count: places.size }) }) : t('{{count}} projetos', { count: here.length }) : undefined}>
+        <div className="lg:hidden"><PcFilter fleet={fleet} /></div>{params.get('maquina') ? <Button size="sm" onClick={() => set('maquina', '')}>{t('Ver todas as máquinas')}</Button> : null}
+        <LinkButton href="#/quadro" variant="ghost" icon={SquareKanban}>{t('Quadro GitHub')}</LinkButton>
+        {adders.length ? <Button variant="primary" icon={Plus} aria-label={t('Adicionar projeto')} onClick={() => void addProject(adders, 'clone', place)}>{t('Projeto')}</Button> : null}
+      </PageHead>
+      {here.length || filtering ? <div className="flex flex-wrap items-center gap-2">
+        <label className="relative min-w-0 flex-1 basis-60 max-sm:basis-48"><span className="sr-only">{t('Buscar projeto ou repositório')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /><Input type="search" className="pl-9" placeholder={t('Buscar projeto ou repositório')} value={term} onChange={event => setTerm(event.target.value)} /></label>
+        {techs.length > 1 || made ? <Select aria-label={t('Linguagem ou framework')} className="w-auto min-w-0 max-w-full flex-1 basis-36 max-sm:order-1 sm:max-w-56" value={made} onChange={event => set('feito', event.target.value)}><option value="">{t('Linguagem')}</option>{techs.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select> : null}
+        <Select aria-label={t('Ordenar por')} className="w-auto min-w-0 flex-1 basis-36 max-sm:order-1 sm:max-w-48" value={order} onChange={event => set('ordem', event.target.value === 'uso' ? null : event.target.value)}>{orders.map(item => <option key={item.id} value={item.id}>{t('Ordenar: {{by}}', { by: t(item.label) })}</option>)}</Select>
+        <Button aria-pressed={warned} variant={warned ? 'tonal' : 'outline'} icon={TriangleAlert} aria-label={t('Só com aviso')} title={t('Só com aviso')} onClick={() => set('aviso', warned ? null : '1')}><span className="max-sm:hidden">{t('Só com aviso')}</span></Button>
+      </div> : null}
+      {failed.filter(item => !place || item.pc === place).map(item => <Trouble key={item.pc} error={item.error} pc={item.pc} what={t('Não deu para ler os projetos de {{machine}}.', { machine: all.find(other => other.id === item.pc)?.name ?? item.pc })} retry={item.retry} />)}
+      {(loading || finding) && !here.length ? <Skeletons className="h-24" />
+        : !here.length ? failed.length ? null : machine && machine.state !== 'online' ? <Empty icon={FolderGit2} title={isAsleep(machine) ? t('{{machine}} não está ligada agora', { machine: machine.name }) : t('{{machine}} está sem conexão', { machine: machine.name })}>{t('Os projetos dela aparecem quando ela voltar.')}</Empty>
+          : !place && all.length && all.every(item => item.state !== 'online') ? <Empty icon={FolderGit2} title={t('Nenhuma máquina conectada')}>{t('Os projetos aparecem quando uma máquina conectar.')}</Empty>
+          : <Empty icon={FolderGit2} title={place ? t('Nenhum projeto nesta máquina') : t('Nenhum projeto ainda')} action={adders.length ? first : null}>{adders.length ? t('Traga um repositório ou aponte uma pasta que já existe. O OTG não muda nada dentro dela.') : t('Quem administra as máquinas pode pôr um projeto aqui.')}</Empty>
+        : !rows.length ? <Empty icon={FolderGit2} title={t('Nenhum projeto encontrado')} action={<Button onClick={clear}>{t('Limpar filtros')}</Button>}>{t('Tente outro nome ou tire um filtro.')}</Empty>
+        : <div className="@container min-w-0"><table className="w-full border-collapse text-sm">
+          <caption className="sr-only">{t('Projetos')}</caption>
+          <thead className="hidden text-[0.8rem] text-muted @min-[56rem]:table-header-group"><tr className="border-b">
+            <Head by="nome" order={order} set={set}>{t('Projeto')}</Head><th scope="col" className="px-2 py-2 text-left font-medium">{t('Onde')}</th>
+            <Head by="cpu" right order={order} set={set}>{t('CPU')}</Head><Head by="uso" right order={order} set={set}>{t('RAM')}</Head><Head by="disco" right order={order} set={set}>{t('Disco')}</Head><Head by="rede" right order={order} set={set}>{t('Rede')}</Head>
+            <Head by="avisos" order={order} set={set}>{t('Avisos')}</Head><th scope="col"><span className="sr-only">{t('Ações')}</span></th>
+          </tr></thead>
+          {groups.map(group => {
+            const list = rows.filter(row => row.group === group.id)
+            if (!list.length) return null
+            // Os parados ficam recolhidos quando há outra coisa para ver. Com um filtro ligado, o que ele achou nunca fica escondido.
+            const closed = (shut[group.id] ?? (group.id === 'idle' && rows.some(row => row.group !== 'idle'))) && !filtering
+            return (
+              <tbody key={group.id} data-group={group.id}>
+                <tr><th scope="rowgroup" colSpan={8} className="pb-1 pt-4 text-left font-normal"><h2><button type="button" aria-expanded={!closed} disabled={filtering} onClick={() => setShut({ ...shut, [group.id]: !closed })} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg pr-2 pointer-coarse:min-h-11"><ChevronRight aria-hidden className={cn('size-4 text-muted transition-transform', !closed && 'rotate-90')} />{t(group.label)}<span className="font-mono text-[0.8rem] font-normal text-muted">{list.length}</span></button></h2></th></tr>
+                {closed ? null : list.map(({ entry, notes }) => <Row key={entry.key} entry={entry} notes={notes} open={open === entry.key} toggle={() => setOpen(open === entry.key ? '' : entry.key)} />)}
+              </tbody>
+            )
+          })}
+        </table></div>}
     </Page>
+  )
+}
+
+function Head({ by, order, set, right, children }: { by: Order; order: Order; set(key: string, value: string | null): void; right?: boolean; children: ReactNode }) {
+  const on = order === by, Icon = by === 'nome' ? ArrowUp : ArrowDown
+  return <th scope="col" aria-sort={on ? by === 'nome' ? 'ascending' : 'descending' : undefined} className={cn('px-2 py-1 font-medium', right ? 'text-right' : 'text-left')}><button type="button" onClick={() => set('ordem', by === 'uso' ? null : by)} className={cn('inline-flex min-h-8 items-center gap-1 rounded hover:text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11', right && 'justify-end', on && 'text-ink')}>{children}{on ? <Icon className="size-3.5" aria-hidden /> : null}</button></th>
+}
+
+function Row({ entry, notes, open, toggle }: { entry: Entry; notes: Notes; open: boolean; toggle(): void }) {
+  const t = useT()
+  const location = useLocation()
+  const panel = useId()
+  const main = entry.places[0]!
+  const machine = useMachine(main.machine)
+  const [seen, setSeen] = useState('')
+  const shown = entry.places.find(place => placeKey(place) === seen) ?? main
+  const { machines } = useMachines()
+  const urls = entry.places.flatMap(place => place.urls ?? []).map(url => safeUrl(url)).filter(url => url !== undefined), url = urls[0]
+  const stack = entry.places.find(place => place.stack?.length)?.stack?.[0]
+  // Conversar é onde se programa; sem uma máquina dessas, em qualquer uma que deixe.
+  const free = entry.places.filter(place => { const found = machines.find(item => item.id === place.machine); return found?.state === 'online' && found.can.includes('sessions.write') && place.available !== false })
+  const talk = free.find(place => machines.find(item => item.id === place.machine)?.role !== 'deploy') ?? free[0]
+  const more = entry.places.some(place => place.state !== undefined), online = machine.state === 'online'
+  const cell = (kind: keyof ProjectUsage) => <td className={cn(WIDE, 'px-2 py-3 text-right align-top')}>{entry.places.map(place => <Use key={placeKey(place)} place={place} kind={kind} />)}</td>
+  return (
+    <>
+      <tr data-project={entry.key} className={cn('border-t align-top transition-colors hover:bg-surface-2/50', open && 'bg-surface-2/50')}>
+        <th scope="row" className="w-full max-w-0 py-3 pl-1 pr-2 text-left font-normal @min-[56rem]:w-[27%]">
+          <div className="flex min-w-0 items-start gap-3">
+            <Plate id={stack?.id ?? 'folder'} name={stack?.name ?? t('Projeto')} />
+            <div className="grid min-w-0 flex-1 gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pointer-coarse:-mt-3"><Link {...sheetLink(location, 'projeto', placeKey(main))} className="hit min-w-0 rounded font-medium leading-snug [overflow-wrap:anywhere] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{entry.name}</Link>{main.state && online ? <ProjectState state={main.state} /> : null}</div>
+              {url ? <span className="flex min-w-0 pointer-coarse:mb-1.5 pointer-coarse:mt-2.5"><Copy value={url} className="font-mono text-[0.76rem] text-muted"><span className="min-w-0 truncate">{url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span></Copy></span> : main.repo ? <span className="truncate font-mono text-[0.76rem] text-muted">{main.repo}</span> : null}
+              <div className={cn('grid gap-1.5', NARROW)}>{entry.places.map(place => <div key={placeKey(place)} className="grid min-w-0 gap-0.5"><Where place={place} many={entry.places.length > 1} name={entry.name} /><Brief place={place} /></div>)}<Warnings notes={notes} /></div>
+            </div>
+          </div>
+        </th>
+        <td className={cn(WIDE, 'min-w-[16.5rem] px-2 py-3 align-top')}>{entry.places.map(place => <div key={placeKey(place)} className="h-12 min-w-0 overflow-hidden pointer-coarse:h-14"><Where place={place} many={entry.places.length > 1} name={entry.name} /></div>)}</td>
+        {cell('cpu')}{cell('ram')}{cell('disk')}{cell('net')}
+        <td className={cn(WIDE, 'min-w-40 px-2 py-3 align-top')}><Warnings notes={notes} /></td>
+        <td className="w-px py-2 pl-1 align-top"><div className="flex items-center justify-end">
+          {url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('Abrir {{name}}', { name: entry.name })} title={t('Abrir {{name}}', { name: entry.name })} className={cn('size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink pointer-coarse:size-11', 'hidden @min-[56rem]:grid')}><ExternalLink className="size-4" aria-hidden /></a> : null}
+          {talk ? <span className="hidden @min-[34rem]:inline-flex"><IconButton icon={Plus} label={t('Nova sessão em {{name}}', { name: entry.name })} onClick={() => newSession({ pc: talk.machine, project: talk.id })} /></span> : null}
+          <ProjectMenu project={shown} />
+          {more ? <IconButton icon={ChevronDown} label={open ? t('Recolher {{name}}', { name: entry.name }) : t('Ver medidas e serviços de {{name}}', { name: entry.name })} aria-expanded={open} aria-controls={panel} className={cn('[&_svg]:transition-transform', open && '[&_svg]:rotate-180')} onClick={toggle} /> : null}
+        </div></td>
+      </tr>
+      {open && more ? <tr id={panel} className="bg-surface-2/50"><td colSpan={8} className="max-w-0 px-1 pb-4"><div className="grid min-w-0 gap-3 rounded-xl border bg-surface p-3">
+        {entry.places.length > 1 ? <Tabs label={t('Onde ver {{name}}', { name: entry.name })} value={placeKey(shown)} onChange={setSeen} items={entry.places.map(place => ({ id: placeKey(place), label: machines.find(item => item.id === place.machine)?.name ?? place.machine }))} /> : null}
+        <OpenProject key={placeKey(shown)} project={shown} menu={false} className="border-0 p-0" />
+      </div></td></tr> : null}
+    </>
+  )
+}
+
+/** De onde é: a máquina, o usuário e o IP. Com dois lugares, o que cada um é. */
+function Where({ place, many, name }: { place: ProjectView; many: boolean; name: string }) {
+  const t = useT()
+  const machine = useMachine(place.machine)
+  if (!many) return <Origin pc={place.machine} />
+  const what = place.state === 'live' || machine.role === 'deploy' && place.state !== 'stopped' ? t('No ar em') : machine.role === 'deploy' ? t('Também em') : t('Código em')
+  return <div className="flex min-w-0 flex-wrap items-start gap-x-1.5 @min-[56rem]:flex-nowrap"><span className="shrink-0 text-[0.8rem] leading-5 text-muted">{what}</span><div className="min-w-0 flex-1 basis-full @min-[34rem]:basis-28"><Origin pc={place.machine} /></div>{place.name !== name ? <span className="min-w-0 truncate text-[0.8rem] text-muted">{place.name}</span> : null}</div>
+}
+const text = (kind: keyof ProjectUsage, usage: Partial<ProjectUsage> | undefined): string | undefined => {
+  if (kind === 'cpu') { const cpu = known(usage?.cpu); return cpu === undefined ? undefined : percent(cpu) }
+  if (kind === 'ram') { const ram = known(usage?.ram); return ram && bytes(ram.used) }
+  if (kind === 'disk') { const disk = known(usage?.disk); return disk && bytes(disk.total) }
+  const net = known(usage?.net)
+  return net && traffic(net.down) + ' ↓ ' + traffic(net.up) + ' ↑'
+}
+/** O que vale mostrar: com a máquina fora só o disco continua verdade, e o que está parado não usa mais nada. */
+function useShown(place: ProjectView) {
+  const live = useProjectUsage(place.machine)?.[place.id]
+  const online = useMachine(place.machine).state === 'online'
+  const usage: Partial<ProjectUsage> = { ...place.usage, ...live }
+  return (kind: keyof ProjectUsage) => (!online || place.state === 'stopped') && kind !== 'disk' ? undefined : text(kind, usage)
+}
+function Use({ place, kind }: { place: ProjectView; kind: keyof ProjectUsage }) {
+  const value = useShown(place)(kind)
+  return <div className="h-12 whitespace-nowrap pointer-coarse:h-14 leading-snug tabular-nums">{value ?? <span className="text-muted" title={tr('Sem medida')}>–</span>}</div>
+}
+/** As medidas em uma linha, onde a tabela não tem colunas para elas. */
+function Brief({ place }: { place: ProjectView }) {
+  const t = useT()
+  const shown = useShown(place)
+  const cpu = shown('cpu'), facts = [cpu && t('CPU {{value}}', { value: cpu }), shown('ram') && t('RAM {{value}}', { value: shown('ram')! }), shown('disk') && t('disco {{value}}', { value: shown('disk')! })].filter(Boolean)
+  return facts.length ? <p className="flex flex-wrap gap-x-3 text-[0.8rem] text-muted">{facts.map(fact => <span key={fact}>{fact}</span>)}</p> : null
+}
+function Warnings({ notes }: { notes: Notes }) {
+  const t = useT()
+  if (!notes.failed && !notes.gone && !notes.vulnerable && !notes.outdated && !notes.you) return null
+  return (
+    <ul className="grid gap-0.5 text-[0.8rem] @max-[56rem]:flex @max-[56rem]:flex-wrap @max-[56rem]:gap-x-3">
+      {notes.failed ? <li className="inline-flex items-center gap-1 font-medium text-danger"><CircleX className="size-3.5 shrink-0" aria-hidden />{t('um serviço caiu')}</li> : null}
+      {notes.gone ? <li className="text-danger [overflow-wrap:anywhere]">{notes.gone}</li> : null}
+      {notes.vulnerable ? <li className="inline-flex items-center gap-1 font-medium text-danger"><CircleAlert className="size-3.5 shrink-0" aria-hidden />{t('{{count}} vulneráveis', { count: notes.vulnerable })}</li> : null}
+      {notes.you ? <li className="inline-flex items-center gap-1 text-warn"><Hand className="size-3.5 shrink-0" aria-hidden />{t('{{count}} precisam de você', { count: notes.you })}</li> : null}
+      {notes.outdated ? <li className="text-muted">{t('{{count}} atrasadas', { count: notes.outdated })}</li> : null}
+    </ul>
   )
 }

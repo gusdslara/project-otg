@@ -3,9 +3,10 @@ import { useCallback, useMemo } from 'react'
 import { access, liveFor } from '@/features/auth/access'
 import { voicePc } from '@/lib/agents'
 import { request } from '@/lib/api'
+import { tr } from '@/lib/i18n'
 import { createStore, useStore, type Store } from '@/lib/store'
 import type { Device, Inventory, Pending, Project, Session, SessionDetail } from '@/lib/types'
-import { keys, type PcStatus } from './live'
+import { GENERAL_PROJECT, keys, type PcStatus } from './live'
 import { normalizeDetail, prependOlder } from './reduce'
 
 export const useDevices = () => useStore(access).devices
@@ -20,7 +21,7 @@ export interface ProjectRow extends Project { pc: string; pcName: string }
 export interface Fleet {
   devices: Device[]; inventories: Map<string, Inventory>; offline: Set<string>
   sessions: Row[]; pending: PendingRow[]; projects: ProjectRow[]; loading: boolean
-  /** Sessões que existem nos PCs mas ficaram fora da lista (limite de 500 por PC). */
+  /** Sessões que existem nas máquinas mas ficaram fora da lista (limite de 500 por máquina). */
   hidden: number
 }
 
@@ -28,7 +29,8 @@ export function inventoryQuery(device: Device) {
   return {
     queryKey: keys.inventory(device.id),
     queryFn: ({ signal }: { signal: AbortSignal }) => liveFor(device.id)!.fetchInventory(signal),
-    staleTime: 10_000, retry: false,
+    // Quem lê de novo uma máquina que não respondeu é o intervalo abaixo. Se cada parte da tela que aparece lesse outra vez, uma máquina desligada viraria um pedido atrás do outro.
+    staleTime: 10_000, retry: false, retryOnMount: false,
     refetchInterval: (query: { state: { data?: Inventory; error: unknown } }) => {
       if (query.state.error) return 5000
       if (liveFor(device.id)?.status.get().link === 'live') return 60_000
@@ -41,12 +43,12 @@ export function inventoryQuery(device: Device) {
 
 export const pcFilter = createStore<string>('')
 
-/** Todos os PCs juntos, já com o filtro escolhido na barra lateral. */
+/** Todas as máquinas juntas, já com o filtro escolhido na barra lateral. */
 export function useFleet(all = false): Fleet {
   const devices = useDevices()
   const chosen = useStore(pcFilter)
   const filter = all ? '' : chosen
-  const combine = useCallback((results: { data?: Inventory; error: unknown; isPending: boolean }[]): Fleet => {
+  const combine = useCallback((results: { data?: Inventory; error: unknown; isPending: boolean; errorUpdateCount: number }[]): Fleet => {
     const inventories = new Map<string, Inventory>()
     const offline = new Set<string>()
     const sessions: Row[] = [], pending: PendingRow[] = [], projects: ProjectRow[] = []
@@ -55,10 +57,12 @@ export function useFleet(all = false): Fleet {
     devices.forEach((device, index) => {
       const result = results[index]
       if (!result) return
-      if (result.error) offline.add(device.id)
+      // Sem nada guardado, a leitura seguinte apaga o erro da anterior: enquanto ela não responde, a máquina continua fora, e não "carregando".
+      const failed = Boolean(result.error) || (result.isPending && result.errorUpdateCount > 0)
+      if (failed) offline.add(device.id)
       if (result.data) inventories.set(device.id, result.data)
       if (filter && filter !== device.id) return
-      if (result.isPending) loading = true
+      if (result.isPending && !failed) loading = true
       if (!result.data) return
       const pcName = result.data.machine.name
       const byId = new Map<string, Row>()
@@ -107,7 +111,7 @@ export function useOlderMessages(pc: string, id: string) {
 }
 
 /**
- * PC que transcreve um ditado: o da conversa quando ele está ligado; senão (comentário de card, comando) o primeiro
+ * Máquina que transcreve um ditado: a da conversa quando ela está ligada; senão (comentário de card, comando) o primeiro
  * ligado com a transcrição pronta. Passe o resultado ao <MicButton>.
  */
 export function useVoicePc(preferred?: string) {
@@ -118,5 +122,5 @@ export function useVoicePc(preferred?: string) {
 export function useProjectName(pc: string) {
   const { data } = useInventory(pc)
   const projects = data?.projects
-  return useMemo(() => { const names = new Map(projects?.map(p => [p.id, p.name])); return (id: string) => names.get(id) ?? id }, [projects])
+  return useMemo(() => { const names = new Map(projects?.map(p => [p.id, p.name])); return (id: string) => names.get(id) ?? (id === GENERAL_PROJECT ? tr('Conversa geral') : id) }, [projects])
 }

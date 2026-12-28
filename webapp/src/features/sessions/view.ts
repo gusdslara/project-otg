@@ -1,4 +1,7 @@
+import { PowerOff } from 'lucide-react'
 import { activityLabel } from '@/lib/agents'
+import { heard } from '@/lib/heard'
+import { msg, tr } from '@/lib/i18n'
 import { sessionSituation, situationInfo, type SituationInfo } from '@/lib/situations'
 import { clock, dayKey, dayName } from '@/lib/time'
 import type { Activity, Pending, Session, Situation } from '@/lib/types'
@@ -13,21 +16,25 @@ export interface SessionView {
   at?: number
 }
 const LIVE = new Set<Situation>(['working', 'question', 'permission'])
-/** O que uma situação vira quando o PC dela está desligado: o que estava em andamento fica "PC desligado"; o resto não muda. */
+/** O que uma situação vira quando a máquina dela está sem conexão: o que estava em andamento fica "Sem conexão"; o resto não muda. */
 export const whileAway = (situation: Situation): Situation => LIVE.has(situation) ? 'offline' : situation
-const AWAY = 'O PC está desligado. Continua quando ele ligar.'
+
+/** Parada, ligando ou parando pelo provedor (cloud/moment isAsleep), a máquina não está "sem conexão": a conversa espera que ela ligue. */
+export const awaiting: SituationInfo = { ...situationInfo('offline'), label: msg('Esperando a máquina'), short: msg('Esperando a máquina'), icon: PowerOff }
 
 /**
  * O estado de uma conversa pronto para a tela, pela tabela única (lib/situations).
- * Com o PC desligado, o que estava em andamento aparece como "PC desligado": ninguém trabalha nem espera resposta lá.
+ * Com a máquina sem conexão, o que estava em andamento aparece como "Sem conexão": ninguém trabalha nem espera resposta lá.
+ * asleep: ela está parada pelo provedor, e o texto diz isso.
  */
-export function sessionView(session: Session, options: { pending?: Pick<Pending, 'kind'>[]; offline?: boolean; activity?: Activity | null } = {}): SessionView {
+export function sessionView(session: Session, options: { pending?: Pick<Pending, 'kind'>[]; offline?: boolean; asleep?: boolean; activity?: Activity | null } = {}): SessionView {
   const own = sessionSituation(session, options.pending)
-  if (options.offline && whileAway(own) === 'offline') return { situation: 'offline', info: situationInfo('offline'), text: AWAY, at: session.updated }
+  // Só espera na fila a conversa que continuaria sozinha, e isso também depende da máquina.
+  if (options.offline && (own === 'queued' || whileAway(own) === 'offline')) return { situation: 'offline', info: options.asleep ? awaiting : situationInfo('offline'), text: options.asleep ? tr('A máquina não está ligada agora. Continua quando ela ligar.') : tr('A máquina está sem conexão. Continua quando ela voltar.'), at: session.updated }
   const info = situationInfo(own)
   const activity = options.activity === undefined ? session.activity : options.activity
   const said = (session.situationText ?? '').trim()
-  const text = said && said !== info.label ? said : own === 'working' && activity ? activityLabel(activity) : session.reason?.trim() ?? ''
+  const text = said && said !== info.label ? heard(said) : own === 'working' && activity ? activityLabel(activity) : heard(session.reason?.trim() ?? '')
   if (own === 'working') return { situation: own, info, text, since: activity?.since || session.situationAt || session.started || session.updated }
   return { situation: own, info, text, at: session.situationAt ?? session.finished ?? session.answered ?? session.updated }
 }

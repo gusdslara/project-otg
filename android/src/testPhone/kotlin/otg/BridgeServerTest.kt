@@ -57,6 +57,14 @@ class BridgeServerTest {
     }
 
     @Test
+    fun `a espera por aprovação chega ao relógio como espera, em qualquer idioma`() {
+        server.answer = { FakeServer.status(403, "Espere um administrador aprovar este aparelho.") }
+        org.robolectric.RuntimeEnvironment.setQualifiers("fr")
+        val (status, body) = pc("/v1/inventory")
+        assertTrue(body.toString(), Failure(status, body.getString("error"), body).unapproved)
+    }
+
+    @Test
     fun `o que não está na lista não passa`() {
         for (path in listOf("settings", "github", "terminal", "files", "git", "devices", "elevate", "revoke", "uploads/a-1/../../settings", "start?x=1")) {
             assertEquals(path, 404, pc("/v1/$path", json()).first)

@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import otg.project.R
 
 /** As telas do relógio de ponta a ponta, nos dois tamanhos de tela redonda e com a letra em 1,3. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -22,7 +23,7 @@ class ScreensTest(private val dp: Int) {
 
     private var open: Stage? = null
 
-    private fun stage() = Stage(dp, server = server).also { open = it }
+    private fun stage(language: String = "pt-rBR") = Stage(dp, server = server, language = language).also { open = it }
 
     private fun allow(summary: String) = permission("p1", "s1", summary).put(
         "options", list(json("id" to "allow", "kind" to "once", "label" to "Permitir"), json("id" to "allow_session", "kind" to "session", "label" to "Nesta conversa"), json("id" to "deny", "kind" to "deny", "label" to "Negar")),
@@ -56,7 +57,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Conversa s1")
         assertEquals(emptyList<String>(), stage.broken())
         stage.tap("Postgres")
-        stage.until("a resposta chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("a resposta chegar à máquina") { server.posts("/v1/decision").isNotEmpty() }
         assertEquals("Postgres", server.posts("/v1/decision").single().body.getJSONObject("answers").getString("Qual banco usar?"))
     }
 
@@ -70,7 +71,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Postgres")
         stage.tap("Redis")
         stage.tap("Enviar")
-        stage.until("as respostas chegarem ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("as respostas chegarem à máquina") { server.posts("/v1/decision").isNotEmpty() }
         val sent = server.posts("/v1/decision").single().body.getJSONObject("answers").get("Qual banco usar?").toString()
         assertTrue(sent, "Postgres" in sent && "Redis" in sent && "SQLite" !in sent)
     }
@@ -86,7 +87,7 @@ class ScreensTest(private val dp: Int) {
         assertTrue("o comando aparece sem rolar, junto com Permitir", stage.shows("bun test") && stage.shows("Permitir"))
         assertEquals(emptyList<String>(), stage.broken())
         stage.tap("Nesta conversa")
-        stage.until("a decisão chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("a decisão chegar à máquina") { server.posts("/v1/decision").isNotEmpty() }
         assertEquals("allow_session", server.posts("/v1/decision").single().body.getString("option"))
     }
 
@@ -101,7 +102,7 @@ class ScreensTest(private val dp: Int) {
         assertTrue(stage.asking())
         assertTrue(server.posts("/v1/decision").isEmpty())
         stage.confirm()
-        stage.until("a decisão chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("a decisão chegar à máquina") { server.posts("/v1/decision").isNotEmpty() }
         assertEquals("allow", server.posts("/v1/decision").single().body.getString("option"))
     }
 
@@ -138,11 +139,11 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Depois rode o lint")
         assertTrue(server.posts("/v1/queue").isEmpty())
         stage.confirm()
-        stage.until("a fila mudar no PC") { server.posts("/v1/queue").isNotEmpty() }
+        stage.until("a fila mudar na máquina") { server.posts("/v1/queue").isNotEmpty() }
         assertEquals("remove q1", server.posts("/v1/queue").single().body.let { it.getString("action") + " " + it.getString("id") })
         stage.idle()
         stage.tap("Interromper")
-        stage.until("a interrupção chegar ao PC") { server.posts("/v1/interrupt").isNotEmpty() }
+        stage.until("a interrupção chegar à máquina") { server.posts("/v1/interrupt").isNotEmpty() }
         assertEquals("s2", server.posts("/v1/interrupt").single().body.getString("session"))
     }
 
@@ -224,7 +225,7 @@ class ScreensTest(private val dp: Int) {
         stage.model.compose(stage.model.state.value.draft.copy(text = "Corrija a busca de lojas"))
         stage.settle()
         stage.tap("Começar")
-        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        stage.until("a sessão começar na máquina") { server.posts("/v1/start").isNotEmpty() }
         assertEquals("loja codex Corrija a busca de lojas", server.posts("/v1/start").single().body.let { it.getString("project") + " " + it.getString("agent") + " " + it.getString("text") })
     }
 
@@ -233,7 +234,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.tap("Nova sessão")
         stage.tap("Agente · tocar troca")
-        stage.see("Não está instalado neste PC")
+        stage.see("Não está instalado nesta máquina")
         assertFalse(stage.enabled("Antigravity"))
         assertTrue(stage.enabled("Codex"))
     }
@@ -244,8 +245,8 @@ class ScreensTest(private val dp: Int) {
             if (call.path.endsWith("/v1/inventory")) {
                 FakeServer.ok(
                     json(
-                        "capabilities" to json("command" to json("ready" to false, "reason" to "Configure a chave de voz neste PC."), "transcription" to json("ready" to true), "images" to json("ready" to true)),
-                        "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true), json("id" to "codex", "name" to "Codex", "available" to true, "capabilities" to json("ready" to false, "reason" to "Entre na conta do Codex neste PC."))),
+                        "capabilities" to json("command" to json("ready" to false, "reason" to "Configure a chave de voz nesta máquina."), "transcription" to json("ready" to true), "images" to json("ready" to true)),
+                        "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true), json("id" to "codex", "name" to "Codex", "available" to true, "capabilities" to json("ready" to false, "reason" to "Entre na conta do Codex nesta máquina."))),
                     ),
                 )
             } else {
@@ -255,7 +256,7 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.tap("Ajustes")
         stage.tap("Casa")
-        for (said in listOf("Comando por voz: desligado", "Configure a chave de voz neste PC.", "Transcrição da fala: pronto", "Imagens: pronto", "Claude Code: pronto", "Codex: desligado", "Entre na conta do Codex neste PC.")) stage.see(said)
+        for (said in listOf("Comando por voz: desligado", "Configure a chave de voz nesta máquina.", "Transcrição da fala: pronto", "Imagens: pronto", "Claude Code: pronto", "Codex: desligado", "Entre na conta do Codex nesta máquina.")) stage.see(said)
     }
 
     @Test
@@ -285,7 +286,7 @@ class ScreensTest(private val dp: Int) {
         assertTrue(stage.asking())
         assertEquals(1, vault().machines().size)
         stage.confirm()
-        stage.until("o PC sair do relógio") { vault().machines().isEmpty() }
+        stage.until("a máquina sair do relógio") { vault().machines().isEmpty() }
     }
 
     private fun many(vararg options: String) = question("p1", "s1", *options).apply { getJSONArray("questions").getJSONObject(0).put("multiSelect", true) }
@@ -307,7 +308,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Enviar")
         stage.tap("“Kafka”")
         stage.tap("Enviar")
-        stage.until("as respostas chegarem ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("as respostas chegarem à máquina") { server.posts("/v1/decision").isNotEmpty() }
         val sent = server.posts("/v1/decision").single().body.getJSONObject("answers").getJSONArray("Qual banco usar?")
         assertEquals(listOf("Postgres", "Redis para o cache"), (0 until sent.length()).map { sent.getString(it) })
     }
@@ -323,7 +324,7 @@ class ScreensTest(private val dp: Int) {
         stage.settle()
         assertTrue("um toque no mesmo instante da troca não começa nada", server.posts("/v1/start").isEmpty())
         stage.tap("Começar")
-        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        stage.until("a sessão começar na máquina") { server.posts("/v1/start").isNotEmpty() }
     }
 
     @Test
@@ -340,7 +341,7 @@ class ScreensTest(private val dp: Int) {
     @Test
     fun `um aviso comprido fica na tela o tempo de ser lido`() {
         val stage = stage()
-        val long = "Configure Gemini ou OpenAI, ou entre no Claude Code neste PC, para usar comandos por voz."
+        val long = "Configure Gemini ou OpenAI, ou entre no Claude Code nesta máquina, para usar comandos por voz."
         stage.model.say(long)
         stage.settle()
         Thread.sleep(3300) // o aviso conta no relógio de verdade, não no do Robolectric
@@ -417,7 +418,7 @@ class ScreensTest(private val dp: Int) {
         assertTrue(stage.texts().toString(), stage.texts().any { "outras conversas" in it && "bun test" in it })
         assertTrue(server.posts("/v1/decision").isEmpty())
         stage.confirm()
-        stage.until("a decisão chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("a decisão chegar à máquina") { server.posts("/v1/decision").isNotEmpty() }
         assertEquals("allow_always", server.posts("/v1/decision").single().body.getString("option"))
     }
 
@@ -449,7 +450,7 @@ class ScreensTest(private val dp: Int) {
         stage.type("Redis")
         stage.see("“Redis”")
         stage.tap("Enviar")
-        stage.until("a resposta chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("a resposta chegar à máquina") { server.posts("/v1/decision").isNotEmpty() }
         assertEquals("""["Redis"]""", server.posts("/v1/decision").single().body.getJSONObject("answers").get("Qual banco usar?").toString())
     }
 
@@ -498,7 +499,7 @@ class ScreensTest(private val dp: Int) {
         stage.link.value = Links.session("casa", "s2")
         stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
         stage.tap("Continuar")
-        stage.until("o pedido chegar ao PC") { server.posts("/v1/message").isNotEmpty() }
+        stage.until("o pedido chegar à máquina") { server.posts("/v1/message").isNotEmpty() }
         assertEquals("s2 Continue de onde parou.", server.posts("/v1/message").single().body.let { it.getString("session") + " " + it.getString("text") })
     }
 
@@ -600,12 +601,83 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Ajustes")
         stage.tap("Entrar com a senha")
         stage.see(server.address)
-        stage.write("Senha do console", "errada")
+        stage.write("Senha", "errada")
         stage.tap("Entrar", exact = true)
         stage.until("a recusa") { stage.model.state.value.notice == "Senha incorreta." }
         stage.idle()
         assertTrue("continua no formulário, com a senha digitada", stage.enabled("Entrar"))
-        stage.see("Senha do console")
+        stage.see("Senha")
+    }
+
+    @Test
+    fun `com contas, o relógio pede o e-mail e depois o código, sem perder a senha`() {
+        val stage = stage()
+        val v3 = Recorded(server).accounts()
+        stage.tap("Ajustes")
+        stage.tap("Entrar com a senha")
+        stage.until("o campo do e-mail") { stage.model.state.value.form.email }
+        stage.write("E-mail", "ana@exemplo.com")
+        stage.write("Senha", "certa")
+        stage.tap("Entrar", exact = true)
+        stage.until("o pedido do código") { stage.model.state.value.form.code }
+        stage.idle()
+        stage.up("Digite o código")
+        assertFalse("falta o código", stage.enabled("Entrar"))
+        stage.up("Código do aplicativo")
+        stage.write("Código do aplicativo autenticador", "123456")
+        stage.tap("Entrar", exact = true)
+        stage.until("entrar") { vault().machine("casa")?.token == "token-do-aparelho" }
+        assertEquals(v3.body("devices.create").getString("token"), vault().machine("casa")!!.token)
+        val sent = server.posts("/v1/login").last().body
+        assertEquals(listOf("ana@exemplo.com", "certa", "123456"), listOf("email", "password", "code").map(sent::getString))
+    }
+
+    @Test
+    fun `o código pedido não fica preso ao voltar, e outra conta não vê as conversas da anterior`() {
+        desk.sessions = listOf(row("s1", "question", 5))
+        val stage = stage()
+        stage.see("Conversa s1")
+        Recorded(server).accounts()
+        stage.tap("Ajustes")
+        stage.tap("Entrar com a senha")
+        stage.until("o campo do e-mail") { stage.model.state.value.form.email }
+        stage.write("E-mail", "ana@exemplo.com")
+        stage.write("Senha", "certa")
+        stage.tap("Entrar", exact = true)
+        stage.until("o pedido do código") { stage.model.state.value.form.code }
+        stage.idle()
+        stage.tap("Voltar")
+        assertFalse(stage.model.state.value.form.code)
+        // Agora o servidor só tem a senha.
+        val alone = Recorded(server).alone()
+        alone.routes["GET /pc/casa/v1/inventory"] = { if (it.token == "token-casa") "inventory" else "inventory.refused" }
+        alone.routes["GET /v1/me"] = { "login.wrong" }
+        stage.tap("Entrar com a senha")
+        stage.until("a consulta") { stage.model.state.value.form == Enrollment.Asks() }
+        stage.write("Senha", "certa")
+        stage.tap("Entrar", exact = true)
+        stage.until("a troca") { vault().machine("casa")?.token == "sessao" }
+        stage.until("sem as conversas da anterior") { stage.model.state.value.sessions.isEmpty() }
+    }
+
+    @Test
+    fun `em francês as telas se montam inteiras e nada sai da tela`() {
+        desk.sessions = listOf(row("s1", "question", 5), working)
+        desk.pending = listOf(question("p1", "s1", "Postgres", "SQLite"))
+        desk.cards = listOf(card("c1", "question", 5))
+        desk.pages["c1"] = json("card" to card("c1", "question", 5))
+        val stage = stage("fr")
+        fun look(what: String) = assertEquals(what, emptyList<String>(), stage.broken())
+        look("início")
+        for (name in listOf(tr(R.string.settings), "Kanban", tr(R.string.new_session), tr(R.string.new_card))) {
+            stage.tap(name)
+            look(name)
+            while (stage.model.state.value.busy) stage.settle()
+            repeat(6) { stage.drag(dp * 0.4f); look(name) }
+            assertFalse(name + ": " + stage.texts(), stage.texts().any { Regex("\\b(Senha|Entrar|Falar|Voltar|Aguarde|Máquina|Nenhum)\\b").containsMatchIn(it) })
+            stage.back()
+            repeat(20) { stage.drag(-dp * 0.4f) }
+        }
     }
 
     @Test
@@ -614,9 +686,9 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.tap("Ajustes")
         stage.tap("Entrar com a senha")
-        stage.write("Senha do console", "certa")
+        stage.write("Senha", "certa")
         stage.tap("Entrar", exact = true)
-        stage.until("o formulário fechar") { !stage.shows("Senha do console") }
+        stage.until("o formulário fechar") { !stage.shows("Senha") }
         stage.see("Entrar com a senha")
     }
 
@@ -651,7 +723,7 @@ class ScreensTest(private val dp: Int) {
         stage.see("https://velho.test")
         stage.write("Servidor", server.address)
         assertEquals("guardado antes de qualquer resposta", server.address, vault().server)
-        stage.write("Senha do console", "errada")
+        stage.write("Senha", "errada")
         stage.tap("Entrar", exact = true)
         stage.until("a recusa") { stage.model.state.value.notice == "Senha incorreta." }
         stage.idle()
@@ -659,7 +731,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Voltar")
         stage.tap("Entrar com a senha")
         stage.see(server.address)
-        // Sem PC nenhum e com outro modelo, como no app aberto do zero.
+        // Sem máquina nenhum e com outro modelo, como no app aberto do zero.
         vault().forget("casa")
         assertEquals(server.address, WearModel(context, Api(vault())).server)
     }
@@ -671,7 +743,7 @@ class ScreensTest(private val dp: Int) {
         stage.see("Sessão expirada. Entre de novo.")
         assertEquals(emptyList<String>(), stage.broken())
         stage.tap("Entrar de novo")
-        stage.see("Senha do console")
+        stage.see("Senha")
         assertEquals(emptyList<String>(), stage.broken())
         assertTrue("nada foi mandado ao celular", stage.phone.isEmpty())
         stage.tap("Voltar")
@@ -692,13 +764,13 @@ class ScreensTest(private val dp: Int) {
         val stage = stage()
         stage.tap("Kanban")
         stage.settle()
-        assertFalse(stage.texts().any { "Ver todos os PCs" in it })
+        assertFalse(stage.texts().any { "Ver todas as máquinas" in it })
         vault().save(server.machine().copy(limited = true))
         stage.refresh()
         stage.see("Pede entrar com a senha")
         assertEquals(emptyList<String>(), stage.broken())
-        stage.tap("Ver todos os PCs")
-        stage.see("Senha do console")
+        stage.tap("Ver todas as máquinas")
+        stage.see("Senha")
     }
 
     @Test
@@ -859,7 +931,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Falar", exact = true)
         stage.say("Corrija o login")
         stage.tap("Começar")
-        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        stage.until("a sessão começar na máquina") { server.posts("/v1/start").isNotEmpty() }
         assertEquals("otg codex Corrija o login", server.posts("/v1/start").single().body.let { it.getString("project") + " " + it.getString("agent") + " " + it.getString("text") })
     }
 
@@ -883,7 +955,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Falar", exact = true)
         stage.say("Corrija o login")
         stage.tap("Começar")
-        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        stage.until("a sessão começar na máquina") { server.posts("/v1/start").isNotEmpty() }
         assertEquals("claude haiku xhigh", server.posts("/v1/start").single().body.let { it.getString("agent") + " " + it.getString("model") + " " + it.getString("effort") })
     }
 
@@ -895,7 +967,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Falar", exact = true)
         stage.say("Corrija o login")
         stage.tap("Começar")
-        stage.until("a sessão começar no PC") { server.posts("/v1/start").isNotEmpty() }
+        stage.until("a sessão começar na máquina") { server.posts("/v1/start").isNotEmpty() }
         assertEquals(listOf("agent", "project", "text"), server.posts("/v1/start").single().body.keys().asSequence().sorted().toList())
     }
 
@@ -922,7 +994,7 @@ class ScreensTest(private val dp: Int) {
         stage.see("“Postgres com réplica”")
         assertTrue(server.posts("/v1/decision").isEmpty())
         stage.tap("Enviar")
-        stage.until("a resposta chegar ao PC") { server.posts("/v1/decision").isNotEmpty() }
+        stage.until("a resposta chegar à máquina") { server.posts("/v1/decision").isNotEmpty() }
         assertEquals("Postgres com réplica", server.posts("/v1/decision").single().body.getJSONObject("answers").getString("Qual banco usar?"))
     }
 
@@ -937,7 +1009,7 @@ class ScreensTest(private val dp: Int) {
             stage.settle()
             stage.tap(answer.first, exact = true)
             assertFalse("sem confirmação", stage.asking())
-            stage.until("a decisão chegar ao PC") { server.posts("/v1/decision").size == index + 1 }
+            stage.until("a decisão chegar à máquina") { server.posts("/v1/decision").size == index + 1 }
             assertEquals("p$index " + answer.second, server.posts("/v1/decision").last().body.let { it.getString("pending") + " " + it.getString("option") })
             stage.idle()
         }
@@ -962,7 +1034,7 @@ class ScreensTest(private val dp: Int) {
         stage.tap("Falar", exact = true)
         stage.say("Depois rode o lint")
         stage.tap("Enviar")
-        stage.until("a mensagem chegar ao PC") { server.posts("/v1/message").isNotEmpty() }
+        stage.until("a mensagem chegar à máquina") { server.posts("/v1/message").isNotEmpty() }
         assertEquals("s2 Depois rode o lint", server.posts("/v1/message").single().body.let { it.getString("session") + " " + it.getString("text") })
         stage.idle()
         stage.see("Depois rode o lint", exact = true)
@@ -978,7 +1050,7 @@ class ScreensTest(private val dp: Int) {
         stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
         stage.tap("Teclado")
         stage.type("Rode o lint")
-        stage.until("a mensagem chegar ao PC") { server.posts("/v1/message").isNotEmpty() }
+        stage.until("a mensagem chegar à máquina") { server.posts("/v1/message").isNotEmpty() }
         assertEquals("Rode o lint", server.posts("/v1/message").single().body.getString("text"))
     }
 
@@ -1015,7 +1087,7 @@ class ScreensTest(private val dp: Int) {
         stage.see("Confira o texto")
         stage.tap("Teclado")
         stage.type("O que espera por mim?")
-        stage.until("o comando chegar ao PC") { server.posts("/v1/command").isNotEmpty() }
+        stage.until("o comando chegar à máquina") { server.posts("/v1/command").isNotEmpty() }
         assertEquals("O que espera por mim?", server.posts("/v1/command").single().body.getString("text"))
     }
 
@@ -1034,10 +1106,10 @@ class ScreensTest(private val dp: Int) {
 
     @Test
     fun `sem o interpretador de voz no PC, Falar continua no início e diz o motivo`() {
-        desk.reply = { call -> if (call.path.endsWith("/v1/inventory")) FakeServer.ok(json("capabilities" to json("command" to json("ready" to false, "reason" to "Configure a chave de voz neste PC.")))) else null }
+        desk.reply = { call -> if (call.path.endsWith("/v1/inventory")) FakeServer.ok(json("capabilities" to json("command" to json("ready" to false, "reason" to "Configure a chave de voz nesta máquina.")))) else null }
         val stage = stage()
         stage.tap("Falar", exact = true)
-        stage.see("Configure a chave de voz neste PC.")
+        stage.see("Configure a chave de voz nesta máquina.")
         assertEquals(null, org.robolectric.Shadows.shadowOf(stage.activity).nextStartedActivityForResult)
     }
 

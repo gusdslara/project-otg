@@ -1,0 +1,23 @@
+Id=otg-host.service
+Type=simple
+MainPID=1000
+ControlGroup=/user.slice/user-1000.slice/user@1000.service/app.slice/otg-host.service
+WorkingDirectory={{raiz}}/otg
+ActiveState=active
+SubState=running
+FragmentPath=/home/dev/.config/systemd/user/otg-host.service
+UnitFileState=enabled
+ActiveEnterTimestamp=Sat 2026-12-26 01:00:00 UTC
+InactiveEnterTimestamp=
+
+Id=dbus.service
+Type=notify
+MainPID=1001
+ControlGroup=/user.slice/user-1000.slice/user@1000.service/session.slice/dbus.service
+WorkingDirectory=!/home/dev
+ActiveState=active
+SubState=running
+FragmentPath=/usr/lib/systemd/user/dbus.service
+UnitFileState=static
+ActiveEnterTimestamp=Sat 2026-12-26 01:00:00 UTC
+InactiveEnterTimestamp=

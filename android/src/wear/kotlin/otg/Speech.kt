@@ -50,16 +50,16 @@ internal sealed interface Heard {
 
     data class Done(val text: String) : Heard
 
-    /** O reconhecimento do relógio fechou sem texto: resta gravar aqui e o PC transcrever. */
+    /** O reconhecimento do relógio fechou sem texto: resta gravar aqui e a máquina transcrever. */
     data class Offer(val run: () -> Unit) : Heard
 
     /** `run`: o que o botão principal faz. `kept`: a gravação continua aqui e basta mandar de novo. */
-    data class Failed(val reason: String, val run: () -> Unit, val label: String = "Falar", @param:DrawableRes val icon: Int = R.drawable.otg_mic, val kept: Boolean = false) : Heard
+    data class Failed(val reason: String, val run: () -> Unit, val label: String = tr(R.string.speak), @param:DrawableRes val icon: Int = R.drawable.otg_mic, val kept: Boolean = false) : Heard
 }
 
 /**
  * Ouve pelo reconhecedor do relógio. Sem ele, ou se ele não responder ou não tiver português, grava aqui mesmo e pede a
- * transcrição ao PC. Use na thread principal, com a permissão de microfone.
+ * transcrição à máquina. Use na thread principal, com a permissão de microfone.
  */
 internal class Speech(private val context: Context, private val scope: CoroutineScope, private val model: WearModel, private val show: (Heard) -> Unit) {
     private var dictation: Dictation? = null
@@ -107,7 +107,7 @@ internal class Speech(private val context: Context, private val scope: Coroutine
         val limit = if (pc.viaPhone) 30 else 60
         show(Heard.Opening)
         val open = Recorder(context, limit, if (pc.viaPhone) 68_000 else 400_000) { stop() }
-        if (!open.start()) return show(Heard.Failed("O microfone está em uso por outro app.", ::start))
+        if (!open.start()) return show(Heard.Failed(tr(R.string.microphone_busy), ::start))
         recorder = open
         model.haptic(true)
         work = scope.launch {
@@ -127,9 +127,9 @@ internal class Speech(private val context: Context, private val scope: Coroutine
         recorder = null
         work?.cancel()
         model.haptic(true)
-        val pc = model.transcriber() ?: return show(Heard.Failed("Nenhum PC conectado para transcrever.", ::start))
+        val pc = model.transcriber() ?: return show(Heard.Failed(tr(R.string.no_machine_transcribes), ::start))
         val audio = open.stop()
-        if (audio == null) return show(Heard.Failed("Não ouvi nada. Tente de novo.", ::start))
+        if (audio == null) return show(Heard.Failed(tr(R.string.heard_nothing), ::start))
         transcribe(WearModel.Recording(pc, audio))
     }
 
@@ -141,8 +141,8 @@ internal class Speech(private val context: Context, private val scope: Coroutine
             val text = result.getOrNull()
             when {
                 // O áudio continua aqui: repetir não obriga a falar tudo de novo.
-                text == null -> show(Heard.Failed(result.exceptionOrNull()?.let { (it as? Failure)?.message } ?: "Não foi possível transcrever.", { transcribe(recording) }, "Repetir", R.drawable.otg_refresh, kept = true))
-                text.isEmpty() -> show(Heard.Failed("Não entendi nada. Tente de novo.", ::start))
+                text == null -> show(Heard.Failed(result.exceptionOrNull()?.let { (it as? Failure)?.message } ?: tr(R.string.transcribe_failed), { transcribe(recording) }, tr(R.string.repeat), R.drawable.otg_refresh, kept = true))
+                text.isEmpty() -> show(Heard.Failed(tr(R.string.nothing_understood), ::start))
                 else -> show(Heard.Done(text))
             }
         }
@@ -229,49 +229,49 @@ internal fun SpeechScreen(heard: Heard?, speech: Speech, send: (String) -> Unit,
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { speech.stop() }
     val edge: (@Composable () -> Unit)? = when (now) {
-        is Heard.Listening -> ({ Edge("Parar", R.drawable.otg_stop, click = speech::stop) })
-        is Heard.Done -> ({ Edge("Enviar", R.drawable.otg_send) { send(now.text) } })
-        is Heard.Offer -> ({ Edge("Gravar", R.drawable.otg_mic, click = now.run) })
+        is Heard.Listening -> ({ Edge(tr(R.string.stop), R.drawable.otg_stop, click = speech::stop) })
+        is Heard.Done -> ({ Edge(tr(R.string.send), R.drawable.otg_send) { send(now.text) } })
+        is Heard.Offer -> ({ Edge(tr(R.string.record), R.drawable.otg_mic, click = now.run) })
         is Heard.Failed -> ({ Edge(now.label, now.icon, click = now.run) })
         else -> null
     }
     Screen(edge) {
         when (now) {
             is Heard.Opening -> {
-                title("Abrindo o microfone…")
+                title(tr(R.string.opening_microphone))
                 loading()
             }
             is Heard.Listening -> {
                 plain("mic") { modifier -> Box(modifier, Alignment.Center) { Microphone(now) } }
                 plain("state") { modifier ->
                     Column(modifier.padding(horizontal = 10.dp), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
-                        Text("Ouvindo", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tone.BUSY.color(), style = MaterialTheme.typography.titleMedium)
-                        if (now.limit > 0) Text(clock(now.seconds) + " de " + clock(now.limit), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                        Text(tr(R.string.listening), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tone.BUSY.color(), style = MaterialTheme.typography.titleMedium)
+                        if (now.limit > 0) Text(tr(R.string.out_of, clock(now.seconds), clock(now.limit)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 if (now.text.isNotEmpty()) note(now.text, "text") { MaterialTheme.colorScheme.onSurface }
             }
             is Heard.Transcribing -> {
-                title("Transcrevendo")
+                title(tr(R.string.transcribing))
                 loading()
-                note("No PC " + now.pc)
+                note(tr(R.string.on_machine, now.pc))
             }
             is Heard.Done -> {
-                title("Confira o texto")
+                title(tr(R.string.check_text))
                 note("“" + now.text + "”", "text") { MaterialTheme.colorScheme.onSurface }
-                button("Falar de novo", R.drawable.otg_mic, click = again)
-                button("Teclado", R.drawable.otg_keyboard, click = type)
+                button(tr(R.string.speak_again), R.drawable.otg_mic, click = again)
+                button(tr(R.string.keyboard), R.drawable.otg_keyboard, click = type)
             }
             is Heard.Offer -> {
-                title("Gravar aqui?")
-                note("O relógio não escreveu nada. Grave a fala e o PC transcreve.")
-                button("Teclado", R.drawable.otg_keyboard, click = type)
+                title(tr(R.string.record_here))
+                note(tr(R.string.record_here_about))
+                button(tr(R.string.keyboard), R.drawable.otg_keyboard, click = type)
             }
             is Heard.Failed -> {
-                title("Não deu certo")
+                title(tr(R.string.went_wrong))
                 note(now.reason, "reason") { MaterialTheme.colorScheme.error }
-                if (now.kept) button("Falar de novo", R.drawable.otg_mic, click = again)
-                button("Teclado", R.drawable.otg_keyboard, click = type)
+                if (now.kept) button(tr(R.string.speak_again), R.drawable.otg_mic, click = again)
+                button(tr(R.string.keyboard), R.drawable.otg_keyboard, click = type)
             }
         }
     }

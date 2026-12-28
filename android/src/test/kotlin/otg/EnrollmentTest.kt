@@ -16,7 +16,7 @@ class EnrollmentTest {
     private val api = Api(vault)
     private val enrollment = Enrollment(api, "Android de teste")
 
-    /** Credenciais que os PCs aceitam. */
+    /** Credenciais que as máquinas aceitam. */
     private val valid = mutableSetOf("conta")
     private var online = setOf("casa", "notebook")
     private var elevate: () -> MockResponse = { FakeServer.ok() }
@@ -29,7 +29,7 @@ class EnrollmentTest {
                     FakeServer.ok(json("token" to "conta", "machines" to list(json("id" to "casa", "online" to ("casa" in online)), json("id" to "notebook", "online" to ("notebook" in online)))))
                 call.path == "/v1/elevate" -> elevate()
                 call.path == "/v1/logout" -> FakeServer.ok()
-                pc !in online -> FakeServer.status(503, "PC offline.", "offline" to true)
+                pc !in online -> FakeServer.status(503, "Esta máquina está fora do ar.", "offline" to true)
                 call.token !in valid -> FakeServer.status(401)
                 call.path.endsWith("/v1/devices") -> {
                     valid += "nova-$pc"
@@ -96,7 +96,7 @@ class EnrollmentTest {
         enrollment.login(server.address, "senha", true)
         assertEquals(listOf("create", "terminal"), server.posts("/pc/casa/v1/devices").map { it.body["action"] })
         assertEquals("o desligado segue com a credencial que funciona", mapOf("casa" to "nova-casa", "notebook" to "boa-também"), tokens())
-        assertEquals("a antiga sai do PC", listOf("boa"), server.posts("/pc/casa/v1/revoke").map { it.token })
+        assertEquals("a antiga sai da máquina", listOf("boa"), server.posts("/pc/casa/v1/revoke").map { it.token })
     }
 
     @Test
@@ -132,18 +132,77 @@ class EnrollmentTest {
 
     @Test
     fun `a senha troca a credencial do código por uma que vê todos os PCs, sem perder a rede local`() {
-        vault.save(server.machine("casa", "do-codigo").copy(local = "https://192.168.0.2:8443", pin = "ab".repeat(32), limited = true))
+        vault.save(server.machine("casa", "do-codigo").copy(local = "https://203.0.113.2:8443", pin = "ab".repeat(32), limited = true))
         vault.save(server.machine("notebook", "boa"))
         valid += listOf("do-codigo", "boa")
         online = setOf("notebook")
-        assertEquals("o PC desligado espera com a credencial que tem", listOf("casa"), enrollment.login(server.address, "senha", false).waiting)
+        assertEquals("a máquina desligada espera com a credencial que tem", listOf("casa"), enrollment.login(server.address, "senha", false).waiting)
         assertEquals("do-codigo", tokens()["casa"])
         online = setOf("casa", "notebook")
         enrollment.complete()
         val home = vault.machine("casa")!!
-        assertEquals(listOf("nova-casa", "https://192.168.0.2:8443", false), listOf(home.token, home.local, home.limited))
-        assertEquals("a antiga é revogada no PC", listOf("do-codigo"), server.posts("/v1/revoke").map { it.token })
+        assertEquals(listOf("nova-casa", "https://203.0.113.2:8443", false), listOf(home.token, home.local, home.limited))
+        assertEquals("a antiga é revogada na máquina", listOf("do-codigo"), server.posts("/v1/revoke").map { it.token })
         assertEquals("boa", tokens()["notebook"])
+    }
+
+    @Test
+    fun `a credencial feita por uma versão anterior do PC só vale nele, e a senha a troca quando o servidor diz isso`() {
+        vault.save(server.machine("casa", "de-antes"))
+        vault.save(server.machine("notebook", "boa"))
+        valid += listOf("de-antes", "boa")
+        val before = server.answer
+        server.answer = { call ->
+            when {
+                call.path == "/v1/me" -> FakeServer.ok(json("limited" to (call.token == "de-antes")))
+                call.path == "/pc/casa/v1/devices" && "nova-casa" !in valid -> {
+                    valid += "nova-casa"
+                    FakeServer.ok(json("token" to "nova-casa", "direct" to "so-na-casa", "id" to "aparelho", "machine" to json("id" to "casa", "name" to "Casa")), 201)
+                }
+                else -> before(call)
+            }
+        }
+        assertEquals(listOf("Casa"), enrollment.login(server.address, "senha", false).added)
+        assertEquals(mapOf("casa" to "nova-casa", "notebook" to "boa"), tokens())
+        assertEquals(listOf("so-na-casa", "boa"), listOf("casa", "notebook").map { vault().machine(it)!!.near })
+        assertEquals("sem dizer que chama a máquina pelo nome, o servidor só daria uma que vale nela", listOf(true), server.posts("/pc/casa/v1/devices").map { it.body["direct"] })
+        assertEquals(listOf("de-antes"), server.posts("/v1/revoke").map { it.token })
+    }
+
+    @Test
+    fun `enquanto o PC for da versão anterior, a credencial nova também é só dele, e o próximo login tenta de novo`() {
+        val before = server.answer
+        server.answer = { call -> if (call.path == "/pc/casa/v1/devices") FakeServer.ok(json("token" to "nova-casa", "limited" to true, "id" to "aparelho"), 201) else before(call) }
+        enrollment.login(server.address, "senha", false)
+        assertEquals(mapOf("casa" to true, "notebook" to false), vault().machines().associate { it.id to it.limited })
+    }
+
+    @Test
+    fun `na rede local o PC recebe o nome que o servidor deu à credencial, e nunca ela`() {
+        server.answer = { FakeServer.ok() }
+        val home = server.machine("casa", "vale-em-todas").copy(direct = "so-na-casa", local = server.address, pin = "ab".repeat(32))
+        api.get(home, "/v1/inventory")
+        assertEquals("/v1/inventory" to "so-na-casa", server.calls.last().let { it.path to it.token })
+        api.get(home.copy(local = ""), "/v1/inventory")
+        assertEquals("/pc/casa/v1/inventory" to "vale-em-todas", server.calls.last().let { it.path to it.token })
+        api.get(home.copy(direct = ""), "/v1/inventory")
+        assertEquals("a pareada com código é a da própria máquina", "vale-em-todas", server.calls.last().token)
+    }
+
+    @Test
+    fun `a credencial que nenhuma máquina conhece não é mostrada a ela na rede local`() {
+        val before = server.answer
+        server.answer = { call -> if (call.path == "/pc/casa/v1/devices") FakeServer.ok(json("token" to "so-pelo-servidor", "direct" to org.json.JSONObject.NULL, "id" to "aparelho"), 201) else before(call) }
+        vault.save(server.machine("casa", "do-codigo").copy(local = "https://203.0.113.2:8443", pin = "ab".repeat(32), limited = true))
+        valid += "do-codigo"
+        // Entrou com ela desligada: a do código espera a vez.
+        online = setOf("notebook")
+        enrollment.login(server.address, "senha", false)
+        online = setOf("casa", "notebook")
+        enrollment.complete()
+        val home = vault().machine("casa")!!
+        assertEquals(listOf("so-pelo-servidor", "", ""), listOf(home.token, home.local, home.pin))
+        assertEquals(server.address, home.remote)
     }
 
     @Test
@@ -159,7 +218,7 @@ class EnrollmentTest {
     fun `parear com código marca a credencial como de um PC só e guarda o servidor`() {
         server.answer = { FakeServer.ok(json("token" to "novo", "machine" to json("id" to "casa", "name" to "Casa")), 201) }
         val link = android.net.Uri.Builder().scheme("otg").authority("pair").appendQueryParameter("remote", server.address).appendQueryParameter("id", "casa").appendQueryParameter("code", "abcdef012345").build()
-        assertTrue(api.pair(link, "Android de teste").limited)
+        assertTrue(api.pair(link, "Android de teste").machine.limited)
         assertTrue(vault().machine("casa")!!.limited)
         assertEquals(server.address, vault().server)
     }
@@ -172,6 +231,19 @@ class EnrollmentTest {
         vault.save(server.machine("notebook", "da-senha"))
         assertEquals(false, api.kanban("/board").getBoolean("limited"))
         assertEquals("da-senha", server.calls.last().token)
+    }
+
+    @Test
+    fun `quando o servidor diz que a credencial só vê o PC dela, o quadro tenta a próxima e guarda isso`() {
+        vault.save(server.machine("casa", "de-antes"))
+        vault.save(server.machine("notebook", "da-senha"))
+        server.answer = { call -> FakeServer.ok(json("cards" to list()).apply { if (call.token == "de-antes") put("limited", true) }) }
+        assertEquals(false, api.kanban("/board").getBoolean("limited"))
+        assertEquals("da-senha", server.calls.last().token)
+        assertEquals(mapOf("casa" to true, "notebook" to false), vault().machines().associate { it.id to it.limited })
+        // Só com ela, ou com a outra fora do ar, mostra o que ela vê.
+        server.answer = { call -> if (call.token == "de-antes") FakeServer.ok(json("cards" to list(), "limited" to true)) else FakeServer.status(401) }
+        assertTrue(api.kanban("/board").getBoolean("limited"))
     }
 
     @Test

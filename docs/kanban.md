@@ -8,19 +8,19 @@ Um card bem escrito vira branch, código, testes, PR, review, merge e publicaç�
 | Pasta | Onde roda | Papel |
 |---|---|---|
 | `src/kanban/` | relay | Quadro em Postgres, regras, reservas e eventos. `domain.ts` é puro; `repository.ts` é o único com SQL. |
-| `src/engine/` | PC | Executa os cards. `ports.ts` define o que ele usa: relay, sessões, GitHub, publicação e relógio. |
-| `src/session-cards.ts` | PC | Mantém o card de cada conversa iniciada sem card e leva os comentários dele para a conversa. |
-| `src/tests-report.ts` | PC | Lê a saída dos testes: contagem e nomes das falhas. |
+| `src/engine/` | máquina | Executa os cards. `ports.ts` define o que ele usa: relay, sessões, GitHub, publicação e relógio. |
+| `src/session-cards.ts` | máquina | Mantém o card de cada conversa iniciada sem card e leva os comentários dele para a conversa. |
+| `src/tests-report.ts` | máquina | Lê a saída dos testes: contagem e nomes das falhas. |
 
 O motor fala com o relay por `/v1/host/<pc>/kanban/<ação>`. As ações estão em `Api`, em `src/engine/ports.ts`. A `history` traz o que já foi dito no
 card, e a `resume` leva para ele o que o dono escreveu na conversa.
 
-O relay decide **o que pode** acontecer; o PC faz. As regras de merge são conferidas nos dois lados: um motor com defeito não
+O relay decide **o que pode** acontecer; a máquina faz. As regras de merge são conferidas nos dois lados: um motor com defeito não
 consegue marcar merge ou entrega sem testes e review do mesmo commit.
 
 ## Ajustes do projeto
 
-Cada projeto tem os seus, na tela **Ajustes do projeto** do quadro. O PC e a pasta não são ajuste: vêm do repositório achado no PC.
+Cada projeto tem os seus, na tela **Ajustes do projeto** do quadro. A máquina e a pasta não são ajuste: vêm do repositório achado na máquina.
 
 | Ajuste | O que faz |
 |---|---|
@@ -31,6 +31,7 @@ Cada projeto tem os seus, na tela **Ajustes do projeto** do quadro. O PC e a pas
 | Publicação, endereço e DNS | Comando que publica, endereço conferido depois e criação do nome. |
 | Automático | `autoStart`, `autoReview` e `autoPublish`. O card pode mudar os dois últimos só para ele. |
 | Limites | Tentativas por card, minutos por tentativa e custo em dólares. |
+| Documentação | `docs`: `card` (o padrão, também nos projetos que já existiam) ou `off`. Veja [Documentação](#documentação). |
 | Ambiente de dev | Branch, publicação e endereço próprios. Veja [Ambiente de dev](#ambiente-de-dev). |
 
 O endereço **do card** é só o que ele mesmo publicou (`deployment.url`). Antes disso, `url` traz o endereço do projeto, e a tela o mostra com esse nome:
@@ -38,7 +39,7 @@ card sem publicação não aparece como publicado.
 
 ## Caminho de um card
 
-1. **A fazer.** Com `autoStart` o PC pega sozinho. Sem ele, o card espera a ação `start` (`resume` faz o mesmo). Devolver de Pronto
+1. **A fazer.** Com `autoStart` a máquina pega sozinha. Sem ele, o card espera a ação `start` (`resume` faz o mesmo). Devolver de Pronto
    ou Review para A fazer já libera.
 2. **Programando.** Worktree próprio, branch `feature/<número>-<título>` a partir da branch de destino atualizada. A pasta de trabalho do dono não é
    tocada. A IA programa; o motor faz o commit e roda o comando de testes nesse commit. Só o resultado do motor conta.
@@ -61,17 +62,29 @@ card sem publicação não aparece como publicado.
 - Só falha do trabalho da própria IA gasta tentativa. Se os testes quebram depois de juntar a branch de destino, commits de fora ou mudanças feitas na
   pasta, o card volta para a IA corrigir sem gastar.
 - Card de conversa sem lista de tarefas não tem percentual: mostra "Em andamento". Com lista, vai até 95; os 100 são da ação do dono.
-- PC sem chamar há 30 segundos aparece como desligado, mesmo antes de a reserva vencer.
+- Máquina sem chamar há 30 segundos aparece como desligado, mesmo antes de a reserva vencer.
 - O que muda a cada segundo (atividade e tarefas) vai com a renovação da reserva, como evento `card.live`, sem entrar no histórico.
 - `tests` mostra quando estão rodando, a contagem e até cinco nomes de falhas. Quem decide é o código de saída; a contagem só explica. No Gradle ela vem
   dos arquivos JUnit daquela execução.
+
+### Trabalho contínuo
+
+Com `autoStart`, ao terminar um card a máquina pega o próximo de A fazer sozinha, sem nenhuma tela aberta, e continua depois de um reinício e depois do
+limite de uso. Uma pergunta da IA para só o card dela. Um pedido de permissão em aberto mantém a conversa com a vez na pasta: a fila daquele repositório
+espera a resposta. O OTG não inventa tarefas: sem card em A fazer, a fila acabou.
+
+O quadro e o Painel dizem, em uma linha por projeto, se ele anda e, quando não, por quê, com o botão que leva aonde se resolve: parada geral, máquina
+desligada ou sem conexão, automação desligada, pasta que sumiu, pedido ou pergunta sem resposta, limite de uso (com a hora, também quando quem o achou foi um card
+de outro projeto com a mesma máquina e a mesma IA), card parado, publicação ou
+review à espera, card que espera ser liberado, fila vazia. A conta é da tela (`standingOf`, em `webapp/src/features/kanban/standing.ts`), só com o que o
+quadro e a lista de máquinas já trazem. No Painel entram os projetos com a automação ligada ou com card do quadro em aberto.
 
 ### Falar com a IA pelo card
 
 - Um comentário para a IA chega na hora se ela trabalha, e responde a uma pergunta. Em Pronto ou Review, devolve o card para Programando.
 - Escrever na conversa do card vale o mesmo que comentar: a mensagem, ou a resposta a uma pergunta da IA, fica registrada no card e solta a pergunta que ele
   esperava. Aprovações (limite, custo, arquivo protegido) continuam só no card.
-- `delivered` diz a verdade: com um pedido aberto na conversa ou o PC desligado, a mensagem é `next_round`, porque a IA só a lê depois.
+- `delivered` diz a verdade: com um pedido aberto na conversa ou a máquina desligada, a mensagem é `next_round`, porque a IA só a lê depois.
 - Interromper a IA na conversa para o card. Ele continua ao retomar, ao comentar ou ao escrever na própria conversa. Um corte por reinício continua sozinho.
 - Se a IA termina sem mudar nada, a resposta dela vira pergunta ao dono antes de contar como falha.
 - Mudanças feitas na pasta depois dos testes entram no card e passam por testes e review de novo; o merge nunca as deixa para trás.
@@ -89,11 +102,37 @@ card sem publicação não aparece como publicado.
   conflito com commits de fora, publicação incerta ou endereço fora do ar. **Retomar** aprova apenas o que o motivo descreve: se o conteúdo
   mudar, pergunta de novo.
 - `failed`: tentativas esgotadas ou publicação com erro. **Tentar de novo** zera as tentativas e aplica o texto atual do card.
-- Limite de uso da IA: o card espera a hora informada (ou meia hora) e tenta de novo sozinho. Login vencido chama o dono.
+- Limite de uso da IA: o card espera a hora informada (ou meia hora) e tenta de novo sozinho. Até lá, nenhum card da fila que precise do mesmo agente e
+  modelo naquela máquina começa: ele só bateria no mesmo limite. Os que usam outro agente ou modelo seguem. Login vencido chama o dono.
 - `paused`: pausado, assumido ou interrompido na conversa. Assumir interrompe a IA e mantém sessão, branch e pasta.
 - Três cards diferentes com falha em sequência desativam o projeto (`enabled: false`, com `pausedReason`).
 
 Editar um card em execução não muda o que está sendo feito: as IAs usam a cópia tirada no início. O merge espera a decisão do dono.
+
+## Documentação
+
+Com `docs: 'card'`, a instrução de quem programa pede a documentação do que mudou na mesma branch, para passar pela mesma review: `README` e `docs/` para
+pessoas, `docs/ia/` para IA e `docs/README.md` como índice, ou a organização que o projeto já tiver. Uma correção registra a causa. Se a mudança não precisa
+de documentação, a IA diz o motivo com a ferramenta `card_docs_not_needed` ou com uma linha `Sem documentação: motivo` na resposta final.
+
+Antes dos testes o motor confere o diff, sem abrir outra conversa, e o card guarda um de três resultados (`docs`):
+
+| `state` | O que quer dizer |
+|---|---|
+| `updated` | Algum arquivo de documentação mudou; `files` traz quais. Linha em branco não conta. |
+| `waived` | A IA dispensou; `reason` traz o motivo. |
+| `missing` | Nem uma coisa nem outra. |
+
+Faltando, o card volta para a IA **uma vez por rodada**, sem gastar tentativa. Se continuar faltando, ele segue e o aviso fica no card e no PR: falta de
+documentação não impede testes, review nem merge. O revisor recebe o resultado e confere se o que foi escrito é verdade; documentação que mente reprova.
+
+- A instrução proíbe senha, token, dado pessoal, endereço IP e conteúdo de `.env`. O motor barra só o que a conferência de credenciais reconhece (a mesma de
+  todo card, antes do push); dado pessoal e IP dependem da IA e da review.
+- `AGENTS.md`, `CLAUDE.md` e `.claude/` continuam protegidos e não contam como documentação. A IA pode sugerir no card a linha que aponta para `docs/ia/`.
+- **Completar a documentação do projeto**, nos ajustes, cria um card comum em A fazer. Nada começa por causa do botão, e com um igual em aberto não nasce outro.
+- Conversas comuns não recebem instrução nenhuma. **Pedir documentação do que foi feito**, no menu da conversa, põe um texto pronto no campo para a pessoa
+  revisar e enviar.
+- Máquina antiga com relay novo: o card segue sem conferência (`docs: null`). Relay antigo com máquina nova: ela não pede nada.
 
 ## Conversas sem card
 
@@ -104,8 +143,8 @@ Uma conversa que começa a trabalhar sem card ganha um (`origin: 'session'`). O 
 - O card registra pedidos, plano, resumo do que foi mexido, resposta final, testes, imagens, perguntas e interrupções.
 - Quando a IA termina, o card vai para Pronto e espera a ação `conclude`. Com pergunta ou permissão aberta, concluir é recusado com o motivo, a não ser que o dono confirme (`force: true`). Se a conversa continua, o mesmo card volta. Depois de 7 dias parado é arquivado, e
   volta se a conversa continuar; se foi o dono quem arquivou, não volta.
-- Comentário no card vira mensagem na conversa, uma vez só. Conversa aberta no terminal do PC não recebe: responda lá ou continue pelo OTG.
-- A opção `autoCards` aceita `all`, `otg` (sem os terminais do PC) ou `off`. Sem rede, o card é criado quando ela volta.
+- Comentário no card vira mensagem na conversa, uma vez só. Conversa aberta no terminal da máquina não recebe: responda lá ou continue pelo OTG.
+- A opção `autoCards` aceita `all`, `otg` (sem os terminais da máquina) ou `off`. Sem rede, o card é criado quando ela volta.
 
 ## Ambiente de dev
 
@@ -120,10 +159,10 @@ migrations que já existem e scripts de teste ou de instalação do `package.jso
 ## Quedas e concorrência
 
 - A reserva dura 60 s e é renovada. Cada reserva tem um número (cerca) que só cresce; relatório com número antigo é recusado.
-- Pausar, assumir e cancelar trocam a cerca na hora, mesmo com o PC sem resposta.
+- Pausar, assumir e cancelar trocam a cerca na hora, mesmo com a máquina sem resposta.
 - O diário local (SQLite) guarda a intenção antes de cada efeito. Na volta, o motor procura o que já existe: commit, branch, PR, comentário e merge
   não são repetidos. Uma publicação interrompida não tem como ser conferida, então o motor pergunta.
-- Um card por repositório, somando todos os PCs, e até três por PC. Review e publicação também ocupam a vaga do repositório.
+- Um card por repositório, somando todas as máquinas, e até três por máquina. Review e publicação também ocupam a vaga do repositório.
 
 ## Segurança: o que é garantido e o que não é
 
@@ -137,7 +176,7 @@ migrations que já existem e scripts de teste ou de instalação do `package.jso
 - Comandos configurados rodam sem shell. `&&`, aspas e `NOME=valor` funcionam; para o resto, use um script do projeto.
   Código dentro do comando (`bash -c`, `python -c`) é recusado ao salvar, porque seria um shell de novo.
 - Mudar o comando de testes ou de publicação pede a senha outra vez, ou um aparelho com terminal liberado.
-- Um aparelho pareado por código só vê cards, eventos e imagens dos PCs dele.
+- Um aparelho pareado por código, ou criado na 0.3.1 ou pelo aplicativo 0.3.1, só vê cards, eventos e imagens da máquina dele.
 
 **Não garantido: a IA roda com o mesmo usuário do sistema que o host**
 - Ela consegue ler o que esse usuário lê: `~/.ssh`, `~/.config/gh`, a configuração do host e outros projetos. Limpar o ambiente evita uso
@@ -146,7 +185,7 @@ migrations que já existem e scripts de teste ou de instalação do `package.jso
 - "Só leitura" do revisor depende do modo do agente. O motor confere se a pasta mudou e descarta o veredito, mas não vê mudanças em outro lugar.
 - O comando de publicação roda com o ambiente completo do host e executa código do repositório já mesclado.
 
-**Quando exigir um usuário ou container separado:** repositório que aceita código ou issues de terceiros; dependências pouco confiáveis; PC com
+**Quando exigir um usuário ou container separado:** repositório que aceita código ou issues de terceiros; dependências pouco confiáveis; máquina com
 credenciais de clientes ou de produção que o projeto não usa; mais de uma pessoa criando cards. Nesses casos, rode os agentes e os testes em outro
 usuário ou container que só enxergue a pasta dos worktrees, e proteja a branch de destino no GitHub. O automático completo só é indicado para
 repositórios do próprio dono.
@@ -158,7 +197,7 @@ repositórios do próprio dono.
 - O worktree não tem arquivos ignorados pelo git (`node_modules`, `.env`). Inclua a instalação no comando: `bun install && bun run test`.
 - Como hooks não rodam, repositórios com Git LFS não têm os objetos enviados pelo motor.
 - Depois da entrega a pasta do card é removida se estiver limpa; a branch fica. A conversa continua legível, mas sem pasta para continuar.
-- Programador e revisor podem ser Claude Code, Antigravity ou Codex. O Codex só é aceito quando o isolamento dele funciona no PC; sem isso o quadro recusa e diz
+- Programador e revisor podem ser Claude Code, Antigravity ou Codex. O Codex só é aceito quando o isolamento dele funciona na máquina; sem isso o quadro recusa e diz
   o motivo.
 - O custo depende de o agente informar. O Antigravity e o Codex não informam em dólares: o card mostra custo desconhecido (`costUsd: null`), nunca zero, e com eles só
   valem os limites de tempo e de tentativas.
@@ -168,7 +207,9 @@ repositórios do próprio dono.
 ## Configuração
 
 O banco é um Postgres 17 ou mais novo, acessado só pelo relay. As migrations de `src/kanban/migrations/` rodam no início, com trava, antes de abrir a
-porta; se falharem, o relay não sobe. Nunca edite uma migration aplicada: a soma dela é conferida. Se o usuário do banco for superusuário, cada
+porta; se falharem, o relay não sobe. Nunca edite uma migration aplicada: a soma dela é conferida. Aquela pasta está fechada: a versão 0.3.1 não sobe
+sobre um arquivo que não conhece, e o painel tem de poder voltar para ela. Migration nova vai para `src/kanban/later/`, com registro próprio
+(`kanban_later.schema_migrations`), e só acrescenta o que a versão antiga pode ignorar. Se o usuário do banco for superusuário, cada
 transação troca para o papel `otg_kanban_app`, sem poder de ignorar o isolamento por tenant.
 
 Para levar a produção, com cópia, ordem e volta atrás: [implantacao-v2.md](implantacao-v2.md).

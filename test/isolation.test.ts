@@ -2,33 +2,26 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { scryptSync } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { type AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { digest, serve, type Data, type Request } from '../src/common.ts'
+import type { PollInfo } from '../shared/contract.ts'
 import { EventHub } from '../src/events.ts'
 import { connectRelay, createRelay } from '../src/relay.ts'
 import { addProjects, renderSystemdUnit, runSetup, savedConfig, saveConfig } from '../src/setup.ts'
 import { Store } from '../src/store.ts'
 import { antigravitySeen, codexSeen } from '../src/terminal-agents.ts'
 import { hostApp, until } from './host-app.ts'
+import { temporaryFolder } from './temporary.ts'
+import { freePort } from './ports.ts'
 
 const skip = process.env.OTG_TEST_LOOPBACK !== '1'
-const temporary = () => mkdtempSync(join(tmpdir(), 'otg-iso-'))
+const temporary = () => temporaryFolder('otg-iso-')
 const root = new URL('../', import.meta.url).pathname
-
-async function freePort() {
-  const probe = createServer().listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  const { port } = probe.address() as AddressInfo
-  probe.close()
-  await once(probe, 'close')
-  return port
-}
 
 /** The real service in a process of its own. */
 function service(mode: string, file: string, env: NodeJS.ProcessEnv = {}) {
@@ -84,6 +77,21 @@ test('banco ocupado no fim do turno é tentado de novo e a conversa não fica pr
     const { id } = await a.start('oi')
     await a.line(id, 'done')
     assert.equal(refused, 3)
+    assert.equal(a.host.automation.get(id).running, false)
+  } finally { a.close() }
+})
+
+test('banco ocupado por mais tempo que as primeiras tentativas: a conversa interrompida não fica trabalhando para sempre', async () => {
+  const a = hostApp({ timing: { save: 1 } })
+  try {
+    const settle = a.store.settle.bind(a.store)
+    let refused = 0
+    a.store.settle = (...values) => { if (refused++ < 12) throw Object.assign(new Error('database is locked'), { errcode: 5 }); settle(...values) }
+    const { id } = await a.start('espera')
+    await until(() => a.prompts().length)
+    assert.equal((await a.call('POST', 'interrupt', { session: id })).status, 202)
+    assert.equal((await a.line(id, 'interrupted')).stoppedBy, 'user')
+    assert.equal(refused, 13)
     assert.equal(a.host.automation.get(id).running, false)
   } finally { a.close() }
 })
@@ -178,19 +186,40 @@ test('lacuna nos eventos faz o PC contar de novo como tudo está', { skip }, asy
   } finally { stop.abort(); server.closeAllConnections(); server.close() }
 })
 
+test('PC que acabou de abrir diz o que roda assim que souber, e não meio minuto depois', { skip }, async () => {
+  const told: Data[] = [], stop = new AbortController(), work = { busy: [], idleSince: 1000 }
+  const server = serve({ bind: '127.0.0.1', port: 0, web: false }, async (request: Request) => {
+    if (request.path.endsWith('/poll')) { told.push(request.body as Data); await wait(100); return { status: 200, body: { live: false } } }
+    return { status: 200, body: { ok: true, live: false } }
+  })
+  await once(server, 'listening')
+  try {
+    // The signals take a moment to be read for the first time, and the first call leaves before.
+    const begun = Date.now(), link = connectRelay('http://127.0.0.1:' + (server.address() as AddressInfo).port, 'casa', 'k', async () => ({ status: 200, body: {} }), () => [], stop.signal,
+      { hub: new EventHub('e'), watch: () => {}, terminals: () => [], name: 'Casa', resync: () => {}, info: () => ({ protocol: 3, bootId: 'b', ...(Date.now() - begun > 500 ? { work } : {}) }) as unknown as PollInfo })
+    await until(() => told.some(body => body.work), 15_000)
+    assert.ok(told.filter(body => body.bootId && !body.work).length < 3, 'sem repetir tudo a cada chamada')
+    const known = told.length
+    await until(() => told.length > known + 3)
+    assert.ok(told.slice(known).every(body => !body.work), 'depois volta ao ritmo de sempre')
+    stop.abort()
+    await link
+  } finally { stop.abort(); server.closeAllConnections(); server.close() }
+})
+
 test('print de card passa pelo intermediador; outro corpo grande continua recusado', async () => {
   const relay = createRelay({ casa: digest('k') }, undefined, { salt: 'sal', hash: scryptSync('senha-de-teste', 'sal', 32).toString('hex') })
   const evidence = '/v1/kanban/cards/0197a0e0-0000-7000-8000-000000000001/evidence'
-  assert.equal(relay.bodyLimit('POST', evidence, 'sem login'), undefined, 'só depois do login')
+  assert.equal(relay.bodyLimit('POST', evidence, 'sem login'), 16 * 1024, 'só depois do login')
   const { token } = (await relay({ method: 'POST', path: '/v1/login', token: '', body: { password: 'senha-de-teste' } })).body
   assert.ok(relay.bodyLimit('POST', evidence, token)! >= 1_572_864 * 4 / 3)
   assert.equal(relay.bodyLimit('POST', '/v1/kanban/cards', token), undefined)
   assert.ok(relay.bodyLimit('POST', '/host/casa/kanban/session', 'k')! >= 8 * 1024 * 1024)
-  assert.equal(relay.bodyLimit('POST', '/host/casa/kanban/session', 'errado'), undefined)
+  assert.equal(relay.bodyLimit('POST', '/host/casa/kanban/session', 'errado'), 16 * 1024)
 })
 
 test('intermediador sobe com o Postgres fora do ar e com arquivos secundários estragados', { skip }, async () => {
-  const path = temporary(), port = await freePort(), closed = await freePort()
+  const path = temporary(), port = await freePort(), closed = 1 // Nobody listens there; a free port could be taken by the Postgres of another test.
   const file = join(path, 'relay.json')
   for (const name of ['devices.json', 'machines.json', 'hosts.json', 'push.json']) writeFileSync(join(path, name), '{quebrado', { mode: 0o600 })
   writeFileSync(file, JSON.stringify({ bind: '127.0.0.1', port, web: false, hosts: { casa: digest('k'), 'ruim demais': 'x' }, webPassword: undefined }), { mode: 0o600 })
@@ -201,7 +230,7 @@ test('intermediador sobe com o Postgres fora do ar e com arquivos secundários e
     assert.doesNotMatch(relay.output(), /segredo@/)
     const base = 'http://127.0.0.1:' + port
     const polled = await fetch(base + '/host/casa/poll', { method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: JSON.stringify({ devices: [digest('celular')], instance: 'a', received: [], name: 'Casa' }), signal: AbortSignal.timeout(15_000) })
-    assert.equal(polled.status, 200, 'os PCs conectam')
+    assert.equal(polled.status, 200, 'as máquinas conectam')
     const board = await fetch(base + '/host/casa/kanban/work', { method: 'POST', headers: { Authorization: 'Bearer k', 'Content-Type': 'application/json' }, body: '{}' })
     assert.equal(board.status, 503)
   } finally { await relay.stop(); rmSync(path, { recursive: true, force: true }) }

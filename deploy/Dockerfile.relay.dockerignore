@@ -1,6 +1,8 @@
 *
 !package.json
 !bun.lock
+!LICENSE
+!THIRD-PARTY-NOTICES.md
 !src
 !shared
 !web
@@ -9,4 +11,6 @@
 webapp/node_modules
 webapp/dist
 webapp/e2e
+webapp/src/**/*.test.ts
+webapp/src/**/*.test.tsx
 webapp/test-results

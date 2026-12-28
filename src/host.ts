@@ -1,37 +1,55 @@
 import { codexMessages, codexTurn } from './codex.ts'
 import { github, repositories } from './integrations.ts'
-import { homedir, tmpdir } from 'node:os'
+import { arch, availableParallelism, homedir, platform, release, tmpdir, type as systemName, uptime, userInfo } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, isAbsolute, join, sep } from 'node:path'
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, delimiter, dirname, isAbsolute, join, sep } from 'node:path'
+import {
+  ALERT_LIMITS, CAPABILITIES, LOCAL_OWNER, OTHERS, PROTOCOL, reaches, type Capability, type Feature, type Lock, type Machine, type MachineInfo, type Me, type Metrics, type Place, type PollInfo,
+  type PollReply, type Principal, type QueueRun, type Ready, type TerminalTarget,
+} from '../shared/contract.ts'
+import { addTokens, type AgentUsage, type SessionUsage, type SessionUsageDetail, type UsageReport, type UsageRow } from '../shared/usage.ts'
 import {
   activeClaude, agentEnv, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn,
-  detectAgents, extractSubagents, usableTitle, type Grants, type Project, type SubagentInfo,
+  detectAgents, extractSubagents, knownModels, usableTitle, type AgentCapability, type Grants, type Project, type SubagentInfo,
 } from './agents.ts'
+import { bootId } from './always/boot.ts'
 import { antigravityTurn } from './antigravity.ts'
 import { terminalEvents } from './claude-hook.ts'
-import { digest, errorReply, HttpError, id, object, reply, string, type Data, type Request, type Reply } from './common.ts'
+import { cloudIdentity } from './cloud/host-id.ts'
+import { digest, errorReply, HttpError, id, object, reply, STRANGER_LIMIT, string, type Data, type Request, type Reply } from './common.ts'
 import { SITUATIONS, type CardRef, type Outcome, type SessionChange, type Situation, type TestReport, type ToolImage } from './contract.ts'
 import { readPicture, thumbnail } from './kanban/evidence.ts'
+import { clip } from './kanban/text.ts'
+import { quotaOf } from './engine/ends.ts'
 import { endOrphans, HOST_MARK } from './orphans.ts'
+import { reachable } from './reach.ts'
+import { createRetries, GO_ON, waitingState, whenOf, WENT_ON, type Cause } from './retries.ts'
 import { askState, brief, doneText, failure, progressOf, workingText } from './situation.ts'
 import { Store } from './store.ts'
 import { antigravitySeen, codexSeen, createTalks, type Seen, type Talk } from './terminal-agents.ts'
 import { parseTests } from './tests-report.ts'
 import { createRuntime } from './runtime.ts'
 import { createDns } from './dns.ts'
+import { alsoSent, isForeign, openPrograms, saidElsewhere, sentAs, stampOf, ttyOf, type Known, type Open } from './elsewhere.ts'
 import { EventHub, eventStream } from './events.ts'
 import type { Todo, Tool } from './messages.ts'
-import { claudeContent, codexContent, createUploads, hear, type Attachment, type LocalAttachment } from './uploads.ts'
+import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
+import { createUsage, type SessionSummary } from './usage/index.ts'
+import { claudeKnown, defaultModel, ownDefaults, planOf } from './usage/plan.ts'
 import { branchOf, files, gitAction } from './workspace.ts'
-import { createTerminals } from './terminal.ts'
 import { interpret, localVoice, transcribe, transcribeHere } from './voice.ts'
 import { decide, type Policy } from './policy.ts'
-import { findRepositories } from './repos.ts'
+import { findRepositories, isWorkFolder, mainFolder } from './repos.ts'
+import { createOtgLatest } from './system/otg-latest.ts'
+import { accountBoard, BOARD_NEEDS_ALL, LOCKED_HERE, requireCapability } from './routes.ts'
+import { forPoll, refuseLeaving, STOPPING } from './work/index.ts'
+import { createDispatch, isLocal, moduleFactories, type Activity, type Call, type HostContext, type HostModule, type ProjectPlace } from './modules.ts'
+import { eventFor, machineFor, wholeMachine } from './scope.ts'
 
 type Pending = { data: Data; finish: (result: Data) => void }
-type Active = { cancel: AbortController; stoppedBy?: Outcome['by'] }
-/** State of a conversation open in a terminal of the PC, seen from outside. */
+type Active = { cancel: AbortController; stoppedBy?: Outcome['by']; /** Stopped only to go on from here. */ again?: boolean }
+/** State of a conversation open in a terminal of the machine, seen from outside. */
 type Watched = { situation: Situation; text: string; at: number; live?: Seen['live']; by?: Outcome['by']; said?: string }
 
 const PENDING_HOURS = 12
@@ -41,11 +59,17 @@ const DETAIL_LIMIT = 120_000
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 const MODES = new Set(['default', 'acceptEdits', 'plan', 'auto'])
 const AUTO_CARDS = ['all', 'otg', 'off']
-const TIMING = { observe: 12_000, resume: 3000, retries: [10_000, 30_000, 120_000, 300_000] }
-const RESTARTED = 'O serviço do OTG reiniciou no meio do turno anterior. Confira o estado atual dos arquivos e continue de onde parou.'
+/** "resume" is the first wait before a conversation goes on by itself, and "retries" the ones of each new fall in a row, at most "most" of them.
+ * "steady" is how long a turn has to go forward for the count to start over, "look" the time between two looks at the service of the AI and
+ * "silent" how long a turn may give no sign before the screens say so. "settle" is how long the program of the AI may take to finish writing after a turn. "save" is the first wait before writing again to a busy database. */
+const TIMING = { observe: 12_000, resume: 3000, retries: [10_000, 30_000, 120_000, 300_000, 600_000, 900_000], most: 8, steady: 300_000, save: 250, look: 10_000, silent: 600_000, settle: 30_000, online: reachable as (agent: string, env: NodeJS.ProcessEnv) => Promise<boolean | undefined> }
+const LEFT_QUEUE = 'Esta mensagem já saiu da fila.'
 
 /** What the automation adds to a session it starts. Nothing here can come from a remote client. */
 export type TurnExtras = { env?: NodeJS.ProcessEnv; mcp?: { name: string; url: string; token: string }; disallowedTools?: string[]; trustedCwd?: boolean; policy?: Policy }
+
+/** Creates the card of a general conversation in a project. Repeating it gives the same card. */
+export type CardMaker = (session: string, project: Project) => Promise<CardRef>
 
 const MODEL_RE = /^[a-z0-9._:/ -]{1,80}$/i
 
@@ -82,6 +106,15 @@ function parseExecutionOptions(data: Data): {
   return { model, effort, hasModel, hasEffort }
 }
 
+const LEVELS = [...EFFORTS]
+const optionOf = (agent: string, model: string) => { const list = knownModels(agent).filter(item => item.id !== 'default'); return list.find(item => item.id === model) ?? list.find(item => item.resolved === model) }
+/** A pair the model takes, by the list of the agent: the nearest effort that is not above the wanted one, or none for a model without this setting. */
+function fitted(agent: string, model: string | null, effort: string | null): QueueRun {
+  const takes = model ? optionOf(agent, model)?.efforts : undefined
+  if (!effort || !takes || takes.includes(effort)) return { model, effort }
+  return { model, effort: takes.findLast(level => LEVELS.indexOf(level) < LEVELS.indexOf(effort)) ?? takes[0] ?? null }
+}
+
 /** Why this folder cannot be used now, or undefined when it can. */
 function folderProblem(cwd: string): string | undefined {
   try {
@@ -89,10 +122,21 @@ function folderProblem(cwd: string): string | undefined {
     accessSync(cwd, constants.R_OK | constants.X_OK)
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException
-    return code === 'ENOENT' || code === 'ENOTDIR' ? 'A pasta do projeto não existe mais neste PC.'
+    return code === 'ENOENT' || code === 'ENOTDIR' ? 'A pasta do projeto não existe mais nesta máquina.'
       : code === 'EACCES' ? 'Sem permissão para abrir a pasta do projeto.' : 'A pasta do projeto não pôde ser aberta.'
   }
 }
+
+/** What an agent reads first in a general conversation, whichever agent it is. */
+const GENERAL_GUIDE = `# Pedidos sobre esta máquina
+
+Esta conversa não é de um projeto: os pedidos são sobre a própria máquina (instalar, verificar, configurar, liberar espaço).
+
+- Confira como está antes de mudar, e diga o que encontrou.
+- Antes de instalar, apagar, reiniciar ou alterar configuração, explique o que vai fazer e o que pode parar.
+- Depois de mudar, confira de novo e conte o resultado.
+- Para trabalhar no código de um projeto, sugira abrir uma sessão nele.
+`
 
 const statusOf = (outcome: Outcome) => outcome.situation === 'done' ? 'pronta' : outcome.situation === 'interrupted' ? 'interrompida' : 'erro'
 const situationFrom = (status: string): Situation => status === 'erro' ? 'error' : status === 'interrompida' ? 'interrupted' : status === 'pronta' ? 'done' : status === 'em execução' ? 'working' : 'idle'
@@ -102,6 +146,8 @@ const LEGACY: Partial<Record<Situation, { status: string; state: string }>> = {
   working: { status: 'em execução', state: 'running' }, question: { status: 'aguardando', state: 'waiting_input' }, permission: { status: 'aguardando', state: 'waiting_input' },
   blocked: { status: 'erro', state: 'error' }, error: { status: 'erro', state: 'error' }, interrupted: { status: 'interrompida', state: 'interrupted' },
   done: { status: 'pronta', state: 'completed' }, idle: { status: 'pronta', state: 'completed' },
+  // A turn that waits to go on by itself is not over.
+  queued: { status: 'em execução', state: 'running' },
 }
 
 function sessionState(status: string, isRunning: boolean): string {
@@ -113,7 +159,16 @@ function sessionState(status: string, isRunning: boolean): string {
   return 'idle'
 }
 
-export function createHost(config: Data, store: Store, timing = TIMING) {
+/** A lock is open when it is not written. Anything else than true closes it, so a typing mistake never opens the machine. */
+export function locksOf(remote: unknown): Record<Lock, boolean> {
+  const open = (name: Lock) => remote === undefined || remote === true || (typeof remote === 'object' && remote !== null && [undefined, true].includes((remote as Data)[name]))
+  return { ops: open('ops'), terminal: open('terminal'), desktop: open('desktop') }
+}
+
+const VERSION: string = (() => { try { return String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version) } catch { return '0' } })()
+
+export function createHost(config: Data, store: Store, given: Partial<typeof TIMING> = {}) {
+  const timing = { ...TIMING, ...given }
   // The same problem is written to the log once, not on every timer.
   const noted = new Set<string>()
   function note(text: string) {
@@ -137,6 +192,10 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   const unusable = new Map<string, string>()
   const configured = new Map<string, string>()
   const rejected: Data[] = []
+  // What was added or taken out on the screens stands over host.json, which is never rewritten.
+  const panel = store.panelProjects()
+  const hidden = new Set(panel.filter(row => row.hidden).map(row => String(row.path)))
+  const realOf = (folder: string) => { try { return realpathSync(folder) } catch { return folder } }
   const repos = new Map<string, string[]>()
   const scan = (project: Project) => { void repositories(project.cwd).then(found => repos.set(project.id, found)).catch(() => {}) }
   for (const [index, entry] of (Array.isArray(config.projects) ? config.projects as Data[] : []).entries()) {
@@ -149,8 +208,13 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       note(`Projeto “${name}” fora de uso: ${reason}`)
       continue
     }
+    if (hidden.has(realOf(entry.cwd))) continue
     configured.set(projectId!, entry.cwd)
-    projects.set(projectId!, { id: projectId!, name, cwd: entry.cwd })
+    projects.set(projectId!, { id: projectId!, name: panel.find(row => !row.hidden && row.path === realOf(entry.cwd))?.name ?? name, cwd: entry.cwd })
+  }
+  for (const row of panel) if (!row.hidden && !projects.has(row.id) && ![...configured.values()].some(cwd => realOf(cwd) === row.path)) {
+    configured.set(row.id, row.path)
+    projects.set(row.id, { id: row.id, name: row.name, cwd: row.path })
   }
   function checkProject(project: Project): string | undefined {
     const wanted = configured.get(project.id) ?? project.cwd
@@ -169,8 +233,10 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
    * folder is too wide to hand to a paired device: its files, git and terminal stay closed until the owner registers it.
    */
   const HOME: Project = { id: 'pasta-pessoal', name: 'Pasta pessoal', cwd: homedir() }
-  const HOME_ONLY = 'O OTG só mostra as conversas da pasta pessoal. Para trabalhar nela daqui, inclua a pasta nos projetos deste PC.'
+  const HOME_ONLY = 'O OTG só mostra as conversas da pasta pessoal. Para trabalhar nela daqui, inclua a pasta nos projetos desta máquina.'
   try { HOME.cwd = realpathSync(HOME.cwd) } catch { /* Without a home folder nothing matches it. */ }
+  /** The reserved project of the conversations that belong to no folder. Each one is only of who opened it. */
+  const GENERAL = { id: 'geral', name: 'Conversa geral' }
   const listed = (projectId: unknown) => projectId === HOME.id || projects.has(String(projectId))
   const checkProjects = () => { for (const project of projects.values()) checkProject(project) }
   checkProjects()
@@ -178,7 +244,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   function registerRepositories() {
     if (config.autoProjects === false) return
     const known = new Set([...projects.values()].map(project => project.cwd))
-    for (const found of findRepositories([...known])) if (!known.has(found.cwd) && !projects.has(found.id)) { projects.set(found.id, found); scan(found) }
+    // A folder taken out of the panel is still searched: the repositories inside it were not taken out.
+    for (const found of findRepositories([...known, ...hidden])) if (!known.has(found.cwd) && !projects.has(found.id) && !hidden.has(found.cwd)) { projects.set(found.id, found); scan(found) }
   }
   for (const project of projects.values()) scan(project)
   registerRepositories()
@@ -191,21 +258,26 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   const runtime = createRuntime(projects, config)
   const dns = createDns(store)
   const running = new Map<string, Active>()
+  /** What the turn in course already told about its use. */
+  const fresh = new Map<string, SessionUsage>()
   // Between the request and the agent process, so a second message waits in the queue instead of starting another one.
   const starting = new Map<string, Active>()
   const activeOf = (sessionId: string) => running.get(sessionId) ?? starting.get(sessionId)
   const busy = (sessionId: string) => running.has(sessionId) || starting.has(sessionId)
-  const resuming = new Set<string>()
   const hub = new EventHub()
   let remoteWatchers = false
   let localWatchers = 0
   const watched = () => remoteWatchers || localWatchers > 0
   const extras = new Map<string, TurnExtras>()
   const sendNext = new Set<string>()
+  /** The last sign of each running turn. */
+  const signs = new Map<string, number>()
   const temporary = !config.database || config.database === ':memory:'
   const stateFolder = temporary ? mkdtempSync(join(tmpdir(), 'otg-anexos-')) : join(String(config.database) + '.anexos')
-  const uploads = createUploads(store, stateFolder, row => hub.publish('upload', row))
-  const terminals = createTerminals((type, data) => { if (watched()) hub.publish(type, data) })
+  const stateDir = process.env.OTG_STATE_DIR || (temporary ? stateFolder : dirname(String(config.database)))
+  const uploads = createUploads(store, stateFolder, row => tellAll('upload', row, { owner: store.upload(row.id)?.owner ?? null }))
+  /** Every event says whose it is; the relay and the local streams filter by it and take the field out. */
+  const tellAll = (type: string, data: Data, scope: Place) => { hub.publish(type, { ...data, scope }) }
   const finished = new Set<(session: Data) => void>()
   const watchers = new Set<(change: SessionChange) => void>()
   const cardRefs = store.cardRefs()
@@ -228,10 +300,25 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   let discoveryAt = 0
   let discovery: Promise<void> | undefined
 
-  const interrupted = store.recover()
+  const between = store.between(), interrupted = store.recover()
+  store.recoverDrafts()
+  /** Requests that were open when the service stopped. The AI makes them again when it goes on, so here they are only shown. */
+  const lost = new Map<string, Data[]>()
+  // Also of the conversations that were already waiting to go on when it stopped once more.
+  const waited = new Set(store.retries().filter(row => row.next !== null).map(row => row.session))
+  for (const { id, session, data, expiry } of store.asks()) {
+    if (expiry <= Date.now() || !(waited.has(session) || interrupted.some(row => row.id === session))) { store.closeAsk(id); continue }
+    lost.set(session, [...lost.get(session) ?? [], { ...data, ...(data.options ? { options: [] } : {}), id, session, expiry, again: true }])
+  }
+  function dropLost(session: string) {
+    const open = lost.get(session)
+    if (!open?.length) return
+    lost.delete(session)
+    for (const { id } of open) { store.closeAsk(id); tellAll('pending.done', { id, session }, placeOfSession(session)) }
+  }
   // A host that was killed leaves its agents behind. They stop before anything of the same conversations goes on.
   const mark = config.database && config.database !== ':memory:' ? digest(String(config.database)).slice(0, 16) : undefined
-  const cleared = mark && interrupted.length ? endOrphans(mark).then(count => { if (count) console.error('Agentes de uma execução anterior encerrados: ' + count + '.') }, () => {}) : Promise.resolve()
+  const cleared = mark ? endOrphans(mark).then(count => { if (count) console.error('Agentes de uma execução anterior encerrados: ' + count + '.') }, () => {}) : Promise.resolve()
   const touched = new Set<string>()
   let touching: NodeJS.Timeout | undefined
   store.onSession = id => {
@@ -255,7 +342,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     said.delete(session.id)
     said.set(session.id, key)
     for (const old of said.keys()) { if (said.size <= 2000) break; said.delete(old) }
-    hub.publish('session', { session })
+    tellAll('session', { session }, placeOfRow(session))
   }
 
   /** Tells everyone about the current state of a conversation of the OTG. */
@@ -267,7 +354,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   function tell(change: SessionChange) {
     for (const listener of [...watchers]) try { listener(change) } catch (error) { note('Aviso de sessão: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida')) }
   }
-  store.onMessage = (session, message, updated) => { hub.publish(updated ? 'message.update' : 'message', { session, message }) }
+  store.onMessage = (session, message, updated) => { tellAll(updated ? 'message.update' : 'message', { session, message }, placeOfSession(session)) }
 
   // Drafts change many times per second; clients get only what was added, at most every 80 ms.
   const shownDrafts = new Map<string, string>()
@@ -281,29 +368,75 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       if (after) shownDrafts.set(session, after)
       else shownDrafts.delete(session)
       const offset = before && after.startsWith(before) ? before.length : 0
-      if (watched()) hub.publish('draft', { session, offset, text: after.slice(offset) })
+      if (watched()) tellAll('draft', { session, offset, text: after.slice(offset) }, placeOfSession(session))
     }, 80))
   }
+  const keeping = new Map<string, NodeJS.Timeout>()
   function setDraft(session: string, text: string | null) {
     if (text) drafts.set(session, text.slice(-64_000))
     else drafts.delete(session)
     publishDraft(session)
+    // A turn that is cut by the closing still ends after it, when the database is gone.
+    if (!closed && !keeping.has(session)) keeping.set(session, setTimeout(() => { keeping.delete(session); store.keepDraft(session, drafts.get(session) ?? null) }, 1000))
   }
   const retelling = new Map<string, NodeJS.Timeout>()
   function setActivity(session: string, value: Data | null) {
     if (value) activity.set(session, value)
     else activity.delete(session)
-    hub.publish('activity', { session, activity: value })
+    tellAll('activity', { session, activity: value }, placeOfSession(session))
     // The line of the session carries this text too, at a pace a list can follow.
     if (value && !retelling.has(session)) retelling.set(session, setTimeout(() => { retelling.delete(session); if (!closed) store.onSession(session) }, 1500))
   }
   const queueView = (session: string) => store.queue(session).map(({ position: _position, ...row }) => row)
-  const publishQueue = (session: string) => { hub.publish('queue', { session, queue: queueView(session) }) }
+  const publishQueue = (session: string) => { tellAll('queue', { session, queue: queueView(session) }, placeOfSession(session)) }
 
-  function projectFor(projectId: unknown): Project {
+  function projectFor(projectId: unknown, who?: Principal): Project {
     const project = projects.get(id(projectId, 'Projeto'))
-    if (!project) throw new HttpError(404, 'Projeto não cadastrado.')
+    // Out of reach is the same as not there: the answer does not tell that it exists.
+    if (!project || (who && !reaches(who, placeOfProject(project)))) throw new HttpError(404, 'Projeto não cadastrado.')
     return project
+  }
+
+  const placeOfProject = (project: Project): Place => ({ project: project.id, path: project.cwd })
+  /** Whose a conversation is. One in a worktree kept somewhere else is still in the folder of its project. */
+  function placeOfRow(row: Data): Place {
+    const base = projects.get(row.project)?.cwd, cwd = typeof row.cwd === 'string' && row.cwd ? row.cwd : undefined
+    const path = cwd && (!base || cwd === base || cwd.startsWith(base + sep)) ? cwd : base ?? null
+    return { project: row.project ?? null, path, owner: row.owner ?? null, ...(row.kind === 'general' ? { general: true } : {}) }
+  }
+  /** Something of a conversation nobody can find any more is told to nobody but who has everything. */
+  function placeOfSession(sessionId: string): Place {
+    const outside = external.get(sessionId)
+    try { return placeOfRow(outside ?? store.get(sessionId)) } catch { return { project: null, path: null, owner: null } }
+  }
+  const sees = (who: Principal, row: Data) => reaches(who, placeOfRow(row))
+  function sessionFor(value: unknown, who: Principal): Data {
+    const row = store.get(id(value, 'Sessão'))
+    if (!sees(who, row)) throw new HttpError(404, 'Sessão não encontrada.')
+    return row
+  }
+  const ownerOf = (who: Principal) => isLocal(who) ? null : who.id
+
+  /** An attachment is of who sent it and of whoever sees a conversation that shows it. */
+  const shownIn = new Map<string, string[]>()
+  function uploadFor(value: unknown, who: Principal, write = false): string {
+    const uploadId = id(value, 'Anexo'), row = store.upload(uploadId)
+    const missing = new HttpError(404, 'Anexo não encontrado ou expirado.')
+    if (!row) throw missing
+    if (isLocal(who) || (row.owner ? row.owner === who.id : write && who.role === 'admin')) return uploadId
+    if (write) throw missing
+    let sessions = shownIn.get(uploadId)
+    if (!sessions?.length) {
+      sessions = store.uploadSessions(uploadId)
+      if (shownIn.size > 2000) shownIn.clear()
+      shownIn.set(uploadId, sessions)
+    }
+    if (sessions.length ? !sessions.some(session => reaches(who, placeOfSession(session))) : row.owner || who.role !== 'admin') throw missing
+    return uploadId
+  }
+  function attachmentsOf(value: unknown, who: Principal): LocalAttachment[] {
+    if (Array.isArray(value)) for (const item of value.slice(0, 10)) uploadFor(item, who)
+    return uploads.use(value)
   }
 
   /** The folder may be gone since the last check, so look again right before using it. */
@@ -367,14 +500,80 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     return best
   }
 
-  /** Where a conversation found on the PC is listed. */
-  const placeOf = (cwd: unknown): Project | undefined => projectAt(cwd) ?? (realDirectory(cwd) === HOME.cwd ? HOME : undefined)
+  const generalRoot = join(stateDir, GENERAL.id)
+  /** The folder of the general conversations of one person. Each has their own, because the agents keep notes and history by folder. */
+  function generalFolder(owner: string | null): string {
+    const folder = join(generalRoot, owner ? digest(owner).slice(0, 16) : 'dono')
+    mkdirSync(folder, { recursive: true, mode: 0o700 })
+    directories.delete(generalRoot)
+    for (const name of ['CLAUDE.md', 'AGENTS.md']) if (!existsSync(join(folder, name))) writeFileSync(join(folder, name), GENERAL_GUIDE, { mode: 0o600 })
+    // A repository around the state folder neither lists nor commits what is in here.
+    if (!existsSync(join(generalRoot, '.gitignore'))) writeFileSync(join(generalRoot, '.gitignore'), '*\n', { mode: 0o600 })
+    return realpathSync(folder)
+  }
+  /** A project may contain the state folder, and what is private there cannot be listed as a conversation of the project. */
+  function isGeneral(cwd: unknown) {
+    const real = realDirectory(cwd), root = real && realDirectory(generalRoot)
+    return Boolean(root) && (real === root || real!.startsWith(root + sep))
+  }
+
+  /** The files of a folder. What is inside the general folders is reached only by a general conversation, and not by a project that contains them. */
+  function filesCall(target: unknown, data: Data, who: Principal): Data {
+    const root = folderOf(target, who)
+    if (!isGeneral(root) && who.id !== LOCAL_OWNER && typeof data.path === 'string') {
+      const wanted = join(root, data.path), real = (path: string) => { try { return realpathSync(path) } catch { /* It does not exist. */ } }
+      // A file that does not exist yet is judged by its folder.
+      const at = real(wanted) ?? real(dirname(wanted)), general = real(generalRoot)
+      if (at && general && (at + sep).startsWith(general + sep)) throw new HttpError(403, 'Esta pasta guarda conversas gerais, e cada uma é só de quem abriu.')
+    }
+    return files(root, data)
+  }
+
+  const mains = new Map<string, { at: number; folder: string }>()
+  /** The listings ask this of the same folders again and again. */
+  function mainOf(real: string): string {
+    const kept = mains.get(real)
+    if (kept && Date.now() - kept.at < 60_000) return kept.folder
+    if (mains.size > 2000) mains.clear()
+    const folder = mainFolder(real)
+    mains.set(real, { at: Date.now(), folder })
+    return folder
+  }
+  /** The project of a folder: the one that contains it, or the one of the repository when it is a worktree of it kept somewhere else. */
+  function projectOf(cwd: unknown): Project | undefined {
+    const inside = projectAt(cwd)
+    if (inside) return inside
+    const real = realDirectory(cwd), main = real && mainOf(real)
+    return main && main !== real ? projectAt(main) : undefined
+  }
+  /** Where a conversation found on the machine is listed. */
+  const placeOf = (cwd: unknown): Project | undefined => isGeneral(cwd) ? undefined : projectOf(cwd) ?? (realDirectory(cwd) === HOME.cwd ? HOME : undefined)
+
+  const ADOPTED = 200
+  /**
+   * A folder where somebody opened an AI in a terminal becomes a project by itself: the whole repository, or only the folder when there is
+   * none. It is kept like the ones added on the screens, and does not come back when somebody takes it out.
+   */
+  function adopt(cwd: unknown): Project | undefined {
+    const known = placeOf(cwd)
+    if (config.autoProjects === false || projects.size >= ADOPTED) return known
+    const real = realDirectory(cwd), folder = real && mainOf(real)
+    // A repository inside a folder with several of them is the project, not the folder around it.
+    if (known && !(folder && known !== HOME && folder.startsWith(known.cwd + sep) && existsSync(join(folder, '.git')))) return known
+    if (!folder || isGeneral(real) || !isWorkFolder(folder, HOME.cwd, [stateDir, tmpdir()].map(realOf))) return known
+    if ([...hidden].some(path => folder === path || folder.startsWith(path + sep))) return known
+    try { return projects.get(addProject({ path: folder }, false).id) } catch { return known }
+  }
 
   // Live Claude processes: one global `claude agents --json` call, cached briefly.
-  let live: { at: number; rows: Data[] | null; pending?: Promise<Data[] | null> } = { at: 0, rows: null }
+  let live: { at: number; rows: Data[] | null; pending?: Promise<Data[] | null>; next?: Promise<Data[] | null> } = { at: 0, rows: null }
   function liveClaude(maxAge = 15_000): Promise<Data[] | null> {
-    if (live.pending) return live.pending
+    // One that began before the question does not know what opened since. Who decides by it waits for another, the same for all who ask meanwhile.
+    if (live.pending) return maxAge ? live.pending : live.next ??= live.pending.then(() => live.pending ?? lookClaude())
     if (live.at && Date.now() - live.at < maxAge) return Promise.resolve(live.rows)
+    return lookClaude()
+  }
+  function lookClaude(): Promise<Data[] | null> {
     const pending = activeClaude().catch(() => null).then(rows => {
       live = { at: Date.now(), rows }
       return rows
@@ -395,7 +594,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const next = new Map<string, Data>()
     const place = (agent: string, rows: Data[]) => {
       for (const row of rows) {
-        const project = placeOf(row.cwd)
+        const project = adopt(row.cwd)
         if (project) record(next, project, agent, { ...row, live: undefined }, 'atividade desconhecida')
       }
     }
@@ -412,7 +611,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     void (async () => {
       const next = new Map<string, Data>()
       for (const row of await antigravityHistory()) {
-        const project = placeOf(row.cwd)
+        const project = adopt(row.cwd)
         if (project) record(next, project, 'antigravity', row, 'atividade desconhecida')
       }
       agy = next
@@ -421,7 +620,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     })().catch(() => { agyAt = Date.now() }).finally(() => { agyRunning = false })
   }
 
-  // ---- Conversations open in a terminal of the PC. The state is kept on disk, so a restart does not tell old news again.
+  // ---- Conversations open in a terminal of the machine. The state is kept on disk, so a restart does not tell old news again.
 
   const watchKey = (row: { agent?: string; providerId?: string }) => row.agent + ':' + row.providerId
   const terminal = new Map<string, Watched>()
@@ -451,6 +650,92 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     changedKeys.add(key)
   }
 
+  // ---- A conversation of the OTG that went on in a terminal: the same one, so what was said there is said here too, once.
+
+  const parts = new Map<string, Known>()
+  for (const row of store.db.prepare("SELECT name, value FROM settings WHERE name LIKE 'elsewhere:%'").all()) try { const kept = JSON.parse(String(row.value)); if (Number.isInteger(kept?.base) && Array.isArray(kept.sent)) parts.set(String(row.name).slice(10), kept) } catch { /* Found out again. */ }
+  function keepPart(sessionId: string, value: Known | undefined) {
+    if (value) parts.set(sessionId, value); else parts.delete(sessionId)
+    store.configure('elsewhere:' + sessionId, value ? JSON.stringify(value) : '')
+  }
+  const folderFor = (row: Data) => String(row.cwd ?? projects.get(row.project)?.cwd ?? '')
+  const stampFor = (row: Data) => row.providerId ? stampOf(String(row.agent), String(row.providerId), folderFor(row)) : undefined
+  /** What was sent before there was a note of it: the messages of the conversation itself. */
+  const partOf = (row: Data): Known => {
+    const known = parts.get(row.id)
+    if (known) return known
+    // With files, or together with one that was not heard, it went with something around it.
+    const sent = store.page(row.id, undefined, Number.MAX_SAFE_INTEGER).filter(message => message.role === 'user').map(message => sentAs(String(message.text), Boolean(message.attachments || message.since)))
+    return { base: 0, sent, old: sent.length }
+  }
+  /** What the AI answered here to the last messages of the OTG, as many as were not read yet from what its program saved. */
+  function answersOf(sessionId: string, count: number): string[] {
+    const all = store.page(sessionId, undefined, Number.MAX_SAFE_INTEGER)
+    let at = all.length
+    for (let left = count; left && at;) if (all[--at]!.role === 'user') left--
+    return all.slice(at).filter(message => message.role === 'assistant').map(message => String(message.text))
+  }
+  /** The end of a turn of the OTG. What the program saved until here is of that turn, unless somebody wrote in the middle of it: it is read once, when nothing else goes on. */
+  function noteStamp(sessionId: string) {
+    const row = store.get(sessionId), stamp = stampFor(row), known = parts.get(sessionId)
+    if (known && stamp && stamp !== known.stamp) keepPart(sessionId, { ...known, stamp, unread: true })
+  }
+
+  /** Right after a turn of the OTG its program may still be writing the end of it. */
+  const settled = (row: Data) => Date.now() - Number(row.finished ?? 0) > timing.settle
+  const catching = new Map<string, Promise<void>>()
+  /** A reading that failed. Nothing is lost by it: the same is read again later, each time less often. A turn that begins here does not wait for that. */
+  const failed = new Map<string, { stamp: string; times: number; until: number }>()
+  /** Brings what was said in a terminal. "mine" is the turn that is about to begin here, which waits for it. */
+  function catchUp(sessionId: string, mine = false): Promise<void> {
+    const going = catching.get(sessionId)
+    if (going) return mine ? going.catch(() => {}).then(() => catchUp(sessionId, true)) : going
+    const work = (async () => {
+      const row = store.get(sessionId), stamp = stampFor(row), known = parts.get(sessionId)
+      if (closed || (!mine && busy(sessionId)) || !stamp) return
+      if (stamp === known?.stamp && (mine || !known.unread || !settled(row))) return
+      const last = failed.get(sessionId)
+      if (!mine && last?.stamp === stamp && Date.now() < last.until) return
+      const part = partOf(row)
+      let entries: Data[]
+      try { entries = await transcript({ ...row, cwd: folderFor(row), external: true }) as Data[] } catch (error) {
+        const times = last?.stamp === stamp ? last.times + 1 : 0
+        failed.set(sessionId, { stamp, times, until: Date.now() + Math.min(3_600_000, timing.settle * 2 ** Math.min(times, 10)) })
+        throw error
+      }
+      failed.delete(sessionId)
+      // A turn passed here while it was read, or this service is closing.
+      if (closed || (!mine && busy(sessionId)) || parts.get(sessionId) !== known || store.get(sessionId).providerId !== row.providerId) return
+      const found = saidElsewhere(entries, part, Number(row.finished ?? 0), answersOf(sessionId, part.sent.length))
+      store.atomic(() => {
+        for (const entry of found) store.append(sessionId, String(entry.role), String(entry.text), entry.at ?? null, entry.tool ? { tool: entry.tool } : undefined)
+        if (found.length) store.update(sessionId, store.get(sessionId).status)
+        keepPart(sessionId, { base: entries.length, sent: [], stamp })
+      })
+    })().finally(() => catching.delete(sessionId))
+    catching.set(sessionId, work)
+    return work
+  }
+  const caughtUp = (sessionId: string, mine = false) => catchUp(sessionId, mine).catch(error => note('Conversa continuada no terminal: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida')))
+
+  /** Conversations open in a terminal now, also the ones that only wait for the next message there. */
+  let opened = new Map<string, Open>()
+  const openAs = (row: Data): Open => { const pid = Number(row.pid); return { pid, tty: pid > 1 ? ttyOf(pid) : null } }
+  function lookOpen(rows: Data[] | null): Map<string, Open> {
+    const next = openPrograms()
+    if (rows) for (const row of rows) { if (activeId(row) && isForeign(Number(row.pid))) next.set('claude:' + activeId(row), openAs(row)) }
+    else for (const [key, item] of opened) if (key.startsWith('claude:')) next.set(key, item)
+    return next
+  }
+  /** The conversation is open in another program, or it could not be told whether it is. */
+  class Held extends HttpError {}
+  /** Conversations whose queue stopped because of that. It goes on by itself when no other program has them. */
+  const heldQueues = new Set<string>()
+  /** Said to who tries to write where another program is writing. */
+  const heldBy = (agent: string, { tty }: Open) => agent === 'claude'
+    ? tty ? 'Esta conversa está aberta no terminal ' + tty + ' da máquina. Feche lá, ou use “Continuar em cópia” para seguir daqui.' : 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.'
+    : tty ? 'Esta conversa está aberta no terminal ' + tty + ' da máquina. Feche lá para continuar daqui.' : 'Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui.'
+
   function claudeSeen(row: Data): Seen & { ask?: string } {
     // Interactive sessions say "status"; the ones in background say "state".
     const word = String(row.status ?? row.state ?? '')
@@ -463,14 +748,14 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   /** How a turn that ran in the terminal ended, read from the saved conversation. */
   async function endOf(agent: string, providerId: string, cwd: string, gone: boolean): Promise<Watched> {
     const at = Date.now(), state = gone ? undefined : 'idle' as const
-    const done = (said?: string): Watched => ({ situation: 'done', text: said ? doneText(said) : 'Terminou no PC.', at, live: state, said: said?.slice(0, 4000) })
+    const done = (said?: string): Watched => ({ situation: 'done', text: said ? doneText(said) : 'Terminou na máquina.', at, live: state, said: said?.slice(0, 4000) })
     if (agent !== 'claude') return done()
     const messages = await claudeMessages(cwd, providerId).catch(() => []) as Data[]
     const last = messages.at(-1), said = messages.findLast(message => message.role === 'assistant')?.text
-    if (last?.role === 'user' && /request interrupted|interromp/i.test(String(last.text).slice(0, 200))) return { situation: 'interrupted', text: 'Interrompida no PC.', at, live: state, by: 'user' }
+    if (last?.role === 'user' && /request interrupted|interromp/i.test(String(last.text).slice(0, 200))) return { situation: 'interrupted', text: 'Interrompida na máquina.', at, live: state, by: 'user' }
     if (last?.role === 'assistant') return done(String(last.text))
     if (gone) return { situation: 'error', text: 'O agente foi fechado no meio do trabalho.', at, said: said && String(said).slice(0, 4000) }
-    return last ? { situation: 'idle', text: 'Parada no PC.', at, live: state } : done()
+    return last ? { situation: 'idle', text: 'Parada na máquina.', at, live: state } : done()
   }
 
   function look(rows: Data[] | null) {
@@ -505,13 +790,13 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       // A listing made a moment ago may be older than the event.
       if (event && Date.now() - event.at < 15_000) continue
       const at = (situation: Situation) => old?.situation === situation ? old.at : watchedOnce || old ? Date.now() : item?.updatedAt || Date.now()
-      if (item?.live === 'busy') watch(key, { situation: 'working', text: 'Trabalhando no PC.', at: at('working'), live: 'busy' })
+      if (item?.live === 'busy') watch(key, { situation: 'working', text: 'Trabalhando na máquina.', at: at('working'), live: 'busy' })
       else if (item?.live === 'waiting') {
         const situation = item.ask ? /permiss|approv/i.test(item.ask) ? 'permission' : 'question' : old?.live === 'waiting' ? old.situation : 'question'
-        watch(key, { situation, text: old?.live === 'waiting' && old.situation === situation ? old.text : 'Espera sua resposta no PC.', at: at(situation), live: 'waiting' })
+        watch(key, { situation, text: old?.live === 'waiting' && old.situation === situation ? old.text : 'Espera sua resposta na máquina.', at: at(situation), live: 'waiting' })
       } else if (old?.live === 'busy' || old?.live === 'waiting') {
         const ended = item?.ended
-        if (ended) { watch(key, { situation: ended, text: ended === 'done' ? 'Terminou no PC.' : ended === 'interrupted' ? 'Interrompida no PC.' : 'Falhou no PC.', at: Date.now(), ...(ended === 'interrupted' ? { by: 'user' as const } : {}) }); continue }
+        if (ended) { watch(key, { situation: ended, text: ended === 'done' ? 'Terminou na máquina.' : ended === 'interrupted' ? 'Interrompida na máquina.' : 'Falhou na máquina.', at: Date.now(), ...(ended === 'interrupted' ? { by: 'user' as const } : {}) }); continue }
         const [agent] = key.split(':'), providerId = key.slice(agent.length + 1)
         closing.add(key)
         void endOf(agent, providerId, item?.cwd || folders.get(key) || homedir(), !item).then(state => {
@@ -520,7 +805,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
           watch(key, state)
           tellTerminal(owned)
         })
-      } else if (item?.agent === 'claude' && !item.ended) watch(key, { ...(old ?? { situation: 'idle', text: 'Aberta no terminal do PC.', at: item.updatedAt || Date.now() }), live: 'idle' })
+      } else if (item?.agent === 'claude' && !item.ended) watch(key, { ...(old ?? { situation: 'idle', text: 'Aberta no terminal da máquina.', at: item.updatedAt || Date.now() }), live: 'idle' })
       else if (old?.live) watch(key, old.situation === 'idle' ? undefined : { ...old, live: undefined })
     }
   }
@@ -557,7 +842,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     for (const [key, row] of agy) if (!next.has(key)) next.set(key, row)
     const sight = look(rows)
     for (const item of sight.seen) {
-      const project = placeOf(item.cwd)
+      const project = adopt(item.cwd)
       const active = item.live !== 'idle' || (item.agent === 'claude' && !item.ended)
       if (project) record(next, project, item.agent, { ...item, live: active ? item.live : undefined }, active ? 'ativa fora do OTG' : 'atividade desconhecida')
     }
@@ -571,6 +856,21 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     }
     external = new Map([...next].filter(([, row]) => !owned.has(watchKey(row))))
     follow(sight, owned, new Map([...before.values()].map(row => [watchKey(row), String(row.cwd)])))
+    const was = opened
+    opened = lookOpen(rows)
+    for (const key of new Set([...was.keys(), ...opened.keys()])) if (was.get(key)?.pid !== opened.get(key)?.pid) changedKeys.add(key)
+    for (const [key, row] of owned) {
+      const id = String(row.id), known = parts.get(id)
+      // A few at a time: Antigravity opens its program for each one. The others go in the next look.
+      if ((known?.stamp || (changedKeys.has(key) && terminal.has(key))) && catching.size < 3 && !busy(id) && !atWork(key) && settled(row) && (known?.unread || stampFor(store.get(id)) !== known?.stamp)) void caughtUp(id)
+    }
+    for (const id of heldQueues) {
+      const row = [...owned.values()].find(item => item.id === id)
+      // Only Claude Code is found by its own list, which a machine without it never gives.
+      if (row && (opened.has(watchKey(row)) || busy(id) || (!rows && row.agent === 'claude'))) continue
+      heldQueues.delete(id)
+      if (row && !store.get(id).card) void pump(id)
+    }
     watchedOnce ||= rows !== null
     for (const row of external.values()) if (row.live && terminal.has(watchKey(row))) readTalk(row)
     readTalks.keep(new Set([...external.values()].filter(row => row.live).map(row => String(row.providerId))))
@@ -579,9 +879,13 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       const old = before.get(key)
       if ((row.live || old?.live) && (old?.live !== row.live || old?.status !== row.status || old?.title !== row.title)) changedKeys.add(watchKey(row))
     }
-    for (const [key, row] of before) if (!external.has(key) && (row.live || terminal.has(watchKey(row)))) { said.delete(key); toldExternal.delete(key); hub.publish('session.removed', { id: key }) }
+    for (const [key, row] of before) if (!external.has(key) && (row.live || terminal.has(watchKey(row)))) { said.delete(key); toldExternal.delete(key); tellAll('session.removed', { id: key }, placeOfRow(row)) }
     tellTerminal(owned)
   }
+
+  /** The terminal that holds a conversation, for the screens. Without a name it is open and does not tell where. */
+  const openView = (row: Data): { tty: string | null } | null => { const there = row.providerId ? opened.get(watchKey(row)) : undefined; return there ? { tty: there.tty } : null }
+  const atWork = (key: string) => ['busy', 'waiting'].includes(terminal.get(key)?.live ?? '')
 
   function externalView({ request: first, hook: asking, ...row }: Data) {
     const state = terminal.get(watchKey(row)), talk = talks.get(watchKey(row))
@@ -591,13 +895,13 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     // An open request makes the conversation wait, whoever asks for its line, until something newer is known about it.
     const hook = ['question', 'permission'].includes(situation) && (asking === true || [...seenHooks.values()].some(item => item.session === row.id))
     return {
-      ...row, model: row.model ?? null, effort: row.effort ?? null, archived: false, pinned: false, mode: null,
+      ...row, ...lineUsage(row), model: row.model ?? null, effort: row.effort ?? null, archived: false, pinned: false, mode: null,
       ...(nickname ? { title: brief(request, 100), titleBy: 'auto' } : { titleBy: row.titleBy ?? 'auto' }),
       // These rows tell by the status whether the terminal still holds the conversation, so only the request changes it.
       status: hook ? 'aguardando' : asking ? 'ativa fora do OTG' : row.status, ...(hook ? { hook: true } : {}),
       state: hook || row.live === 'waiting' ? 'waiting_input' : !state ? sessionState(String(row.status), row.live === 'busy') : situation === 'done' || situation === 'idle' ? 'idle' : LEGACY[situation]?.state ?? 'idle', subagentsCount: 0,
       situation, situationText: state?.text ?? SITUATIONS.idle.label, situationAt: state?.at ?? row.updated, stoppedBy: state?.by ?? null,
-      progress: progressOf(talk?.todos ?? []), tests: talk?.tests?.state === 'running' && situation !== 'working' ? null : talk?.tests ?? null, cardRef: cardRefs.get(row.id) ?? null,
+      openAt: openView(row), progress: progressOf(talk?.todos ?? []), tests: talk?.tests?.state === 'running' && situation !== 'working' ? null : talk?.tests ?? null, cardRef: cardRefs.get(row.id) ?? null,
     }
   }
 
@@ -621,7 +925,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   async function observe() {
     if (closed || discovery) return
     await cleared
-    const rows = await liveClaude(0)
+    // Any look that ends from now on is good enough here, and one after the other would never let the machine rest.
+    const rows = await liveClaude(1)
     if (!closed) publish(rows)
   }
 
@@ -648,8 +953,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       // The same conversation may already be in the list, under the project that contains its folder.
       const own = store.byProvider('claude', row.providerId)
       const known = own ?? [...external.values()].find(item => watchKey(item) === key)
-      const project = known?.project ?? placeOf(cwd)?.id ?? row.project
-      if (!listed(project)) continue
+      const project = known?.project ?? placeOf(cwd)?.id ?? (isGeneral(cwd) ? undefined : row.project)
+      if (!listed(project) && own?.kind !== 'general') continue
       const session = known?.id ?? externalId(project, 'claude', row.providerId)
       if (!own) sessions.set(session, { ...known, id: session, project, agent: 'claude', providerId: row.providerId,
         title: known?.title ?? 'Claude Code no terminal', status: 'aguardando', external: true, hook: true, updated: known?.updated ?? Date.now() })
@@ -661,7 +966,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   }
 
   let lastEvent = 0
-  const seenHooks = new Map<string, { session: string; key: string }>()
+  const seenHooks = new Map<string, { session: string; key: string; place: Place }>()
   function syncHooks() {
     const { sessions, requests, keys } = hooks()
     const latest = Math.max(0, ...terminalEvents(store).map(event => event.at))
@@ -670,18 +975,19 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     for (const [requestId, { data }] of requests) if (!seenHooks.has(requestId)) {
       const key = keys.get(requestId)!, ask = askState(data), old = terminal.get(key)
       news = true
-      seenHooks.set(requestId, { session: data.session, key })
+      const place = sessions.has(data.session) ? placeOfRow(sessions.get(data.session)!) : placeOfSession(data.session)
+      seenHooks.set(requestId, { session: data.session, key, place })
       watch(key, { ...ask, at: old?.situation === ask.situation && old.text === ask.text ? old.at : Date.now(), live: 'waiting' })
       const row = sessions.get(data.session)
       if (row) tellExternal(row)
-      hub.publish('pending', { pending: pendingView(data, true) })
+      tellAll('pending', { pending: pendingView(data, true) }, place)
     }
-    for (const [requestId, { session, key }] of seenHooks) if (!requests.has(requestId)) {
+    for (const [requestId, { session, key, place }] of seenHooks) if (!requests.has(requestId)) {
       news = true
       seenHooks.delete(requestId)
-      hub.publish('pending.done', { id: requestId, session })
-      // One that expired stays as it was, only to be read: the answer is now given on the PC.
-      if (answeredHooks.delete(requestId) && ![...keys.values()].includes(key)) watch(key, { situation: 'working', text: 'Trabalhando no PC.', at: Date.now(), live: 'busy' })
+      tellAll('pending.done', { id: requestId, session }, place)
+      // One that expired stays as it was, only to be read: the answer is now given on the machine.
+      if (answeredHooks.delete(requestId) && ![...keys.values()].includes(key)) watch(key, { situation: 'working', text: 'Trabalhando na máquina.', at: Date.now(), live: 'busy' })
     }
     if (!news) return
     tellTerminal(new Map(store.owned().map(row => [watchKey(row), row])))
@@ -697,6 +1003,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const requestId = randomUUID()
     const expiry = Date.now() + pendingHours * 3_600_000
     data = constrain(data)
+    dropLost(sessionId)
+    store.openAsk(requestId, sessionId, data, expiry)
     store.update(sessionId, 'aguardando')
     const { situation, text } = askState(data)
     store.situate(sessionId, situation, text)
@@ -707,10 +1015,12 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
         clearTimeout(timer)
         cancel.removeEventListener('abort', abort)
         pending.delete(requestId)
-        hub.publish('pending.done', { id: requestId, session: sessionId })
+        tellAll('pending.done', { id: requestId, session: sessionId }, placeOfSession(sessionId))
         const other = [...pending.values()].find(item => item.data.session === sessionId)
+        signs.set(sessionId, Date.now())
         // While shutting down the open request stays on record, so the next start can tell that it was lost.
         if (!closed) try {
+          store.closeAsk(requestId)
           if (!other) store.update(sessionId, 'em execução')
           const { situation, text } = other ? askState(other.data) : { situation: 'working' as const, text: null }
           store.situate(sessionId, situation, text)
@@ -720,14 +1030,17 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       cancel.addEventListener('abort', abort, { once: true })
       const entry = { data: { ...data, id: requestId, session: sessionId, expiry }, finish }
       pending.set(requestId, entry)
-      hub.publish('pending', { pending: pendingView(entry.data, true) })
+      tellAll('pending', { pending: pendingView(entry.data, true) }, placeOfSession(sessionId))
     })
   }
 
-  function decision(data: Data) {
+  const placeOfRequest = (session: string): Place => { const row = hooks().sessions.get(session); return row ? placeOfRow(row) : placeOfSession(session) }
+
+  function decision(data: Data, who: Principal) {
     const pendingId = id(data.pending, 'Pendência')
     const entry = pending.get(pendingId) ?? hooks().requests.get(pendingId)
-    if (!entry || entry.data.expiry <= Date.now()) throw new HttpError(409, 'Pendência expirada ou já resolvida.')
+    if (!entry && [...lost.values()].flat().some(data => data.id === pendingId && reaches(who, placeOfRequest(data.session)))) throw new HttpError(409, 'O OTG reiniciou antes da sua resposta. A IA vai perguntar de novo.')
+    if (!entry || !reaches(who, placeOfRequest(entry.data.session)) || entry.data.expiry <= Date.now()) throw new HttpError(409, 'Pendência expirada ou já resolvida.')
     if (data.cancelled === true) {
       entry.finish({ cancelled: true })
       return
@@ -770,14 +1083,17 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     entry.finish({ answers: clean })
   }
 
-  /** Work that must reach the disk: a database held by another process is tried again instead of losing the end of a turn. */
+  /** SQLite says it could not write now, not that it never will: held by another process, disk with an error, or full. */
+  const passing = (error: unknown) => [5, 6, 10, 13].includes(Number((error as { errcode?: unknown } | null)?.errcode) & 0xff)
+
+  /** Work that must reach the disk: a database held by another process is tried again instead of losing the end of a turn. Giving up would leave the conversation working for ever, with nothing to stop. */
   async function persist(work: () => void) {
     for (let attempt = 0; ; attempt++) {
       try { return work() } catch (error) {
         if (closed) return
         note('Banco local: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida'))
-        if (attempt >= 6) return
-        await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt))
+        if (attempt >= 6 && !passing(error)) return
+        await new Promise(resolve => setTimeout(resolve, timing.save * 2 ** Math.min(attempt, 5)))
       }
     }
   }
@@ -790,38 +1106,122 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     return uploads.complete(id)
   }
 
-  async function run(session: Data, input: string, mode: 'normal' | 'resume' | 'fork', attachments: LocalAttachment[] = [], chained = false) {
-    const project = projectFor(session.project)
+  type Delivery = { /** Said to the person in the place of a new message: the turn that stopped goes on. An empty one says nothing. */ note?: string; /** Between two items of the queue the conversation never left the OTG. */ chained?: boolean; /** Item of the queue that becomes this message. */ from?: string; /** What was asked before and the AI may not have heard. */ along?: Unheard }
+  type Unheard = { text: string; since: number; files: LocalAttachment[] }
+  /** Why a conversation cannot work where it began. */
+  function lostFolder(row: Data): string | undefined {
+    if (row.kind === 'general') return
+    const path = row.cwd ?? projects.get(row.project)?.cwd
+    if (!path) return 'O projeto desta conversa não está mais cadastrado nesta máquina.'
+    if (row.cwd) directories.delete(row.cwd)
+    return (row.cwd ? !realDirectory(row.cwd) : folderProblem(path)?.includes('não existe mais')) ? 'A pasta ' + path + ' não existe mais nesta máquina.' : undefined
+  }
+  /** The conversation goes on in another folder. The one of the program of the AI belongs to the old folder, so a new one begins, which hears what was said here. */
+  function moveTo(row: Data, to: { project?: string; cwd: string | null }, told: string) {
+    retries.cancel(row.id)
+    dropLost(row.id)
+    store.atomic(() => {
+      store.patch(row.id, { cwd: to.cwd, providerId: null, ...(to.project ? { project: to.project } : {}) })
+      keepPart(row.id, undefined)
+      store.append(row.id, 'system', told + ' A IA recebe um resumo do que foi dito até aqui.', Date.now(), { resumed: true })
+    })
+  }
+  /** What was said, for an AI that was not here. */
+  function saidBefore(sessionId: string): string {
+    const rows = store.page(sessionId, undefined, 200).filter(row => ['user', 'assistant'].includes(String(row.role)) && String(row.text).trim())
+    if (!rows.some(row => row.role === 'assistant')) return ''
+    const lines: string[] = []
+    for (let size = 0, i = rows.length - 1; i >= 0 && size < 12_000; i--) {
+      const line = (rows[i]!.role === 'user' ? 'Pessoa: ' : 'IA: ') + clip(String(rows[i]!.text), 2500)
+      size += line.length
+      lines.unshift(line)
+    }
+    return 'Esta conversa começou em outra pasta, que não existe mais, e continua aqui. Os arquivos podem não ser os mesmos: confira antes de contar com eles. O que foi dito até aqui:\n\n' + lines.join('\n\n') + '\n\nMensagem de agora:\n\n'
+  }
+
+  /** The machine is about to stop: what works goes on until then, and nothing new begins. */
+  const stopping = () => context.services.work?.quiet() === true
+  const refuseStopping = () => { if (stopping()) throw new HttpError(409, STOPPING) }
+
+  /** The same conversation is never written by two programs at once. */
+  async function onlyHere(row: Data, chained = false) {
+    const { providerId } = row, agent = String(row.agent)
+    let there: Open | undefined
+    if (agent === 'claude') {
+      // The person may have opened it during the turn before, so nothing goes without an answer. The queue asks again before it stops, and then goes on by itself.
+      const active = await liveClaude(0) ?? (chained ? await liveClaude(0) : null)
+      if (!active) throw new Held(503, 'Não foi possível conferir se este Claude Code já está rodando.')
+      // The program of the turn before may still be in the list.
+      const found = active.find(item => activeId(item) === providerId && isForeign(Number(item.pid)))
+      there = found && openAs(found)
+    } else there = openPrograms().get(watchKey({ agent, providerId }))
+    if (there) throw new Held(409, heldBy(agent, there))
+  }
+
+  async function run(session: Data, input: string, mode: 'normal' | 'resume' | 'fork', attachments: LocalAttachment[] = [], delivery: Delivery = {}) {
+    const general = session.kind === 'general', project = general ? undefined : projectFor(session.project)
     if (busy(session.id)) throw new HttpError(409, 'Já há uma execução em andamento. Aguarde a resposta ou interrompa.')
+    refuseStopping()
     const extra = extras.get(session.id) ?? {}
     if (session.cwd) directories.delete(session.cwd)
-    const cwd = session.cwd ? realDirectory(session.cwd) : usable(project).cwd
-    if (!cwd || (!extra.trustedCwd && !session.card && projectAt(cwd) === undefined)) throw new HttpError(409, 'A pasta desta sessão não existe mais no PC.')
+    // The folder of a general conversation is made by the OTG, which makes another one when it is gone.
+    if (general && session.cwd && !realDirectory(session.cwd)) {
+      const path = generalFolder(session.owner ?? null)
+      directories.delete(session.cwd)
+      // Usually it is the same one, made again.
+      if (!realDirectory(session.cwd)) { moveTo(session, { cwd: path }, 'A pasta desta conversa não existia mais, e ela continua em uma nova.'); session = store.get(session.id) }
+    }
+    const cwd = general ? realDirectory(session.cwd) ?? generalFolder(session.owner ?? null) : session.cwd ? realDirectory(session.cwd) : usable(project!).cwd
+    if (!cwd || (!general && !extra.trustedCwd && !session.card && projectOf(cwd) === undefined)) throw new HttpError(409, 'A pasta desta sessão não existe mais na máquina.')
     const active: Active = { cancel: new AbortController() }
+    // What this turn did not tell yet comes from the history. The cost is only known here, so the one already shown stays.
+    const { costUsd } = usageOf(session).usage
+    fresh.set(session.id, typeof costUsd === 'number' ? { costUsd } : {})
     starting.set(session.id, active)
     try {
       await cleared
-      if (session.agent === 'claude') {
-        await claudeSdk()
-        // Between two items of the queue the conversation never left the OTG.
-        if (session.providerId && mode !== 'fork' && !chained) {
-          const active = await liveClaude(0)
-          if (!active) throw new HttpError(503, 'Não foi possível conferir se este Claude Code já está rodando.')
-          if (active.some(row => activeId(row) === session.providerId)) {
-            throw new HttpError(409, 'Esta conversa está aberta no terminal do PC. Use “Continuar em cópia” para seguir daqui.')
-          }
-        }
-      }
-      begin(session, input || (attachments.length ? 'Veja os anexos.' : ''), mode, attachments, cwd, extra, active)
+      if (session.agent === 'claude') await claudeSdk()
+      if (session.providerId && mode !== 'fork') await onlyHere(session, delivery.chained)
+      // Before anything new is said, so the order here is the one in which it happened.
+      if (session.providerId && mode === 'normal' && !delivery.chained) await caughtUp(session.id, true)
+      begin(session, input || (attachments.length ? 'Veja os anexos.' : ''), mode, attachments, cwd, extra, active, delivery)
     } finally { starting.delete(session.id) }
   }
 
-  function begin(session: Data, input: string, mode: 'normal' | 'resume' | 'fork', attachments: LocalAttachment[], cwd: string, extra: TurnExtras, active: Active) {
-    if (input) store.append(session.id, 'user', input, Date.now(), attachments.length ? { attachments: attachments.map(({ path: _path, ...item }) => item) } : undefined)
+  function begin(session: Data, input: string, mode: 'normal' | 'resume' | 'fork', attachments: LocalAttachment[], cwd: string, extra: TurnExtras, active: Active, delivery: Delivery) {
+    const { along } = delivery
+    const asked = along ? 'Antes desta mensagem a pessoa pediu o que segue, e uma queda pode ter impedido que chegasse a você. Se já chegou, não repita o que já fez.\n\n' + along.text + '\n\nMensagem de agora:\n\n' + input : input
+    const words = input && !session.providerId && mode !== 'fork' ? saidBefore(session.id) + asked : asked
+    const files = along ? [...along.files, ...attachments] : attachments
+    // A new conversation of the program begins empty. One that is there and was never followed is followed from this message on.
+    const kept = parts.get(session.id), part = !kept && !session.providerId ? { base: 0, sent: [] } : partOf(session)
+    // One write: at any moment the message is in the queue or in the conversation, and once there the turn is known to be running.
+    store.atomic(() => {
+      if (delivery.from && !store.dequeue(session.id, delivery.from)) throw new HttpError(409, LEFT_QUEUE)
+      if (delivery.note !== undefined) store.append(session.id, 'system', delivery.note, Date.now(), { resumed: true })
+      else {
+        // What waited to go on gave its place to this message, in the same write.
+        store.dropRetry(session.id)
+        if (input) store.append(session.id, 'user', input, Date.now(), attachments.length || along ? { ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...item }) => item) } : {}), ...(along ? { since: along.since } : {}) } : undefined)
+      }
+      // Whatever the turn before left on record is not of this one.
+      store.keepDraft(session.id, null)
+      if (!active.cancel.signal.aborted) store.noteStop(session.id, null)
+      // The program of the AI will have this message too, and it must not come back from there as something new.
+      if (words) keepPart(session.id, alsoSent(!kept && session.providerId ? { ...part, old: part.sent.length + 1 } : part, words, files.length > 0))
+      store.update(session.id, 'em execução')
+      store.situate(session.id, 'working', null)
+    })
     running.set(session.id, active)
-    resuming.delete(session.id)
-    store.update(session.id, 'em execução')
-    store.situate(session.id, 'working', null)
+    const began = Date.now()
+    signs.set(session.id, began)
+    /** Any sign of the agent. After a good while of them the turn went forward, and the count of falls starts over. */
+    let steady = false
+    const alive = () => {
+      signs.set(session.id, Date.now())
+      if (!steady && !closed && Date.now() - began >= timing.steady) { steady = true; store.dropRetry(session.id) }
+    }
+    if (delivery.from) publishQueue(session.id)
     // A finished list belongs to the previous request; keeping it would show 100% while new work goes on.
     const tasks = list(store.get(session.id).todos)
     if (input && tasks.length && tasks.every(task => task.state === 'completed')) store.patch(session.id, { todos: null })
@@ -858,9 +1258,14 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       if (role === 'assistant') setDraft(session.id, null)
       if (role !== 'system' && text.trim()) spoke = true
       let seq: number | undefined
-      // While shutting down, the last text is kept if the database is still open.
-      try { seq = store.append(session.id, role, text, Date.now(), data) } catch (error) { if (!closed) throw error; return undefined }
-      if (closed) return seq
+      // What was being written when the service began to stop is already kept, by the one who closed it.
+      if (closed) return
+      seq = store.atomic(() => {
+        // The message takes the place of what was kept of it.
+        if (role === 'assistant') store.keepDraft(session.id, null)
+        return store.append(session.id, role, text, Date.now(), data)
+      })
+      alive()
       store.update(session.id, store.get(session.id).status)
       watchTests(data?.tool)
       return seq
@@ -871,9 +1276,9 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     const chosenMode = extra.policy && session.agent === 'antigravity' ? (extra.policy === 'build' ? 'acceptEdits' : 'plan') : typeof session.mode === 'string' ? session.mode : undefined
     // The agents report the total of the whole conversation, so the newest value replaces the previous one.
     const usage = (next: Data) => {
-      const merged = { ...store.usageOf(session.id), ...next }
-      store.patch(session.id, { usage: JSON.stringify(merged) })
-      hub.publish('usage', { session: session.id, usage: merged })
+      fresh.set(session.id, { ...fresh.get(session.id), ...next })
+      store.patch(session.id, { usage: JSON.stringify({ ...store.usageOf(session.id), ...next }) })
+      tellAll('usage', { session: session.id, usage: usageOf(store.get(session.id)).usage }, placeOfSession(session.id))
     }
     const prompt: Parameters<typeof claudeTurn>[4] = async ({ toolUse, ...data }) => {
       const decided = extra.policy && decide(extra.policy, data, extra.mcp?.name, cwd)
@@ -901,7 +1306,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       completedTools.set(session.id, doneSet)
     }
     const common = {
-      draft, activity: working, grants, env,
+      draft, activity: working, grants, env, alive,
       mode: chosenMode,
       model: typeof session.model === 'string' && session.model ? session.model : undefined,
       effort: typeof session.effort === 'string' && session.effort ? session.effort : undefined,
@@ -909,6 +1314,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       mcpServers: extra.mcp ? { [extra.mcp.name]: { type: 'http', url: extra.mcp.url, headers: { Authorization: 'Bearer ' + extra.mcp.token } } } : undefined,
       todos: (tasks: Todo[]) => store.patch(session.id, { todos: JSON.stringify(tasks) }),
       usage,
+      onWindows: (windows: [string, number][]) => counting?.learn(session.agent, windows),
       outcome: (value: Outcome) => { outcome = value },
       onTitle: (title: string) => { if (brief(title)) renameByAgent(session.id, title) },
       onImages: (toolUseId: string, images: ToolImage[]) => {
@@ -925,22 +1331,22 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
 
     void (async () => {
       try {
-        const heard = input && attachments.length ? await hear(attachments, transcriber()) : undefined
+        const heard = input && files.length ? await hear(files, transcriber()) : undefined
         // Without a text there is no turn: the conversation is only opened.
         if (session.agent === 'codex') {
           store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
-          if (input) await codexTurn(cwd, input, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { ...common, content: codexContent(input, attachments, heard) })
+          if (input) await codexTurn(cwd, words, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { ...common, content: codexContent(words, files, heard) })
         } else if (session.agent === 'claude') {
           store.setApproval(session.id, 'default')
-          if (input) await claudeTurn(cwd, input, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
+          if (input) await claudeTurn(cwd, words, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
             ...common,
-            content: claudeContent(input, attachments, heard),
+            content: claudeContent(words, files, heard),
             onMode: next => store.patch(session.id, { mode: next }),
             disallowedTools: extra.disallowedTools,
             isolated: extra.policy !== undefined,
             fork: mode === 'fork',
           })
-        } else await antigravityTurn(cwd, input, attachments, session.providerId, signal, prompt, event, provider, {
+        } else await antigravityTurn(cwd, words, files, session.providerId, signal, prompt, event, provider, {
           ...common, heard, mcp: extra.mcp, spent: store.usageOf(session.id), load: mode === 'resume', known: store.hasMessages(session.id), approval: value => store.setApproval(session.id, value),
         })
         // A turn that ends well but with nothing said or done is not a conclusion.
@@ -959,6 +1365,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     })
   }
 
+  const endTurn = (sessionId: string, outcome: Outcome) => store.settle(sessionId, statusOf(outcome), outcome, outcome.situation === 'done' ? doneText(store.lastText(sessionId)) : null)
+
   async function finish(sessionId: string, active: Active, outcome: Outcome, turn: boolean) {
     // Left as running on purpose: the next start finds the cut turn and continues it.
     if (closed) return
@@ -966,39 +1374,62 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       const by = active.stoppedBy ?? 'agent'
       outcome = { situation: 'interrupted', by, reason: by === 'user' ? 'Você interrompeu a IA.' : 'A automação interrompeu a IA.' }
     }
+    // The service of the AI may be away without its program saying so in words we know.
+    const alone = turn && !active.cancel.signal.aborted && !store.get(sessionId).card && store.setting('autoResume') !== 'off'
+    if (alone && outcome.situation === 'error' && !outcome.network && await onlineFor(sessionId) === false) outcome = { ...outcome, network: true }
+    if (closed) return
+    const until = alone && outcome.situation === 'blocked' && outcome.reason ? quotaOf(outcome.reason, Date.now()) : undefined
+    if (until) outcome = { ...outcome, reason: brief(outcome.reason!.replace(/\.$/, '') + '. A conversa continua sozinha ' + whenOf(until) + '.') }
+    const cause: Cause | undefined = active.again ? 'silent' : until ? 'limit' : alone && outcome.network ? 'network' : undefined
     for (const entry of pending.values()) if (entry.data.session === sessionId) entry.finish({ cancelled: true })
+    dropLost(sessionId)
     setDraft(sessionId, null)
     setActivity(sessionId, null)
     completedTools.delete(sessionId)
     const forced = sendNext.delete(sessionId)
     // After an error or a stop the queue waits for the person, unless they asked to send the next one now.
     let next = false
-    await persist(() => {
+    await persist(() => store.atomic(() => {
+      store.keepDraft(sessionId, null)
+      store.noteStop(sessionId, null)
       next = (outcome.situation === 'done' || forced) && store.queue(sessionId).length > 0
+      if (next || !cause) retries.cancel(sessionId)
       store.closeTools(sessionId, outcome.situation)
-      // With another message to send the work goes on, so nobody is told that it ended.
-      if (next) return
-      if (turn) store.settle(sessionId, statusOf(outcome), outcome, outcome.situation === 'done' ? doneText(store.lastText(sessionId)) : null)
+      // With another message to send the work goes on, so nobody is told that it ended. The next start of the service sees that this turn did.
+      if (next) return store.update(sessionId, 'entre turnos')
+      if (turn) endTurn(sessionId, outcome)
       else { store.update(sessionId, 'pronta'); store.situate(sessionId, 'idle', null) }
-    })
+      if (cause) retries.plan(sessionId, cause, until)
+    }))
     if (closed) return
     running.delete(sessionId)
-    if (next) await pump(sessionId, true)
+    signs.delete(sessionId)
+    fresh.delete(sessionId)
+    if (next) await pump(sessionId, outcome)
     const row = store.get(sessionId)
+    if (row.providerId) void counting?.touch(row.agent, row.providerId)
+    if (!busy(sessionId)) noteStamp(sessionId)
     if (!busy(sessionId)) for (const listener of [...finished]) listener(row)
   }
 
-  async function pump(sessionId: string, chained = false) {
+  /** Sends the first message of the queue. It only leaves the queue when it becomes a message, after everything was checked. "ended" is how the turn before it went. */
+  async function pump(sessionId: string, ended?: Outcome) {
     const next = store.queue(sessionId)[0]
-    if (!next || busy(sessionId)) return
-    store.dequeue(sessionId, next.id)
-    publishQueue(sessionId)
+    if (busy(sessionId)) return
+    // The person took it out while the turn before it was ending.
+    if (!next) { if (ended) endTurn(sessionId, ended); return }
+    // It stays between two turns, on record: it goes on when the stop is given up, or when the machine comes back.
+    if (stopping()) return
     try {
-      await run(store.get(sessionId), next.text, 'normal', uploads.use(next.attachments.map((item: Data) => item.id)), chained)
+      if (next.run) store.setExecutionOptions(sessionId, next.run.model, next.run.effort)
+      await run(store.get(sessionId), next.text, 'normal', uploads.use(next.attachments.map((item: Data) => item.id)), { chained: Boolean(ended), from: next.id })
     } catch (error) {
-      const reason = error instanceof Error ? error.message.slice(0, 300) : 'falha desconhecida'
-      store.append(sessionId, 'system', 'Uma mensagem da fila não foi enviada: ' + reason + '\n\n' + next.text)
-      store.settle(sessionId, 'erro', { situation: 'error', reason: brief('A mensagem da fila não foi enviada: ' + reason) }, null)
+      if (closed) return
+      if (!store.queue(sessionId).some(item => item.id === next.id)) return pump(sessionId, ended)
+      const reason = error instanceof Error ? error.message.slice(0, 300).replace(/\.$/, '') : 'falha desconhecida'
+      if (error instanceof Held) heldQueues.add(sessionId)
+      store.append(sessionId, 'system', 'A mensagem da fila não foi enviada: ' + reason + '. Ela continua na fila.')
+      store.settle(sessionId, 'erro', { situation: 'error', reason: brief('A mensagem da fila não foi enviada: ' + reason + '.', 340) }, null)
     }
   }
 
@@ -1008,19 +1439,21 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (row.titleBy !== 'user' && row.title !== brief(title, 120)) store.patch(sessionId, { title: brief(title, 120), titleBy: 'ai' })
   }
 
-  /** Without a choice, this PC itself transcribes when it can. The sound of an attachment only leaves the PC for the provider the owner chose; speech the owner dictates may use any saved key. */
+  /** Without a choice, this machine itself transcribes when it can. The sound of an attachment only leaves the machine for the provider the owner chose; speech the owner dictates may use any saved key. */
   function transcription(dictation = false) {
     const kind = store.setting('transcription') ?? (localVoice() ? 'local' : dictation ? ['gemini', 'openai'].find(name => store.setting(name + 'Key')) : undefined)
     return kind && (kind === 'local' ? localVoice() : store.setting(kind + 'Key')) ? kind : undefined
   }
   function transcriber(dictation = false) {
     const kind = transcription(dictation), key = kind && store.setting(kind + 'Key')
-    if (kind === 'local') return transcribeHere
-    return kind && key ? (item: LocalAttachment) => transcribe(kind, key, item, kind === 'gemini' && store.setting('voiceKind') === 'gemini' ? store.setting('voiceModel') : undefined) : undefined
+    // The name and the declared type of a file say nothing about what is inside: only sound and video that end in themselves are opened.
+    const guarded = (listen: (item: LocalAttachment) => Promise<string>) => async (item: LocalAttachment) => { await localMedia(item.path); return listen(item) }
+    if (kind === 'local') return guarded(transcribeHere)
+    return kind && key ? guarded(item => transcribe(kind, key, item, kind === 'gemini' && store.setting('voiceKind') === 'gemini' ? store.setting('voiceModel') : undefined)) : undefined
   }
 
-  async function dictated(upload: unknown): Promise<string> {
-    const [item] = uploads.use([upload])
+  async function dictated(upload: unknown, who: Principal): Promise<string> {
+    const [item] = attachmentsOf([upload], who)
     if (!['audio', 'video'].includes(item.kind)) throw new HttpError(415, 'Este anexo não tem som para transcrever.')
     const listen = transcriber(true), { ready, reason } = abilities().transcription
     if (!listen || !ready) throw new HttpError(503, reason!, { setup: true })
@@ -1036,7 +1469,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     if (item.kind !== 'image') throw new HttpError(415, 'Este anexo não é uma imagem.')
     const file = join(dirname(item.path), 'miniatura.jpg')
     if (!existsSync(file)) {
-      if (!installed('ffmpeg')) throw new HttpError(503, 'Instale o ffmpeg neste PC para ver miniaturas.')
+      if (!installed('ffmpeg')) throw new HttpError(503, 'Instale o ffmpeg nesta máquina para ver miniaturas.')
       const { data } = await thumbnail(readPicture(readFileSync(item.path))).catch(error => { throw error instanceof HttpError ? error : new HttpError(422, 'Não foi possível abrir esta imagem.') })
       writeFileSync(file, data, { mode: 0o600 })
     }
@@ -1044,7 +1477,7 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     return { ...picture, data: data.toString('base64') }
   }
 
-  /** Who understands the spoken commands. Without a key and a model, or by choice, the PC itself answers, through Claude Code. */
+  /** Who understands the spoken commands. Without a key and a model, or by choice, the machine itself answers, through Claude Code. */
   function interpreter() {
     const kind = store.setting('voiceKind') || voice?.kind, model = store.setting('voiceModel') || voice?.model
     if ((kind !== 'gemini' && kind !== 'openai') || !model) return undefined
@@ -1053,87 +1486,128 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   }
   const installed = (name: string) => (agentEnv().PATH ?? '').split(delimiter).some(folder => folder && existsSync(join(folder, name)))
 
-  /** What this PC can do, with the reason shown beside a disabled button. */
+  /** What this machine can do, with the reason shown beside a disabled button. */
   function abilities() {
     const when = (ready: unknown, reason: string) => ({ ready: Boolean(ready), reason: ready ? null : reason })
     const ffmpeg = installed('ffmpeg')
     return {
-      command: when(interpreter() || installed('claude'), 'Instale o Claude Code neste PC, ou salve uma chave e um modelo do Gemini ou da OpenAI.'),
-      transcription: !ffmpeg ? when(false, 'Instale o ffmpeg neste PC para transcrever a fala.') : when(transcription(true), store.setting('transcription') === 'off' ? 'A transcrição está desligada neste PC. Ligue em Ajustes.'
-        : 'Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG deste PC. Ou salve uma chave do Gemini ou da OpenAI em Ajustes.'),
-      terminal: when(installed('tmux'), 'Instale o tmux neste PC para usar o terminal.'),
-      images: when(ffmpeg, 'Instale o ffmpeg neste PC para ver miniaturas.'),
+      command: when(interpreter() || installed('claude'), 'Instale o Claude Code nesta máquina, ou salve uma chave e um modelo do Gemini ou da OpenAI.'),
+      transcription: !ffmpeg ? when(false, 'Instale o ffmpeg nesta máquina para transcrever a fala.') : when(transcription(true), store.setting('transcription') === 'off' ? 'A transcrição está desligada nesta máquina. Ligue em Ajustes.'
+        : 'Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG desta máquina. Ou salve uma chave do Gemini ou da OpenAI em Ajustes.'),
+      terminal: locks().terminal ? when(installed('tmux'), 'Instale o tmux nesta máquina para usar o terminal.') : when(false, LOCKED_HERE),
+      images: when(ffmpeg, 'Instale o ffmpeg nesta máquina para ver miniaturas.'),
     }
   }
 
-  /** The choices above as they really are, after what is missing: null is nobody. "local" tells whether the engine of this PC is installed. */
+  /** The choices above as they really are, after what is missing: null is nobody. "local" tells whether the engine of this machine is installed. */
   function inEffect() {
     const sound = installed('ffmpeg')
     return { local: localVoice(), transcription: (sound && transcription()) || null, dictation: (sound && transcription(true)) || null, command: interpreter()?.kind ?? (installed('claude') ? 'claude' : null) }
   }
 
-  // Turns cut by a restart continue on their own, at most once every ten minutes per conversation.
-  const resumeTimers = new Set<NodeJS.Timeout>()
+  const timersOnce = new Set<NodeJS.Timeout>()
   const later = (ms: number, work: () => void) => {
-    const timer = setTimeout(() => { resumeTimers.delete(timer); work() }, ms)
+    const timer = setTimeout(() => { timersOnce.delete(timer); work() }, ms)
     timer.unref()
-    resumeTimers.add(timer)
+    timersOnce.add(timer)
   }
-  const resumedAt = (row: Data) => Number(store.setting('resumed:' + row.id) ?? 0)
+
+  /** Whether the service of the AI of a conversation answers. Several conversations ask at once after a restart, so one look serves all of them. */
+  const looks = new Map<string, { at: number; answer: Promise<boolean | undefined> }>()
+  function onlineFor(sessionId: string): Promise<boolean | undefined> {
+    const agent = String(store.get(sessionId).agent), known = looks.get(agent)
+    if (known && Date.now() - known.at < Math.min(3000, timing.look / 2)) return known.answer
+    const answer = timing.online(agent, extras.get(sessionId)?.env ?? agentEnv()).catch(() => undefined)
+    looks.set(agent, { at: Date.now(), answer })
+    return answer
+  }
+
+  // Turns that were cut, had no network or met a limit of use go on by themselves. The engine continues the ones of its own cards.
+  const retries = createRetries({ store, waits: [timing.resume, ...timing.retries], most: timing.most, lookMs: timing.look, online: onlineFor, go: goOn, giveUp, held: stopping })
+
+  /** What the person asked last, with what went along with it, and whether the AI had begun to work on it. "since" is the first of those messages. */
+  function lastRequest(sessionId: string): { text: string; attachments: string[]; begun: boolean; since: number } | undefined {
+    let begun = false
+    for (let rows = store.page(sessionId, undefined, 100); rows.length; rows = store.page(sessionId, rows[0]!.sequence, 100)) {
+      const at = rows.findLastIndex(row => row.role === 'user')
+      begun ||= rows.slice(at + 1).some(row => row.role === 'assistant' || row.role === 'tool')
+      if (at < 0) continue
+      const since = Number(rows[at]!.since ?? rows[at]!.sequence)
+      const all = rows[at]!.since === undefined ? [rows[at]!] : store.page(sessionId, Number(rows[at]!.sequence) + 1, 400).filter(row => row.role === 'user' && Number(row.sequence) >= since)
+      return { text: all.map(row => String(row.text)).join('\n\n'), attachments: all.flatMap(row => row.attachments ?? []).map((item: Data) => String(item.id)), begun, since }
+    }
+  }
+  /** The files that came with a request may have expired; its words still go. */
+  const filesOf = (ids: string[]) => { try { return uploads.use(ids) } catch { return [] } }
+
+  /** A message of the person to a conversation with nothing at work. If it waited to go on, this takes its place, and brings what the AI did not hear: only this one goes from here. "elsewhere" is one that went on in a terminal, where what was missing was seen. */
+  async function speak(session: Data, text: string, mode: 'normal' | 'resume', attachments: LocalAttachment[], elsewhere = false) {
+    const asked = elsewhere ? undefined : lastRequest(session.id), fell = retries.of(session.id) || (session.situation === 'interrupted' && session.stoppedBy === 'restart') || session.situation === 'error'
+    const putBack = retries.hold(session.id)
+    try { await run(session, text, mode, attachments, asked && !asked.begun && fell ? { along: { text: asked.text, since: asked.since, files: filesOf(asked.attachments) } } : {}) }
+    catch (error) { putBack(); throw error }
+  }
 
   function planResume(row: Data) {
-    if (row.asked) store.append(row.id, 'system', 'O serviço do OTG reiniciou antes da sua resposta, e o pedido se perdeu. ' + row.asked)
+    const open = lost.get(row.id)?.map(data => askState(data).text).join(' · ') ?? row.asked
+    if (open) store.append(row.id, 'system', 'O serviço do OTG reiniciou antes da sua resposta. A IA vai perguntar de novo: ' + open)
     // The engine continues the sessions of its own cards.
     if (row.card) return
     // The answer was complete and only the end of the process was missing: asking again would repeat the work.
     const last = store.page(row.id, undefined, 10).findLast(message => message.role !== 'system')
     if (last?.role === 'assistant' && last.final) {
+      retries.cancel(row.id)
       store.settle(row.id, 'pronta', { situation: 'done' }, doneText(last.text))
       return later(timing.resume, () => { void pumpIfIdle(row.id) })
     }
-    const reason = store.setting('autoResume') === 'off' ? 'a retomada automática está desligada' : !row.providerId ? 'a IA ainda não tinha começado'
-      : !projects.has(row.project) ? 'o projeto não está mais cadastrado neste PC'
-      : Date.now() - resumedAt(row) < 600_000 ? 'o serviço já tinha reiniciado há menos de dez minutos' : undefined
-    if (reason) return giveUp(row.id, reason)
-    resuming.add(row.id)
-    later(timing.resume, () => { void resume(row, 0) })
+    const reason = store.setting('autoResume') === 'off' ? 'a retomada automática está desligada'
+      : row.kind !== 'general' && !projects.has(row.project) ? 'o projeto não está mais cadastrado nesta máquina' : undefined
+    if (reason) { retries.cancel(row.id); return giveUp(row.id, 'restart', reason) }
+    retries.plan(row.id, 'restart')
   }
 
-  async function resume(row: Data, attempt: number) {
-    // Meanwhile the owner may have sent a message or stopped it.
-    if (closed || !resuming.has(row.id)) return
-    try {
-      await run(store.get(row.id), row.asked ? RESTARTED + ' O pedido que estava aberto se perdeu; faça de novo se ainda precisar da resposta.' : RESTARTED, 'normal')
-      store.configure('resumed:' + row.id, String(Date.now()))
-    } catch (error) {
-      if (closed || !resuming.has(row.id)) return
-      const wait = timing.retries[attempt], message = error instanceof Error ? error.message : 'falha desconhecida'
-      if (wait === undefined || (error instanceof HttpError && error.status === 409)) giveUp(row.id, message)
-      else later(wait, () => { void resume(row, attempt + 1) })
+  async function goOn(sessionId: string, cause: Cause) {
+    const row = store.get(sessionId), asked = lastRequest(sessionId), open = lost.get(sessionId)
+    if (!row.providerId) {
+      // The AI had no conversation yet, so nothing was done and the same message goes again.
+      if (!asked) throw new HttpError(409, 'a IA ainda não tinha começado')
+      return run(row, asked.text, 'normal', filesOf(asked.attachments), { note: '' })
     }
+    const text = [GO_ON[cause], open ? 'O pedido que estava aberto se perdeu; faça de novo se ainda precisar da resposta.' : '',
+      asked && !asked.begun ? 'O pedido que estava começando, se ainda não chegou a você, era este:\n\n' + asked.text : ''].filter(Boolean).join('\n\n')
+    await run(row, text, 'normal', asked && !asked.begun ? filesOf(asked.attachments) : [], { note: WENT_ON[cause] })
   }
 
-  function giveUp(sessionId: string, reason: string) {
-    resuming.delete(sessionId)
-    const text = brief('O serviço reiniciou no meio do trabalho e a conversa não continuou sozinha: ' + reason.replace(/\.$/, '') + '.', 300)
+  function giveUp(sessionId: string, cause: Cause, reason: string) {
+    dropLost(sessionId)
+    const why = cause === 'network' ? 'O serviço da IA não respondeu' : cause === 'limit' ? 'O limite de uso da IA parou o trabalho' : cause === 'silent' ? 'O turno estava sem sinal' : 'O serviço reiniciou no meio do trabalho'
+    const text = brief(why + ' e a conversa não continuou sozinha: ' + reason.replace(/\.$/, '') + '.', 300)
     store.append(sessionId, 'system', text + ' Mande uma mensagem para seguir.')
-    store.settle(sessionId, 'interrompida', { situation: 'interrupted', by: 'restart', reason: text }, 'Parou quando o serviço do OTG reiniciou.')
+    if (cause === 'restart' || cause === 'silent') store.settle(sessionId, 'interrompida', { situation: 'interrupted', by: cause === 'restart' ? 'restart' : 'agent', reason: text }, cause === 'restart' ? 'Parou quando o serviço do OTG reiniciou.' : null)
+    else store.settle(sessionId, 'erro', { situation: cause === 'limit' ? 'blocked' : 'error', reason: text }, null)
   }
 
-  function folderOf(target: unknown): string {
+  function folderOf(target: unknown, who: Principal): string {
     const data = object(target)
-    if (data.session === undefined) return usable(projectFor(data.project)).cwd
+    if (data.session === undefined) return usable(projectFor(data.project, who)).cwd
     const sessionId = id(data.session, 'Sessão')
     const row = external.get(sessionId) ?? hooks().sessions.get(sessionId) ?? store.get(sessionId)
+    if (!sees(who, row)) throw new HttpError(404, 'Sessão não encontrada.')
     if (row.project === HOME.id) throw new HttpError(403, HOME_ONLY)
     const cwd = row.cwd ? realDirectory(row.cwd) : usable(projectFor(row.project)).cwd
-    if (!cwd) throw new HttpError(409, 'A pasta desta sessão não existe mais no PC.')
+    if (!cwd) throw new HttpError(409, 'A pasta desta sessão não existe mais na máquina.')
     return cwd
   }
 
+  /** Whether this person reaches everything in a folder, which decides what git may show and change of the repository there. */
+  const coversFor = (who: Principal) => wholeMachine(who) ? undefined : (folder: string) => reaches(who, { path: folder })
+    || [...projects.values()].some(project => (folder === project.cwd || folder.startsWith(project.cwd + sep)) && reaches(who, placeOfProject(project)))
+  const gitCall = (data: Data, who: Principal) => gitAction(folderOf(data.target, who), data, coversFor(who))
+
   // Boards belong to the GitHub account, so they work without a project; issues need the project's repositories.
-  function githubCall(data: Data) {
-    return github(data.project === undefined ? homedir() : usable(projectFor(data.project)).cwd, data, store.setting('githubToken'), data.project === undefined)
+  function githubCall(data: Data, who: Principal) {
+    if (!wholeMachine(who) && (accountBoard(data) || data.project === undefined)) throw new HttpError(404, accountBoard(data) ? BOARD_NEEDS_ALL : 'Escolha um projeto.')
+    return github(data.project === undefined ? homedir() : usable(projectFor(data.project, who)).cwd, data, store.setting('githubToken'), data.project === undefined)
   }
 
   const subagentCounts = new Map<string, { updated: number; count: number }>()
@@ -1155,18 +1629,28 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     return extracted.map(item => doneIds.has(item.id) ? { ...item, status: 'done' } : item)
   }
 
-  /** The same state for every screen: an open request, then the work here, then a terminal of the PC, then how the last turn ended. */
+  /** The same state for every screen: an open request, then the work here, then a terminal of the machine, then how the last turn ended. */
   function stateOf(row: Data, isRunning: boolean): Watched {
     const since = Number(row.situationAt ?? row.updated)
     if (isRunning) {
       const request = [...pending.values()].find(item => item.data.session === row.id)
-      return request ? { ...askState(request.data), at: since } : { situation: 'working', text: workingText(activity.get(row.id)), at: since }
+      if (request) return { ...askState(request.data), at: since }
+      const text = workingText(activity.get(row.id)), silent = silentSince(row.id)
+      return { situation: 'working', text: silent ? brief('Sem sinal há ' + Math.floor((Date.now() - silent) / 60_000) + ' min. ' + text) : text, at: since }
     }
-    if (resuming.has(row.id)) return { situation: 'working', text: 'O serviço reiniciou; continuando de onde parou.', at: since }
+    const wait = retries.of(row.id), state = wait && waitingState(wait)
+    if (state) return { ...state, at: since }
     const outside = row.providerId ? terminal.get(watchKey(row)) : undefined
     if (outside && (outside.live === 'busy' || outside.live === 'waiting' || (outside.situation !== 'idle' && outside.at > since))) return outside
     const situation = row.situation in SITUATIONS ? row.situation as Situation : situationFrom(String(row.status))
     return { situation, text: row.situationText || SITUATIONS[situation].label, at: since, by: row.stoppedBy ?? undefined, live: outside?.live }
+  }
+
+  /** Since when a running turn gives no sign, once that is long enough to tell. One that waits for the person is not silent. */
+  function silentSince(sessionId: string): number | undefined {
+    const at = signs.get(sessionId)
+    if (at === undefined || !running.has(sessionId) || Date.now() - at < timing.silent || [...pending.values()].some(item => item.data.session === sessionId)) return
+    return at
   }
 
   /** An unreadable conversation says so in its own line instead of emptying the list. */
@@ -1175,18 +1659,18 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       note(`Conversa ${row.id} ilegível: ` + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida'))
       return { id: row.id, project: row.project, agent: row.agent, title: row.title, providerId: row.providerId ?? null, updated: row.updated, cwd: row.cwd ?? null, model: null, effort: null, mode: null,
         archived: Boolean(row.archived), pinned: Boolean(row.pinned), card: row.card ?? null, queued: 0, subagentsCount: 0, status: 'erro', state: 'error',
-        situation: 'error', situationText: 'Não foi possível ler esta conversa no PC.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null }
+        situation: 'error', situationText: 'Não foi possível ler esta conversa na máquina.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null }
     }
   }
 
   function decorate(row: Data, includeSubagents = false, messages?: Data[]) {
     const isRunning = busy(row.id)
-    const current = stateOf(row, isRunning)
+    const current = stateOf(row, isRunning), retry = isRunning ? undefined : retries.of(row.id), silent = silentSince(row.id)
     const state = activity.get(row.id) ?? (isRunning ? { phase: 'starting', label: '', since: row.updated || Date.now() } : undefined)
     const subagents = includeSubagents ? subagentsFor(row.id, messages) : []
     const { usage: _usage, todos: _todos, ...visible } = row
     return {
-      ...visible,
+      ...visible, ...lineUsage(row),
       ...LEGACY[current.situation],
       archived: Boolean(row.archived),
       pinned: Boolean(row.pinned),
@@ -1194,7 +1678,9 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       queued: store.queue(row.id).length,
       model: row.model ?? null,
       effort: row.effort ?? null,
-      ...(current.live ? { live: current.live } : {}),
+      ...(current.live ? { live: current.live } : {}), openAt: isRunning ? null : openView(row),
+      // Said also when there is nothing, because the screens join each new line to the one they had.
+      retry: retry ?? null, silentSince: silent ?? null,
       situation: current.situation, situationText: current.text, situationAt: current.at, stoppedBy: current.by ?? null,
       progress: progressOf(list(row.todos)), tests: report(row.tests), cardRef: cardRefs.get(row.id) ?? null,
       subagentsCount: includeSubagents ? subagents.length : subagentCount(row),
@@ -1228,10 +1714,29 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     return data.mode
   }
 
+  /** Creates a card in the ideas of a project from a general conversation. The bridge with the board provides it, when there is one. */
+  let cardMaker: CardMaker | undefined
+  const makingCard = new Map<string, Promise<CardRef>>()
+  async function toCard(session: Data, data: Data, who: Principal): Promise<Reply> {
+    requireCapability(who, 'cards.create')
+    if (session.kind !== 'general') throw new HttpError(409, 'Só uma conversa geral vira card por aqui.')
+    const project = projectFor(data.project, who)
+    const known = cardRefs.get(session.id)
+    if (!known && !cardMaker) throw new HttpError(409, 'O Kanban não está ligado nesta máquina.')
+    // Two taps at once are one card.
+    let making = makingCard.get(session.id)
+    if (!known && !making) {
+      making = cardMaker!(session.id, project).then(card => { setCardRef(session.id, card); return card }).finally(() => makingCard.delete(session.id))
+      makingCard.set(session.id, making)
+    }
+    const { id, number, title } = known ?? await making!
+    return reply({ card: { id, number, title } })
+  }
+
   const inFlight = new Map<string, { fingerprint: string; result: Promise<Reply> }>()
 
-  async function mutate(request: Request): Promise<Reply> {
-    const data = object(request.body)
+  async function mutate(request: Call): Promise<Reply> {
+    const data = object(request.body), who = request.principal
     if (request.path === '/v1/settings') {
       const key = String(data.key)
       if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','transcription','autoResume','autoCards'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
@@ -1243,18 +1748,24 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       store.configure(key, data.value.trim())
       return reply({ ok: true })
     }
-    if (request.path === '/v1/github') return reply(await githubCall(data))
+    if (request.path === '/v1/github') return reply(await githubCall(data, who))
     if (request.path === '/v1/start') {
-      const project = usable(projectFor(data.project))
+      // The console of 0.3.1 knows nothing about the kind: it offers the reserved project like any other.
+      refuseStopping()
+      const general = data.kind === 'general' || (data.project === GENERAL.id && !projects.has(GENERAL.id))
+      if (data.kind !== undefined && !['general', 'project'].includes(data.kind)) throw new HttpError(400, 'Tipo de conversa inválido.')
+      if (general) requireCapability(who, 'sessions.general')
+      const project = general ? GENERAL : usable(projectFor(data.project, who))
       const agent = string(data.agent, 'Agente')
       if (!['claude', 'codex', 'antigravity'].includes(agent)) throw new HttpError(400, 'Agente desconhecido.')
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
-      const attachments = uploads.use(data.attachments)
+      const attachments = attachmentsOf(data.attachments, who)
       const mode = parseMode(data)
-      const { model, effort } = parseExecutionOptions(data)
+      const asked = parseExecutionOptions(data), { model, effort } = fitted(agent, asked.model ?? null, asked.effort ?? null)
       if (agent === 'claude') await claudeSdk()
-      const session = store.create(project.id, agent, input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'))
-      if (model !== undefined || effort !== undefined) store.setExecutionOptions(session.id, model ?? null, effort ?? null)
+      const session = store.create(project.id, agent, input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'), null,
+        general ? generalFolder(ownerOf(who)) : null, { owner: ownerOf(who), kind: general ? 'general' : 'project' })
+      if (model || effort) store.setExecutionOptions(session.id, model, effort)
       if (mode) store.patch(session.id, { mode })
       try { await run(store.get(session.id), input, 'normal', attachments) } catch (error) {
         // What was asked stays in the conversation, which shows why it did not start.
@@ -1267,8 +1778,9 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       return reply({ session: decorate(store.get(session.id)) }, 201)
     }
     if (request.path === '/v1/resume') {
+      refuseStopping()
       const sessionId = id(data.session, 'Sessão')
-      const { model, effort, hasModel, hasEffort } = parseExecutionOptions(data)
+      const asked = parseExecutionOptions(data)
       await discover()
       let original = external.get(sessionId) ?? hooks().sessions.get(sessionId)
       if (!original) {
@@ -1278,125 +1790,157 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       // A conversation of the OTG that was opened again in a terminal: the copy starts from what the agent saved.
       const own = original ? undefined : store.list().find(row => row.id === sessionId && row.providerId)
       if (own) original = { ...own, external: true, status: terminal.get(watchKey(own))?.live ? 'ativa fora do OTG' : 'histórico local' }
-      if (!original) throw new HttpError(404, 'Histórico local não encontrado.')
+      if (!original || !sees(who, original)) throw new HttpError(404, 'Histórico local não encontrado.')
       if (original.project === HOME.id) throw new HttpError(409, HOME_ONLY)
       const fork = data.fork === true && original.agent === 'claude'
       const liveHere = hooks().sessions.has(original.id) || original.status === 'ativa fora do OTG'
       if (liveHere && !fork) {
         throw new HttpError(409, original.agent === 'claude'
-          ? 'Esta conversa está aberta no terminal do PC. Use “Continuar em cópia” para seguir daqui.'
+          ? 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.'
           : 'Esta sessão já está rodando fora do OTG.')
       }
       if (!fork && original.status === 'atividade desconhecida') {
-        if (data.closedOnPc !== true) throw new HttpError(409, 'Confirme que a sessão original foi encerrada no PC.')
+        if (data.closedOnPc !== true) throw new HttpError(409, 'Confirme que a sessão original foi encerrada na máquina.')
         if (original.agent === 'claude' && !(await liveClaude(0))) throw new HttpError(503, 'O Claude Code não conseguiu verificar o estado da sessão.')
       }
+      // Before anything is created: a refusal leaves nothing behind.
+      if (!fork) await onlyHere(original)
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
       const existing = fork ? undefined : store.byProvider(original.agent, original.providerId)
-      const history = existing || original.agent === 'antigravity' ? [] : await transcript(original)
-      const session: Data = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId, original.cwd ?? null)
+      if (existing && !sees(who, existing)) throw new HttpError(404, 'Histórico local não encontrado.')
+      // What was not chosen goes on as in the last answer, wherever it was given. Before anything is created: this may refuse.
+      const last = await asUsed(original), chosen = await optionsFor(original, asked, last?.model ? last : { model: existing?.model ?? null, effort: existing?.effort ?? null })
+      // Antigravity says it only through its own program, which may not offer it; then the conversation goes on with what is said from here.
+      const history = existing ? [] : original.agent === 'antigravity' ? await transcript(original).catch(() => []) : await transcript(original)
+      const session: Data = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId, original.cwd ?? null, { owner: ownerOf(who), kind: original.kind === 'general' ? 'general' : 'project' })
       if (!existing) {
         store.patch(session.id, { titleBy: original.titleBy ?? 'ai' })
         // The card of the conversation follows it from the terminal to the OTG; a copy is other work.
         const card = fork ? undefined : cardRefs.get(sessionId)
         if (card) setCardRef(session.id, card)
       }
+      if (!existing && history.length) keepPart(session.id, { base: history.length, sent: [] })
       if (!existing) for (const entry of history as Data[]) store.append(session.id, String(entry.role), String(entry.text), entry.at ?? null, entry.tool ? { tool: entry.tool } : undefined)
-      if (hasModel || hasEffort) {
-        store.setExecutionOptions(
-          session.id,
-          hasModel ? (model ?? null) : (session.model ?? null),
-          hasEffort ? (effort ?? null) : (session.effort ?? null),
-        )
-      }
+      if (chosen.model !== (session.model ?? null) || chosen.effort !== (session.effort ?? null)) store.setExecutionOptions(session.id, chosen.model, chosen.effort)
       const mode = parseMode(data)
       if (mode) store.patch(session.id, { mode })
-      const attachments = uploads.use(data.attachments)
+      const attachments = attachmentsOf(data.attachments, who)
       const fresh = store.get(session.id)
-      if (!existing || input || attachments.length) await run(fresh, input, fork ? 'fork' : 'resume', attachments)
+      if (!existing) await run(fresh, input, fork ? 'fork' : 'resume', attachments)
+      else if (input || attachments.length) await speak(fresh, input, 'resume', attachments, true)
       publish(live.rows)
       return reply({ session: decorate(store.get(session.id)) })
     }
     if (request.path === '/v1/message') {
-      const session = store.get(id(data.session, 'Sessão'))
-      const attachments = uploads.use(data.attachments)
+      const session = sessionFor(data.session, who)
+      // With the AI at work the message waits in the queue, which is kept.
+      if (!busy(session.id)) refuseStopping()
+      const attachments = attachmentsOf(data.attachments, who)
       const text = attachments.length && !data.text ? '' : string(data.text, 'Mensagem', 32_000)
-      const mode = parseMode(data)
+      const mode = parseMode(data), asked = parseExecutionOptions(data)
+      // Somebody went on with it in a terminal: what was used there stands, unless another choice came with the message.
+      const used = usageOf(session).used, elsewhere = !busy(session.id) && used && Number(session.finished) > 0 && used.at > Number(session.finished) + 60_000
+      const last = elsewhere ? await asUsed(session) : undefined
+      // While the AI works, this message comes after the ones that wait, and goes on with what the last of them asked for.
+      const ahead: QueueRun | undefined = busy(session.id) ? store.queue(session.id).findLast(item => item.run)?.run : undefined
+      const chosen = await optionsFor(session, asked, last?.model ? last : ahead ?? { model: session.model ?? null, effort: session.effort ?? null })
       if (mode) store.patch(session.id, { mode })
-      const { model, effort, hasModel, hasEffort } = parseExecutionOptions(data)
-      if (hasModel || hasEffort) {
-        store.setExecutionOptions(
-          session.id,
-          hasModel ? (model ?? null) : (session.model ?? null),
-          hasEffort ? (effort ?? null) : (session.effort ?? null),
-        )
-      }
-      resuming.delete(session.id)
       const active = activeOf(session.id)
       if (active) {
-        store.enqueue(session.id, text, attachments.map(({ path: _path, ...item }) => item), data.now === true)
+        retries.cancel(session.id)
+        store.enqueue(session.id, text, attachments.map(({ path: _path, ...item }) => item), data.now === true, chosen)
         publishQueue(session.id)
         if (data.now === true) {
           sendNext.add(session.id)
           stop(active, 'user')
+          store.noteStop(session.id, 'next')
         }
         return reply({ session: decorate(store.get(session.id)), queued: true }, 202)
       }
-      await run(store.get(session.id), text, 'normal', attachments)
+      if (chosen.model !== (session.model ?? null) || chosen.effort !== (session.effort ?? null)) store.setExecutionOptions(session.id, chosen.model, chosen.effort)
+      await speak(store.get(session.id), text, 'normal', attachments, Boolean(elsewhere))
       return reply({ session: decorate(store.get(session.id)) }, 202)
     }
     if (request.path === '/v1/queue') {
-      const session = store.get(id(data.session, 'Sessão'))
+      const session = sessionFor(data.session, who)
       const item = id(data.id, 'Mensagem da fila')
       const done = data.action === 'remove' ? store.dequeue(session.id, item)
         : data.action === 'edit' ? store.editQueue(session.id, item, string(data.text, 'Mensagem', 32_000))
         : data.action === 'move' ? store.moveQueue(session.id, item, data.before === undefined || data.before === null ? undefined : id(data.before))
         : undefined
       if (done === undefined) throw new HttpError(400, 'Ação de fila desconhecida.')
-      if (!done) throw new HttpError(409, 'Esta mensagem já saiu da fila.')
+      if (!done) throw new HttpError(409, LEFT_QUEUE)
       publishQueue(session.id)
       if (data.action !== 'remove') void pumpIfIdle(session.id)
       return reply({ queue: queueView(session.id) })
     }
     if (request.path === '/v1/session') {
-      const session = store.get(id(data.session, 'Sessão'))
+      const session = sessionFor(data.session, who)
+      if (data.action === 'to-card') return await toCard(session, data, who)
       if (data.action === 'rename') store.patch(session.id, { title: string(data.title, 'Título', 240).trim(), titleBy: 'user' })
       else if (data.action === 'archive' || data.action === 'unarchive') store.patch(session.id, { archived: data.action === 'archive' ? 1 : 0 })
       else if (data.action === 'pin' || data.action === 'unpin') store.patch(session.id, { pinned: data.action === 'pin' ? 1 : 0 })
-      else throw new HttpError(400, 'Ação de sessão desconhecida.')
+      else if (data.action === 'continue') {
+        refuseStopping()
+        const active = activeOf(session.id)
+        if (active) {
+          if (!silentSince(session.id)) throw new HttpError(409, 'A IA está trabalhando. Para parar, use Interromper.')
+          // The engine continues the ones of its own cards.
+          active.again = !session.card
+          stop(active, 'agent')
+        } else if (!retries.hurry(session.id)) throw new HttpError(409, 'Esta conversa não está esperando para continuar.')
+      } else if (data.action === 'folder') {
+        const reason = lostFolder(session)
+        if (!reason) throw new HttpError(409, 'A pasta desta conversa continua no lugar.')
+        if (session.card) throw new HttpError(409, 'Esta conversa é de um card. Retome o card, e o OTG prepara uma pasta nova.')
+        if (busy(session.id)) throw new HttpError(409, 'Já há uma execução em andamento. Aguarde a resposta ou interrompa.')
+        const project = usable(projectFor(data.project, who))
+        moveTo(session, { project: project.id, cwd: null }, reason + ' A conversa continua em ' + project.name + ', na pasta ' + project.cwd + '.')
+      } else throw new HttpError(400, 'Ação de sessão desconhecida.')
       return reply({ session: decorate(store.get(session.id)) })
     }
-    if (request.path === '/v1/git') return reply(await gitAction(folderOf(data.target), data))
-    if (request.path === '/v1/files') return reply(files(folderOf(data.target), data))
+    if (request.path === '/v1/git') return reply(await gitCall(data, who))
+    if (request.path === '/v1/files') return reply(filesCall(data.target, data, who))
     if (request.path === '/v1/devices') {
-      if (!request.elevated) throw new HttpError(403, 'Confirme a senha do console para gerenciar os aparelhos.')
       // A phone that signed in with the password gets its own revocable credential, so it keeps working after the login ends.
       if (data.action === 'create') {
-        const token = store.pair(store.issuePairing(), string(data.name, 'Nome do aparelho', 100))
+        const name = string(data.name, 'Nome do aparelho', 100)
+        // Made in the relay, because it opens other machines too: only what it is recognized by comes here. Whoever calls this machine directly, without the
+        // time only the relay writes, gets one of its own.
+        if (request.at !== undefined && data.hash !== undefined) {
+          const [hash, alias] = [data.hash, data.alias].map(value => { if (!/^[a-f0-9]{64}$/.test(String(value))) throw new HttpError(400, 'Aparelho inválido.'); return String(value) })
+          store.addDevice({ hash, alias, name })
+          return reply({ id: hash, machine }, 201)
+        }
+        const token = store.pair(store.issuePairing(), name)
         return reply({ token, id: digest(token), machine }, 201)
       }
       const hash = String(data.device ?? '')
       if (data.action === 'terminal' && store.allowTerminal(hash, data.allowed === true)) return reply({ ok: true })
       if (data.action === 'revoke' && store.revokeHash(hash)) return reply({ ok: true })
+      if (data.action === 'approve' && store.approve(hash)) return reply({ ok: true })
       throw new HttpError(404, 'Aparelho não encontrado.')
     }
     if (request.path === '/v1/decision') {
-      decision(data)
+      decision(data, who)
       return reply({ ok: true })
     }
     if (request.path === '/v1/interrupt') {
-      const session = store.get(id(data.session, 'Sessão'))
+      const session = sessionFor(data.session, who)
       const active = activeOf(session.id)
-      if (active) stop(active, 'user')
-      else if (resuming.delete(session.id)) store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null)
+      // On record before the answer: the program of the AI may take a while to close, and the service may fall before it does.
+      if (active) { stop(active, 'user'); store.noteStop(session.id, 'stop') }
+      else if (retries.cancel(session.id)) { dropLost(session.id); store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
       else throw new HttpError(409, 'A sessão não está em execução.')
       return reply({ ok: true }, 202)
     }
-    throw new HttpError(404, 'Operação inexistente.')
+    throw new HttpError(404, 'Operação desconhecida.')
   }
 
   async function fullDetail(row: Data, isExternal: boolean, before: string | undefined): Promise<Data> {
     if (before !== undefined && !/^\d{1,15}$/.test(before)) throw new HttpError(400, 'Página inválida.')
+    // Said in a terminal while nobody looked. Antigravity takes a while to tell it, and then it arrives as events.
+    if (!isExternal && before === undefined && row.providerId && !busy(row.id) && !atWork(watchKey(row))) { await Promise.race([caughtUp(row.id), new Promise(resolve => setTimeout(resolve, 1500))]); row = store.get(row.id) }
     const end = before === undefined ? undefined : Number(before)
     let messages: Data[], older: boolean
     if (isExternal) {
@@ -1414,146 +1958,452 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
     while (first > 0 && (size += JSON.stringify(messages[first - 1]).length) < 1_500_000) first--
     if (first === messages.length && first > 0) first--
     if (first > 0) { messages = messages.slice(first); older = true }
-    const cwd = row.cwd ?? projects.get(row.project)?.cwd ?? null
+    const cwd = row.cwd ?? projects.get(row.project)?.cwd ?? null, problem = isExternal ? undefined : lostFolder(row)
     return {
       session: isExternal ? externalView(row) : decorate(row, true),
       messages, before: older ? messages[0].sequence : null, running: busy(row.id), draft: drafts.get(row.id) ?? null, now: Date.now(),
       epoch: hub.epoch, seq: hub.seq, activity: activity.get(row.id) ?? null, queue: isExternal ? [] : queueView(row.id),
-      usage: isExternal ? {} : store.usageOf(row.id), todos: isExternal ? talks.get(watchKey(row))?.todos ?? [] : list(row.todos), mode: row.mode ?? 'default',
-      cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null,
-      pending: allPending().filter(item => item.data.session === row.id).map(item => pendingView(item.data, false)),
+      usage: usageOf(row).usage, todos: isExternal ? talks.get(watchKey(row))?.todos ?? [] : list(row.todos), mode: row.mode ?? 'default',
+      cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null, ...(problem ? { folderProblem: problem } : {}),
+      pending: [...allPending().map(item => item.data), ...(lost.get(row.id) ?? [])].filter(data => data.session === row.id).map(data => pendingView(data, false)),
     }
   }
 
+  /** The window of each model, when the agent told it here at least once. */
+  function withWindows(agent: AgentCapability): AgentCapability {
+    if (!counting) return agent
+    if (agent.id === 'claude') counting.learn('claude', claudeKnown(agent.available ? 600_000 : undefined).value?.windows ?? [])
+    const known = counting.models(agent.id)
+    return { ...agent, models: agent.models.map(model => { const window = (known.get(model.resolved ?? model.id) ?? [...known.values()].find(item => item.label === model.label))?.window; return window ? { ...model, contextWindow: window } : model }) }
+  }
+
+  const ownOf = (project: string) => { const own = ownDefaults(projects.get(project)!.cwd); return own.length ? { ownDefault: own } : {} }
+
+  async function inventory({ principal: who }: Call): Promise<Reply> {
+    if (config.claudeHooks) syncHooks()
+    const refreshing = discover()
+    const [agents] = await Promise.all([
+      detectAgents(),
+      discoveryAt ? Promise.resolve() : refreshing,
+    ])
+    const externalSessions = [...new Map([...external, ...hooks().sessions]).values()].filter(row => listed(row.project) && sees(who, row)).map(externalView)
+    const known = !who.can.includes('sessions.view') ? [] : [...store.list().filter(row => (projects.has(row.project) || row.kind === 'general') && sees(who, row)), ...externalSessions] as Data[]
+    const asked = who.can.includes('sessions.view') ? [...allPending().map(({ data }) => data), ...[...lost.values()].flat()].filter(data => reaches(who, placeOfRequest(data.session))) : []
+    const waitingIds = new Set(asked.map(data => data.session))
+    const rank = (row: Data) => waitingIds.has(row.id) ? 2 : busy(row.id) || row.live ? 1 : 0
+    const sessions = known.sort((a, b) => rank(b) - rank(a) || Number(b.updated) - Number(a.updated)).slice(0, INVENTORY_LIMIT)
+      .map(row => row.external ? row : line(row))
+    return reply({
+      sessionsTotal: known.length,
+      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
+        configured: who.can.includes('settings.manage') ? ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) : [] }, discovering: Boolean(discovery), now: Date.now(),
+      agents: who.can.includes('sessions.write') ? agents.map(withWindows) : [], capabilities: abilities(),
+      projects: [...[...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null, ...ownOf(id) })),
+        ...(sessions.some(row => row.project === HOME.id) ? [{ id: HOME.id, name: HOME.name, repos: [], available: false, reason: HOME_ONLY }] : []),
+        ...(sessions.some(row => row.kind === 'general') ? [{ ...GENERAL, repos: [], available: true, reason: null }] : []), ...(wholeMachine(who) ? rejected : [])],
+      sessions,
+      pending: asked.map(data => pendingView(data, true)),
+    })
+  }
+
+  function search({ principal: who, query }: Call): Reply {
+    const term = string(query?.q, 'Busca', 200).trim().toLocaleLowerCase()
+    // What this person does not see is taken out before the cut: the conversations of somebody else never push theirs out of the answer.
+    let rows: Data[] = [], limit = 200
+    for (;; limit *= 4) {
+      const all = store.search(term, limit)
+      rows = all.filter(row => (projects.has(row.project) || row.kind === 'general') && sees(who, row)).slice(0, 50)
+      if (rows.length === 50 || all.length < limit) break
+    }
+    const found = rows.map(({ text, kind: _kind, owner: _owner, cwd: _cwd, ...row }) => {
+      const at = text ? String(text).toLocaleLowerCase().indexOf(term) : -1
+      return { ...row, snippet: at < 0 ? '' : (at > 60 ? '…' : '') + String(text).slice(Math.max(0, at - 60), at + term.length + 100).replace(/\s+/g, ' ') }
+    })
+    const local = [...external.values()].filter(row => sees(who, row) && row.title.toLocaleLowerCase().includes(term)).slice(0, 50)
+      .map(row => ({ session: row.id, title: row.title, project: row.project, agent: row.agent, at: row.updated, snippet: '' }))
+    return reply({ items: [...found, ...local].sort((a: Data, b: Data) => b.at - a.at).slice(0, 80) })
+  }
+
+  async function detail({ principal: who, query, params: { id: sessionId, cursor } }: Call): Promise<Reply> {
+    if (config.claudeHooks) syncHooks()
+    const externalSession = hooks().sessions.get(sessionId) ?? external.get(sessionId)
+    // No conversation has this id: it is the only answer about usage that fits in the routes of the contract.
+    if (!externalSession && sessionId === 'usage') return reply(usageReport(who, query) as unknown as Data)
+    const rawSession = externalSession ?? store.get(sessionId)
+    if (!sees(who, rawSession)) throw new HttpError(404, 'Sessão não encontrada.')
+    if (!rawSession.card && rawSession.kind !== 'general' && !listed(rawSession.project)) projectFor(rawSession.project)
+    if (query?.usage === '1') return reply(await usageDetail(rawSession) as unknown as Data)
+    // An old conversation is only read when somebody opens it; what is found arrives as an event.
+    if (rawSession.providerId && query?.before === undefined) void counting?.touch(String(rawSession.agent), String(rawSession.providerId))
+    if (query?.full === '1') return reply(await fullDetail(rawSession, Boolean(externalSession), query.before))
+    const transcriptRows = await transcript(rawSession)
+    const extSubagents = externalSession ? extractSubagents(transcriptRows as { role: string; text: string }[], false) : undefined
+    const session = externalSession
+      ? {
+          ...externalView(externalSession),
+          subagents: extSubagents,
+          subagentsCount: extSubagents!.length,
+        }
+      : decorate(rawSession, true, transcriptRows)
+    const chunks=[]
+    for(const row of transcriptRows as Data[]){
+      const text=String(row.text)
+      for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000),...(start?{part:true}:{}),...(row.at?{at:row.at}:{})})
+    }
+    const end=Math.min(chunks.length,cursor===undefined?chunks.length:Number(cursor))
+    let start=end,bytes=0
+    while(start>0 && end-start<40){
+      const size=Buffer.byteLength(JSON.stringify(chunks[start-1]))
+      if(bytes+size>40000)break
+      bytes+=size;start--
+    }
+    return reply({session,messages:chunks.slice(start,end),before:start||null,running:busy(sessionId),draft:drafts.get(sessionId) ?? null,now:Date.now(),
+      activity:activity.get(sessionId) ?? null,pending:allPending().filter(item=>item.data.session===sessionId).map(item=>pendingView(item.data,false))})
+  }
+
+  /** The runtime as one person sees it: a program, a container or a tunnel out of reach does not exist. */
+  async function runtimeFor(who: Principal) {
+    const state = await runtime.inspect()
+    if (wholeMachine(who)) return state
+    const mine = (projectId: string | null) => { const project = projectId && projects.get(projectId); return Boolean(project) && reaches(who, placeOfProject(project as Project)) }
+    const servers = state.servers.filter(server => mine(server.projectId)), ports = new Set(servers.map(server => server.port))
+    return { ...state, servers, containers: state.containers.filter(item => mine(item.projectId)), managed: state.managed.filter(item => mine(item.project)), tunnels: state.tunnels.filter(item => ports.has(item.localPort)) }
+  }
+
+  async function runtimeAction(call: Call): Promise<Reply> {
+    const data = object(call.body), who = call.principal
+    if (data.action === 'start-dev') usable(projectFor(data.project, who))
+    else if (!wholeMachine(who)) {
+      const state = await runtimeFor(who), wanted = String(data.id ?? '')
+      const container = state.containers.some(item => item.id && (item.name === wanted || item.id === wanted || wanted.startsWith(item.id)))
+      const found = data.action === 'container' || (data.action === 'logs' && data.kind === 'container') ? container
+        : data.action === 'logs' || (data.action === 'stop-process' && data.id !== undefined) ? state.managed.some(item => item.id === wanted)
+        : data.action === 'stop-process' ? state.servers.some(server => server.pid === Number(data.pid))
+        : data.action === 'tunnel-open' ? state.servers.some(server => server.port === Number(data.localPort)) : state.tunnels.some(item => item.id === wanted)
+      if (!found) throw new HttpError(404, 'Não encontrado nos projetos ao seu alcance.')
+    }
+    // Starting a server or opening a tunnel twice is not the same as once; reading the log is.
+    return data.action === 'logs' || !call.requestId ? reply(await runtime.action(data)) : await once(call, data, async () => reply(await runtime.action(data)))
+  }
+
+  // ---- What the models used. Counted from the histories of the agents, so a conversation of a terminal counts like the others.
+
+  /** The conversation of an agent as the list shows it. */
+  const rowOf = (agent: string, providerId: string): Data | undefined => store.byProvider(agent, providerId) ?? [...external.values()].find(row => row.agent === agent && row.providerId === providerId)
+  // A database in memory is a test, and the histories of whoever runs it are not part of it.
+  const counting = config.usage === true || (config.usage !== false && !temporary) ? createUsage({ file: join(stateDir, 'usage.db'), note, changed: (agent, providerId) => {
+    const row = closed || !watched() ? undefined : rowOf(agent, providerId)
+    if (!row) return
+    tellAll('usage', { session: row.id, usage: usageOf(row).usage }, placeOfRow(row))
+    if (row.external) publishSession(externalView(row)); else store.onSession(row.id)
+  } }) : undefined
+
+  /** The history has everything, also what was done in a terminal; what the turn in course tells is newer, and only it knows the cost. */
+  function usageOf(row: Data): SessionSummary {
+    const found = counting?.summary(String(row.agent), row.providerId), own: SessionUsage = row.external ? {} : store.usageOf(row.id)
+    if (!found) return { usage: own, used: null }
+    if (busy(row.id)) {
+      const now = fresh.get(row.id) ?? {}, usage: SessionUsage = { ...found.usage, ...now }
+      // This turn already answered without saying how much fits, and it may use another model than the one of the history.
+      if (now.contextTokens !== undefined && now.contextWindow === undefined) {
+        const model = row.model ? optionOf(String(row.agent), String(row.model))?.resolved ?? String(row.model) : found.used?.model
+        const size = model === found.used?.model ? found.usage.contextWindow : model ? counting?.models(String(row.agent)).get(model)?.window : undefined
+        if (size && size >= now.contextTokens) usage.contextWindow = size; else delete usage.contextWindow
+      }
+      return { usage, used: found.used }
+    }
+    // Work done elsewhere after the last turn of the OTG has no cost here, and the old total would be a wrong one.
+    const later = Number(row.finished) > 0 && Number(found.used?.at) > Number(row.finished) + 60_000
+    const window = [found.usage.contextWindow, later ? undefined : own.contextWindow].find(size => size && size >= (found.usage.contextTokens ?? 0))
+    return { usage: { ...found.usage, ...(window ? { contextWindow: window } : {}), ...(typeof own.costUsd === 'number' && !later ? { costUsd: own.costUsd } : {}) }, used: found.used }
+  }
+  const lineUsage = (row: Data) => { const { usage, used } = usageOf(row); return { ...(Object.keys(usage).length ? { usage } : {}), used } }
+
+  /**
+   * The choices that keep a conversation as it is: the model and the effort of its last answer. Without this, a conversation of a terminal
+   * would go on with the default of the agent, which may be another one.
+   */
+  async function asUsed(row: Data): Promise<{ model: string | null; effort: string | null } | undefined> {
+    const used = usageOf(row).used
+    if (!used) return undefined
+    // The exact model, and not a short name like "opus", which moves to the next version. Antigravity only takes the names of its own list.
+    const options = row.agent === 'antigravity' ? (await detectAgents()).find(item => item.id === row.agent)?.models ?? [] : undefined
+    const model = options ? (options.find(item => item.id === used.model) ?? options.find(item => used.label && item.label === used.label))?.id ?? null : MODEL_RE.test(used.model) ? used.model : null
+    return { model, effort: model && used.effort && EFFORTS.has(used.effort) ? used.effort : null }
+  }
+
+  /**
+   * The model and the effort of the next turn. "Padrão" in a conversation that goes on becomes a model by name: when resumed without one, the agents
+   * keep the model of before, and the change would not happen.
+   */
+  async function optionsFor(row: Data, asked: ReturnType<typeof parseExecutionOptions>, now: QueueRun): Promise<QueueRun> {
+    const agent = String(row.agent)
+    let model = asked.hasModel ? asked.model ?? null : now.model
+    if (asked.hasModel && !model && (now.model || usageOf(row).used)) {
+      const cwd = row.cwd ? realDirectory(row.cwd) : row.kind === 'general' ? undefined : projects.get(row.project)?.cwd
+      model = cwd && await defaultModel(agent, cwd) || null
+      if (!model) throw new HttpError(409, 'O agente não disse qual é o modelo padrão dele. Escolha o modelo pelo nome.')
+    }
+    return fitted(agent, model, asked.hasEffort ? asked.effort ?? null : now.effort)
+  }
+
+  const AGENTS = ['claude', 'codex', 'antigravity']
+  /** Which project each folder belongs to. The cards work in folders of their own, so their conversations tell. */
+  function usageReport(who: Principal, query: Request['query']): UsageReport {
+    const now = Date.now(), wanted = Number(query?.today), day = 86_400_000
+    // The day begins when it does for whoever looks.
+    const today = wanted > now - 2 * day && wanted <= now ? wanted : new Date(now).setHours(0, 0, 0, 0)
+    const whole = wholeMachine(who), names = new Map<string, string>(), rows = new Map<string, UsageRow>()
+    const cards = new Map(store.list().filter(row => row.cwd && projects.has(row.project)).map(row => [String(row.cwd), String(row.project)]))
+    const generals = realDirectory(generalRoot) ?? generalRoot, mine = join(generals, digest(who.id).slice(0, 16)), places = new Map<string, { id: string; name: string } | undefined>()
+    const place = (cwd: string) => {
+      if (isGeneral(cwd)) return whole || cwd === mine ? GENERAL : undefined
+      const project = projects.get(cards.get(cwd) ?? '') ?? projectAt(cwd)
+      if (project) return reaches(who, placeOfProject(project)) ? project : undefined
+      return whole ? realDirectory(cwd) === HOME.cwd ? HOME : OTHERS : undefined
+    }
+    const labels = new Map(AGENTS.map(agent => [agent, counting?.models(agent)]))
+    for (const item of counting?.totals(today, today - 6 * day, today - 29 * day) ?? []) {
+      if (!places.has(item.cwd)) places.set(item.cwd, place(item.cwd))
+      const project = places.get(item.cwd)
+      if (!project) continue
+      names.set(project.id, project.name)
+      const key = JSON.stringify([item.agent, item.model, project.id]), row = rows.get(key)
+      if (row) for (const period of ['today', 'week', 'month'] as const) row[period] = addTokens(row[period], item[period])
+      else rows.set(key, { agent: item.agent, model: item.model, label: (item.model && labels.get(item.agent)?.get(item.model)?.label) || null, project: project.id, today: item.today, week: item.week, month: item.month })
+    }
+    const agents = AGENTS.flatMap((agent): AgentUsage[] => {
+      const here = installed(agent === 'antigravity' ? 'agy' : agent), used = [...rows.values()].some(row => row.agent === agent)
+      if (!here && !used) return []
+      const plan = !whole ? { limits: null, why: 'Os limites são da conta inteira. Só quem vê a máquina toda vê.' } : !here ? { limits: null, why: 'O agente não está instalado nesta máquina.' }
+        : agent === 'claude' && store.setting('claudeKey') ? { limits: null, why: 'As conversas daqui usam uma chave de API, que não tem limite de plano.' } : planOf(agent)
+      return [{ agent, limits: plan.limits, ...(plan.why ? { limitsWhy: { text: plan.why } } : {}), ...('at' in plan && plan.at ? { limitsAt: plan.at } : {}),
+        ...(used ? {} : { missing: { text: counting ? 'Nenhum uso registrado nos últimos 30 dias.' : 'A contagem de uso está desligada nesta máquina.' } }) }]
+    })
+    counting?.refresh()
+    return { at: now, reading: counting?.reading() ?? null, whole, agents, rows: [...rows.values()], projects: [...names].map(([id, name]) => ({ id, name })) }
+  }
+
+  async function usageDetail(row: Data): Promise<SessionUsageDetail> {
+    if (row.providerId) await counting?.touch(String(row.agent), String(row.providerId))
+    const known = row.providerId && counting ? counting.detail(String(row.agent), String(row.providerId)) : { turns: [], turnsTotal: 0, models: [] }
+    return { ...usageOf(row), ...known, ...(known.turns.length ? {} : { why: { text: counting ? 'O histórico do agente não traz o uso desta conversa.' : 'A contagem de uso está desligada nesta máquina.' } }) }
+  }
+
+  const pathOf = (project: string) => projects.get(project)?.cwd
+  function events(request: Call): Reply {
+    const { principal: who, token, query } = request
+    let counted = false
+    const terminal = () => request.elevated === true || store.terminalAllowed(token)
+    return eventStream(hub, query, () => request.principal !== undefined && (!isLocal(who) || store.authorized(token)), () => { localWatchers += counted ? -1 : 1; counted = true },
+      item => (!String(item.type).startsWith('terminal') || terminal()) && (eventFor(who, item, { v3: Number(query?.v) >= 3, pathOf }) ?? false))
+  }
+
+  const saved = (call: Call) => once(call, object(call.body), () => mutate(call))
+  const reading = (actions: string[], read: (call: Call) => Promise<Data> | Data) => async (call: Call) => actions.includes(call.body?.action) ? reply(await read(call)) : saved(call)
+  /** The conversations and what already existed before version 3. The rest is in the modules. */
+  const core: HostModule = {
+    routes: {
+      'GET inventory': inventory,
+      'GET events': events,
+      'GET search': search,
+      'GET sessions/:id': detail,
+      'GET sessions/:id/before/:cursor': detail,
+      'GET runtime': async call => reply(await runtimeFor(call.principal)),
+      'GET dns': async () => reply(await dns.status()),
+      'GET devices': () => reply({ items: store.devices().map(row => ({ id: row.hash, name: row.name, terminal: Boolean(row.terminal), ...(row.pending ? { pending: true } : {}) })) }),
+      'GET uploads/:id': call => reply(uploads.status(uploadFor(call.params.id, call.principal))),
+      'GET uploads/:id/content': async call => {
+        const uploadId = uploadFor(call.params.id, call.principal)
+        return reply(call.query?.size === 'thumb' ? await miniature(uploadId) : uploads.content(uploadId, call.query?.part))
+      },
+      'POST pair': () => { throw new HttpError(404, 'Operação desconhecida.') },
+      'POST uploads': call => reply(uploads.open(object(call.body), ownerOf(call.principal)), 201),
+      'POST uploads/:id/part': call => reply(uploads.part(uploadFor(call.params.id, call.principal, true), object(call.body))),
+      'POST uploads/:id/complete': call => reply(uploads.complete(uploadFor(call.params.id, call.principal, true))),
+      'POST uploads/:id/cancel': call => reply(uploads.cancel(uploadFor(call.params.id, call.principal, true))),
+      'POST start': saved, 'POST resume': saved, 'POST message': saved, 'POST queue': saved, 'POST decision': saved, 'POST interrupt': saved, 'POST session': saved,
+      'POST command': async call => reply(await interpret(interpreter(), string(call.body?.text, 'Comando', 4000), store.setting('claudeKey'), call.body?.names)),
+      'POST transcribe': async call => {
+        const listen = async () => reply({ text: await dictated(call.body?.upload, call.principal) })
+        // The relay gives up on an answer after some seconds: the same request sent again waits for the work already going on.
+        return call.requestId ? await once(call, object(call.body), listen) : await listen()
+      },
+      'POST revoke': call => { store.revoke(call.token); return reply({ ok: true }) },
+      'POST devices': saved, 'POST settings': saved,
+      'POST github': reading(['issues', 'boards', 'cards'], call => githubCall(object(call.body), call.principal)),
+      'POST git': reading(['status', 'diff', 'log', 'branches'], call => gitCall(object(call.body), call.principal)),
+      'POST files': reading(['list', 'read'], call => filesCall(call.body?.target, object(call.body), call.principal)),
+      'POST runtime': runtimeAction,
+      'POST dns': async call => reply(await dns.action(object(call.body))),
+    },
+  }
+
+  // ---- What the modules see of this host.
+
+  const locks = () => locksOf(config.remote)
+  const refsOf = (): ProjectPlace[] => [...projects.values()].map(({ id, name, cwd }) => ({ id, name, path: cwd }))
+  const projectListeners = new Set<() => void>()
+  function projectsChanged() {
+    for (const listener of [...projectListeners]) try { listener() } catch (error) { note('Aviso de projetos: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida')) }
+    hub.publish('projects')
+  }
+
+  /** "search" looks for the repositories inside of it too. */
+  function addProject({ path, name }: { path: string; name?: string }, search = true): ProjectPlace {
+    if (!isAbsolute(string(path, 'Pasta do projeto', 4096))) throw new HttpError(400, 'Falta o caminho completo da pasta do projeto.')
+    const reason = folderProblem(path)
+    if (reason) throw new HttpError(409, reason)
+    const cwd = realpathSync(path)
+    if (cwd === '/') throw new HttpError(400, 'A raiz do sistema não pode ser um projeto.')
+    const known = [...projects.values()].find(project => project.cwd === cwd)
+    if (known) return { id: known.id, name: known.name, path: cwd }
+    // A folder that was already a project comes back as the same one, with its conversations, its links and who may see it: first by the id
+    // of host.json, which is the one of the next start, then by the one it had when it was taken out.
+    const listed = (Array.isArray(config.projects) ? config.projects as Data[] : []).find(entry => typeof entry?.cwd === 'string' && isAbsolute(entry.cwd) && realOf(entry.cwd) === cwd && typeof entry.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(entry.id)), before = store.panelProjects().find(row => row.path === cwd)
+    const title = name === undefined ? String(before?.name ?? (typeof listed?.name === 'string' && listed.name.trim() ? listed.name.trim().slice(0, 240) : basename(cwd))) : string(name, 'Nome do projeto', 240).trim()
+    // The same id the search for repositories gives, so conversations saved before stay in the project.
+    const slug = basename(cwd).normalize('NFD').replace(/[^\w.-]+/g, '').replace(/^[^a-z0-9]+/i, '').slice(0, 60) || 'repo'
+    const project: Project = { id: [listed?.id, before?.id].find(item => item && !projects.has(item)) ?? slug.toLowerCase() + '-' + digest(cwd).slice(0, 6), name: title, cwd }
+    store.savePanelProject({ path: cwd, id: project.id, name: title, hidden: false })
+    hidden.delete(cwd)
+    configured.set(project.id, cwd)
+    projects.set(project.id, project)
+    scan(project)
+    if (search) registerRepositories()
+    projectsChanged()
+    return { id: project.id, name: title, path: cwd }
+  }
+
+  function removeProject(projectId: string) {
+    const project = projectFor(projectId)
+    store.savePanelProject({ path: project.cwd, id: project.id, name: project.name, hidden: true })
+    hidden.add(project.cwd)
+    projects.delete(project.id); configured.delete(project.id); unusable.delete(project.id); repos.delete(project.id)
+    projectsChanged()
+  }
+
+  const newest = createOtgLatest(stateDir, () => hub.publish('machine', { machine: machineInfo() }), config.versions !== false)
+  const context: HostContext = {
+    config, stateDir, db: store.db, machine: () => machineInfo(), projects: refsOf, addProject: item => addProject(item), removeProject, locks,
+    folder(target: TerminalTarget, who: Principal) {
+      const { machine: whole, ssh } = object(target)
+      if (ssh !== undefined) throw new HttpError(400, 'Este destino não é uma pasta desta máquina.')
+      if (whole !== true) return folderOf(target, who)
+      if (!wholeMachine(who)) throw new HttpError(404, 'Este destino pede a máquina inteira.')
+      return HOME.cwd
+    },
+    publish: (type, data, scope) => { hub.publish(type, scope ? { ...data, scope } : data) },
+    live: event => { if (watched()) hub.live(event) },
+    watched,
+    sessions: () => store.list().map(row => ({ id: String(row.id), title: String(row.title), project: String(row.project), running: busy(String(row.id)), owner: row.owner ?? null, ...(row.kind === 'general' ? { general: true } : {}) })),
+    activity: activityOf,
+    save() { if (!closed) for (const [session, timer] of keeping) { clearTimeout(timer); keeping.delete(session); store.keepDraft(session, drafts.get(session) ?? null) } },
+    services: {},
+  }
+  const modules = [core, ...moduleFactories.map(create => create(context))]
+  const dispatch = createDispatch(modules, { locks, released: token => store.terminalAllowed(token), refuse: (route, body) => refuseLeaving(route, body, context.services) })
+
+  const FEATURES: Record<Feature, string> = {
+    metrics: 'medidas', docker: 'contêineres', services: 'serviços', caddy: 'sites', updates: 'atualizações', ops: 'operações', inspect: 'a leitura com root',
+    admin: 'as mudanças com root', terminal: 'terminal', desktop: 'área de trabalho', dependencies: 'dependências',
+  }
+  /** Who this machine is and what can be done on it. The modules fill what they measure; a closed lock stands over all of them. */
+  function machineInfo(): MachineInfo {
+    const open = locks(), found: Partial<Record<Feature, Ready>> = Object.assign({ terminal: abilities().terminal }, ...modules.map(module => module.features?.() ?? {}))
+    const features = Object.fromEntries(Object.keys(FEATURES).map(name => [name, open[name as Lock] === false ? { ready: false, reason: LOCKED_HERE }
+      : found[name as Feature] ?? { ready: false, reason: 'Esta versão do OTG ainda não informa ' + FEATURES[name as Feature] + '.' }])) as Record<Feature, Ready>
+    const role = process.env.TERMUX_VERSION ? 'phone' : ['dev', 'deploy', 'other', 'phone'].includes(config.role) ? config.role : 'dev'
+    return Object.assign({
+      ...machine, role, user: (() => { try { return userInfo().username } catch { return undefined } })(),
+      os: { id: platform(), name: systemName(), version: release(), arch: arch() }, cores: availableParallelism(), bootedAt: Math.round((Date.now() - uptime() * 1000) / 60_000) * 60_000,
+      limits: ALERT_LIMITS,
+    }, ...modules.map(module => module.info?.() ?? {}), { id: machine.id, otg: { version: VERSION, protocol: PROTOCOL, ...(newest.version() ? { latest: newest.version() } : {}) }, features }) as MachineInfo
+  }
+
+  function activityOf(): Activity {
+    const talks: Activity['talks'] = [], limit = pendingHours * 3_600_000, now = Date.now()
+    const asked = new Map<string, number>()
+    for (const { data } of allPending()) asked.set(data.session, Math.max(asked.get(data.session) ?? 0, Number(data.expiry)))
+    const add = (row: Data, state: Activity['talks'][number]['state'], since: unknown, until?: number) => {
+      if (until === undefined || until > now) talks.push({ id: String(row.id), title: brief(row.title, 80), project: row.kind === 'general' ? null : String(row.project), owner: row.owner ?? null, general: row.kind === 'general', card: row.card ?? cardRefs.get(row.id)?.id ?? null, state,
+        ...(Number(since) > 0 ? { since: Number(since) } : {}), ...(until === undefined ? {} : { until }) })
+    }
+    const told = new Set<string>()
+    for (const sessionId of new Set([...running.keys(), ...starting.keys(), ...retries.sessions()])) {
+      told.add(sessionId)
+      const row = store.get(sessionId)
+      add(row, !busy(sessionId) ? 'waiting' : asked.has(sessionId) ? 'asking' : 'working', row.situationAt ?? row.updated, busy(sessionId) ? asked.get(sessionId) : undefined)
+    }
+    // After an error the queue waits for the person; one between two turns, or with nothing against it, goes by itself.
+    for (const row of store.waitingToSend()) if (!told.has(String(row.id))) {
+      told.add(String(row.id))
+      if (row.status === 'entre turnos' || (row.status === 'pronta' && !row.card)) add(row, 'waiting', row.updated)
+      else add(row, 'queued', row.updated, Number(row.updated) + limit)
+    }
+    const outside = new Map([...external.values()].map(row => [watchKey(row), row]))
+    for (const [key, state] of terminal) if (state.live === 'busy' || state.live === 'waiting') {
+      const [agent] = key.split(':'), own = store.byProvider(agent!, key.slice(agent!.length + 1)), row = own ?? outside.get(key)
+      if (own && told.has(String(own.id))) continue
+      add(row ? own ? row : externalView(row) : { id: key, title: 'Sem nome', project: HOME.id }, state.live === 'busy' ? 'working' : 'asking', state.at, state.live === 'busy' ? undefined : Math.max(asked.get(String(row?.id)) ?? 0, state.at + limit))
+    }
+    return { talks, ...runtime.working() }
+  }
+
+  const UNKNOWN = { unknown: 'pending' } as const
+  const measured = (): Metrics => context.services.metrics?.now() ?? { at: Date.now(), load: UNKNOWN, cpu: UNKNOWN, ram: UNKNOWN, swap: UNKNOWN, disks: UNKNOWN, net: UNKNOWN }
+  /** What goes to the relay with a poll, so it can tell about this machine even when it is off. */
+  const pollInfo = (): PollInfo => {
+    const boot = bootId(), cloud = cloudIdentity(), work = context.services.work?.now()
+    return {
+      protocol: PROTOCOL, info: machineInfo(), metrics: measured(), alerts: context.services.metrics?.alerts() ?? [],
+      projects: refsOf().map(({ id, path }) => ({ id, path })), pendingDevices: store.pendingHashes(),
+      ...(boot ? { bootId: boot } : {}), ...(cloud ? { cloud } : {}), ...(work ? { work: forPoll(work) } : {}),
+    }
+  }
+  /** The last answer of the relay stands until another one comes, also after a restart and on the local network. */
+  function relayAnswered({ protocol, approvePairing }: Partial<PollReply>) {
+    const approve = Number(protocol) >= 3 && approvePairing === true
+    if (approve !== (store.setting('approvePairing') === '1')) store.configure('approvePairing', approve ? '1' : '')
+  }
+
+  /** The only person of a host that answers by itself, or through a relay that does not know people. */
+  const localOwner = (request: Request): Principal => ({
+    id: LOCAL_OWNER, name: 'Dono', role: 'admin', can: [...CAPABILITIES] as Capability[], projects: '*', folders: [], language: 'pt-BR',
+    credential: digest(request.token), ...(request.ip ? { ip: request.ip } : {}),
+  })
+  const PENDING = 'Espere um administrador aprovar este aparelho.'
+
   async function handle(request: Request, authenticatedByRelay = false): Promise<Reply> {
     try {
-      if (request.method === 'GET' && request.path === '/health') return reply({ ok: true })
-      if (request.method === 'GET' && request.path === '/v1/access') return reply({ passwordLogin: false })
-      if (request.method === 'POST' && request.path === '/v1/pair') {
-        const body = object(request.body)
-        return reply({ token: store.pair(string(body.code, 'Código', 100), string(body.name, 'Dispositivo', 100)), machine })
+      const { method, path } = request
+      if (method === 'GET' && path === '/health') return reply({ ok: true })
+      if (method === 'GET' && path === '/v1/access') return reply({ passwordLogin: false, protocol: PROTOCOL, accounts: false })
+      if (method === 'POST' && path === '/v1/pair') {
+        const body = object(request.body), pending = store.setting('approvePairing') === '1'
+        return reply({ token: store.pair(string(body.code, 'Código', 100), string(body.name, 'Dispositivo', 100), pending), machine, ...(pending ? { pending: true } : {}) })
       }
-      if (!authenticatedByRelay && !store.authorized(request.token)) throw new HttpError(401, 'Dispositivo não pareado.')
-      if (request.method === 'GET' && request.path === '/v1/runtime') return reply(await runtime.inspect())
-      if (request.method === 'GET' && request.path === '/v1/dns') return reply(await dns.status())
-      if (request.method === 'GET' && request.path === '/v1/events') {
-        let counted = false
-        return eventStream(hub, request.query, () => store.authorized(request.token), () => { localWatchers += counted ? -1 : 1; counted = true },
-          item => !item.type.startsWith('terminal') || store.terminalAllowed(request.token))
+      // On the local network a device made in the relay may still say its own token. It goes on by the name the relay uses, so the same request by the two ways is one.
+      const alias = digest(machine.id + ':' + request.token)
+      if (!authenticatedByRelay && !request.principal && request.token && store.isAlias(alias)) request = { ...request, token: alias }
+      // A device paired here answers for itself even when the relay has not heard yet that it was removed.
+      if (request.principal ? request.principal.paired && !store.authorized(request.token) : !authenticatedByRelay && !store.authorized(request.token)) {
+        throw store.isPending(request.token) ? new HttpError(403, PENDING, { pending: true }) : new HttpError(401, 'Dispositivo não pareado.')
       }
-      if (request.method === 'GET' && request.path === '/v1/search') {
-        const term = string(request.query?.q, 'Busca', 200).trim().toLocaleLowerCase()
-        const found = store.search(term).filter(row => projects.has(row.project)).map(({ text, ...row }) => {
-          const at = text ? String(text).toLocaleLowerCase().indexOf(term) : -1
-          return { ...row, snippet: at < 0 ? '' : (at > 60 ? '…' : '') + String(text).slice(Math.max(0, at - 60), at + term.length + 100).replace(/\s+/g, ' ') }
-        })
-        const local = [...external.values()].filter(row => row.title.toLocaleLowerCase().includes(term)).slice(0, 50)
-          .map(row => ({ session: row.id, title: row.title, project: row.project, agent: row.agent, at: row.updated, snippet: '' }))
-        return reply({ items: [...found, ...local].sort((a: Data, b: Data) => b.at - a.at).slice(0, 80) })
-      }
-      if (request.method === 'GET' && request.path === '/v1/devices') {
-        if (!request.elevated) throw new HttpError(403, 'Confirme a senha do console para gerenciar os aparelhos.')
-        return reply({ items: store.devices().map(row => ({ id: row.hash, name: row.name, terminal: Boolean(row.terminal) })) })
-      }
-      const uploadRead = /^\/v1\/uploads\/([a-f0-9-]{36})(\/content)?$/.exec(request.path)
-      if (request.method === 'GET' && uploadRead) {
-        const [, uploadId, content] = uploadRead
-        return reply(!content ? uploads.status(uploadId) : request.query?.size === 'thumb' ? await miniature(uploadId) : uploads.content(uploadId, request.query?.part))
-      }
-      if (request.method === 'GET' && request.path === '/v1/inventory') {
-        if (config.claudeHooks) syncHooks()
-        const refreshing = discover()
-        const [agents] = await Promise.all([
-          detectAgents(),
-          discoveryAt ? Promise.resolve() : refreshing,
-        ])
-        const externalSessions = [...new Map([...external, ...hooks().sessions]).values()].filter(row => listed(row.project)).map(externalView)
-        const known = [...store.list().filter(row => projects.has(row.project)), ...externalSessions] as Data[]
-        const waitingIds = new Set(allPending().map(({ data }) => data.session))
-        const rank = (row: Data) => waitingIds.has(row.id) ? 2 : busy(row.id) || row.live ? 1 : 0
-        const sessions = known.sort((a, b) => rank(b) - rank(a) || Number(b.updated) - Number(a.updated)).slice(0, INVENTORY_LIMIT)
-          .map(row => row.external ? row : line(row))
-        return reply({
-          sessionsTotal: known.length,
-          machine, settings: { codexPolicy: store.setting('codexPolicy') || 'default', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
-            configured: ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) }, discovering: Boolean(discovery), now: Date.now(),
-          agents, capabilities: abilities(),
-          projects: [...[...projects.values()].map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null })),
-            ...(sessions.some(row => row.project === HOME.id) ? [{ id: HOME.id, name: HOME.name, repos: [], available: false, reason: HOME_ONLY }] : []), ...rejected],
-          sessions,
-          pending: allPending().map(({ data }) => pendingView(data, true)),
-        })
-      }
-      const detailRoute=/^\/v1\/sessions\/([a-z0-9._-]+)(?:\/before\/(\d{1,10}))?$/i.exec(request.path)
-      if(request.method==='GET' && detailRoute){
-        const [,sessionId,cursor]=detailRoute
-        if (config.claudeHooks) syncHooks()
-        const externalSession = hooks().sessions.get(sessionId) ?? external.get(sessionId)
-        const rawSession = externalSession ?? store.get(sessionId)
-        if (!rawSession.card && !listed(rawSession.project)) projectFor(rawSession.project)
-        if (request.query?.full === '1') return reply(await fullDetail(rawSession, Boolean(externalSession), request.query.before))
-        const transcriptRows = await transcript(rawSession)
-        const extSubagents = externalSession ? extractSubagents(transcriptRows as { role: string; text: string }[], false) : undefined
-        const session = externalSession
-          ? {
-              ...externalView(externalSession),
-              subagents: extSubagents,
-              subagentsCount: extSubagents!.length,
-            }
-          : decorate(rawSession, true, transcriptRows)
-        const chunks=[]
-        for(const row of transcriptRows as Data[]){
-          const text=String(row.text)
-          for(let start=0;start<text.length;start+=4000)chunks.push({role:row.role,text:text.slice(start,start+4000),...(start?{part:true}:{}),...(row.at?{at:row.at}:{})})
-        }
-        const end=Math.min(chunks.length,cursor===undefined?chunks.length:Number(cursor))
-        let start=end,bytes=0
-        while(start>0 && end-start<40){
-          const size=Buffer.byteLength(JSON.stringify(chunks[start-1]))
-          if(bytes+size>40000)break
-          bytes+=size;start--
-        }
-        return reply({session,messages:chunks.slice(start,end),before:start||null,running:busy(sessionId),draft:drafts.get(sessionId) ?? null,now:Date.now(),
-          activity:activity.get(sessionId) ?? null,pending:allPending().filter(item=>item.data.session===sessionId).map(item=>pendingView(item.data,false))})
-      }
-      if (request.method !== 'POST') throw new HttpError(404, 'Operação inexistente.')
-      const data = object(request.body)
-      if (request.path === '/v1/runtime') {
-        if (data.action === 'start-dev') usable(projectFor(data.project))
-        // Starting a server or opening a tunnel twice is not the same as once; reading the log is.
-        return data.action === 'logs' || !request.requestId ? reply(await runtime.action(data)) : await once(request, data, async () => reply(await runtime.action(data)))
-      }
-      if (request.path === '/v1/uploads') return reply(uploads.open(data), 201)
-      const uploadWrite = /^\/v1\/uploads\/([a-f0-9-]{36})\/(part|complete|cancel)$/.exec(request.path)
-      if (uploadWrite) {
-        const [, uploadId, action] = uploadWrite
-        return reply(action === 'part' ? uploads.part(uploadId, data) : action === 'complete' ? uploads.complete(uploadId) : uploads.cancel(uploadId))
-      }
-      if (request.path === '/v1/terminal') {
-        if (!request.elevated && !store.terminalAllowed(request.token)) throw new HttpError(403, 'O terminal não está liberado para este aparelho.')
-        return reply(await terminals.action(data, () => folderOf(data.target)))
-      }
-      if ((request.path === '/v1/git' && ['status', 'diff', 'log', 'branches'].includes(data.action)) || (request.path === '/v1/files' && data.action !== 'write')) {
-        return reply(request.path === '/v1/git' ? await gitAction(folderOf(data.target), data) : files(folderOf(data.target), data))
-      }
-      if (request.path === '/v1/dns') return reply(await dns.action(data))
-      if (request.path === '/v1/github' && ['issues','boards','cards'].includes(data.action)) return reply(await githubCall(data))
-      if (request.path === '/v1/command') {
-        return reply(await interpret(interpreter(), string(data.text, 'Comando', 4000), store.setting('claudeKey'), data.names))
-      }
-      if (request.path === '/v1/transcribe') {
-        const listen = async () => reply({ text: await dictated(data.upload) })
-        // The relay gives up on an answer after some seconds: the same request sent again waits for the work already going on.
-        return request.requestId ? await once(request, data, listen) : await listen()
-      }
-      if (request.path === '/v1/revoke') {
-        store.revoke(request.token)
-        return reply({ ok: true })
-      }
-      return await once(request, data, () => mutate(request))
+      const who = request.principal ?? localOwner(request)
+      if (!request.principal && method === 'GET' && path === '/v1/me') return reply(me() as unknown as Data)
+      if (!request.principal && method === 'GET' && path === '/v1/machines') return reply({ items: me().machines })
+      return await dispatch(request, who)
     } catch (error) {
       return errorReply(error)
     }
+  }
+
+  /** Without a relay the console finds the same answers here: one person, the owner, and this machine. */
+  function me(): Me {
+    const { info, metrics, alerts } = pollInfo()
+    const only: Machine = { ...info, state: 'online', seenAt: Date.now(), can: [...CAPABILITIES], metrics, alerts }
+    return { user: { id: LOCAL_OWNER, name: 'Dono', email: null, role: 'admin', language: 'pt-BR', groups: [], grants: [], state: 'active', secondFactor: false }, machines: [only], can: [...CAPABILITIES] }
   }
 
   /** The same request sent again gets the first answer, and the work is not repeated. */
@@ -1571,8 +2421,8 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   }
 
   /** A part of an attachment is larger than any other request, and only a paired device sends one. */
-  const bodyLimit = (method: string, path: string, token: string) =>
-    method === 'POST' && /^\/v1\/uploads\/[a-f0-9-]{36}\/part$/.test(path) && store.authorized(token) ? 2 * 1024 * 1024 : undefined
+  const bodyLimit = (method: string, path: string, token: string) => !store.authorized(token) ? STRANGER_LIMIT
+    : method === 'POST' && /^\/v1\/uploads\/[a-f0-9-]{36}\/part$/.test(path) ? 2 * 1024 * 1024 : undefined
 
   /** After a gap the relay may have lost events, so it hears again how each recent conversation is. */
   function resync() {
@@ -1594,19 +2444,40 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
   }
 
   const timers = [
-    every(timing.observe, 'Terminais do PC', observe),
+    every(timing.observe, 'Terminais da máquina', observe),
     every(60_000, 'Pastas dos projetos', checkProjects),
+    // Nothing happens in a silent turn, so its line is told again as the minutes pass.
+    every(Math.min(60_000, timing.silent), 'Turnos sem sinal', () => { for (const session of running.keys()) if (silentSince(session)) store.onSession(session) }),
     every(600_000, 'Repositórios', registerRepositories),
+    ...(counting ? [every(counting.every, 'Contagem de uso', () => counting.scan())] : []),
     ...(config.claudeHooks ? [every(1500, 'Pedidos do terminal', syncHooks)] : []),
   ]
-  for (const row of interrupted) try { planResume(row) } catch (error) { note('Retomada: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida')) }
+  for (const module of modules) module.start?.()
+  if (counting) later(timing.resume, () => { void counting.scan(); if (installed('claude')) claudeKnown(600_000) })
+  retries.restore(new Set(interrupted.map(row => String(row.id))), session => { const row = store.get(session); return !row.card && store.setting('autoResume') !== 'off' && ['erro', 'interrompida'].includes(row.status) })
+  for (const row of interrupted) try { store.atomic(() => { planResume(row); store.planned(row.id) }) } catch (error) { note('Retomada: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida')) }
+  // A request only stays while its conversation is going to go on.
+  for (const session of [...lost.keys()]) if (!retries.of(session) && !interrupted.some(row => row.id === session)) dropLost(session)
+
+  for (const row of between) {
+    // The engine continues the sessions of its own cards, with the restrictions of each one.
+    if (row.card) { endTurn(row.id, { situation: 'interrupted', by: 'restart' }); continue }
+    endTurn(row.id, { situation: 'done' })
+  }
+  for (const session of store.unsent()) later(timing.resume, () => { void pumpIfIdle(session) })
+  /** The machine was going to stop and stays on: what was held goes on. */
+  context.services.work?.onCalm(() => {
+    if (closed) return
+    for (const row of store.waitingToSend()) if (!busy(row.id)) void (row.status === 'entre turnos' ? pump(row.id, { situation: 'done' }) : row.card ? undefined : pumpIfIdle(row.id))
+  })
 
   /** Lets the automation run a session as if the owner had started it, in a folder it prepared. */
   const automation = {
     /** `created` runs before the agent starts, so the caller can record the session and never start it twice. */
     async start(options: { project: string; cwd: string; agent: string; title: string; card: string; text: string; model?: string; effort?: string; mode?: string; extras: TurnExtras }, created: (id: string) => void = () => {}): Promise<Data> {
       const session = store.create(options.project, options.agent, options.title.slice(0, 240), null, realpathSync(options.cwd))
-      store.setExecutionOptions(session.id, options.model ?? null, options.effort ?? null)
+      const chosen = fitted(options.agent, !options.model || options.model === 'default' ? null : options.model, options.effort ?? null)
+      store.setExecutionOptions(session.id, chosen.model, chosen.effort)
       store.patch(session.id, { card: options.card, mode: options.mode ?? null, titleBy: 'user' })
       extras.set(session.id, { ...options.extras, trustedCwd: true })
       created(session.id)
@@ -1627,6 +2498,13 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       return { ...row, running: busy(sessionId), usage: store.usageOf(sessionId), todos: list(row.todos), tests: report(row.tests), activity: activity.get(sessionId) ?? null,
         waiting: [...pending.values()].some(item => item.data.session === sessionId) }
     },
+    online: onlineFor,
+    stopping,
+    /** Whether the agent did anything about the last message ("heard"), and about any of them ("begun"). */
+    progress(sessionId: string): { heard: boolean; begun: boolean } {
+      const heard = lastRequest(sessionId)?.begun ?? false
+      return { heard, begun: heard || store.page(sessionId, undefined, 400).some(row => row.role === 'assistant' || row.role === 'tool') }
+    },
     /** Every answer of the last turn; empty while the agent has said nothing yet. */
     lastAnswer(sessionId: string) {
       const rows = store.page(sessionId, undefined, 400)
@@ -1642,22 +2520,32 @@ export function createHost(config: Data, store: Store, timing = TIMING) {
       return () => { watchers.delete(listener) }
     },
     setCardRef,
+    /** Who creates the card of a general conversation, when the owner asks for it. */
+    onToCard(maker: CardMaker) { cardMaker = maker; return () => { if (cardMaker === maker) cardMaker = undefined } },
     /** A better name from the AI. It never replaces the one the owner wrote. */
     setTitle: renameByAgent,
   }
 
   return {
-    handle, bodyLimit, projectAt, hub, automation, dns, projects, resync,
+    handle, bodyLimit, projectAt, hub, mark, automation, dns, projects, resync, context, modules, pollInfo, relayAnswered, newest,
+    /** Folders where the repositories of the cards are looked for, and the ones taken out of the panel. */
+    roots: () => [...projects.values()].map(project => project.cwd).filter((cwd, _index, all) => !all.some(other => other !== cwd && cwd.startsWith(other === '/' ? '/' : other + sep))),
+    isHidden: (cwd: string) => hidden.has(cwd),
+    onProjects(listener: () => void) { projectListeners.add(listener); return () => { projectListeners.delete(listener) } },
     setRemoteWatch: (value: boolean) => { remoteWatchers = value },
     close: () => {
       closed = true
+      retries.close()
+      // What the AI was writing belongs to the conversation. The agents only answer after the database is closed, so it is kept here, for all of them.
+      for (const session of running.keys()) { const text = drafts.get(session); if (text?.trim()) try { store.append(session, 'assistant', text, Date.now(), { interrupted: true }) } catch { /* Everything else still has to stop. */ } }
       for (const entry of [...pending.values()]) entry.finish({ cancelled: true })
       for (const timer of timers) clearInterval(timer)
-      for (const timer of [touching, ...draftTimers.values(), ...retelling.values(), ...resumeTimers]) clearTimeout(timer)
+      for (const timer of [touching, ...draftTimers.values(), ...keeping.values(), ...retelling.values(), ...timersOnce]) clearTimeout(timer)
       store.onSession = () => {}
       store.onMessage = () => {}
       for (const active of [...running.values(), ...starting.values()]) active.cancel.abort()
-      terminals.close(); runtime.close(); dns.close()
+      for (const module of modules) void Promise.resolve(module.close?.()).catch(() => {})
+      runtime.close(); dns.close(); newest.close(); counting?.close()
       if (temporary) rmSync(stateFolder, { recursive: true, force: true })
     },
   }

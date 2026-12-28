@@ -1,0 +1,1 @@
+{"kind":"container","id":"aaaaaaaaaaaa","name":"loja-web-1","cpu":"12.00%","memory":"120MiB / 512MiB","net":"1.2kB / 3.4MB"}

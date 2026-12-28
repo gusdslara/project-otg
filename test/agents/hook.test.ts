@@ -73,7 +73,7 @@ test('pedido respondido no terminal some do celular; um comando igual e antigo n
     pc.result('novo')
     assert.deepEqual(await answer, {})
     assert.equal(pc.store.hooks().length, 0)
-    assert.deepEqual(pc.state(), [['working', 'Trabalhando no PC.']])
+    assert.deepEqual(pc.state(), [['working', 'Trabalhando na máquina.']])
 
     const second = pc.ask('outro')
     await pc.waiting()
@@ -88,7 +88,7 @@ test('eventos do terminal dizem o estado exato da conversa', async () => {
   const pc = terminal()
   try {
     const after = async (event: string, more?: Data) => { await pc.send(event, more); return pc.state()[0] }
-    assert.deepEqual(await after('SessionStart', { source: 'startup' }), ['idle', 'Aberta no terminal do PC.'])
+    assert.deepEqual(await after('SessionStart', { source: 'startup' }), ['idle', 'Aberta no terminal da máquina.'])
     assert.equal((await after('UserPromptSubmit', { prompt: 'oi' }))[0], 'working')
     assert.equal((await after('SessionStart', { source: 'compact' }))[0], 'working', 'compactar não termina o trabalho')
     assert.equal((await after('Notification', { notification_type: 'elicitation_dialog' }))[0], 'question')

@@ -1,8 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Data, Reply, Request } from '../../src/common.ts'
@@ -10,22 +8,24 @@ import type { Card, Project } from '../../src/kanban/domain.ts'
 import { createKanban, type KanbanOptions } from '../../src/kanban/index.ts'
 import { agentEnv } from '../../src/engine/guard.ts'
 import type { GitHub, PullRequest, SessionInput, Sessions, Turn } from '../../src/engine/ports.ts'
+import { temporaryFolder } from '../temporary.ts'
+import { freePort } from '../ports.ts'
 
 const agent = { agent: 'claude', model: null, effort: null }
 export const projectOf = (patch: Partial<Project> = {}): Project => ({
   id: 'p', host: 'casa', path: '/app', name: 'app', repo: 'dono/app', available: true, enabled: true, pausedReason: null, targetBranch: 'main', testCommand: 'true', deployCommand: null,
   url: null, detectedUrl: null, detectedTest: null, autoStart: false, autoReview: false, autoPublish: false, coder: agent, reviewer: agent, maxAttempts: 3, maxMinutes: 60, budgetUsd: null, failedCards: [],
-  devEnabled: false, devBranch: 'dev', devDeployCommand: null, devUrl: null, agents: {}, ...patch,
+  devEnabled: false, devBranch: 'dev', devDeployCommand: null, devUrl: null, agents: {}, docs: 'off', ...patch,
 })
 export const cardOf = (patch: Partial<Card> = {}): Card => ({
   id: 'c', number: 1, version: 1, title: 't', spec: 's', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, position: 1, projectId: 'p',
   coder: null, reviewer: null, autoReview: null, autoPublish: null, attempt: 0, sessionHost: null, sessionId: null, reviewSession: null, branch: null, worktree: null, pr: null, tests: null,
-  review: null, deployment: null, url: null, costUsd: null, createdAt: 0, updatedAt: 0, archivedAt: null, snapshot: null, contentVersion: 1, runVersion: 1, hold: null, holdKey: null, approvals: [],
+  review: null, deployment: null, docs: null, url: null, costUsd: null, createdAt: 0, updatedAt: 0, archivedAt: null, snapshot: null, contentVersion: 1, runVersion: 1, hold: null, holdKey: null, approvals: [],
   round: 1, cycle: 1, released: false, publishRequested: false, fence: 5, leaseUntil: null, origin: 'board', titleBy: 'user', environment: 'main', tasks: null, percent: null, doing: null, signal: null,
   retryAt: null, archivedBy: null, situation: null, situationText: null, situationAt: null, ...patch,
 })
 
-export const temporary = (name: string) => mkdtempSync(join(tmpdir(), 'otg-kanban-' + name + '-'))
+export const temporary = (name: string) => temporaryFolder('otg-kanban-' + name + '-')
 
 type Cluster = { url: (database: string) => string; admin: (sql: string) => Promise<void>; stop: () => Promise<void> }
 
@@ -48,9 +48,7 @@ async function startCluster(): Promise<Cluster | string> {
   let Embedded: any
   try { Embedded = (await import('embedded-postgres' as string)).default } catch { return 'sem Postgres: defina KANBAN_TEST_DATABASE_URL ou instale embedded-postgres' }
   const folder = temporary('pg')
-  const port = await new Promise<number>(resolve => {
-    const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address() as { port: number }; probe.close(() => resolve(port)) })
-  })
+  const port = await freePort()
   const server = new Embedded({ databaseDir: join(folder, 'data'), port, user: 'postgres', password: 'teste', persistent: false, onLog() {}, onError() {},
     postgresFlags: ['-c', 'fsync=off', '-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=', '-c', 'max_wal_size=64MB', '-c', 'min_wal_size=32MB', '-c', 'max_connections=200'] })
   try {
@@ -118,7 +116,8 @@ export async function kanban(options: Partial<KanbanOptions> = {}) {
 }
 export type World = Awaited<ReturnType<typeof kanban>>
 
-export async function until<T>(check: () => Promise<T | false | null | undefined> | T | false | null | undefined, label = 'condição', timeout = 20_000): Promise<T> {
+/** The limit only ends what will never come. It measures nothing: a full machine takes many times what an idle one does. */
+export async function until<T>(check: () => Promise<T | false | null | undefined> | T | false | null | undefined, label = 'condição', timeout = 60_000): Promise<T> {
   const end = Date.now() + timeout
   for (;;) {
     const value = await check()

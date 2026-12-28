@@ -1,0 +1,39 @@
+[
+  {
+    "id": 1000001,
+    "firewall_group_id": null,
+    "subscription_id": "SubExemplo0001",
+    "data_center_id": 29,
+    "plan": "KVM 2",
+    "hostname": "srv1000001.exemplo.com",
+    "state": "running",
+    "actions_lock": "unlocked",
+    "cpus": 2,
+    "memory": 8192,
+    "disk": 102400,
+    "bandwidth": 8388608,
+    "ns1": "1.1.1.1",
+    "ns2": "8.8.8.8",
+    "ipv4": [
+      {
+        "id": 52347,
+        "address": "203.0.113.10",
+        "ptr": "srv1000001.exemplo.com"
+      }
+    ],
+    "ipv6": [
+      {
+        "id": 52348,
+        "address": "2001:db8::10",
+        "ptr": null
+      }
+    ],
+    "template": {
+      "id": 1077,
+      "name": "Ubuntu 24.04",
+      "description": "Ubuntu 24.04",
+      "documentation": null
+    },
+    "created_at": "2026-09-05T07:25:36Z"
+  }
+]

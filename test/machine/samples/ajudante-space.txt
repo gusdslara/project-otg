@@ -1,0 +1,3 @@
+{"kind":"space","type":"Images","size":"2.5GB","reclaimable":"1.5GB (60%)"}
+{"kind":"space","type":"Build Cache","size":"0B","reclaimable":"0B"}
+{"kind":"volume","name":"loja_dados","size":"48.27MB"}

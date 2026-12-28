@@ -4,14 +4,15 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { access } from '@/features/auth/access'
+import '@/features/auth/elevate'
 import { Dialogs } from '@/features/shell/feedback'
 import * as api from '@/lib/api'
 import { useKanban } from './api'
-import { card } from '@/test/helpers'
+import { card, json } from '@/test/helpers'
 
 const site = { id: 'site', name: 'Site', prefix: '', token: 't' }
 const signedIn = { ready: true, passwordLogin: true, devices: [site], adding: false, locked: false }
-afterEach(() => { vi.restoreAllMocks(); access.set({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false }) })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); access.set({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false }) })
 
 function kanban() {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -19,23 +20,28 @@ function kanban() {
   render(<Dialogs />)
   return renderHook(() => useKanban(), { wrapper }).result.current
 }
-const needsPassword = () => new api.ApiError('Os comandos de teste e de publicação rodam no PC. Abra o Terminal, confirme a senha do site e salve de novo.', 403, { elevate: true })
+/** O relay de mentira: recusa com elevate até a senha ser confirmada. A senha é pedida em lib/api, então aqui só a rede é trocada. */
+function relay({ error = 'Confirme a senha do console para continuar.', status = 403, body = { elevate: true } as object } = {}) {
+  let elevated = false
+  const calls: [string, unknown][] = []
+  vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => {
+    calls.push([url.replace('/v1/', ''), JSON.parse(String(init.body))])
+    if (url === '/v1/elevate') { elevated = true; return Promise.resolve(json({ ok: true })) }
+    return Promise.resolve(elevated ? json({ project: {} }) : json({ error, ...body }, status))
+  }))
+  return calls
+}
 
 it('salvar o comando de teste recusado com elevate pede a senha do site e salva de novo', async () => {
   access.set(signedIn)
-  let elevated = false
-  const request = vi.spyOn(api, 'rootRequest').mockImplementation(async (_device, path) => {
-    if (path === 'elevate') { elevated = true; return { ok: true } as never }
-    if (!elevated) throw needsPassword()
-    return { project: {} } as never
-  })
+  const calls = relay()
   const saving = kanban().project('p1', { testCommand: 'bun test' })
   const dialog = await screen.findByRole('dialog', { name: 'Confirme a sua senha' })
-  expect(dialog).toHaveTextContent('Os comandos de teste e de publicação rodam no PC, como o terminal.')
+  expect(dialog).toHaveTextContent('Os comandos de teste e de publicação rodam na máquina, como o terminal.')
   await userEvent.type(screen.getByLabelText(/Senha do site/), 'senha-do-site')
   await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }))
   await saving
-  expect(request.mock.calls.map(call => [call[1], call[2]])).toEqual([
+  expect(calls).toEqual([
     ['kanban/projects/p1', { testCommand: 'bun test' }],
     ['elevate', { password: 'senha-do-site' }],
     ['kanban/projects/p1', { testCommand: 'bun test' }],
@@ -50,23 +56,18 @@ it('levar o card para o fim da coluna diz isso ao relay: sem before ele não mud
 })
 it('sem a senha nada é salvo, e a tela diz por quê', async () => {
   access.set(signedIn)
-  const request = vi.spyOn(api, 'rootRequest').mockRejectedValue(needsPassword())
+  const calls = relay()
   const saving = kanban().project('p1', { deployCommand: 'deployer up' })
   const failed = expect(saving).rejects.toThrow('Sem a senha não dá para continuar.')
   await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }))
   await failed
-  expect(request).toHaveBeenCalledTimes(1)
+  expect(calls).toHaveLength(1)
 })
 it('um 403 que não é falta de senha aparece como veio, sem pedir senha', async () => {
   access.set(signedIn)
-  vi.spyOn(api, 'rootRequest').mockRejectedValue(new api.ApiError('Este projeto é de outro PC.', 403))
-  await expect(kanban().project('p1', { testCommand: 'bun test' })).rejects.toThrow('Este projeto é de outro PC.')
+  relay({ error: 'Este projeto é de outra máquina.', body: {} })
+  await expect(kanban().project('p1', { testCommand: 'bun test' })).rejects.toThrow('Este projeto é de outra máquina.')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-})
-it('aparelho pareado, que não tem a senha do site, recebe a instrução de liberar o aparelho', async () => {
-  access.set({ ...signedIn, passwordLogin: false })
-  vi.spyOn(api, 'rootRequest').mockRejectedValue(needsPassword())
-  await expect(kanban().project('p1', { testCommand: 'bun test' })).rejects.toThrow(/Este aparelho ainda não foi liberado/)
 })
 const noDns = () => new api.ApiError('O DNS de projetos novos não está configurado.', 503, { setup: true })
 it('sem credencial de DNS no relay, o PC cria o endereço e o projeto fica com ele', async () => {

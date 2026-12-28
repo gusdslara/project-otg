@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import otg.project.R
 
 /** Atende os pedidos do relógio pareado com as credenciais do telefone, que nunca saem daqui. */
 class PhoneBridgeService : WearableListenerService() {
@@ -18,7 +19,7 @@ class PhoneBridgeService : WearableListenerService() {
         return Tasks.call(workers) {
             val nearby = Tasks.await(Wearable.getNodeClient(this).connectedNodes, 5, TimeUnit.SECONDS)
             if (!Peer.sharing(this) || nearby.none { it.id == node }) {
-                pack(403, json("error" to "Habilite o acesso do relógio no celular."))
+                pack(403, json("error" to tr(R.string.enable_watch)))
             } else {
                 BridgeServer(Otg.api(this)).answer(bytes)
             }
@@ -39,7 +40,7 @@ class PhoneBridgeService : WearableListenerService() {
         fun pack(status: Int, body: JSONObject): ByteArray {
             val bytes = json("status" to status, "body" to body).toString().toByteArray()
             if (bytes.size <= LIMIT) return bytes
-            return json("status" to 413, "body" to json("error" to "Conteúdo grande demais. Abra no celular.")).toString().toByteArray()
+            return json("status" to 413, "body" to json("error" to tr(R.string.content_too_big))).toString().toByteArray()
         }
     }
 }
@@ -47,13 +48,13 @@ class PhoneBridgeService : WearableListenerService() {
 /** Regras da ponte: só estas operações passam, e a resposta sai do tamanho que cabe no relógio. */
 class BridgeServer(private val api: Api) {
     fun answer(bytes: ByteArray): ByteArray = try {
-        if (bytes.size > ROOM) throw Failure(413, "Grande demais para enviar pelo relógio. Fale por menos tempo ou use o celular.")
+        if (bytes.size > ROOM) throw Failure(413, tr(R.string.audio_too_big))
         PhoneBridgeService.pack(200, handle(JSONObject(String(bytes))))
     } catch (error: Failure) {
         // 504 diz ao relógio que o pedido pode ter chegado: ele confere antes de afirmar que não foi enviado.
-        PhoneBridgeService.pack(if (error.unsure) 504 else if (error.status == 0) 503 else error.status, json("error" to error.message))
+        PhoneBridgeService.pack(if (error.unsure) 504 else if (error.status == 0) 503 else error.status, json("error" to error.message, *if (error.unapproved) arrayOf("pending" to true) else emptyArray()))
     } catch (_: Exception) {
-        PhoneBridgeService.pack(503, json("error" to "O celular não conseguiu alcançar o PC."))
+        PhoneBridgeService.pack(503, json("error" to tr(R.string.phone_no_machine)))
     }
 
     private fun handle(payload: JSONObject): JSONObject {
@@ -68,7 +69,7 @@ class BridgeServer(private val api: Api) {
             "kanban" -> {
                 val path = payload.getString("path")
                 val allowed = if (body == null) READ_BOARD.matches(path) else WRITE_BOARD.matches(path)
-                if (!allowed) throw Failure(404, "Operação indisponível no relógio.")
+                if (!allowed) throw Failure(404, tr(R.string.not_on_watch))
                 val result = api.kanban(path, body, key = key)
                 return when {
                     path == "/board" -> Trim.board(result)
@@ -79,9 +80,9 @@ class BridgeServer(private val api: Api) {
                 }
             }
         }
-        val machine = api.vault.machine(payload.getString("machine"))?.takeIf { !it.viaPhone } ?: throw Failure(404, "PC indisponível no celular.")
+        val machine = api.vault.machine(payload.getString("machine"))?.takeIf { !it.viaPhone } ?: throw Failure(404, tr(R.string.machine_not_on_phone))
         val path = payload.getString("path")
-        if (!(if (body == null) READ else WRITE).matches(path)) throw Failure(404, "Operação indisponível no relógio.")
+        if (!(if (body == null) READ else WRITE).matches(path)) throw Failure(404, tr(R.string.not_on_watch))
         if (path.endsWith("?size=full")) return Pictures.shrink(Pictures.original(api, machine, path.split("/")[3]), SCREEN, PICTURE)
         val result = api.request(machine, path, body, if (body == null) null else key)
         return when {

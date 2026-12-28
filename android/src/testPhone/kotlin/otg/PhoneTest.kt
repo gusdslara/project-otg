@@ -35,6 +35,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 import org.xmlpull.v1.XmlPullParser
 import java.time.Duration
@@ -242,7 +243,8 @@ class PhoneTest {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
         }
-        return roots(app.window.decorView).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
+        val windows = listOf(app.window.decorView) + ShadowDialog.getShownDialogs().filter { it.isShowing }.mapNotNull { it.window?.decorView }
+        return windows.flatMap(::roots).flatMap { it.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false) }
     }
 
     private fun words(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText)?.text)
@@ -272,7 +274,7 @@ class PhoneTest {
             tap(app, "Trocar")
             write(app, "Servidor", server.address)
             assertEquals("guardado antes de entrar", server.address, vault().server)
-            write(app, "Senha do console", "errada")
+            write(app, "Senha", "errada")
             val secret = nodes(app).filter { node -> node.config.getOrNull(SemanticsActions.SetText) != null && "errada" in words(node) }
             assertTrue("o campo é de senha: o leitor de tela não a diz", secret.isNotEmpty() && secret.all { SemanticsProperties.Password in it.config })
             tap(app, "Entrar")
@@ -285,6 +287,164 @@ class PhoneTest {
         ShadowChoreographer.setPaused(false)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         open { app -> assertTrue(texts(app).toString(), texts(app).any { server.address in it }) }
+    }
+
+    @Test
+    fun `com contas, a tela pede o e-mail e depois o código, e a senha certa não é digitada de novo`() {
+        Recorded(server).accounts()
+        vault().server = server.address
+        open { app ->
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            wait({ "o e-mail em " + texts(app) }) { "E-mail" in texts(app) }
+            assertFalse("só depois da senha certa", texts(app).any { "Código do aplicativo" in it })
+            write(app, "E-mail", "ana@exemplo.com")
+            write(app, "Senha", "certa")
+            tap(app, "Entrar")
+            wait({ "o código em " + texts(app) }) { texts(app).any { it == "Código do aplicativo autenticador" } }
+            wait("a recusa terminar") { nodes(app); !app.busy }
+            assertEquals("Digite o código do aplicativo autenticador.", app.error)
+            write(app, "Código do aplicativo autenticador", "123456")
+            tap(app, "Entrar")
+            wait({ "entrar: " + app.error }) { nodes(app); vault().machine("casa") != null }
+            val sent = server.posts("/v1/login").last().body
+            assertEquals(listOf("ana@exemplo.com", "certa", "123456"), listOf("email", "password", "code").map(sent::getString))
+        }
+        ShadowChoreographer.setPaused(false)
+    }
+
+    @Test
+    fun `outra conta no mesmo servidor não herda a credencial nem o que estava sendo escrito`() {
+        val v3 = Recorded(server).accounts()
+        v3.routes["GET /pc/casa/v1/inventory"] = { "inventory" }
+        vault().save(server.machine("casa", "token-da-ana").copy(owner = "ana"))
+        val drafts = context.getSharedPreferences(Console.DRAFTS, 0)
+        drafts.edit().putString(Origin(server.address).rule, "{\"rascunho\":\"texto da Ana\"}").putString("https://outro.test", "{}").commit()
+        open { app ->
+            app.openLogin()
+            app.login(server.address, "certa", false, "bia@exemplo.com", "123456")
+            wait({ "entrar: " + app.error }) { ShadowLooper.idleMainLooper(); !app.busy }
+            assertNull(app.error)
+            assertEquals("token-do-aparelho", vault().machine("casa")!!.token)
+            assertEquals("só o deste servidor sai", setOf("https://outro.test"), drafts.all.keys)
+        }
+        assertEquals(listOf("token-da-ana"), server.posts("/pc/casa/v1/revoke").map { it.token })
+    }
+
+    @Test
+    fun `tirar a última máquina de um servidor apaga o rascunho dele`() {
+        server.answer = { FakeServer.ok() }
+        vault().save(server.machine())
+        vault().save(Machine("fora", "Fora", "https://outro.test", token = "t"))
+        val drafts = context.getSharedPreferences(Console.DRAFTS, 0)
+        drafts.edit().putString(Origin(server.address).rule, "{}").putString("https://outro.test", "{}").commit()
+        open { app ->
+            app.remove(app.machines.first { it.id == "casa" })
+            wait("a remoção") { ShadowLooper.idleMainLooper(); !app.busy }
+            assertEquals(setOf("https://outro.test"), drafts.all.keys)
+        }
+    }
+
+    @Test
+    fun `o código pedido por um servidor não trava a entrada em outro que só tem a senha`() {
+        Recorded(server).accounts()
+        val other = FakeServer()
+        Recorded(other).alone()
+        vault().server = server.address
+        open { app ->
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            wait({ "o e-mail em " + texts(app) }) { "E-mail" in texts(app) }
+            write(app, "E-mail", "ana@exemplo.com")
+            write(app, "Senha", "certa")
+            tap(app, "Entrar")
+            wait("o código") { nodes(app); app.form.code && !app.busy }
+            tap(app, "Trocar")
+            write(app, "Servidor", other.address)
+            wait("a consulta ao outro") { nodes(app); other.calls.any { it.path == "/v1/access" } && !app.form.email }
+            assertEquals(Enrollment.Asks(), app.form)
+            tap(app, "Entrar")
+            wait({ "entrar: " + app.error }) { nodes(app); vault().machine("casa") != null }
+            assertEquals(1, other.posts("/v1/login").size)
+        }
+        ShadowChoreographer.setPaused(false)
+        other.close()
+    }
+
+    @Test
+    fun `o código pedido para um e-mail some quando o e-mail muda ou o formulário fecha`() {
+        Recorded(server).accounts()
+        vault().server = server.address
+        open { app ->
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            fun ask() {
+                write(app, "Senha", "certa")
+                tap(app, "Entrar")
+                wait("o código") { nodes(app); app.form.code && !app.busy }
+            }
+            wait({ "o e-mail em " + texts(app) }) { "E-mail" in texts(app) }
+            write(app, "E-mail", "ana@exemplo.com")
+            ask()
+            write(app, "E-mail", "bia@exemplo.com")
+            assertFalse(app.form.code)
+            ask()
+            tap(app, tr(otg.project.R.string.pair_with_code))
+            nodes(app)
+            assertFalse(app.form.code)
+        }
+        ShadowChoreographer.setPaused(false)
+    }
+
+    @Test
+    fun `a aprovação aparece na tela aberta`() {
+        server.answer = { FakeServer.ok() }
+        vault().save(server.machine().copy(pending = true))
+        open { app ->
+            app.openSettings()
+            nodes(app)
+            assertEquals(listOf(true), app.machines.map { it.pending })
+            Thread { Otg.api(context).get(vault().machine("casa")!!, "/v1/inventory") }.apply { start() }.join()
+            nodes(app)
+            assertEquals(listOf(false), app.machines.map { it.pending })
+            assertFalse(texts(app).toString(), tr(otg.project.R.string.waiting_approval_about) in texts(app))
+        }
+    }
+
+    @Test
+    fun `os ajustes mostram a licença de cada biblioteca do app`() {
+        val text = context.assets.open("licencas.txt").bufferedReader().use { it.readText() }
+        for (part in listOf("com.squareup.okhttp3:okhttp", "Public Suffix List", "androidx.compose.material3:material3", "Lucide", "Apache License", "Permission is hereby granted")) assertTrue(part, part in text)
+        open { app ->
+            app.openSettings()
+            nodes(app)
+            tap(app, tr(otg.project.R.string.notices))
+            wait({ texts(app).toString() }) { texts(app).any { "Bibliotecas deste app" in it } }
+            tap(app, tr(otg.project.R.string.close))
+            assertFalse(texts(app).any { "Bibliotecas deste app" in it })
+        }
+    }
+
+    @Test
+    fun `servidor só com a senha não mostra e-mail nem código`() {
+        Recorded(server).alone()
+        vault().server = server.address
+        open { app ->
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            wait("a pergunta ao servidor") { nodes(app); server.calls.any { it.path == "/v1/access" } }
+            write(app, "Senha", "certa")
+            assertFalse(texts(app).toString(), texts(app).any { "E-mail" in it || "Código do aplicativo" in it })
+            tap(app, "Entrar")
+            wait({ "entrar: " + app.error }) { nodes(app); vault().machine("casa") != null }
+        }
+        ShadowChoreographer.setPaused(false)
+    }
+
+    @Test
+    fun `voltar reconhece o painel lateral aberto pelo endereço`() {
+        for (route in listOf("#/conversa/casa/s-1?lado=arquivos", "#/maquina/vps-dev?aba=rede&lado=x")) assertTrue(route, Console.hasPanel(route))
+        for (route in listOf("#/conversa/casa/s-1", "#/x?lado=", "#/x?outrolado=1", "")) assertFalse(route, Console.hasPanel(route))
     }
 
     @Test

@@ -1,0 +1,22 @@
+{
+  "e mais {{count}}_one": "e mais {{count}}",
+  "e mais {{count}}_other": "e mais {{count}}",
+  "{{count}} atrasadas_one": "{{count}} atrasada",
+  "{{count}} atrasadas_other": "{{count}} atrasadas",
+  "{{count}} linhas_one": "{{count}} linha",
+  "{{count}} linhas_other": "{{count}} linhas",
+  "{{count}} minutos_one": "{{count}} minuto",
+  "{{count}} minutos_other": "{{count}} minutos",
+  "{{count}} projetos ficam fora do ar até ela voltar._one": "{{count}} projeto fica fora do ar até ela voltar.",
+  "{{count}} projetos ficam fora do ar até ela voltar._other": "{{count}} projetos ficam fora do ar até ela voltar.",
+  "{{count}} projetos saem do ar por cerca de {{time}}._one": "{{count}} projeto sai do ar por cerca de {{time}}.",
+  "{{count}} projetos saem do ar por cerca de {{time}}._other": "{{count}} projetos saem do ar por cerca de {{time}}.",
+  "{{count}} projetos saem do ar._one": "{{count}} projeto sai do ar.",
+  "{{count}} projetos saem do ar._other": "{{count}} projetos saem do ar.",
+  "{{count}} segundos_one": "{{count}} segundo",
+  "{{count}} segundos_other": "{{count}} segundos",
+  "{{count}} sessões estão rodando e vão parar:_one": "{{count}} sessão está rodando e vai parar:",
+  "{{count}} sessões estão rodando e vão parar:_other": "{{count}} sessões estão rodando e vão parar:",
+  "{{count}} sessões_one": "{{count}} sessão",
+  "{{count}} sessões_other": "{{count}} sessões"
+}

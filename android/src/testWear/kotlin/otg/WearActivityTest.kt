@@ -83,10 +83,10 @@ class WearActivityTest {
     fun `tocar no aviso abre direto a conversa ou o card dele`() = FakeServer().use { server ->
         Desk(server)
         vault().save(server.machine())
-        // A primeira leitura pode ter visto o relógio ainda sem PC.
+        // A primeira leitura pode ter visto o relógio ainda sem máquina.
         until("a primeira leitura") { model().state.value.fresh }
         WearModel.nudge()
-        until("o PC ser lido") { model().state.value.machines.isNotEmpty() }
+        until("a máquina ser lido") { model().state.value.machines.isNotEmpty() }
         fun touch(link: String) {
             val alert = Alert("s/casa/s1", Channel.DONE, "Casa · Concluída", "Corrigir o login", "", link)
             screen.newIntent(shadowOf(AlertCenter.build(context, alert).contentIntent).savedIntent)

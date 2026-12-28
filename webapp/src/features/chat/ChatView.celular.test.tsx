@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import * as feedback from '@/features/shell/feedback'
+import * as question from '@/features/ops/confirm'
 import * as api from '@/lib/api'
 import type { SessionDetail } from '@/lib/types'
 import { keys } from '@/live/live'
@@ -12,7 +12,7 @@ import { ChatView } from './ChatView'
 
 beforeEach(() => { touchScreen(); enter(pc()) })
 afterEach(() => { leave(); vi.unstubAllGlobals() })
-/** Abre a conversa s1 como o celular mostra; later é o que o PC responde quando ela é lida de novo. */
+/** Abre a conversa s1 como o celular mostra; later é o que a máquina responde quando ela é lida de novo. */
 function open(data: SessionDetail, later = data) {
   online(() => later)
   return mount(<ChatView pc="casa" id="s1" several={false} onClose={() => {}} onReplaced={() => {}} />, '/s/casa/s1', queries => {
@@ -34,10 +34,10 @@ it('com a IA ocupada a mensagem vai para a fila, e a fila fica à vista', async 
 })
 it('interromper para a IA depois de confirmado', async () => {
   const request = vi.spyOn(api, 'request').mockResolvedValue({} as never)
-  const confirm = vi.spyOn(feedback, 'confirmDialog').mockResolvedValue(true)
+  const confirm = vi.spyOn(question, 'confirmLight').mockResolvedValue(true)
   open(detail())
   await userEvent.click(within(screen.getByRole('form', { name: 'Mensagem' })).getByRole('button', { name: 'Interromper' }))
-  expect(confirm).toHaveBeenCalledWith('Interromper esta sessão?', expect.any(String), 'Interromper', true)
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ verb: 'Interromper', pc: pc().id }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(pc(), 'interrupt', { session: 's1' }))
 })
 it('conversa interrompida continua com um toque', async () => {

@@ -1,0 +1,56 @@
+import { addTokens, allTokens, NO_TOKENS, type AgentUsage, type Period, type PlanLimit, type Tokens, type UsageReport } from '../../../../shared/usage'
+import { agentNames, modelLabel } from '@/lib/agents'
+import { tr } from '@/lib/i18n'
+
+/** O que uma máquina respondeu. */
+export interface MachineReport { pc: string; name: string; report: UsageReport }
+export type GroupBy = 'model' | 'machine' | 'project'
+export interface Total { key: string; name: string; agent?: string; tokens: Tokens }
+
+/** Soma as linhas de todas as máquinas, do maior para o menor. O mesmo projeto em duas máquinas é um só. */
+export function totals(reports: MachineReport[], period: Period, by: GroupBy, project?: string): Total[] {
+  const found = new Map<string, Total>()
+  for (const { pc, name, report } of reports) {
+    const names = new Map(report.projects.map(item => [item.id, item.name]))
+    for (const row of report.rows) {
+      if (project !== undefined && row.project !== project) continue
+      if (!row[period].calls) continue
+      const place = names.get(row.project) ?? row.project
+      const label = row.label ?? (row.model ? modelLabel(row.model) : tr('Modelo não informado'))
+      const [key, title] = by === 'machine' ? [pc, name] : by === 'project' ? [place, place] : [row.agent + '/' + label, label]
+      const item = found.get(key) ?? { key, name: title, ...(by === 'model' ? { agent: row.agent } : {}), tokens: NO_TOKENS }
+      found.set(key, { ...item, tokens: addTokens(item.tokens, row[period]) })
+    }
+  }
+  return [...found.values()].sort((a, b) => allTokens(b.tokens) - allTokens(a.tokens))
+}
+export const sum = (list: { tokens: Tokens }[]) => list.reduce((all, item) => addTokens(all, item.tokens), NO_TOKENS)
+
+export interface AgentLimits { agent: string; name: string; limits: PlanLimit[]; /** De quais máquinas, quando elas usam contas diferentes. */ where?: string; why?: AgentUsage['limitsWhy']; at?: number }
+const SAME = 5 * 60_000
+/**
+ * Os limites são da conta, e não da máquina: a mesma conta em duas máquinas aparece uma vez, com a leitura mais nova. Contas são
+ * reconhecidas como a mesma quando as janelas delas renovam na mesma hora.
+ */
+export function limitsOf(reports: MachineReport[]): AgentLimits[] {
+  const groups = new Map<string, { entry: AgentUsage; names: string[] }[]>()
+  for (const { name, report } of reports) for (const entry of report.agents) {
+    const list = groups.get(entry.agent) ?? groups.set(entry.agent, []).get(entry.agent)!
+    const same = entry.limits && list.find(item => item.entry.limits?.some(a => a.resetsAt && entry.limits!.some(b => b.id === a.id && b.resetsAt && Math.abs(b.resetsAt - a.resetsAt!) < SAME)))
+    if (!same) list.push({ entry, names: [name] })
+    else { same.names.push(name); if ((entry.limitsAt ?? 0) > (same.entry.limitsAt ?? 0)) same.entry = entry }
+  }
+  return [...groups].flatMap(([agent, list]) => {
+    const told = list.filter(item => item.entry.limits?.length)
+    // Uma máquina sem o agente não esconde o que a outra disse.
+    return (told.length ? told : list.slice(0, 1)).map(({ entry, names }): AgentLimits => ({
+      agent, name: agentNames[agent] ?? agent, limits: entry.limits ?? [], ...(told.length > 1 ? { where: names.join(', ') } : {}), ...(entry.limitsWhy ? { why: entry.limitsWhy } : {}), ...(entry.limitsAt ? { at: entry.limitsAt } : {}),
+    }))
+  })
+}
+/** O mais apertado de cada janela: é o que para o trabalho primeiro. */
+export function tightest(limits: PlanLimit[]): PlanLimit[] {
+  return (['5h', 'week', 'other'] as const).flatMap(window => { const list = limits.filter(item => item.window === window); return list.length ? [list.reduce((a, b) => (b.used ?? -1) > (a.used ?? -1) ? b : a)] : [] })
+}
+/** Uma janela que já renovou desde a leitura não vale mais. */
+export const stale = (limit: PlanLimit, now = Date.now()) => limit.resetsAt !== undefined && limit.resetsAt < now

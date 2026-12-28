@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, login, mock, PASSWORD, test } from './helpers'
+import { confirmPassword, expect, login, mock, test } from './helpers'
 
 const uid = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -26,10 +26,10 @@ const column = async (page: Page, name: string, mobile: boolean) => { if (mobile
 
 test('cria um card com o projeto escolhido e move pelo menu', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
-  await page.getByRole('combobox', { name: 'Projeto' }).selectOption('PratoFeito')
+  await page.getByRole('combobox', { name: 'Projeto' }).selectOption('LojaModelo')
   await page.getByRole('button', { name: 'Novo card' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Novo card' })
-  await expect(dialog.getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('PratoFeito')
+  await expect(dialog.getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('LojaModelo')
   await dialog.getByLabel('Título').fill('Filtro por bairro')
   await dialog.getByLabel(/Descrição/).fill('Mostrar só as lojas do bairro escolhido.')
   await dialog.getByRole('button', { name: 'Adicionar critério' }).click()
@@ -51,11 +51,11 @@ test('tocar em "Novo card" logo depois de escolher o projeto mantém a escolha',
   // Os dois toques antes de a tela se redesenhar, como num celular ocupado.
   await page.evaluate(() => {
     const select = document.querySelector<HTMLSelectElement>('select[aria-label=Projeto]')!
-    select.value = [...select.options].find(option => option.text === 'PratoFeito')!.value
+    select.value = [...select.options].find(option => option.text === 'LojaModelo')!.value
     select.dispatchEvent(new Event('change', { bubbles: true }))
     ;[...document.querySelectorAll<HTMLButtonElement>('header button')].find(button => (button.getAttribute('aria-label') ?? button.textContent) === 'Novo card' && button.checkVisibility())!.click()
   })
-  await expect(page.getByRole('dialog', { name: 'Novo card' }).getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('PratoFeito')
+  await expect(page.getByRole('dialog', { name: 'Novo card' }).getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('LojaModelo')
 })
 
 test('arrasta com o mouse e com o teclado', async ({ page, isMobile }) => {
@@ -131,7 +131,7 @@ test('parada geral, automação do projeto e domínio novo', async ({ page }) =>
   await dialog.getByLabel(/^Nome/).fill('ocupado')
   await dialog.getByRole('button', { name: 'Criar endereço' }).click()
   await page.getByRole('dialog', { name: /Criar ocupado/ }).getByRole('button', { name: 'Criar endereço' }).click()
-  await expect(dialog.getByRole('alert')).toContainText('já existe')
+  await expect(dialog.getByRole('alert')).toContainText('já aponta para')
   await dialog.getByLabel(/^Nome/).fill('novo')
   await dialog.getByRole('button', { name: 'Criar endereço' }).click()
   await page.getByRole('dialog', { name: /Criar novo/ }).getByRole('button', { name: 'Criar endereço' }).click()
@@ -147,7 +147,7 @@ test('sem banco configurado explica o que falta', async ({ page }) => {
   await login(page, '#/kanban')
   await expect(page.getByText('Kanban ainda não configurado')).toBeVisible()
   await page.goto('/#/')
-  await expect(page.getByRole('heading', { name: 'Entrada' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
 })
 
 test('aprovar aparece quando a decisão não é uma pergunta; projeto desligado explica e liga', async ({ page }) => {
@@ -272,7 +272,7 @@ test('o resumo vem no topo: situação, progresso com a decomposição, testes c
   await login(page, '#/kanban/' + uid(11))
   const summary = page.getByRole('dialog').getByRole('region', { name: 'Resumo' })
   await expect(summary.locator('span[data-situation]')).toHaveAttribute('data-situation', 'error')
-  await expect(summary).toContainText('Os testes falharam nas 3 tentativas: 4 de 131.')
+  await expect(summary).toContainText('4 de 131 testes falharam (código 1). Limite de 3 tentativas atingido.')
   await expect(summary.getByRole('progressbar', { name: 'Progresso do card' })).toHaveAttribute('aria-valuenow', '60')
   await expect(summary.getByRole('list', { name: 'De onde vem o progresso' })).toHaveText('Etapa: TestandoCritérios: 1 de 2Tentativa 3 de 3')
   await expect(summary).toContainText('4 de 131 falharam')
@@ -292,11 +292,11 @@ test('o pedido de permissão da conversa é respondido dentro do card', async ({
   await login(page, '#/kanban/' + uid(6))
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('region', { name: 'Resumo' }).locator('span[data-situation]')).toHaveAttribute('data-situation', 'permission')
-  const ask = dialog.getByRole('article', { name: 'Executar comando' })
+  const ask = dialog.getByRole('article', { name: 'Claude quer usar Bash' })
   await expect(ask).toContainText('bun run migrate --database teste')
   // Atalhos que não valem para uma permissão não aparecem.
   for (const name of ['Tentar de novo', 'Retomar', 'Aprovar']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0)
-  await ask.getByRole('button', { name: 'Permitir', exact: true }).click()
+  await ask.getByRole('button', { name: 'Permitir desta vez', exact: true }).click()
   await expect(ask).toHaveCount(0)
   const { items } = await mock(page, 'log')
   expect(items!.find(i => i.path.endsWith('/decision'))!.body).toMatchObject({ pending: 'pd-1' })
@@ -493,7 +493,7 @@ test('novo card: ditado no título e na descrição, e o Codex desligado com o m
     const picker = dialog.getByRole('group', { name: role })
     await expect(picker.getByRole('combobox', { name: 'Agente' }).locator('option', { hasText: 'Codex' })).toBeDisabled()
     await expect(picker.getByRole('combobox', { name: 'Agente' }).locator('option', { hasText: 'Antigravity' })).toBeEnabled()
-    await expect(picker.getByRole('list')).toContainText('Codex indisponível: O sandbox do Codex não funciona neste PC.')
+    await expect(picker.getByRole('list')).toContainText('Codex indisponível: O isolamento do Codex não funciona nesta máquina')
   }
   await dialog.getByRole('group', { name: 'Quem revisa' }).getByRole('combobox', { name: 'Agente' }).selectOption({ label: 'Antigravity (AGY)' })
   await dialog.getByRole('button', { name: 'Criar card' }).click()
@@ -520,9 +520,8 @@ test('ajustes do projeto: o ambiente de dev vem desligado, explicado, e só liga
   await toggle.click()
   await expect(dev).toContainText('Ligado: os cards novos nascem da branch de dev')
   await dialog.getByRole('button', { name: 'Salvar configuração' }).click()
-  // O comando de publicação em dev roda no PC: gravá-lo pede a senha do site.
-  await page.getByRole('dialog', { name: 'Confirme a sua senha' }).getByLabel('Senha do site').fill(PASSWORD)
-  await page.getByRole('dialog', { name: 'Confirme a sua senha' }).getByRole('button', { name: 'Confirmar', exact: true }).click()
+  // O comando de publicação em dev roda na máquina: gravá-lo pede a senha do site.
+  await confirmPassword(page)
   await expect(page.getByText('Configuração salva.').first()).toBeVisible()
   const body = (await mock(page, 'log')).items!.find(i => i.method === 'PATCH' && i.path.endsWith('/kanban/projects/' + uid(901)))!.body
   expect(body).toMatchObject({ targetBranch: 'main', dev: { enabled: true, branch: 'dev', deployCommand: 'deployer up --env dev', url: 'https://dev.otg.exemplo.com.br/' } })
@@ -531,17 +530,15 @@ test('ajustes do projeto: o ambiente de dev vem desligado, explicado, e só liga
   await expect(page).toHaveURL(/#\/kanban$/)
 })
 
-test('a lista de projetos resume o kanban de cada um, leva aos ajustes e desliga o projeto sem pasta', async ({ page }) => {
+test('a lista de projetos diz o que espera por você, leva aos ajustes e desliga o projeto sem pasta', async ({ page }) => {
   await login(page, '#/projetos')
-  const row = (name: string) => page.getByRole('listitem').filter({ has: page.getByRole('link', { name: new RegExp('^' + name) }) })
-  const prato = row('PratoFeito')
-  await expect(prato.getByRole('link', { name: /cards/ })).toContainText(/\d+ cards\d+ precisam de você/)
-  await expect(prato.getByRole('button', { name: 'Nova sessão' })).toBeEnabled()
-  // A pasta sumiu do PC: o projeto continua na lista, com o motivo, e não abre sessão.
-  const gone = row('Notas')
-  await expect(gone).toContainText('Indisponível'); await expect(gone).toContainText('A pasta /home/demo/notas não existe mais neste PC.')
-  await expect(gone.getByRole('button', { name: 'Nova sessão' })).toBeDisabled()
-  await prato.getByRole('link', { name: 'Ajustes' }).click()
+  const row = (name: string) => page.locator('[data-project]').filter({ has: page.getByRole('link', { name, exact: true }) })
+  await expect(row('LojaModelo').getByText(/^\d+ precisam de você$/).filter({ visible: true })).toHaveCount(1)
+  // A pasta sumiu da máquina: o projeto continua na lista, com o motivo, e não abre sessão.
+  await expect(row('Notas').getByText('A pasta /home/demo/notas não existe mais nesta máquina.').filter({ visible: true })).toHaveCount(1)
+  await expect(row('Notas').getByRole('button', { name: /^Nova sessão/ })).toHaveCount(0)
+  await row('LojaModelo').getByRole('button', { name: 'Ações de LojaModelo' }).click()
+  await page.getByRole('menuitem', { name: 'Ajustes e domínio' }).click()
   await expect(page.getByRole('dialog', { name: 'Ajustes do projeto' }).getByRole('combobox').first()).toHaveValue(uid(902))
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click()
   await expect(page).toHaveURL(new RegExp('#/kanban\\?projeto=' + uid(902) + '$'))
@@ -561,15 +558,16 @@ test('fechar o card devolve o foco ao card do quadro', async ({ page, isMobile }
 })
 
 test('voltar não reabre o card: fechar desfaz a abertura em vez de empilhar', async ({ page, isMobile }) => {
-  await login(page, '#/')
-  await page.getByRole('link', { name: /^Kanban/ }).first().click()
+  // No celular o Kanban é o Quadro de Sessões.
+  await login(page, isMobile ? '#/sessoes' : '#/')
+  await (isMobile ? page.getByRole('tab', { name: 'Quadro' }) : page.getByRole('link', { name: /^Kanban/ }).first()).click()
   await expect(page).toHaveURL(/#\/kanban$/)
   await (await column(page, 'Programando', isMobile)).getByRole('button', { name: 'Fila de mensagens editável' }).click()
   await expect(page).toHaveURL(new RegExp('#/kanban/' + uid(5)))
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click()
   await expect(page).toHaveURL(/#\/kanban$/)
   await page.goBack()
-  await expect(page).toHaveURL(/#\/$/)
+  await expect(page).toHaveURL(isMobile ? /#\/sessoes$/ : /#\/$/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   // Chegando por um link direto (aviso, conversa), fechar troca a tela em vez de voltar para fora do quadro.
   await page.goto('/#/kanban/' + uid(7) + '?projeto=' + uid(901))
@@ -616,9 +614,8 @@ test('ajustes do projeto: mudar o comando de testes pede a senha do site e salva
   await dialog.getByLabel('Comando de testes').fill('bun test --bail')
   await dialog.getByRole('button', { name: 'Salvar configuração' }).click()
   const ask = page.getByRole('dialog', { name: 'Confirme a sua senha' })
-  await expect(ask).toContainText('Os comandos de teste e de publicação rodam no PC, como o terminal.')
-  await ask.getByLabel('Senha do site').fill(PASSWORD)
-  await ask.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  await expect(ask).toContainText('Os comandos de teste e de publicação rodam na máquina, como o terminal.')
+  await confirmPassword(page)
   await expect(page.getByText('Configuração salva.')).toBeVisible()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   const saves = async () => (await mock(page, 'log')).items!.filter(item => item.method === 'PATCH' && item.path.includes('/kanban/projects/'))
@@ -686,7 +683,7 @@ test('testes que ficaram da tentativa anterior aparecem como tal no quadro e no 
   await expect(agy).not.toContainText('US$')
 })
 
-test('no celular o parecer da review usa a largura toda e os números da Entrada ficam numa linha', async ({ page, isMobile }) => {
+test('no celular o parecer da review usa a largura toda', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'só na tela estreita')
   await login(page, '#/kanban/' + uid(7))
   await mock(page, 'card', { number: 7, change: { review: { state: 'approved', summary: 'A função está certa e cada caso tem o seu teste.' } } })
@@ -695,8 +692,4 @@ test('no celular o parecer da review usa a largura toda e os números da Entrada
   await expect(words).toBeVisible()
   const width = (box: { width: number } | null) => box!.width
   expect(width(await summary.locator('dl > div').filter({ hasText: 'Review' }).boundingBox())).toBeGreaterThan(width(await summary.boundingBox()) * 0.8)
-  await page.goto('/#/')
-  const count = page.getByRole('navigation', { name: 'Resumo' }).getByRole('button', { name: /^Terminou hoje/ }).locator('span').first()
-  await count.evaluate(node => { node.textContent = '128' })
-  expect((await count.boundingBox())!.height).toBeLessThan(30)
 })

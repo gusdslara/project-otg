@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
+import { tr } from '@/lib/i18n'
 import { percentOf, tasksText } from '@/lib/situations'
 import type { Board, Card, Progress, Session } from '@/lib/types'
 import { keys } from '@/live/live'
 
 /**
- * O único número de uma conversa, igual na Entrada, em Sessões e na conversa aberta.
+ * O único número de uma conversa, igual no Painel, em Sessões e na conversa aberta.
  * Conversa de card do motor: o percentual é o do card (etapas, testes e review entram na conta dele) e as tarefas da IA
  * vão ao lado, em palavras. Conversa sem card do motor: o percentual sai das tarefas, e o texto diz a conta.
  * Quem calcula é sempre o servidor; aqui só se escolhe qual dos dois mostrar.
@@ -45,7 +46,7 @@ export function sessionProgress(session: Linked, card: Card | undefined, known: 
 
 /** O texto ao lado da barra. long, na conversa aberta, diz de quem é o percentual. */
 export function progressSaid(shown: ShownProgress, long = false): string {
-  const percent = shown.percent === null ? '' : shown.percent + '%' + (long && shown.from === 'card' ? ' do card' : '')
+  const percent = shown.percent === null ? '' : long && shown.from === 'card' ? tr('{{percent}}% do card', { percent: shown.percent }) : shown.percent + '%'
   return [percent, shown.tasks].filter(Boolean).join(' · ')
 }
 

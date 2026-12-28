@@ -38,7 +38,7 @@ test('ferramentas do Antigravity mostram comando, tarefas e imagens', () => {
 test('uso do turno soma ao que a conversa já tinha, sem contar duas vezes', () => {
   const update = { used: 100, size: 1000, _meta: { antigravity: { turnUsage: { inputTokens: 10, cachedReadTokens: 5, outputTokens: 2 } } } }
   const before = { inputTokens: 100, outputTokens: 20 }
-  assert.deepEqual(acpUsage(update, before), { contextTokens: 100, contextWindow: 1000, inputTokens: 115, outputTokens: 22 })
+  assert.deepEqual(acpUsage(update, before), { contextTokens: 100, contextWindow: 1000, inputTokens: 115, cacheReadTokens: 5, outputTokens: 22 })
   assert.deepEqual(acpUsage(update, before), acpUsage(update, before))
   assert.deepEqual(acpUsage({ used: 0, size: 9 }, before), { contextWindow: 9 }, 'a conversa não volta a zero no começo do turno')
 })

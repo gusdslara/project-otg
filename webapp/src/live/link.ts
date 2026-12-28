@@ -8,6 +8,8 @@ export interface LinkOptions {
   onEvents(events: HostEvent[]): void
   /** A época mudou ou o histórico não alcança: buscar tudo de novo. */
   onReset(): void
+  /** O fluxo abriu e conta daqui em diante, a partir de "seq". first: é a primeira vez, e o que foi lido antes pode ter perdido o que aconteceu no meio. */
+  onOpen?(at: { seq: number; first: boolean }): void
   onState(state: LinkState): void
   /** Sem eventos nem ping por este tempo, a conexão é refeita. */
   silence?: number
@@ -44,10 +46,11 @@ export class EventLink {
 
   receive(event: HostEvent) {
     if (event.type === 'hello') {
-      const changed = this.epoch !== undefined && this.epoch !== event.epoch
+      const first = this.epoch === undefined, changed = !first && this.epoch !== event.epoch
       if (this.seq === undefined || changed) this.seq = event.seq
       this.epoch = event.epoch
       if (changed) { this.queue = []; this.options.onReset() }
+      this.options.onOpen?.({ seq: event.seq, first })
       return
     }
     if (event.type === 'reset') {
@@ -92,7 +95,8 @@ export class EventLink {
     const alive = () => { clearTimeout(watchdog); watchdog = setTimeout(() => controller.abort(), this.options.silence ?? 40_000) }
     try {
       alive()
-      const query = this.seq === undefined ? '' : '?after=' + this.seq + (this.epoch ? '&epoch=' + encodeURIComponent(this.epoch) : '')
+      // v=3 pede os eventos novos (medidas, tarefas, terminal). Um relay ou host antigo ignora o parâmetro.
+      const query = '?v=3' + (this.seq === undefined ? '' : '&after=' + this.seq + (this.epoch ? '&epoch=' + encodeURIComponent(this.epoch) : ''))
       const response = await fetch(this.options.url + query, {
         headers: { Accept: 'text/event-stream', Authorization: 'Bearer ' + this.options.token }, signal: controller.signal, cache: 'no-store',
       })

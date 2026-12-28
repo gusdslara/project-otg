@@ -4,6 +4,7 @@ import { isPicture, pictureBody } from '@/features/kanban/pictures'
 import { newSession } from '@/features/sessions/NewSession'
 import { cardPath } from '@/components/CardLink'
 import { sendMode } from '@/lib/agents'
+import { tr } from '@/lib/i18n'
 import { cardSituation } from '@/lib/situations'
 import { createStore } from '@/lib/store'
 import type { Board, Card, EvidenceImage, Inventory, Session } from '@/lib/types'
@@ -22,7 +23,7 @@ export const sharedToChat = createStore<(Shared & { pc: string; session: string 
 
 const RECENT = 4
 /**
- * Para onde pode ir o que chegou de outro app: a conversa que está aberta, as mais recentes de PCs ligados, um card ou
+ * Para onde pode ir o que chegou de outro app: a conversa que está aberta, as mais recentes de máquinas ligadas, um card ou
  * uma conversa nova. Só entram conversas que aceitam mensagem por aqui. Card só quando tudo o que veio cabe nele (texto e imagens).
  */
 export function shareTargets({ hash, sessions, cards, files }: { hash: string; sessions: (Session & { pc: string })[]; cards: number; files: Pick<File, 'type'>[] }): ShareTarget[] {
@@ -32,25 +33,25 @@ export function shareTargets({ hash, sessions, cards, files }: { hash: string; s
   const current = writable.find(row => row.pc === here?.pc && row.id === here.session)
   const recent = writable.filter(row => row !== current).sort((a, b) => Number(b.updated ?? 0) - Number(a.updated ?? 0)).slice(0, RECENT)
   return [
-    ...(current ? [{ kind: 'session' as const, pc: current.pc, session: current.id, label: 'Conversa aberta: ' + current.title }] : []),
-    ...recent.map(row => ({ kind: 'session' as const, pc: row.pc, session: row.id, label: 'Conversa: ' + row.title })),
-    ...(cards && files.every(isPicture) ? [{ kind: 'card' as const, label: 'Um card do Kanban…' }] : []),
-    { kind: 'new', label: 'Nova conversa' },
+    ...(current ? [{ kind: 'session' as const, pc: current.pc, session: current.id, label: tr('Conversa aberta: {{title}}', { title: current.title }) }] : []),
+    ...recent.map(row => ({ kind: 'session' as const, pc: row.pc, session: row.id, label: tr('Conversa: {{title}}', { title: row.title }) })),
+    ...(cards && files.every(isPicture) ? [{ kind: 'card' as const, label: tr('Um card do Kanban…') }] : []),
+    { kind: 'new', label: tr('Nova conversa') },
   ]
 }
 
 async function toCard({ files, text }: Shared, cards: Card[]) {
-  const card = await chooseDialog('Em qual card?', cards.slice(0, 30), item => '#' + item.number + ' ' + item.title)
+  const card = await chooseDialog(tr('Em qual card?'), cards.slice(0, 30), item => '#' + item.number + ' ' + item.title)
   if (!card) return
   const images: string[] = []
   for (const file of files) images.push((await kanban<{ image: EvidenceImage }>('cards/' + card.id + '/evidence', await pictureBody(file))).image.id)
   if (text) await kanban('cards/' + card.id + '/comment', { text, toSession: false, ...(images.length ? { images } : {}) })
   void queryClient.invalidateQueries({ queryKey: keys.card(card.id) })
-  toast('Guardado no card #' + card.number + '.')
+  toast(tr('Guardado no card #{{number}}.', { number: card.number }))
   openHash(cardPath(card.id))
 }
 
-/** Os PCs e o quadro já responderam, com dados ou com erro? */
+/** As máquinas e o quadro já responderam, com dados ou com erro? */
 function loaded(): boolean {
   const { ready, devices } = access.get()
   const answered = (key: readonly unknown[]) => { const query = queryClient.getQueryState(key); return Boolean(query && query.status !== 'pending') }
@@ -60,7 +61,7 @@ const LOADING = 10_000
 /** O compartilhar pode ter acabado de abrir o app: sem esperar, só restaria "Nova conversa" como destino. */
 async function untilLoaded() {
   if (loaded()) return
-  toast('Carregando suas conversas para você escolher o destino…')
+  toast(tr('Carregando suas conversas para você escolher o destino…'))
   for (const limit = Date.now() + LOADING; !loaded() && Date.now() < limit;) await new Promise(resolve => setTimeout(resolve, 100))
 }
 
@@ -73,7 +74,7 @@ export async function receiveShare(shared: Shared) {
   // Card parado em Entregue ou arquivado não recebe mais nada.
   const cards = (queryClient.getQueryData<Board>(keys.board)?.cards ?? []).filter(card => cardSituation(card) !== 'delivered').sort((a, b) => b.updatedAt - a.updatedAt)
   const targets = shareTargets({ hash: location.hash, sessions, cards: cards.length, files: shared.files })
-  const target = targets.length === 1 ? targets[0]! : await chooseDialog('Onde colocar o que você compartilhou?', targets, item => item.label)
+  const target = targets.length === 1 ? targets[0]! : await chooseDialog(tr('Onde colocar o que você compartilhou?'), targets, item => item.label)
   if (!target) return
   if (target.kind === 'new') return newSession(shared)
   if (target.kind === 'card') return toCard(shared, cards)

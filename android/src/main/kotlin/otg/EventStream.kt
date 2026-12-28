@@ -1,5 +1,6 @@
 package otg
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -11,10 +12,12 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import otg.project.R
 
 /** Até onde este aparelho já leu uma fonte de eventos. */
 data class Cursor(val epoch: String, val seq: Long)
@@ -24,8 +27,11 @@ interface CursorStore {
     fun save(cursor: Cursor?)
 }
 
-/** `PC_OFF`: o servidor respondeu que o PC está desligado; `OFFLINE`: nem se sabe, a falha pode ser deste aparelho. */
-enum class LinkState { CONNECTING, LIVE, OFFLINE, PC_OFF, EXPIRED, UNSUPPORTED }
+/**
+ * `PC_OFF`: o servidor respondeu que a máquina está sem conexão; `OFFLINE`: nem se sabe, a falha pode ser deste aparelho;
+ * `WAITING`: falta um administrador aprovar este aparelho.
+ */
+enum class LinkState { CONNECTING, LIVE, OFFLINE, PC_OFF, WAITING, EXPIRED, UNSUPPORTED }
 
 interface Feed {
     /** Relê o estado inteiro. Lança se não conseguir: a conexão é refeita. */
@@ -33,7 +39,7 @@ interface Feed {
 
     suspend fun item(item: JSONObject)
 
-    /** `since`: desde quando o PC está desligado, quando o servidor sabe. */
+    /** `since`: desde quando a máquina está desligada, quando o servidor sabe. */
     fun state(state: LinkState, since: Long = 0) {}
 }
 
@@ -59,7 +65,7 @@ class SseParser {
 
 object Backoff {
     /**
-     * Espera crescente com sorteio. Um PC que volta costuma trazer uma pergunta, então o teto do desligado (503) é curto: a
+     * Espera crescente com sorteio. Uma máquina que volta costuma trazer uma pergunta, então o teto do desligado (503) é curto: a
      * conexão do Kanban já mantém o rádio acordado. Servidor sem eventos (404) não muda sozinho e espera mais.
      */
     fun delay(attempt: Int, status: Int, random: Double = Random.nextDouble()): Long {
@@ -103,6 +109,9 @@ class EventStream(
                 error
             } catch (_: IOException) {
                 null
+            } catch (_: JSONException) {
+                // Um estado que não dá para ler agora: tenta de novo, sem derrubar o app.
+                null
             }
             // Fechar a conexão para encerrar também chega como erro de rede: quem foi encerrado não dá mais notícia.
             currentCoroutineContext().ensureActive()
@@ -124,6 +133,8 @@ class EventStream(
                 }
             } else if (failure?.pcOff == true) {
                 feed.state(LinkState.PC_OFF, failure.data.optLong("since"))
+            } else if (failure?.unapproved == true) {
+                feed.state(LinkState.WAITING)
             } else {
                 feed.state(LinkState.OFFLINE)
             }
@@ -148,9 +159,9 @@ class EventStream(
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw Failure(response.code, "Eventos indisponíveis.", runCatching { JSONObject(response.peekBody(4096).string()) }.getOrDefault(JSONObject()))
+                    throw Failure(response.code, tr(R.string.events_unavailable), runCatching { JSONObject(response.peekBody(4096).string()) }.getOrDefault(JSONObject()))
                 }
-                if (response.body.contentType()?.subtype != "event-stream") throw Failure(404, "Servidor sem eventos.")
+                if (response.body.contentType()?.subtype != "event-stream") throw Failure(404, tr(R.string.events_missing))
                 val source = response.body.source()
                 val parser = SseParser()
                 var greeted: Cursor? = null
@@ -179,12 +190,12 @@ class EventStream(
                             val at = position ?: continue
                             // Andamento ao vivo não tem número: não fica gravado no servidor e não move o cursor.
                             if (!item.has("seq")) {
-                                feed.item(item)
+                                tell(item)
                                 continue
                             }
                             val seq = item.optLong("seq")
                             if (seq <= at.seq) continue
-                            feed.item(item)
+                            tell(item)
                             position = at.copy(seq = seq).also(cursors::save)
                         }
                     }
@@ -194,6 +205,15 @@ class EventStream(
             guard.cancel()
             position?.let(cursors::save)
         }
+    }
+
+    /** Um evento que este app não sabe ler, de um servidor mais novo, é pulado: pedi-lo de novo pararia aqui para sempre. */
+    private suspend fun tell(item: JSONObject) = try {
+        feed.item(item)
+    } catch (error: JSONException) {
+        // Só o tipo: a mensagem do erro repete o que veio no evento, que pode ser um trecho de conversa.
+        Log.w("otg", "Evento ignorado: " + item.text("type").take(40) + " (" + error.javaClass.simpleName + ")")
+        Unit
     }
 
     private suspend fun refresh(from: Cursor): Cursor {

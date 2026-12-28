@@ -4,17 +4,21 @@ import { CSS } from '@dnd-kit/utilities'
 import { CircleAlert, DatabaseZap, ListFilter, Plus, SlidersHorizontal, SquareKanban } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { Badge, Empty, Mono, Select, Skeletons } from '@/components/ui/basics'
+import { Badge, Empty, Mono, Select, Skeletons, Tools } from '@/components/ui/basics'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { kanbanLive } from '@/features/auth/access'
 import { toast } from '@/features/shell/feedback'
+import { ListBoard } from '@/features/shell/ListBoard'
 import { useAddressParams } from '@/features/shell/nav'
 import { useScrollMemory } from '@/features/shell/scroll'
+import { errorText } from '@/lib/api'
+import { heard } from '@/lib/heard'
+import { tr, useT } from '@/lib/i18n'
 import { createStore, useStore } from '@/lib/store'
 import type { Card, Column } from '@/lib/types'
-import { cn, plural } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import type { LinkState } from '@/live/link'
 import { notConfigured, useBoard, useKanban } from './api'
 import { CardDialog } from './CardDialog'
@@ -22,6 +26,7 @@ import { CardForm } from './CardForm'
 import { CardTile } from './CardTile'
 import { attention, canMove, columnLabel, columns, filterCards, firstColumn, moveBlocked, origins, situationGroups, sortCards } from './model'
 import { ProjectSettings } from './ProjectSettings'
+import { BoardStanding } from './Standings'
 import { StopAll } from './StopAll'
 
 /** A coluna aberta no celular. Vazia até o quadro chegar: aí abre na que precisa do dono. */
@@ -42,11 +47,13 @@ const keyboardMove: KeyboardCoordinateGetter = (event, args) => {
 
 /** Quantos cards a coluna tem e, em destaque, quantos esperam o dono. */
 function Counts({ cards }: { cards: Card[] }) {
+  const t = useT()
   const waiting = cards.filter(attention).length
-  return <><Mono className="text-xs">{cards.length}</Mono>{waiting ? <Badge tone="warn" role="img" aria-label={plural(waiting, 'precisa de você', 'precisam de você')}>{waiting}</Badge> : null}</>
+  return <><Mono className="text-xs">{cards.length}</Mono>{waiting ? <Badge tone="warn" role="img" aria-label={t('{{count}} precisam de você', { count: waiting })}>{waiting}</Badge> : null}</>
 }
 
 export default function KanbanPage() {
+  const t = useT()
   const { card: openId } = useParams()
   const [params, setParam] = useAddressParams()
   const navigate = useNavigate()
@@ -85,25 +92,24 @@ export default function KanbanPage() {
   if (!board.data) {
     if (board.isPending) return <div className="p-6"><Skeletons className="h-24" /></div>
     if (notConfigured(board.error)) return (
-      <Empty className="pt-[12vh]" icon={DatabaseZap} title="Kanban ainda não configurado" action={<LinkButton href="#/quadro" icon={SquareKanban}>Abrir o quadro do GitHub</LinkButton>}>
-        O relay está sem banco de dados para guardar os cards{board.error?.message ? ': ' + board.error.message.replace(/\.$/, '') : ''}. Configure o Postgres junto ao relay; as sessões continuam funcionando normalmente.
+      <Empty className="pt-[12vh]" icon={DatabaseZap} title={t('Kanban ainda não configurado')} action={<LinkButton href="#/quadro" icon={SquareKanban}>{t('Abrir o quadro do GitHub')}</LinkButton>}>
+        {errorText(board.error)} {t('O painel está sem banco de dados para guardar os cards. Configure o Postgres junto dele; as sessões continuam funcionando normalmente.')}
       </Empty>
     )
-    return <Empty className="pt-[12vh]" icon={CircleAlert} title="Não foi possível abrir o Kanban" action={<Button variant="primary" onClick={() => void board.refetch()}>Tentar de novo</Button>}>{board.error?.message}</Empty>
+    return <Empty className="pt-[12vh]" icon={CircleAlert} title={t('Não foi possível abrir o Kanban')} action={<Button variant="primary" onClick={() => void board.refetch()}>{t('Tentar de novo')}</Button>}>{errorText(board.error)}</Empty>
   }
   const { projects, controls } = board.data
-  const scope = project ? projects.filter(p => p.id === project) : projects
-  const off = scope.some(p => p.enabled) ? [] : scope
+  const off = !project && projects.length > 0 && !projects.some(p => p.enabled)
   const filters = (situation ? 1 : 0) + (origin ? 1 : 0)
   const inScope = filterCards(board.data.cards, { project }).length
   const byId = new Map(cards.map(c => [c.id, c]))
   const whereIs = (id: unknown): Column | undefined => { const key = String(id); return key.startsWith('col:') ? key.slice(4) as Column : byId.get(key)?.column }
-  const name = (id: unknown) => { const card = byId.get(String(id)); return card ? 'Card ' + card.number + ', ' + card.title : 'Card' }
+  const name = (id: unknown) => { const card = byId.get(String(id)); return card ? tr('Card {{number}}, {{title}}', { number: card.number, title: card.title }) : tr('Card') }
   const announcements: Announcements = {
-    onDragStart: ({ active }) => name(active.id) + ' selecionado, em ' + columnLabel(whereIs(active.id) ?? 'ideas') + '.',
-    onDragOver: ({ active, over }) => { const card = byId.get(String(active.id)); const to = over && whereIs(over.id); return !card || !to ? undefined : canMove(card, to) ? 'Sobre ' + columnLabel(to) + '.' : moveBlocked(card, to) },
-    onDragEnd: ({ active, over }) => over ? name(active.id) + ' solto em ' + columnLabel(whereIs(over.id) ?? 'ideas') + '.' : 'Movimento cancelado.',
-    onDragCancel: () => 'Movimento cancelado.',
+    onDragStart: ({ active }) => tr('{{card}} selecionado, em {{column}}.', { card: name(active.id), column: columnLabel(whereIs(active.id) ?? 'ideas') }),
+    onDragOver: ({ active, over }) => { const card = byId.get(String(active.id)); const to = over && whereIs(over.id); return !card || !to ? undefined : canMove(card, to) ? tr('Sobre {{column}}.', { column: columnLabel(to) }) : moveBlocked(card, to) },
+    onDragEnd: ({ active, over }) => over ? tr('{{card}} solto em {{column}}.', { card: name(active.id), column: columnLabel(whereIs(over.id) ?? 'ideas') }) : tr('Movimento cancelado.'),
+    onDragCancel: () => tr('Movimento cancelado.'),
   }
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     setDragged(null)
@@ -128,48 +134,51 @@ export default function KanbanPage() {
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 lg:px-6">
-        <h1 className="mr-1">Kanban</h1>
-        {link !== 'live' && link !== 'unsupported' ? <Badge tone="idle">Reconectando…</Badge> : null}
-        <Select aria-label="Projeto" className="w-auto min-w-0 max-w-52 max-sm:flex-1" value={project} onChange={event => setParam('projeto', event.target.value)}><option value="">Todos os projetos</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
-        <Menu label="Filtros" align="start" trigger={<Button icon={ListFilter} aria-label={filters ? 'Filtros, ' + plural(filters, 'ativo', 'ativos') : 'Filtros'}><span className="max-sm:sr-only">Filtros</span>{filters ? <Badge tone="busy">{filters}</Badge> : null}</Button>}>
-          <MenuLabel>Situação</MenuLabel>
-          {situationGroups.map(group => <MenuItem key={group.id} checked={situation === group.id} onSelect={() => setParam('situacao', situation === group.id ? null : group.id)}>{group.label}</MenuItem>)}
-          <MenuSeparator /><MenuLabel>Origem</MenuLabel>
-          {origins.map(item => <MenuItem key={item.id} checked={origin === item.id} onSelect={() => setParam('origem', origin === item.id ? null : item.id)}>{item.label}</MenuItem>)}
+        <h1 className="mr-1">{t('Kanban')}</h1>
+        <ListBoard value="quadro" />
+        {link !== 'live' && link !== 'unsupported' ? <Badge tone="idle">{t('Reconectando…')}</Badge> : null}
+        <Select aria-label={t('Projeto')} className="w-auto min-w-0 max-w-52 max-sm:flex-1" value={project} onChange={event => setParam('projeto', event.target.value)}><option value="">{t('Todos os projetos')}</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+        <Menu label={t('Filtros')} align="start" trigger={<Button icon={ListFilter} aria-label={filters ? t('Filtros: {{count}} ligados', { count: filters }) : t('Filtros')}><span className="max-sm:sr-only">{t('Filtros')}</span>{filters ? <Badge tone="busy">{filters}</Badge> : null}</Button>}>
+          <MenuLabel>{t('Situação')}</MenuLabel>
+          {situationGroups.map(group => <MenuItem key={group.id} checked={situation === group.id} onSelect={() => setParam('situacao', situation === group.id ? null : group.id)}>{t(group.label)}</MenuItem>)}
+          <MenuSeparator /><MenuLabel>{t('Origem')}</MenuLabel>
+          {origins.map(item => <MenuItem key={item.id} checked={origin === item.id} onSelect={() => setParam('origem', origin === item.id ? null : item.id)}>{t(item.label)}</MenuItem>)}
         </Menu>
-        <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">Quadro GitHub</Link>
+        <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">{t('Quadro GitHub')}</Link>
         <div className="ml-auto flex items-center gap-2">
-          <IconButton icon={SlidersHorizontal} label="Ajustes do projeto" variant="outline" onClick={() => setParam('ajustes', project || '1')} />
+          <IconButton icon={SlidersHorizontal} label={t('Ajustes do projeto')} variant="outline" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
-          <Button variant="primary" icon={Plus} className="max-sm:hidden" onClick={() => setParam('novo', '1')}>Novo card</Button>
-          <IconButton variant="primary" icon={Plus} label="Novo card" className="sm:hidden" onClick={() => setParam('novo', '1')} />
+          <Button variant="primary" icon={Plus} className="max-sm:hidden" onClick={() => setParam('novo', '1')}>{t('Novo card')}</Button>
+          <IconButton variant="primary" icon={Plus} label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
+          <Tools />
         </div>
       </header>
-      {controls.paused ? <p role="status" className="bg-warn-soft px-4 py-1.5 text-center text-sm">Automação parada{controls.reason ? ': ' + controls.reason : ''}. Nenhum card novo começa até você retomar.</p> : null}
-      {off.length && !controls.paused ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b bg-side px-4 py-1 text-sm text-muted">{project ? 'A automação deste projeto está desligada: a IA não pega cards dele.' : 'Nenhum projeto está com a automação ligada: a IA não pega cards.'}<Button size="sm" variant="link" onClick={() => setParam('ajustes', project || '1')}>Configurar</Button></div> : null}
-      {filters ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 border-b bg-side px-4 py-1 text-sm text-muted">Mostrando {cards.length} de {plural(inScope, 'card', 'cards')}.<Button size="sm" variant="link" onClick={() => { setParam('situacao', null); setParam('origem', null) }}>Limpar filtros</Button></div> : null}
+      {controls.paused ? <p role="status" className="bg-warn-soft px-4 py-1.5 text-center text-sm">{controls.reason ? t('Automação parada: {{reason}}.', { reason: heard(controls.reason) }) : t('Automação parada.')} {t('Nenhum card novo começa até você retomar.')}</p> : null}
+      {off && !controls.paused ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b bg-side px-4 py-1 text-sm text-muted">{t('Nenhum projeto está com a automação ligada: a IA não pega cards.')}<Button size="sm" variant="link" onClick={() => setParam('ajustes', '1')}>{t('Configurar')}</Button></div> : null}
+      <BoardStanding board={board.data} project={projects.some(p => p.id === project) ? project : undefined} />
+      {filters ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 border-b bg-side px-4 py-1 text-sm text-muted">{t('Mostrando {{shown}} de {{count}} cards.', { shown: cards.length, count: inScope })}<Button size="sm" variant="link" onClick={() => { setParam('situacao', null); setParam('origem', null) }}>{t('Limpar filtros')}</Button></div> : null}
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={event => setDragged(byId.get(String(event.active.id)) ?? null)} onDragCancel={() => setDragged(null)} onDragEnd={onDragEnd}
-        accessibility={{ announcements, screenReaderInstructions: { draggable: 'Aperte espaço para pegar o card, use as setas para mover e espaço para soltar. Esc cancela. O botão Mover para faz o mesmo sem arrastar.' } }}>
+        accessibility={{ announcements, screenReaderInstructions: { draggable: t('Aperte espaço para pegar o card, use as setas para mover e espaço para soltar. Esc cancela. O botão Mover para faz o mesmo sem arrastar.') } }}>
         {/* Tablet: duas ou três colunas por vez; esta faixa leva direto a qualquer uma. De 1280 px para cima as seis cabem. */}
-        <nav aria-label="Ir para a coluna" className="hidden shrink-0 gap-1 overflow-x-auto border-b px-2 sm:flex xl:hidden">
-          {columns.map(c => <button key={c.id} type="button" className={cn(jump, 'border-transparent text-muted hover:text-ink')} onClick={() => lanes.current?.querySelector('[data-column="' + c.id + '"]')?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'smooth' })}>{c.label}<Counts cards={byColumn(c.id)} /></button>)}
+        <nav aria-label={t('Ir para a coluna')} className="hidden shrink-0 gap-1 overflow-x-auto border-b px-2 sm:flex xl:hidden">
+          {columns.map(c => <button key={c.id} type="button" className={cn(jump, 'border-transparent text-muted hover:text-ink')} onClick={() => lanes.current?.querySelector('[data-column="' + c.id + '"]')?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'smooth' })}>{t(c.label)}<Counts cards={byColumn(c.id)} /></button>)}
         </nav>
         {/* De 1280 a 1535 px as seis colunas ficam estreitas: as folgas encolhem para o estado e os testes de cada card caberem inteiros. */}
         <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 xl:overflow-x-hidden xl:max-2xl:gap-1 xl:max-2xl:px-2">{columns.map(c => column(c.id, true))}</div>
         <div className="flex min-h-0 flex-1 flex-col sm:hidden">
-          <div ref={tabs} role="tablist" aria-label="Colunas" className="flex shrink-0 gap-1 overflow-x-auto border-b px-2">
+          <div ref={tabs} role="tablist" aria-label={t('Colunas')} className="flex shrink-0 gap-1 overflow-x-auto border-b px-2">
             {columns.map(c => (
               <button key={c.id} type="button" role="tab" aria-selected={tab === c.id} onClick={() => mobileColumn.set(c.id)}
-                className={cn(jump, tab === c.id ? 'border-accent text-ink' : 'border-transparent text-muted')}>{c.label}<Counts cards={byColumn(c.id)} /></button>
+                className={cn(jump, tab === c.id ? 'border-accent text-ink' : 'border-transparent text-muted')}>{t(c.label)}<Counts cards={byColumn(c.id)} /></button>
             ))}
           </div>
           {column(tab, false)}
         </div>
         <DragOverlay dropAnimation={null}>{dragged ? <CardTile card={dragged} overlay onOpen={() => {}} onMove={() => {}} /> : null}</DragOverlay>
       </DndContext>
-      {creating ? <Dialog wide title="Novo card" onClose={() => setParam('novo', null)}>
-        {projects.length ? <CardForm projects={projects} project={project || undefined} submitLabel="Criar card" onCancel={() => setParam('novo', null)} onSubmit={async body => { await actions.create(body); mobileColumn.set(body.column as Column); toast('Card criado.'); setParam('novo', null) }} />
-          : <Empty icon={SquareKanban} title="Nenhum projeto no Kanban">Os projetos cadastrados nos seus PCs aparecem aqui quando eles conectam ao relay.</Empty>}
+      {creating ? <Dialog wide title={t('Novo card')} onClose={() => setParam('novo', null)}>
+        {projects.length ? <CardForm projects={projects} project={project || undefined} submitLabel={t('Criar card')} onCancel={() => setParam('novo', null)} onSubmit={async body => { await actions.create(body); mobileColumn.set(body.column as Column); toast(tr('Card criado.')); setParam('novo', null) }} />
+          : <Empty icon={SquareKanban} title={t('Nenhum projeto no Kanban')}>{t('Os projetos das suas máquinas aparecem aqui quando elas se conectam ao painel.')}</Empty>}
       </Dialog> : null}
       {openId ? <CardDialog id={openId} projects={projects} onClose={close} /> : null}
       {settings ? <ProjectSettings projects={projects} initial={projects.some(p => p.id === settings) ? settings : project} onClose={() => setParam('ajustes', null)} /> : null}
@@ -178,21 +187,22 @@ export default function KanbanPage() {
 }
 
 function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { id: Column; cards: Card[]; sortable: boolean; dragged: Card | null; onOpen(card: Card): void; onMove(card: Card, to: Column, before?: string): void; onNew?(): void }) {
+  const t = useT()
   const info = columns.find(c => c.id === id)!
   // A lista do celular fica montada junto, então tem outro id: com o mesmo, ela desligaria a coluna do quadro.
   const { setNodeRef, isOver } = useDroppable({ id: (sortable ? 'col:' : 'lista:') + id, disabled: !sortable })
   const scroll = useScrollMemory<HTMLDivElement>('kanban/' + id + (sortable ? '' : '/m'))
   const refused = dragged ? !canMove(dragged, id) : false
   return (
-    <section ref={setNodeRef} aria-label={info.label} data-column={sortable ? id : undefined}
+    <section ref={setNodeRef} aria-label={t(info.label)} data-column={sortable ? id : undefined}
       className={cn('flex min-h-0 min-w-0 flex-col transition-opacity', sortable ? 'shrink-0 snap-start basis-[calc((100%-0.5rem)/2)] md:basis-[calc((100%-1rem)/3)] xl:shrink xl:grow xl:basis-0' : 'flex-1', refused && 'opacity-45')}>
-      {sortable ? <header className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{info.label}</h2><Counts cards={cards} /></header> : null}
+      {sortable ? <header className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{t(info.label)}</h2><Counts cards={cards} /></header> : null}
       <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5 xl:max-2xl:p-1' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
         <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy} disabled={!sortable}>
           {cards.map(card => sortable ? <SortableCard key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} /> : <CardTile key={card.id} card={card} lane={cards} onOpen={() => onOpen(card)} onMove={(to, before) => onMove(card, to, before)} />)}
         </SortableContext>
-        {cards.length ? null : <p className="px-3 py-6 text-center text-sm text-muted">{info.hint}</p>}
-        {onNew ? <Button variant="ghost" size="sm" icon={Plus} className="justify-start" onClick={onNew}>Novo card</Button> : null}
+        {cards.length ? null : <p className="px-3 py-6 text-center text-sm text-muted">{t(info.hint)}</p>}
+        {onNew ? <Button variant="ghost" size="sm" icon={Plus} className="justify-start" onClick={onNew}>{t('Novo card')}</Button> : null}
       </div>
     </section>
   )

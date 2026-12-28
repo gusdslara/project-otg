@@ -1,4 +1,6 @@
 import type table from '../../../shared/situations.json'
+import type { SessionUsage, UsedModel } from '../../../shared/usage'
+import type { HostEventV3, LiveEvent, MachineInfo, QueueRun } from './contract'
 
 export type Json = Record<string, unknown>
 export type AgentId = 'claude' | 'codex' | 'antigravity' | (string & {})
@@ -7,8 +9,8 @@ export type Mode = 'default' | 'acceptEdits' | 'plan' | 'auto'
 // ---------- contrato v2.1: um só vocabulário de estado para sessões e cards ----------
 /** Os valores vêm de shared/situations.json; rótulo, cor e ícone ficam em lib/situations. */
 export type Situation = keyof typeof table.situations
-/** Sessões usam só estes; os outros (fila, review, publicar, PC desligado, pausada, entregue) são de cards. */
-export type SessionSituation = Extract<Situation, 'working' | 'question' | 'permission' | 'blocked' | 'interrupted' | 'error' | 'done' | 'idle'>
+/** Sessões usam só estes; os outros (fila, review, publicar, máquina desligada, pausada, entregue) são de cards. */
+export type SessionSituation = Extract<Situation, 'working' | 'queued' | 'question' | 'permission' | 'blocked' | 'interrupted' | 'error' | 'done' | 'idle'>
 /** percent é null enquanto não há lista de tarefas: a tela nunca inventa um número. */
 export interface Progress { percent: number | null; done: number; total: number; label: string }
 export interface TestReport {
@@ -21,7 +23,7 @@ export interface TestReport {
   previous?: boolean
 }
 export interface CardRef { id: string; number: number; title: string }
-/** Uma opção que o PC ou o agente oferece; desligada, a tela mostra o motivo. */
+/** Uma opção que a máquina ou o agente oferece; desligada, a tela mostra o motivo. */
 export interface Capability { ready: boolean; reason?: string | null }
 export interface AgentCapabilities extends Capability {
   modes: Mode[]; attachments: AttachmentKind[]; questions: boolean; plan: boolean
@@ -29,7 +31,7 @@ export interface AgentCapabilities extends Capability {
 }
 export interface PcCapabilities { command: Capability; transcription: Capability; terminal: Capability; images: Capability }
 
-/** Um PC que este navegador alcança. O token fica só na memória (ou no cofre cifrado). */
+/** Uma máquina que este navegador alcança. O token fica só na memória (ou no cofre cifrado). */
 export interface Device { id: string; name: string; prefix: string; token: string; online?: boolean }
 
 export interface Activity { phase: 'starting' | 'thinking' | 'tool' | 'writing' | (string & {}); label?: string; since: number }
@@ -44,37 +46,59 @@ export interface Session {
   updated?: number; started?: number; finished?: number; answered?: number
   activity?: Activity | null; subagentsCount?: number; subagents?: Subagent[]
   pinned?: boolean; archived?: boolean; cwd?: string; branch?: string; card?: string | null
-  /** v2.1. Faltam em PCs que ainda não atualizaram: use sessionSituation() de lib/situations. */
+  /** v2.1. Faltam em máquinas que ainda não atualizaram: use sessionSituation() de lib/situations. */
   situation?: SessionSituation; situationText?: string; situationAt?: number
   progress?: Progress | null; tests?: TestReport | null; cardRef?: CardRef | null
   /** Quem parou uma conversa interrompida, e o motivo de uma parada com erro ou impedimento. */
   stoppedBy?: 'user' | 'restart' | 'agent' | null; reason?: string | null
   /** ai: o título foi escrito pela IA a partir do pedido. */
   titleBy?: 'auto' | 'ai' | 'user'; providerId?: string | null; queued?: number
+  /** v3. general: conversa sem projeto, que nunca vira card sozinha e só quem abriu vê. owner: a conta que abriu; falta no que veio antes da v3 ou foi aberto sem conta. */
+  kind?: 'project' | 'general'; owner?: string | null
+  /** O modelo e o esforço da última resposta, lidos do histórico. null: o histórico não diz. Ausente: a máquina ainda não informa. */
+  used?: UsedModel | null; usage?: Usage
+  /** Espera para continuar sozinha: por quê, quando tenta de novo e se a máquina não alcança o serviço da IA. */
+  retry?: { cause: 'restart' | 'network' | 'limit' | 'silent' | (string & {}); at: number; offline: boolean } | null
+  /** Turno em andamento que não dá sinal desde então; só vem depois de alguns minutos. */
+  silentSince?: number | null
+  /** Aberta agora no terminal da máquina, na CLI. tty: qual terminal, quando dá para saber. Ali é que se escreve nela. */
+  openAt?: { tty: string | null } | null
 }
 export interface QuestionOption { label: string; description?: string }
 export interface Question { question: string; header?: string; multiSelect?: boolean; options?: QuestionOption[] }
 export interface SchemaField { type?: string; title?: string; description?: string; enum?: unknown[] }
 export interface Pending {
+  /** Aberto antes de o OTG reiniciar: só para ver. A IA faz o pedido de novo quando continua. */
+  again?: boolean
   id: string; session: string; kind: 'permission' | 'question' | 'form' | (string & {}); title?: string; summary?: string; detail?: string; expiry?: number
   options?: { id: string; label: string; kind?: string }[]
   questions?: Question[]
   schema?: { properties?: Record<string, SchemaField>; required?: string[] }
 }
-export interface Choice { id: string; label: string; default?: boolean }
+export interface Choice { id: string; label: string; default?: boolean
+  /** De um modelo. resolved: o que um nome curto como "opus" quer dizer hoje. efforts: os níveis que ele aceita; ausente quando ninguém disse. more: um modelo anterior.
+   *  cards: o que o padrão é em um card, que não lê a configuração da pessoa, quando é outro. unlisted: guardado aqui, mas fora da lista de agora. */
+  resolved?: string; cards?: string; unlisted?: boolean; efforts?: string[]; defaultEffort?: string; contextWindow?: number; more?: boolean }
 export interface AgentInfo {
   id: AgentId; name: string; available: boolean; version: string; models: Choice[]; defaultModel: string; efforts: Choice[]; defaultEffort: string; commands: { name: string; description?: string }[]
-  /** Ausente em PC antigo, que não informa: aí valem as regras de reserva de lib/agents. */
+  /** Ausente em máquina antiga, que não informa: aí valem as regras de reserva de lib/agents. */
   capabilities?: AgentCapabilities
+  /** O agente não disse quais modelos tem, então só há o padrão. */
+  noModels?: boolean
+  /** none: o modelo de uma conversa que já existe não muda; só o de uma nova. */
+  switching?: 'next' | 'none'
 }
 /** available false: a pasta sumiu ou não pode ser lida; o projeto aparece desligado, com o motivo. */
-export interface Project { id: string; name: string; repos?: string[]; available?: boolean; reason?: string | null }
+export interface Project { id: string; name: string; repos?: string[]; available?: boolean; reason?: string | null; /** Agentes em que o próprio repositório escolhe o modelo: neles o padrão da máquina não vale. */ ownDefault?: string[] }
 export interface Inventory {
-  machine: { id: string; name: string }
+  /** Só id e nome em uma máquina 0.3.1; id, nome e papel para quem não tem machines.view. */
+  machine: { id: string; name: string } & Partial<MachineInfo>
+  /** 3 a partir da v3; ausente em máquina antiga. */
+  protocol?: number
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
   settings?: { codexPolicy?: string; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
-    /** As escolhas de voz como valem de verdade, depois do que falta no PC; null é ninguém. Um PC antigo não manda. */
-    effective?: { /** O motor de voz do próprio PC está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null } }
+    /** As escolhas de voz como valem de verdade, depois do que falta na máquina; null é ninguém. Uma máquina antiga não manda. */
+    effective?: { /** O motor de voz da própria máquina está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null } }
   capabilities?: PcCapabilities
   agents?: unknown; projects: Project[]; sessions: Session[]; pending: Pending[]
 }
@@ -89,14 +113,19 @@ export interface ToolCall {
 }
 export type AttachmentKind = 'image' | 'audio' | 'video' | 'pdf' | 'file'
 export interface Attachment { id: string; name: string; mime: string; size: number; kind: AttachmentKind }
-export interface Message { sequence: number; role: 'user' | 'assistant' | 'tool' | 'system'; text: string; at?: number; tool?: ToolCall; attachments?: Attachment[]; part?: boolean }
-export interface QueueItem { id: string; text: string; created?: number; attachments?: Attachment[] }
-/** costUsd null: o agente não informa o custo (agy, Codex). Nunca é mostrado como zero. */
-export interface Usage { contextTokens?: number; contextWindow?: number; inputTokens?: number; outputTokens?: number; costUsd?: number | null }
+export interface Message { sequence: number; role: 'user' | 'assistant' | 'tool' | 'system'; text: string; at?: number; tool?: ToolCall; attachments?: Attachment[]; part?: boolean
+  /** Do sistema: a conversa continuou depois de uma queda. É um registro, não uma falha. */
+  resumed?: boolean }
+/** run: uma máquina 0.3.1 não manda. */
+export interface QueueItem { id: string; text: string; created?: number; attachments?: Attachment[]; run?: QueueRun }
+/** O uso de uma conversa. O que falta, ou é null, o agente não informa: nunca é mostrado como zero. */
+export type Usage = SessionUsage
 export interface SessionDetail {
   session: Session; messages: Message[]; before: number | null; running: boolean; draft: string | null; now?: number; seq?: number
   activity: Activity | null; pending: Pending[]; queue: QueueItem[]; usage?: Usage; todos?: Todo[]
   mode?: Mode | null; cwd?: string; branch?: string; card?: string | null
+  /** A pasta da conversa não existe mais: o que dizer. */
+  folderProblem?: string
 }
 
 export type HostEvent =
@@ -120,7 +149,10 @@ export type HostEvent =
     | { type: 'card.event'; card: string; event: CardEvent }
     | { type: 'project'; project: KanbanProject }
     | { type: 'controls'; controls: Partial<Board['controls']> }
+    | Exclude<HostEventV3, LiveEvent>
   ))
+  // Também chega sem id, como card.live.
+  | LiveEvent
   // Chega sem id: não move o cursor nem fica gravado. O GET /board já traz o valor atual.
   | { type: 'card.live'; card: string; percent: number | null; progress?: Progress; now: string | null; situation: Situation; situationText: string; tests: TestReport | null; costUsd?: number | null; at?: number }
 
@@ -147,6 +179,8 @@ export interface Card {
   now?: string | null
   /** session: card criado sozinho a partir de uma conversa; o motor nunca assume esses. */
   origin?: 'board' | 'session' | (string & {}); environment?: 'main' | 'dev'
+  /** A documentação da mudança, conferida pelo motor no diff. Falta num relay antigo, e é null enquanto ninguém conferiu. */
+  docs?: { state: 'updated'; files: string[] } | { state: 'waived'; reason: string } | { state: 'missing' } | null
   /** Quem parou um card interrompido; e quando o motor tenta de novo sozinho (limite de uso). */
   stoppedBy?: 'user' | 'other' | null; retryAt?: number | null; titleBy?: 'auto' | 'ai' | 'user'
 }
@@ -169,6 +203,8 @@ export interface KanbanProject extends CardProject {
   enabled?: boolean; targetBranch?: string; testCommand?: string | null; deployCommand?: string | null; url?: string | null; urlDetected?: boolean; detectedTestCommand?: string | null; available?: boolean; pausedReason?: string | null
   autoStart?: boolean; autoReview?: boolean; autoPublish?: boolean; coder?: AgentPick; reviewer?: AgentPick
   maxAttempts?: number; maxMinutes?: number; budgetUsd?: number | null; failures?: number
+  /** 'card': cada card traz a documentação do que mudou. Um relay antigo não manda o campo. */
+  docs?: 'card' | 'off'
   /** Ambiente de dev: desligado por padrão; ligado, o card nasce e faz merge na branch de dev. */
   dev?: DevEnvironment | null
 }

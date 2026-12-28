@@ -152,7 +152,7 @@ class ModelTest {
         val inventory = json(
             "agents" to list(
                 json("id" to "claude", "name" to "Claude Code", "available" to true, "capabilities" to json("ready" to true, "modes" to org.json.JSONArray(listOf("default", "plan")), "questions" to true, "cards" to json("coder" to true, "reviewer" to true))),
-                json("id" to "antigravity", "available" to true, "capabilities" to json("ready" to false, "reason" to "Entre na conta no PC.")),
+                json("id" to "antigravity", "available" to true, "capabilities" to json("ready" to false, "reason" to "Entre na conta na máquina.")),
                 json("id" to "codex", "available" to false),
             ),
             "projects" to list(json("id" to "p1", "name" to "OTG"), json("id" to "p2", "name" to "Velho", "available" to false, "reason" to "A pasta não existe mais.")),
@@ -160,8 +160,8 @@ class ModelTest {
         )
         val abilities = Abilities.of(inventory)
         assertEquals(listOf(true, false, false), abilities.agents.map { it.ability.ready })
-        assertEquals("Entre na conta no PC.", abilities.agents[1].ability.reason)
-        assertEquals("Codex" to "Não está instalado neste PC.", abilities.agents[2].let { it.name to it.ability.reason })
+        assertEquals("Entre na conta na máquina.", abilities.agents[1].ability.reason)
+        assertEquals("Codex" to "Não está instalado nesta máquina.", abilities.agents[2].let { it.name to it.ability.reason })
         assertEquals(listOf("default", "plan") to true, abilities.agents[0].let { it.modes to it.coder })
         assertEquals(Ability(false, "A pasta não existe mais."), abilities.projects[1].ability)
         assertEquals(Ability(false, "Configure a transcrição."), abilities.transcription)

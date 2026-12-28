@@ -24,7 +24,13 @@ export const coderTools: Tool[] = [
   { name: 'card_report_url', description: 'Informa um endereço público útil para o card, como uma prévia.', inputSchema: schema({ url: text('Endereço https público.', 2048) }) },
   { name: 'card_check_criterion', description: 'Marca um critério de aceite como atendido, ou desmarca.',
     inputSchema: schema({ index: { type: 'integer', minimum: 1, description: 'Número do critério, a partir de 1.' }, done: { type: 'boolean' } }, ['index']) },
+  { name: 'dev_server', description: 'Liga e acompanha o servidor de desenvolvimento deste card, na porta e no endereço que o OTG escolheu. Use em vez de deixar um servidor rodando por conta própria. Ele para quando o card termina.',
+    inputSchema: schema({ action: { type: 'string', enum: ['up', 'status', 'logs', 'restart', 'down'] }, name: text('Só quando o projeto tem mais de um servidor, como api. Sem isto, web.', 24) }, ['action']) },
+  { name: 'card_request_address', description: 'Pede um endereço na internet para o servidor de desenvolvimento deste card, quando o dono precisa abrir por um nome. Você só escolhe o rótulo: o nome é sempre o do projeto, e o dono pode ter de aprovar.',
+    inputSchema: schema({ label: text('Palavra curta que diz o que é, com letras minúsculas, números e hífen, como previa.', 30), reason: text('Por que o dono precisa deste endereço, em uma frase.', 300) }) },
 ]
+/** Only where the project asks for documentation with each card. */
+export const docsTool: Tool = { name: 'card_docs_not_needed', description: 'Diz que esta mudança não pede documentação, com o motivo, que o dono lê no card.', inputSchema: schema({ reason: text('O motivo, em uma frase concreta.', 300) }) }
 export const reviewerTools: Tool[] = [
   ...common,
   { name: 'card_submit_review', description: 'Entrega o veredito da review. Vale só para o commit informado.',
@@ -87,7 +93,7 @@ export function createCardMcp(secret: string) {
 }
 export type CardMcp = ReturnType<typeof createCardMcp>
 
-/** Loopback listener for the agents of this PC. */
+/** Loopback listener for the agents of this machine. */
 export async function serveCardMcp(mcp: Pick<CardMcp, 'handle'>, port = 0) {
   const server = createServer(async (req, res) => {
     let result: McpReply

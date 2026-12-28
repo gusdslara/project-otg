@@ -23,7 +23,7 @@ export function parsePr(row: Data): PullRequest {
   }
 }
 
-/** GitHub through the gh CLI logged in on this PC. */
+/** GitHub through the gh CLI logged in on this machine. */
 export function createGithubCli(options: { token?: () => string | undefined; env?: NodeJS.ProcessEnv; run?: (args: string[]) => Promise<string> } = {}): GitHub {
   const gh = options.run ?? (async (args: string[]) => {
     const token = options.token?.()

@@ -1,18 +1,33 @@
+# The panel: relay, database and one dump per day. "otg setup relay" writes the .env that goes with it; without the variables of
+# folders, everything is beside this file. How to install, update and go back: docs/instalacao.md.
+x-limits: &limits
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 services:
   relay:
+    <<: *limits
     build:
-      context: ..
+      context: ${OTG_SOURCE:-..}
       dockerfile: deploy/Dockerfile.relay
-    restart: unless-stopped
+    # The first process of a container cannot be ended from inside. With this the watchdog of the relay can, and "restart" brings it back.
+    init: true
     read_only: true
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
+    mem_limit: 1g
+    pids_limit: 256
     volumes:
-      - ./relay.json:/run/otg/relay.json:ro
+      - ${OTG_PANEL_DIR:-.}/relay.json:/run/otg/relay.json:ro
       - state:/var/lib/otg
     environment:
       OTG_STATE_DIR: /var/lib/otg
       OTG_KANBAN_DATABASE_URL: postgres://otg:${OTG_DB_PASSWORD:?defina em deploy/.env}@db:5432/otg
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8787/health').then(answer => process.exit(answer.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     depends_on:
       db: { condition: service_healthy }
     networks:
@@ -21,8 +36,13 @@ services:
       data:
   # Kanban. Reachable only by the services of this file.
   db:
-    image: postgres:18-alpine
-    restart: unless-stopped
+    <<: *limits
+    # Fixed by digest: a new version of the image comes with a new version of the OTG.
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    # What the image needs to prepare the folder and leave root before Postgres starts.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 1g
+    pids_limit: 256
     environment:
       POSTGRES_USER: otg
       POSTGRES_DB: otg
@@ -38,15 +58,19 @@ services:
     networks: [data]
   # One dump per day, kept for 14 days in deploy/backups.
   backup:
-    image: postgres:18-alpine
-    restart: unless-stopped
+    <<: *limits
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    # The folder of the backups belongs to whoever installed.
+    cap_add: [DAC_OVERRIDE]
+    mem_limit: 512m
+    pids_limit: 64
     environment:
       PGHOST: db
       PGUSER: otg
       PGDATABASE: otg
       PGPASSWORD: ${OTG_DB_PASSWORD:?defina em deploy/.env}
     volumes:
-      - ./backups:/backups
+      - ${OTG_PANEL_DIR:-.}/backups:/backups
     # The image reserves this folder for a server; here it only dumps, and each start would leave an empty volume behind.
     tmpfs: [/var/lib/postgresql]
     entrypoint: [/bin/sh, -c]
@@ -70,4 +94,4 @@ networks:
     internal: true
   ingress:
     external: true
-    name: caddy-net
+    name: ${OTG_PROXY_NETWORK:-caddy-net}

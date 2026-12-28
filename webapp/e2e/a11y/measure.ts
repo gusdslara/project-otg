@@ -260,6 +260,11 @@ export function install() {
     return false
   }
   const owns = (el: Element, hit: Element | null) => Boolean(hit) && (el === hit || el.contains(hit) || hit!.closest('label')?.control === el || Boolean((el as HTMLInputElement).labels && [...(el as HTMLInputElement).labels!].some(label => label.contains(hit))))
+  /** A parte da tela em que o elemento rola: perto da borda dela a barra de baixo cobre a sonda, e rolar resolve. */
+  function scroller(el: Element): { top: number; bottom: number } {
+    for (let node = el.parentElement; node; node = node.parentElement) if (/auto|scroll/.test(css(node).overflowY) && node.scrollHeight > node.clientHeight + 1) { const box = node.getBoundingClientRect(); return { top: Math.max(0, box.top), bottom: Math.min(innerHeight, box.bottom) } }
+    return { top: 0, bottom: innerHeight }
+  }
   const targets = (min: number) => keepScroll(() => targetsIn(min))
   function targetsIn(min: number): Measured {
     const findings: Finding[] = []
@@ -269,7 +274,8 @@ export function install() {
       if (el.getBoundingClientRect().width <= 2 && !(el as HTMLInputElement).labels?.length) continue
       // Rolar custa um layout: só para o que não está inteiro à vista com folga para a sonda.
       let box = el.getBoundingClientRect()
-      if (box.top < min || box.left < min || box.bottom > innerHeight - min || box.right > innerWidth - min) { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); box = el.getBoundingClientRect() }
+      const frame = scroller(el)
+      if (box.top < frame.top + min || box.left < min || box.bottom > frame.bottom - min || box.right > innerWidth - min) { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); box = el.getBoundingClientRect() }
       const middle = center(box)
       if (!inView(middle) || !owns(el, document.elementFromPoint(middle.x, middle.y))) continue
       if (inSentence(el)) continue

@@ -63,13 +63,13 @@ class DictationTest {
     @Test
     fun `cada falha diz o que fazer`() {
         dictation.start()
-        // "unavailable" deixa o console gravar e pedir a transcrição ao PC; "error" encerra.
+        // "unavailable" deixa o console gravar e pedir a transcrição à máquina; "error" encerra.
         assertEquals("unavailable:Este aparelho não tem reconhecimento de voz.", log.single())
         install()
         val reasons = mapOf(
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS to "unavailable:Sem acesso ao microfone. Libere nas permissões do app.",
             SpeechRecognizer.ERROR_NETWORK to "unavailable:O reconhecimento de voz está sem conexão.",
-            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to "unavailable:O português não está instalado no reconhecimento de voz deste aparelho.",
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE to "unavailable:O seu idioma não está instalado no reconhecimento de voz deste aparelho.",
             SpeechRecognizer.ERROR_AUDIO to "error:O microfone está em uso por outro app.",
             SpeechRecognizer.ERROR_NO_MATCH to "error:Não ouvi nada. Tente de novo.",
         )

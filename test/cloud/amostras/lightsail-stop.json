@@ -1,0 +1,1 @@
+{ "operations": [{ "id": "6d1b4a0c-0000-4000-8000-2EXAMPLE0001", "resourceName": "vps-dev", "resourceType": "Instance", "operationType": "StopInstance", "status": "Started", "isTerminal": false, "createdAt": 1798250400.12, "statusChangedAt": 1798250400.12, "location": { "availabilityZone": "us-east-1a", "regionName": "us-east-1" } }] }

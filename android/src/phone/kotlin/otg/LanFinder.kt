@@ -5,7 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import java.net.Inet6Address
 
-/** Procura os PCs pareados na rede local enquanto o app está aberto. O certificado fixado no pareamento é que os identifica. */
+/** Procura as máquinas pareadas na rede local enquanto o app está aberto. O certificado fixado no pareamento é que as identifica. */
 class LanFinder(context: Context) {
     private val nsd = context.getSystemService(NsdManager::class.java)
     private val vault = Otg.api(context).vault

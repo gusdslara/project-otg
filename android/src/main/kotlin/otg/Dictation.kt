@@ -8,6 +8,8 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import otg.project.R
+import java.util.Locale
 
 /**
  * Ditado em português pelo reconhecedor do aparelho, igual para mensagem, resposta, card e comentário. Uma pausa na fala
@@ -18,7 +20,7 @@ class Dictation(private val context: Context, private val report: (State, String
     enum class State(val id: String) {
         LISTENING("listening"), PARTIAL("partial"), FINAL("final"), ERROR("error"),
 
-        /** Este aparelho não consegue reconhecer agora e nada foi ouvido: quem pediu pode gravar e transcrever no PC. */
+        /** Este aparelho não consegue reconhecer agora e nada foi ouvido: quem pediu pode gravar e transcrever na máquina. */
         UNAVAILABLE("unavailable"),
     }
 
@@ -40,7 +42,7 @@ class Dictation(private val context: Context, private val report: (State, String
         heard = ""
         stopping = false
         answered = false
-        if (!available(context)) return report(State.UNAVAILABLE, "Este aparelho não tem reconhecimento de voz.")
+        if (!available(context)) return report(State.UNAVAILABLE, tr(R.string.no_recognizer))
         recognizer = SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(Listener())
         }
@@ -86,7 +88,7 @@ class Dictation(private val context: Context, private val report: (State, String
         val text = joined(heard)
         when {
             text.isNotEmpty() -> finish(State.FINAL, text)
-            answered -> finish(State.ERROR, "Não ouvi nada. Tente de novo.")
+            answered -> finish(State.ERROR, tr(R.string.heard_nothing))
             else -> finish(State.UNAVAILABLE, SILENT)
         }
     }
@@ -137,8 +139,9 @@ class Dictation(private val context: Context, private val report: (State, String
     }
 
     companion object {
-        private const val LANGUAGE = "pt-BR"
-        private const val SILENT = "O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android."
+        /** A pessoa fala o idioma do aparelho. */
+        private val LANGUAGE: String get() = Locale.getDefault().toLanguageTag()
+        private val SILENT: String get() = tr(R.string.recognizer_silent)
 
         /** Quanto esperar o reconhecedor abrir o microfone. A primeira vez carrega o modelo de voz. */
         private const val PATIENCE = 8_000L
@@ -156,12 +159,12 @@ class Dictation(private val context: Context, private val report: (State, String
         private fun best(results: Bundle) = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
 
         private fun reason(error: Int) = when (error) {
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Sem acesso ao microfone. Libere nas permissões do app."
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> tr(R.string.no_microphone)
             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
-                "O reconhecimento de voz está sem conexão."
-            SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "O microfone está em uso por outro app."
-            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "O português não está instalado no reconhecimento de voz deste aparelho."
-            else -> "Não foi possível ouvir. Tente de novo."
+                tr(R.string.recognizer_offline)
+            SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> tr(R.string.microphone_busy)
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> tr(R.string.language_missing)
+            else -> tr(R.string.hearing_failed)
         }
     }
 }

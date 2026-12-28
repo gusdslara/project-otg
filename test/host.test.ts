@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
@@ -20,13 +20,13 @@ test('projeto com problema fica de fora com o motivo, os outros funcionam, e ele
   try {
     const { projects } = (await b.call('GET', 'inventory')).body
     const find = (name: string) => projects.find((item: Data) => item.name === name)
-    assert.deepEqual([find('Sumiu').available, find('Sumiu').reason], [false, 'A pasta do projeto não existe mais neste PC.'])
+    assert.deepEqual([find('Sumiu').available, find('Sumiu').reason], [false, 'A pasta do projeto não existe mais nesta máquina.'])
     assert.deepEqual([find('Id ruim').available, find('Repetido').available, find('Relativo').available, find('Projeto 3').available], [false, false, false, false])
     assert.deepEqual([find('tmp').id, find('tmp').available, find('tmp').reason], ['tmp', true, null])
     const refused = await b.call('POST', 'start', { project: 'sumiu', agent: 'antigravity', text: 'oi' })
-    assert.deepEqual([refused.status, refused.body.error], [409, 'A pasta do projeto não existe mais neste PC.'])
+    assert.deepEqual([refused.status, refused.body.error], [409, 'A pasta do projeto não existe mais nesta máquina.'])
     const server = await b.call('POST', 'runtime', { action: 'start-dev', project: 'sumiu' })
-    assert.deepEqual([server.status, server.body.error], [409, 'A pasta do projeto não existe mais neste PC.'])
+    assert.deepEqual([server.status, server.body.error], [409, 'A pasta do projeto não existe mais nesta máquina.'])
     assert.equal((await b.call('GET', 'inventory')).body.sessions.length, 0, 'nada é criado numa pasta que não existe')
     mkdirSync(path)
     const started = await b.call('POST', 'start', { project: 'sumiu', agent: 'antigravity', text: 'oi' })
@@ -94,11 +94,11 @@ test('agente que não está no PC não derruba o inventário nem os outros agent
     const { status, body } = await a.call('GET', 'inventory')
     assert.equal(status, 200)
     const of = (id: string) => body.agents.find((item: Data) => item.id === id).capabilities
-    assert.deepEqual([of('antigravity').ready, of('antigravity').reason], [false, 'Instale o Antigravity (AGY) neste PC.'])
+    assert.deepEqual([of('antigravity').ready, of('antigravity').reason], [false, 'Instale o Antigravity (AGY) nesta máquina.'])
     assert.deepEqual([of('claude').ready, of('claude').reason], [true, null])
     const { id } = await a.start('faça isso')
     await a.line(id, 'error')
-    assert.equal((await a.call('GET', 'inventory')).status, 200, 'o PC continua respondendo')
+    assert.equal((await a.call('GET', 'inventory')).status, 200, 'a máquina continua respondendo')
   } finally { a.close() }
 })
 
@@ -237,7 +237,7 @@ test('o comando chega ao Claude do PC com os nomes que a tela mandou', async () 
   try {
     process.env.PATH = a.path + ':/usr/bin:/bin'
     const answer = { action: 'open_session', project: null, machine: null, agent: null, session: 'Fila editável', text: null }
-    writeFileSync(join(a.path, 'claude'), `#!/bin/sh\ncat > "${a.path}/lido"\necho '${JSON.stringify({ structured_output: answer })}'\n`, { mode: 0o755 })
+    writeFileSync(join(a.path, 'claude'), `#!/bin/sh\n# The version, the login and the open agents are asked for in the background, and those calls write nothing down.\n[ "$1" = -p ] || exit 0\ncat > "${a.path}/lido"\necho '${JSON.stringify({ structured_output: answer })}'\n`, { mode: 0o755 })
     assert.deepEqual((await a.call('POST', 'command', { text: 'abra a fila', names: { sessions: ['Fila editável'] } })).body, answer)
     assert.equal(readFileSync(join(a.path, 'lido'), 'utf8'), '<comando>abra a fila</comando>\n<conversas>\nFila editável\n</conversas>')
     assert.equal((await a.call('POST', 'command', { text: 'abra a fila' })).status, 200, 'uma versão antiga do app manda só a frase')
@@ -250,7 +250,7 @@ test('o inventário diz quem transcreve e quem interpreta de verdade, e o Claude
     const effective = async () => (await a.call('GET', 'inventory')).body.settings.effective
     const set = async (key: string, value: string) => assert.equal((await a.call('POST', 'settings', { key, value })).status, 200, key + ' ' + value)
     assert.deepEqual(await effective(), { local: false, transcription: null, dictation: null, command: 'claude' })
-    // One key is enough to dictate, but not for the sound of an attachment to leave the PC, nor to interpret without a model.
+    // One key is enough to dictate, but not for the sound of an attachment to leave the machine, nor to interpret without a model.
     await set('openaiKey', 'chave-de-teste')
     await set('voiceKind', 'openai')
     assert.deepEqual(await effective(), { local: false, transcription: null, dictation: 'openai', command: 'claude' })
@@ -308,7 +308,7 @@ test('pergunta perdida no reinício é contada na conversa', async () => {
     const { id } = await a.start('permissão')
     await a.line(id, 'permission')
     a.restart()
-    assert.ok(a.store.page(id).some(row => row.role === 'system' && /se perdeu.*Publicar o site/s.test(row.text)))
+    assert.ok(a.store.page(id).some(row => row.role === 'system' && /perguntar de novo.*Publicar o site/s.test(row.text)))
   } finally { a.close() }
 })
 
@@ -339,6 +339,23 @@ test('Claude do terminal: trabalho, pergunta e fim são vistos sem nenhuma tela 
     await until(() => last()?.situation === 'error' || last()?.situation === 'done')
     assert.equal(last().live, undefined)
     assert.ok(!a.items.some(item => item.type === 'session.removed' && item.id === id), 'a conversa que terminou continua na lista')
+  } finally { a.close() }
+})
+
+test('conversa aberta no terminal com uma conferência já a caminho também é vista antes de a mensagem sair', async () => {
+  const a = hostApp()
+  try {
+    // It reads who is open before it takes its time to answer, as a slow machine does.
+    writeFileSync(join(a.path, 'claude'), `#!/bin/sh\n[ "$1" = agents ] || { echo 2.1.0; exit 0; }\nrows=$(cat "${a.path}/claude.json")\n[ -f "${a.path}/lento" ] && { rm "${a.path}/lento"; : > "${a.path}/lendo"; while [ -f "${a.path}/lendo" ]; do sleep 0.02; done; }\nprintf '%s' "$rows"\n`, { mode: 0o700 })
+    const { id } = a.store.create('otg', 'claude', 'Conversa', 'c-1')
+    writeFileSync(join(a.path, 'lento'), '')
+    await until(() => existsSync(join(a.path, 'lendo')))
+    a.claude([{ pid: 1, cwd: a.project, kind: 'interactive', startedAt: Date.now(), sessionId: 'c-1', name: 'Conversa', status: 'busy' }])
+    const sending = a.call('POST', 'message', { session: id, text: 'oi' }).then(answer => answer, error => error)
+    await wait(200)
+    rmSync(join(a.path, 'lendo'))
+    const answer = await sending
+    assert.deepEqual([answer.status, answer.body?.error ?? answer.message], [409, 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.'])
   } finally { a.close() }
 })
 

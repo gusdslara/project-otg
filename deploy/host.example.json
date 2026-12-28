@@ -1,19 +1,19 @@
 {
-  "id": "casa",
-  "name": "Casa",
-  "database": "/home/usuario/.local/share/project-otg/host.sqlite",
+  "id": "notebook",
+  "name": "Notebook",
+  "database": "/home/ana/.local/share/project-otg/notebook.sqlite",
   "bind": "127.0.0.1",
-  "port": 8787,
+  "port": 8788,
   "relay": {
-    "url": "https://otg.seudominio.com",
-    "token": "SUBSTITUA_PELO_TOKEN_DA_CASA"
+    "url": "https://otg.exemplo.com",
+    "token": "SUBSTITUA_PELO_TOKEN_DA_MAQUINA"
   },
   "tunnel": {
-    "target": "ubuntu@seu-servidor",
+    "target": "ana@203.0.113.10",
     "defaultRemotePort": 18080,
-    "publicBaseUrl": "https://dev.seudominio.com"
+    "publicBaseUrl": "https://dev.exemplo.com"
   },
   "projects": [
-    {"id": "meu-projeto", "name": "Meu Projeto", "cwd": "/home/usuario/projetos/meu-projeto"}
+    {"id": "meu-projeto", "name": "Meu projeto", "cwd": "/home/ana/projetos/meu-projeto"}
   ]
 }

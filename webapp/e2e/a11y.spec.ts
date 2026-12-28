@@ -1,5 +1,6 @@
 // R41: toda tela, diálogo, painel e menu do console, de 360 a 1920 px, no claro e no escuro, medidos no navegador:
 // contraste AA com o fundo composto, alvos de toque de 44 px, rolagem lateral e teclado (alcance, foco visível, ordem, Escape).
+// O Painel e o menu da conta são medidos também em espanhol, inglês e francês.
 // Cada tela é aberta uma vez por grupo de larguras e redimensionada; os três grupos rodam ao mesmo tempo, cada um com
 // o seu simulador, para a suíte não demorar. Para depurar: OTG_A11Y_SCREENS=kanban,card OTG_A11Y_DUMP=/pasta bun run e2e --project acessibilidade
 import { spawn } from 'node:child_process'
@@ -8,15 +9,15 @@ import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Browser } from '@playwright/test'
 import { install, type Finding } from './a11y/measure'
-import { login, screens, type Screen, type View } from './a11y/screens'
+import { login, openAccount, screens, type Screen, type View } from './a11y/screens'
 
 const TARGET = 44, TARGET_MOUSE = 24
 /** Larguras que compartilham um navegador: a primeira é a que abre cada tela, e a que usa o teclado. */
 interface Group { name: string; touch: boolean; mobile: boolean; keyboard: boolean; sizes: [width: number, height: number][] }
 const groups: Group[] = [
   { name: 'toque, telas pequenas', touch: true, mobile: true, keyboard: true, sizes: [[390, 844], [360, 740], [768, 1024]] },
-  { name: 'toque, telas grandes', touch: true, mobile: false, keyboard: false, sizes: [[1366, 768], [1024, 768], [1920, 1080]] },
-  { name: 'mouse', touch: false, mobile: false, keyboard: true, sizes: [[1366, 768]] },
+  { name: 'toque, telas grandes', touch: true, mobile: false, keyboard: false, sizes: [[1280, 800], [1024, 768], [1440, 900], [1920, 1080]] },
+  { name: 'mouse', touch: false, mobile: false, keyboard: true, sizes: [[1366, 768], [1280, 800], [1440, 900]] },
 ]
 const wanted = (screen: Screen) => !process.env.OTG_A11Y_SCREENS || process.env.OTG_A11Y_SCREENS.split(',').some(part => screen.name.includes(part))
 
@@ -111,7 +112,7 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
       // O painel da conversa cobre a tela nas larguras menores e fica ao lado nas maiores: só no primeiro caso é uma camada a fechar.
       const beside = screen.beside === true && width > 1024
       const report = await walk()
-      // A tela muda sozinha enquanto o Tab anda (uma conversa que chega, um PC que cai) e um elemento trocado no meio do
+      // A tela muda sozinha enquanto o Tab anda (uma conversa que chega, uma máquina que cai) e um elemento trocado no meio do
       // caminho parece fora do alcance. Defeito de verdade se repete: só vale o que um segundo percurso também acusa.
       if (report.findings.length) {
         const again = await walk()
@@ -144,6 +145,17 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
       await page.getByLabel('Senha de acesso').fill('errada'); await page.getByRole('button', { name: 'Entrar' }).click(); await page.getByRole('alert').waitFor()
       await measure('entrada: senha recusada', null)
       count += 2
+      // Um OTG novo: a primeira conta e o segundo fator. Depois, um convite que não vale mais.
+      await page.request.post('/__mock/setup', { data: {} })
+      await page.goto('about:blank'); await page.goto('/#/ativar/AAAAA-BBBBB-CCCCC-DDDDD'); await page.getByLabel('Código de ativação').waitFor()
+      await measure('entrada: primeira conta', { name: 'primeira conta', hash: '' })
+      for (const [label, value] of [['Nome da organização', 'Loja Modelo'], ['Seu nome', 'Ana Souza'], ['E-mail ou usuário', 'ana'], ['Senha', 'um cavalo correto grampeia']]) await page.getByLabel(label!).fill(value!)
+      await page.getByRole('button', { name: 'Ativar' }).click(); await page.getByRole('img', { name: 'QR do segundo fator' }).waitFor()
+      await measure('entrada: segundo fator', null)
+      await page.request.post('/__mock/reset')
+      await page.goto('about:blank'); await page.goto('/#/convite/velho'); await page.getByRole('alert').waitFor()
+      await measure('entrada: convite vencido', null)
+      count += 3
     }
     let dirty = true
     for (const screen of screens.filter(wanted)) {
@@ -161,6 +173,20 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
         note(first[0], screen.name, 'claro', [{ rule: 'a tela não abriu', where: screen.name, detail: String(error).split('\n').slice(0, 3).join(' ').slice(0, 300) }])
       }
     }
+    // O Painel e o menu nos outros idiomas: palavras mais compridas mudam a largura e o alvo, não a cor.
+    let language = 'pt-BR'
+    await page.route(/\/v1\/me$/, async route => { const response = await route.fetch(), json = await response.json() as { user?: { language: string } }; if (json.user) json.user.language = language; await route.fulfill({ response, json }) })
+    for (language of process.env.OTG_A11Y_SCREENS ? [] : ['es', 'en', 'fr']) {
+      try {
+        await page.request.post('/__mock/reset'); await enter(); await page.setViewportSize({ width: first[0], height: first[1] }); await login(page)
+        await page.locator('html[lang=' + language + ']').waitFor({ state: 'attached' })
+        await page.locator('button[data-measure]').filter({ visible: true }).first().waitFor()
+        await measure('painel (' + language + ')', null)
+        await page.setViewportSize({ width: first[0], height: first[1] }); await openAccount(page)
+        await measure('menu da conta (' + language + ')', { name: 'menu da conta', hash: '#/', open: openAccount, layer: page => page.getByRole('menu'), arrows: true })
+        count += 2
+      } catch (error) { note(first[0], 'painel (' + language + ')', 'claro', [{ rule: 'a tela não abriu', where: language, detail: String(error).split('\n').slice(0, 3).join(' ').slice(0, 300) }]) }
+    }
   } finally {
     await context.close()
     server.kill()
@@ -173,7 +199,7 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
 
 // Um teste só: quando um falha o Playwright troca de processo, e a medida inteira rodaria de novo para cada largura.
 test('todas as telas de 360 a 1920 px, no claro e no escuro: contraste AA, alvos de 44 px, sem rolagem lateral e tudo pelo teclado', async ({ browser }) => {
-  test.setTimeout(900_000)
+  test.setTimeout(1_500_000)
   // Espera os três grupos mesmo quando um quebra: sair antes deixaria os simuladores dos outros rodando.
   const runs = await Promise.allSettled(groups.map(group => audit(browser, group)))
   const reports = runs.map(run => { if (run.status === 'rejected') throw run.reason; return run.value })

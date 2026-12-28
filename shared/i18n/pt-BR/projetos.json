@@ -1,0 +1,16 @@
+{
+  "{{count}} contêineres_one": "{{count}} contêiner",
+  "{{count}} contêineres_other": "{{count}} contêineres",
+  "{{count}} pacotes lidos_one": "{{count}} pacote lido",
+  "{{count}} pacotes lidos_other": "{{count}} pacotes lidos",
+  "{{count}} pacotes não foram consultados porque podem ser privados._one": "{{count}} pacote não foi consultado porque pode ser privado.",
+  "{{count}} pacotes não foram consultados porque podem ser privados._other": "{{count}} pacotes não foram consultados porque podem ser privados.",
+  "{{count}} processos_one": "{{count}} processo",
+  "{{count}} processos_other": "{{count}} processos",
+  "{{count}} projetos_one": "{{count}} projeto",
+  "{{count}} projetos_other": "{{count}} projetos",
+  "{{count}} serviços_one": "{{count}} serviço",
+  "{{count}} serviços_other": "{{count}} serviços",
+  "{{count}} vulneráveis_one": "{{count}} vulnerável",
+  "{{count}} vulneráveis_other": "{{count}} vulneráveis"
+}

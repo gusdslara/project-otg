@@ -3,8 +3,26 @@
 /android/gl-updater/build/
 *.sqlite*
 *.pem
+*.key
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example
+/dist/
 /host.json
 /relay.json
+
+# O que a documentação e as ferramentas criam: cópias do banco e do estado, telas com dados de verdade e a trava que o npm usa.
+*.dump
+*.tar
+secret.key
+otg-antes-*/
+otg-depois-*/
+.otg-prints/
+fotos-*/
+/package-lock.json
+/docs/v3/seguranca.md
 
 /android/.gradle/
 /android/local.properties

@@ -1,22 +1,35 @@
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { X509Certificate } from 'node:crypto'
+import { homedir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
 import { digest, HttpError, id, object, publicUrl, reply, secret, serve, string, type Data, type Reply, type Request } from './common.ts'
 import { createGithub } from './github-api.ts'
-import { createHost } from './host.ts'
+import { createHost, locksOf } from './host.ts'
 import { createPush } from './push.ts'
 import { startAutomation } from './automation.ts'
-import { createDns } from './dns.ts'
+import { systemdScope } from './engine/scope.ts'
 import { createKanban } from './kanban/index.ts'
-import { namesFromDns } from './kanban/names.ts'
 import { mask } from './kanban/text.ts'
 import { kanbanNotices } from './kanban-routes.ts'
 import { connectRelay, createRelay } from './relay.ts'
-import { attachWearPhoneRelay } from './wearphone-relay.ts'
+import { createWearPhoneRelay, WEARPHONE_PATH } from './wearphone-relay.ts'
+import { createAudit } from './access/audit.ts'
+import { createDirectory } from './access/directory.ts'
+import { createMachines } from './access/machines.ts'
+import { financeModule } from './finance/index.ts'
+import { createFinanceStore } from './finance/store.ts'
+import { withNames } from './names/index.ts'
+import type { NamesLink } from './names/service.ts'
+import { routeUpgrades } from './upgrade.ts'
 import { Store } from './store.ts'
 import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
-import { runSetup } from './setup.ts'
+import { installAgents, runSetup } from './setup.ts'
+import { runSetupAdmin, runSetupRelay } from './setup-relay.ts'
+import { runDoctor } from './doctor.ts'
+import { runDev } from './dev/cli.ts'
+import { runHold } from './power/cli.ts'
+import { endingsIn, startWatchdog, watchdogRules } from './watchdog.ts'
 
 process.umask(0o077)
 const [mode, file] = process.argv.slice(2)
@@ -47,12 +60,12 @@ function keep(path: string | undefined, value: Data, what: string) {
 const UNREACHABLE = /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE|57P0[123]|timeout expired|Connection terminated/
 
 /** Waits for a database that is not answering without holding the rest of the service. Any other failure is thrown on the first try. */
-async function openLater<T>(open: () => Promise<T>, ready: (value: T) => void): Promise<() => T | undefined> {
+async function openLater<T>(open: () => Promise<T>, ready: (value: T) => void, name = 'do Kanban', rest = 'O resto do serviço funciona'): Promise<() => T | undefined> {
   let value: T | undefined
   const attempt = async () => { value = await open(); ready(value) }
   const away = (error: unknown) => UNREACHABLE.test([(error as Data)?.code, error instanceof Error ? error.message : '', ...((error as Data)?.errors ?? []).map((item: Data) => item?.code)].join(' '))
   const later = (wait: number) => setTimeout(() => {
-    attempt().then(() => console.log('Banco do Kanban disponível.'), error => {
+    attempt().then(() => console.log(`Banco ${name} disponível.`), error => {
       // A migration that fails must be seen: the supervisor starts the service again and the log keeps the reason.
       if (!away(error)) { console.error(told(error)); process.exit(1) }
       later(Math.min(60_000, wait * 2))
@@ -60,17 +73,25 @@ async function openLater<T>(open: () => Promise<T>, ready: (value: T) => void): 
   }, wait)
   try { await attempt() } catch (error) {
     if (!away(error)) throw error
-    console.error('O banco do Kanban não respondeu. O resto do serviço funciona e a conexão será tentada de novo.')
+    console.error(`O banco ${name} não respondeu. ${rest} e a conexão será tentada de novo.`)
     later(2000)
   }
   return () => value
+}
+
+/** Few connections: what a module asks is short, and the same Postgres serves the board and the accounts. */
+async function poolOf(databaseUrl: string) {
+  const { default: pg } = await import('pg')
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 4, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000, statement_timeout: 20_000 })
+  pool.on('error', error => console.error('Módulos:', (error as Data).code ?? error.name))
+  return pool
 }
 
 function listening(server: ReturnType<typeof serve>, port: number) {
   return new Promise<void>((resolve, reject) => {
     server.once('listening', resolve)
     server.once('error', error => reject((error as NodeJS.ErrnoException).code === 'EADDRINUSE'
-      ? new Error(`A porta ${port} já está em uso. Outro serviço OTG pode estar rodando neste computador.`) : error))
+      ? new Error(`A porta ${port} já está em uso. Outro serviço OTG pode estar rodando nesta máquina.`) : error))
   })
 }
 
@@ -114,86 +135,107 @@ function pairing(data: Data, store: Store) {
   console.log('Expira em 10 minutos e aceita um dispositivo.')
 }
 
+/** Without a folder of its own to write to, the credential given out goes back to relay.json. */
+function writeHostHash(hostId: string, hash: string): boolean {
+  try {
+    const raw = object(JSON.parse(readFileSync(file, 'utf8')))
+    const nextJson = JSON.stringify({ ...raw, hosts: { ...object(raw.hosts), [hostId]: hash } }, null, 2) + '\n'
+    const tmp = `${file}.tmp.${process.pid}`
+    try {
+      writeFileSync(tmp, nextJson, { mode: 0o600 })
+      chmodSync(tmp, 0o600)
+      renameSync(tmp, file)
+    } catch {
+      writeFileSync(file, nextJson, { mode: 0o600 })
+      chmodSync(file, 0o600)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function boot() {
   if (mode === 'host-token') return registerHostToken()
-  if (mode === 'setup') return runSetup(process.argv.slice(3))
+  if (mode === 'setup') return file === 'relay' ? runSetupRelay(process.argv.slice(4)) : file === 'admin' ? runSetupAdmin(process.argv.slice(4)) : runSetup(process.argv.slice(3))
+  if (mode === 'doctor') return runDoctor(process.argv.slice(3))
+  if (mode === 'dev') return runDev(process.argv.slice(3))
+  if (mode === 'manter-ligada') return runHold(process.argv.slice(3))
+  // Which locks of this machine are closed, for the installer and for whoever wants to check. With a name, only the answer.
+  if (mode === 'travas') {
+    const locks = Object.entries(locksOf(object(JSON.parse(readFileSync(join(homedir(), '.config/project-otg/host.json'), 'utf8'))).remote)), said = (open: boolean) => open ? 'aberta' : 'fechada'
+    if (file && !locks.some(([name]) => name === file)) throw new Error('As travas são ops, terminal e desktop.')
+    for (const [name, open] of locks) if (!file) console.log(name + ': ' + said(open)); else if (name === file) console.log(said(open))
+    return
+  }
+  if (mode === 'agents') {
+    const failed = installAgents(process.argv.slice(3))
+    if (failed.length) throw new Error('Não instalou: ' + failed.join(', ') + '.')
+    return
+  }
   if (!['host', 'relay', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: node src/main.ts host|relay|setup|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
+    console.log('Uso: node src/main.ts host|relay|setup|doctor|dev|manter-ligada|travas|agents|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
     return
   }
   const data = config()
-  // Something forgotten in the background is written down; it does not take every session and every PC with it.
+  // Something forgotten in the background is written down; it does not take every session and every machine with it.
   if (mode === 'host' || mode === 'relay') process.on('unhandledRejection', reason => console.error('Falha em segundo plano:', reason instanceof Error ? mask(reason.stack ?? reason.message).slice(0, 2000) : told(reason)))
   if (mode === 'relay') {
-    // Activated credentials live in a writable folder. Each entry replaces only the configured hash it was issued over,
-    // so editing relay.json by hand still wins.
-    const statePath = process.env.OTG_STATE_DIR ? join(process.env.OTG_STATE_DIR, 'hosts.json') : undefined
-    const configured = object(data.hosts)
-    const readState = (): Data => readSaved(statePath) ?? {}
-    const hosts: Record<string, string> = { ...configured }
-    if (statePath) for (const [hostId, entry] of Object.entries<Data>(readState())) {
-      if (configured[hostId] && entry?.replaces === configured[hostId] && /^[a-f0-9]{64}$/.test(String(entry.hash))) hosts[hostId] = entry.hash
-    }
-    const persistHostHash = (hostId: string, hash: string): boolean => {
-      try {
-        if (statePath) {
-          const tmp = `${statePath}.tmp.${process.pid}`
-          writeFileSync(tmp, JSON.stringify({ ...readState(), [hostId]: { replaces: configured[hostId], hash } }, null, 2) + '\n', { mode: 0o600 })
-          renameSync(tmp, statePath)
-          return true
-        }
-        const raw = object(JSON.parse(readFileSync(file, 'utf8')))
-        const hosts = object(raw.hosts)
-        hosts[hostId] = hash
-        const nextJson = JSON.stringify({ ...raw, hosts }, null, 2) + '\n'
-        const tmp = `${file}.tmp.${process.pid}`
-        try {
-          writeFileSync(tmp, nextJson, { mode: 0o600 })
-          chmodSync(tmp, 0o600)
-          renameSync(tmp, file)
-        } catch {
-          writeFileSync(file, nextJson, { mode: 0o600 })
-          chmodSync(file, 0o600)
-        }
-        return true
-      } catch {
-        return false
-      }
-    }
     const stateFile = (name: string) => process.env.OTG_STATE_DIR ? join(process.env.OTG_STATE_DIR, name) : undefined
+    const machines = createMachines(object(data.hosts), { file: stateFile('hosts.json'), rewrite: writeHostHash })
     const push = stateFile('push.json') ? createPush(stateFile('push.json')!) : undefined
     const databaseUrl = process.env.OTG_KANBAN_DATABASE_URL ?? data.kanban?.databaseUrl
+    // A channel that is on and has no token stops the service here, before anything opens.
+    const wearphone = createWearPhoneRelay(data.wearphone === undefined ? undefined : object(data.wearphone))
     // The migrations run here, before the port opens. A failure in them stops the service instead of serving an old schema.
+    // The names live in a module of the relay, which is made after the board: each one reaches the other through here.
+    const names: NamesLink = { ...(data.hostingerToken ? { token: string(data.hostingerToken, 'Token Hostinger', 512) } : {}), ...(data.publishAddress ? { publishAddress: string(data.publishAddress, 'Endereço de publicação', 64) } : {}) }
     const board = databaseUrl ? await openLater(() => createKanban({
       databaseUrl: string(databaseUrl, 'Banco do Kanban', 2048),
-      names: data.hostingerToken && data.publishAddress ? namesFromDns(
-        createDns({ setting: (name: string) => name === 'dns:hostingerToken' ? string(data.hostingerToken, 'Token Hostinger', 512) : undefined } as unknown as Store).action,
-        string(data.publishAddress, 'Endereço de publicação', 64)) : undefined,
+      names: () => names.port?.(), askName: input => names.ask?.(input), addressByAi: async (project, mode, by) => { if (!names.settle) throw new HttpError(503, 'O caderno de nomes ainda não abriu. Tente de novo em um minuto.'); await names.settle(project, mode, by) },
       onError: error => console.error('Kanban:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido'),
     }), kanban => { if (push) void kanbanNotices(kanban, push).catch(error => console.error('Avisos do Kanban:', told(error))) }) : undefined
+    names.kanban = () => board?.()
     const kanban = board && (() => {
       const ready = board()
       if (!ready) throw new HttpError(503, 'O banco do Kanban está fora do ar. As conversas continuam funcionando.')
       return ready
     })
+    // Accounts live in the same database. While it is out, whoever was already registered enters by identity.json.
+    const directory = databaseUrl ? createDirectory({ databaseUrl: string(databaseUrl, 'Banco de contas', 2048), file: stateFile('identity.json'), password: data.webPassword,
+      onError: error => console.error('Contas:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido') }) : undefined
+    const pending = () => {
+      if (directory?.pending()) console.error('A conta do administrador ainda não foi ativada, e até lá ninguém entra, nem os aparelhos já pareados. Para ativar a conta, rode "node src/main.ts setup admin" nesta máquina (no Docker, docker compose exec relay node src/main.ts setup admin), com a mesma OTG_KANBAN_DATABASE_URL deste serviço: ele pergunta organização, nome, usuário e senha, e quem já estava pareado volta a entrar. Para gerar um código e ativar pelo navegador, rode node src/access/activate.ts. Ou grave webPassword (salt e hash, explicado em docs/instalacao.md) no arquivo de configuração dele e reinicie.')
+    }
+    if (directory) await openLater(() => directory.open(), pending, 'de contas', 'Quem já entrava continua entrando')
+    const finance = databaseUrl ? createFinanceStore({ databaseUrl: string(databaseUrl, 'Banco do Financeiro', 2048),
+      onError: error => console.error('Financeiro:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido') }) : undefined
+    if (finance) await openLater(() => finance.open(), () => {}, 'do Financeiro')
+    // What the modules keep: each one makes its own schema, in the same Postgres of the accounts.
+    const database = databaseUrl ? await poolOf(string(databaseUrl, 'Banco do intermediador', 2048)) : undefined
     const devicesFile = stateFile('devices.json'), machinesFile = stateFile('machines.json'), accessFile = stateFile('access.json')
     const relay = createRelay(
-      hosts,
+      machines,
       undefined,
       data.webPassword,
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
-      persistHostHash,
+      undefined,
       {
-        push, kanban,
+        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names)], database,
         devices: readSaved(devicesFile), onDevices: list => keep(devicesFile, list, 'a lista de aparelhos'),
-        records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado dos PCs'),
+        records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado das máquinas'),
         access: readSaved(accessFile), onAccess: list => keep(accessFile, list, 'os acessos'),
       },
     )
+    for (const open of relay.opening) await openLater(open, () => {}, 'dos módulos')
     const options = bindOptions(data), server = serve(options, relay, relay.bodyLimit)
-    attachWearPhoneRelay(server, data.wearphone === undefined ? undefined : object(data.wearphone))
+    routeUpgrades(server, { ...relay.upgrade, [WEARPHONE_PATH]: wearphone.upgrade })
+    server.once('close', wearphone.close)
     await listening(server, options.port)
     console.log('Intermediador OTG disponível.')
+    const watched = stateFile('watchdog.json'), endings = endingsIn(watched)
+    if (endings.length >= watchdogRules.endings) push?.notify({ title: { text: 'O painel travou várias vezes' }, body: { text: 'O OTG religou o painel {{n}} vezes em meia hora. Veja o registro dele na máquina do painel.', params: { n: endings.length } }, tag: 'watchdog', hash: '#/', to: { admins: true } }, String(endings.at(-1)))
+    startWatchdog({ file: watched, name: 'O intermediador OTG' })
     return
   }
   if (mode === 'hook-settings') {
@@ -242,6 +284,7 @@ async function boot() {
   const host = createHost(data, store)
   handle = host.handle
   bodyLimit = host.bodyLimit
+  host.newest.start()
   console.log('Serviço OTG disponível.')
   const cancel = new AbortController()
   let announce: ReturnType<typeof spawn> | undefined
@@ -251,14 +294,17 @@ async function boot() {
   }
   if (data.relay) {
     void connectRelay(publicUrl(data.relay.url), id(data.id), string(data.relay.token, 'Credencial da máquina', 256), request => host.handle(request, request.webLogin === true), () => store.deviceHashes(), cancel.signal,
-      { hub: host.hub, watch: host.setRemoteWatch, terminals: () => store.terminalHashes(), name: typeof data.name === 'string' ? data.name : undefined, resync: host.resync })
+      { hub: host.hub, watch: host.setRemoteWatch, terminals: () => store.terminalHashes(), name: typeof data.name === 'string' ? data.name : undefined, resync: host.resync,
+        info: host.pollInfo, answered: host.relayAnswered })
       .catch(error => console.error('Intermediador:', told(error)))
   }
   // The conversations work without the automation of cards.
   const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => typeof project?.cwd === 'string' && isAbsolute(project.cwd))
-  const automation = await startAutomation(host, store, { ...data, projects }).catch(error => { console.error('Kanban:', told(error)); return undefined })
+  const automation = await startAutomation(host, store, { ...data, projects }, undefined, systemdScope()).catch(error => { console.error('Kanban:', told(error)); return undefined })
+  const watchdog = startWatchdog({ file: join(host.context.stateDir, 'watchdog.json'), name: 'O serviço OTG' })
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
+      watchdog.stop()
       cancel.abort()
       void automation?.stop()
       host.close()

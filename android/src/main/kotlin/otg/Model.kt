@@ -1,16 +1,30 @@
 package otg
 
+import androidx.annotation.StringRes
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import otg.project.R
 
 /**
  * Falha com o status HTTP do servidor (0 quando a rede nem respondeu). `data` é o corpo que veio junto. `unsure`: o pedido
  * pode ter chegado, só faltou a resposta; repetir é seguro apenas com a mesma chave.
  */
 class Failure(val status: Int, message: String, val data: JSONObject = JSONObject(), val unsure: Boolean = status == 504) : Exception(message) {
-    /** O servidor respondeu, mas o PC está desligado ou sem rede. */
+    /** O servidor respondeu, mas a máquina está desligada ou sem rede. */
     val pcOff get() = status == 503 && data.optBoolean("offline")
+
+    /**
+     * Falta um administrador aprovar este aparelho. O contrato não tem um campo para isto e outra recusa também é 403, então
+     * vale o texto que o servidor e a máquina respondem.
+     */
+    val unapproved get() = status == 403 && (data.optBoolean("pending") || data.text("error") == "Espere um administrador aprovar este aparelho.")
+
+    /** A senha está certa e falta o código do segundo fator, ou o que foi mandado não serve. */
+    val needsCode get() = status == 401 && data.optBoolean("needsCode")
+
+    /** Só a senha não diz quem é: este servidor tem contas. */
+    val needsEmail get() = status == 401 && data.text("error") in setOf("Entre com o seu e-mail e a sua senha.", "Atualize o aplicativo para entrar com segundo fator.")
 }
 
 fun json(vararg pairs: Pair<String, Any?>) = JSONObject().apply { for ((key, value) in pairs) put(key, value ?: JSONObject.NULL) }
@@ -60,15 +74,15 @@ data class Tests(
     val tone get() = if (previous) Tone.MUTED else state.tone
 
     /** "128 passaram", "2 de 130 falharam" ou só o estado, quando não há números. */
-    val text: String get() = if (previous) "Tentativa anterior: " + result.replaceFirstChar { it.lowercase() } else result
+    val text: String get() = if (previous) tr(R.string.tests_before, result.replaceFirstChar { it.lowercase() }) else result
 
     private val result: String get() {
         val count = if (state == TestState.PASSED) passed ?: total else failed
         return when {
             state == TestState.RUNNING || count == null || count == 0 -> state.label
-            state == TestState.PASSED -> if (count == 1) "1 teste passou" else "$count testes passaram"
-            total != null -> "$count de $total " + if (count == 1) "falhou" else "falharam"
-            else -> if (count == 1) "1 teste falhou" else "$count testes falharam"
+            state == TestState.PASSED -> trn(R.plurals.tests_passed, count)
+            total != null -> trn(R.plurals.tests_failed_of, count, count, total)
+            else -> trn(R.plurals.tests_failed, count)
         }
     }
 
@@ -125,16 +139,16 @@ data class Pending(
     val permission get() = kind == "permission"
 
     /** Texto que explica o que está sendo pedido. */
-    val body: String get() = summary.ifBlank { questions.firstOrNull()?.question.orEmpty() }.ifBlank { title }
+    val body: String get() = summary.ifBlank { questions.firstOrNull()?.question.orEmpty() }.ifBlank { said(title) }
 
     val allowOnce: Option? get() = options.firstOrNull { it.kind == "once" }
         ?: options.firstOrNull { it.kind.isEmpty() && it.id.equals("allow", true) }
     val deny: Option? get() = options.firstOrNull { it.kind == "deny" } ?: options.firstOrNull { DENY.containsMatchIn(it.id) }
 
-    /** Vale até a conversa acabar, sem gravar nada no PC. */
+    /** Vale até a conversa acabar, sem gravar nada na máquina. */
     val allowSession: Option? get() = options.firstOrNull { it.kind == "session" }
 
-    /** Grava a regra no PC: vale também para as próximas conversas. */
+    /** Grava a regra na máquina: vale também para as próximas conversas. */
     val allowAlways: Option? get() = options.firstOrNull { it.kind == "always" }
 
     /** Pergunta que cabe em um toque ou uma frase: uma só, de escolha única. */
@@ -193,7 +207,7 @@ data class Session(
     val project: String,
     val situation: Situation,
     val situationText: String,
-    /** Quando entrou neste estado, no relógio do PC. */
+    /** Quando entrou neste estado, no relógio da máquina. */
     val situationAt: Long,
     val external: Boolean,
     /** Sessão do terminal cujos pedidos chegam por aqui, com botões. */
@@ -214,21 +228,21 @@ data class Session(
     val active get() = running || waiting
 
     /** Uma linha que diz o que está acontecendo, nunca vazia. */
-    val headline get() = situationText.ifBlank { activity }.ifBlank { situation.label }
+    val headline get() = said(situationText.ifBlank { activity }).ifBlank { situation.label }
 
     companion object {
         fun of(row: JSONObject): Session? {
             val id = row.text("id")
             if (!ID.matches(id)) return null
             return Session(
-                id, row.text("title").ifBlank { "Conversa" }, row.text("agent"), row.text("project"),
+                id, row.text("title").ifBlank { tr(R.string.talk) }, row.text("agent"), row.text("project"),
                 Situation.of(row.text("situation")) ?: legacy(row), row.text("situationText"), row.optLong("situationAt").takeIf { it > 0 } ?: row.optLong("finished"),
                 row.optBoolean("external"), row.optBoolean("hook"), row.text("card"), CardRef.of(row.optJSONObject("cardRef")), row.optLong("updated"),
                 row.optJSONObject("activity")?.let(::phase).orEmpty(), Progress.of(row.optJSONObject("progress")), Tests.of(row.optJSONObject("tests")), row.text("stoppedBy"),
             )
         }
 
-        /** PC com uma versão anterior ao estado único. */
+        /** Máquina com uma versão anterior ao estado único. */
         private fun legacy(row: JSONObject): Situation {
             val status = row.text("status")
             return when (row.text("state")) {
@@ -250,10 +264,10 @@ data class Session(
         }
 
         private fun phase(activity: JSONObject): String = when (activity.text("phase")) {
-            "starting" -> "Iniciando"
-            "thinking" -> "Pensando"
-            "writing" -> "Escrevendo"
-            "tool" -> activity.text("label").ifBlank { "Usando uma ferramenta" }
+            "starting" -> tr(R.string.phase_starting)
+            "thinking" -> tr(R.string.phase_thinking)
+            "writing" -> tr(R.string.phase_writing)
+            "tool" -> activity.text("label").ifBlank { tr(R.string.phase_tool) }
             else -> activity.text("label")
         }
     }
@@ -263,7 +277,7 @@ fun agentName(id: String) = when (id) {
     "claude" -> "Claude Code"
     "codex" -> "Codex"
     "antigravity" -> "Antigravity"
-    else -> id.ifEmpty { "Agente" }
+    else -> id.ifEmpty { tr(R.string.agent) }
 }
 
 /** Resumo de um card do Kanban. */
@@ -307,10 +321,10 @@ data class Card(
 ) {
     /** A IA espera uma resposta do dono. */
     val waiting get() = situation == Situation.QUESTION || situation == Situation.PERMISSION
-    val price get() = cost?.let { String.format(Locale.forLanguageTag("pt-BR"), "US$ %.2f", it) } ?: "não informado"
+    val price get() = cost?.let { String.format(Locale.getDefault(), "US$ %.2f", it) } ?: tr(R.string.not_reported)
     val name get() = "#$number $title"
     val working get() = stage in WORKING && flag.isEmpty()
-    val headline get() = now.ifBlank { situationText }.ifBlank { situation.label }
+    val headline get() = said(now.ifBlank { situationText }).ifBlank { situation.label }
 
     /** O que dá para fazer agora, do mais útil para o menos. O servidor confere de novo e explica quando recusa. */
     val actions: List<CardAction> get() = when {
@@ -367,29 +381,29 @@ data class Card(
         }
 
         fun column(id: String) = when (id) {
-            "ideas" -> "Ideias"
-            "todo" -> "A fazer"
-            "coding" -> "Programando"
-            "ready" -> "Pronto"
-            "review" -> "Review"
-            "delivered" -> "Entregue"
+            "ideas" -> tr(R.string.column_ideas)
+            "todo" -> tr(R.string.column_todo)
+            "coding" -> tr(R.string.stage_coding)
+            "ready" -> tr(R.string.column_ready)
+            "review" -> tr(R.string.review)
+            "delivered" -> tr(R.string.column_delivered)
             else -> id
         }
 
         fun stage(id: String) = when (id) {
-            "idle" -> "Parado"
-            "queued" -> "Na fila"
-            "preparing" -> "Preparando"
-            "coding" -> "Programando"
-            "testing" -> "Testando"
-            "opening_pr" -> "Abrindo PR"
-            "waiting_review" -> "Aguardando review"
-            "reviewing" -> "Revisando"
-            "merging" -> "Fazendo merge"
-            "waiting_publish" -> "Aguardando publicação"
-            "publishing" -> "Publicando"
-            "checking" -> "Conferindo o site"
-            "done" -> "Concluído"
+            "idle" -> tr(R.string.stage_stopped)
+            "queued" -> tr(R.string.stage_queued)
+            "preparing" -> tr(R.string.stage_preparing)
+            "coding" -> tr(R.string.stage_coding)
+            "testing" -> tr(R.string.stage_testing)
+            "opening_pr" -> tr(R.string.stage_pr)
+            "waiting_review" -> tr(R.string.stage_wait_review)
+            "reviewing" -> tr(R.string.stage_reviewing)
+            "merging" -> tr(R.string.stage_merging)
+            "waiting_publish" -> tr(R.string.stage_wait_publish)
+            "publishing" -> tr(R.string.stage_publishing)
+            "checking" -> tr(R.string.stage_checking)
+            "done" -> tr(R.string.finished)
             else -> id
         }
     }
@@ -406,21 +420,23 @@ data class Repo(val id: String, val name: String, val host: String, val enabled:
 }
 
 /** Ação de um botão no card. `confirm`: autoriza merge, publica ou descarta trabalho, então a tela pergunta antes. */
-enum class CardAction(private val action: String, val label: String, val confirm: Boolean = false) {
-    START("start", "Começar"),
-    APPROVE("resume", "Aprovar", true),
-    RESUME("resume", "Retomar"),
-    RETRY("retry", "Tentar de novo"),
-    REVIEW("review", "Enviar para review", true),
-    PUBLISH("publish", "Publicar", true),
-    PAUSE("pause", "Pausar"),
-    TAKE_OVER("take_over", "Assumir", true),
-    PLAN("todo", "Mover para A fazer"),
-    CONCLUDE("conclude", "Concluir"),
-    REOPEN("reopen", "Reabrir"),
-    CANCEL("cancel", "Cancelar", true),
-    ARCHIVE("archive", "Arquivar", true),
+enum class CardAction(private val action: String, @param:StringRes private val text: Int, val confirm: Boolean = false) {
+    START("start", R.string.action_start),
+    APPROVE("resume", R.string.action_approve, true),
+    RESUME("resume", R.string.action_resume),
+    RETRY("retry", R.string.try_again),
+    REVIEW("review", R.string.action_to_review, true),
+    PUBLISH("publish", R.string.action_publish, true),
+    PAUSE("pause", R.string.action_pause),
+    TAKE_OVER("take_over", R.string.action_take, true),
+    PLAN("todo", R.string.action_to_todo),
+    CONCLUDE("conclude", R.string.action_finish),
+    REOPEN("reopen", R.string.action_reopen),
+    CANCEL("cancel", R.string.cancel, true),
+    ARCHIVE("archive", R.string.action_archive, true),
     ;
+
+    val label: String get() = tr(text)
 
     /** Caminho e corpo do pedido ao Kanban. `force`: o dono confirmou depois de saber que a IA ainda espera uma resposta. */
     fun request(card: Card, force: Boolean = false): Pair<String, JSONObject> = when (this) {
@@ -442,8 +458,8 @@ data class CardEvent(val author: String, val kind: String, val text: String, val
 /** Uma opção que pode estar desligada, com o motivo para mostrar no lugar dela. */
 data class Ability(val ready: Boolean, val reason: String) {
     companion object {
-        /** PC antigo não informa: a opção fica ligada e o servidor responde se não der. */
-        fun of(row: JSONObject?) = Ability(row?.optBoolean("ready", true) ?: true, row?.text("reason").orEmpty())
+        /** Máquina antiga não informa: a opção fica ligada e o servidor responde se não der. */
+        fun of(row: JSONObject?) = Ability(row?.optBoolean("ready", true) ?: true, said(row?.text("reason").orEmpty()))
     }
 }
 
@@ -456,7 +472,7 @@ fun effortName(id: String) = when (id) {
     else -> id.replaceFirstChar(Char::uppercase)
 }
 
-/** Agente instalado no PC e o que ele sabe fazer. */
+/** Agente instalado na máquina e o que ele sabe fazer. */
 data class Agent(
     val id: String,
     val name: String,
@@ -479,9 +495,9 @@ data class Agent(
             val installed = row.optBoolean("available", true)
             return Agent(
                 row.text("id"), row.text("name").ifEmpty { agentName(row.text("id")) },
-                if (installed) Ability.of(about) else Ability(false, about?.text("reason").orEmpty().ifEmpty { "Não está instalado neste PC." }),
+                if (installed) Ability.of(about) else Ability(false, said(about?.text("reason").orEmpty()).ifEmpty { tr(R.string.agent_missing) }),
                 about?.optJSONArray("modes").texts(), about?.optBoolean("questions") == true, about?.optBoolean("plan") == true,
-                cards?.optBoolean("coder") == true, cards?.optBoolean("reviewer") == true, cards?.text("reason").orEmpty(),
+                cards?.optBoolean("coder") == true, cards?.optBoolean("reviewer") == true, said(cards?.text("reason").orEmpty()),
                 row.optJSONArray("models").objects().map { Choice(it.text("id"), it.text("label").ifEmpty { it.text("id") }) }.filter { it.id.isNotEmpty() && it.id != "default" },
                 row.optJSONArray("efforts").texts().map { Choice(it, effortName(it)) },
             )
@@ -491,7 +507,7 @@ data class Agent(
 
 data class ProjectFolder(val id: String, val name: String, val ability: Ability)
 
-/** O que um PC oferece: agentes, pastas e serviços, cada um ligado ou desligado com o motivo. */
+/** O que uma máquina oferece: agentes, pastas e serviços, cada um ligado ou desligado com o motivo. */
 data class Abilities(val agents: List<Agent>, val projects: List<ProjectFolder>, val command: Ability, val transcription: Ability, val terminal: Ability, val images: Ability) {
     companion object {
         fun of(inventory: JSONObject): Abilities {
@@ -499,7 +515,7 @@ data class Abilities(val agents: List<Agent>, val projects: List<ProjectFolder>,
             return Abilities(
                 inventory.optJSONArray("agents").objects().map(Agent::of),
                 inventory.optJSONArray("projects").objects().map {
-                    ProjectFolder(it.text("id"), it.text("name").ifEmpty { it.text("id") }, Ability(it.optBoolean("available", true), it.text("reason")))
+                    ProjectFolder(it.text("id"), it.text("name").ifEmpty { it.text("id") }, Ability(it.optBoolean("available", true), said(it.text("reason"))))
                 },
                 Ability.of(pc?.optJSONObject("command")), Ability.of(pc?.optJSONObject("transcription")), Ability.of(pc?.optJSONObject("terminal")),
                 Ability.of(pc?.optJSONObject("images")),

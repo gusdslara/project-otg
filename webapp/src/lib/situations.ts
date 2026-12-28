@@ -3,8 +3,8 @@ import {
   OctagonAlert, PackageCheck, Rocket, ShieldAlert, Unplug, type LucideIcon,
 } from 'lucide-react'
 import table from '../../../shared/situations.json'
+import { tr } from './i18n'
 import type { Card, Pending, Progress, Session, Situation, TestReport } from './types'
-import { plural } from './utils'
 
 /**
  * A tabela única de estados (shared/situations.json) pronta para a tela: rótulo, tom, ícone e urgência.
@@ -38,7 +38,7 @@ export const needsYou = (value: unknown) => situationInfo(value).needsYou
 /** Para ordenar listas: primeiro o que precisa do dono. */
 export const byUrgency = (a: unknown, b: unknown) => situationInfo(a).rank - situationInfo(b).rank
 
-/** Estado de uma sessão. PCs que ainda não mandam situation são lidos pelos campos antigos. */
+/** Estado de uma sessão. Máquinas que ainda não mandam situation são lidas pelos campos antigos. */
 export function sessionSituation(session: Session, pending: Pick<Pending, 'kind'>[] = []): Situation {
   if (isSituation(session.situation)) return session.situation
   if (pending.length || session.status === 'aguardando' || session.live === 'waiting') return pending.some(item => item.kind === 'permission') ? 'permission' : 'question'
@@ -72,7 +72,8 @@ export function percentOf(progress: Progress | null | undefined): number | null 
  */
 export function tasksText(progress: Pick<Progress, 'done' | 'total'> | null | undefined, doing = 0): string {
   if (!progress || progress.total <= 0) return ''
-  return progress.done + ' de ' + plural(progress.total, 'tarefa', 'tarefas') + (doing > 0 ? ', ' + doing + ' em andamento' : '')
+  const said = tr('{{done}} de {{count}} tarefas', { done: progress.done, count: progress.total })
+  return doing > 0 ? said + ', ' + tr('{{count}} em andamento', { count: doing }) : said
 }
 
 export const isTestReport = (tests: Card['tests']): tests is TestReport => Boolean(tests) && Array.isArray((tests as TestReport).failures)
@@ -80,9 +81,9 @@ export const testsInfo = (state: unknown): TestsInfo => TESTS[typeof state === '
 /** "128 passaram", "4 de 131 falharam" (short: "4 falharam") ou o rótulo da tabela quando o agente não informou a contagem. */
 export function testsText(tests: NonNullable<Card['tests']>, short = false): string {
   const info = testsInfo(tests.state)
-  if (!isTestReport(tests)) return info.label
-  if (tests.state === 'failed' && tests.failed !== null) return tests.failed + (short || tests.total === null ? '' : ' de ' + tests.total) + (tests.failed === 1 ? ' falhou' : ' falharam')
+  if (!isTestReport(tests)) return tr(info.label)
+  if (tests.state === 'failed' && tests.failed !== null) return short || tests.total === null ? tr('{{count}} falharam', { count: tests.failed }) : tr('{{count}} de {{total}} falharam', { count: tests.failed, total: tests.total })
   const passed = tests.passed ?? tests.total
-  if (tests.state === 'passed' && passed !== null) return plural(passed, 'passou', 'passaram')
-  return info.label
+  if (tests.state === 'passed' && passed !== null) return tr('{{count}} passaram', { count: passed })
+  return tr(info.label)
 }

@@ -74,8 +74,17 @@ before(async () => {
 })
 after(async () => { child?.kill(); await stopCluster() })
 
+/** Um Codex que só diz que modelos tem. Sem ele, a lista viria do que está instalado em quem roda o teste, e numa máquina sem Codex faltaria. */
+const CODEX = `#!${process.execPath}
+if (process.argv.includes('--version')) { console.log('codex-cli 1.0.0'); process.exit() }
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line)
+  const result = method === 'model/list' ? { data: [{ id: 'falso', model: 'falso', displayName: 'Falso', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }], defaultReasoningEffort: 'low', isDefault: true }] } : method === 'account/read' ? { account: { type: 'chatgpt' }, requiresOpenaiAuth: true } : {}
+  if (id != null) console.log(JSON.stringify({ id, result }))
+})`
+
 test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos campos', async () => {
-  const app = hostApp({ before: path => writeFileSync(join(path, 'tela.png'), picture) })
+  const app = hostApp({ before: path => { writeFileSync(join(path, 'tela.png'), picture); writeFileSync(join(path, 'codex'), CODEX, { mode: 0o700 }) } })
   try {
     for (const [key, value] of [['voiceKind', 'gemini'], ['voiceModel', 'gemini-flash-latest'], ['geminiKey', 'chave-de-teste']]) await app.call('POST', 'settings', { key, value })
     const done = await app.start('etapas testes imagem título gasto')
@@ -98,15 +107,26 @@ test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos camp
 
     const sim = (await pc('inventory')).body
     const other = (await pc('inventory', undefined, 'notebook')).body
+    // Uma 0.3.1 não diz de quem é a conversa, se ela é geral, se espera para continuar nem se está aberta na CLI; o resto das linhas tem de ser igual ao de uma v3.
+    assert.ok(other.sessions.every((row: Json) => ['kind', 'owner', 'retry', 'silentSince', 'openAt'].every(field => !(field in row))))
+    other.sessions = other.sessions.map((row: Json) => ({ ...row, kind: 'project', owner: null, used: null, retry: null, silentSince: null, openAt: null }))
     const chat = (await pc('sessions/s-direta?full=1')).body, busy = (await pc('sessions/s-fila?full=1')).body, old = (await pc('sessions/s-relay?full=1')).body
-    const apart = { sessions: [], pending: [], agents: [], projects: [] }
-    same('inventário', { ...real, ...apart }, { ...sim, ...apart })
-    same('agente', real.agents, [...sim.agents, ...other.agents], { allowed: { '[].commands': 'Comandos de barra só vêm de um Claude Code de verdade; o agente falso do teste não tem nenhum.' } })
+    // Da máquina, o que muda de uma para outra fica de fora: o motivo de cada recurso só vem quando ele falta, e o endereço só quando ela tem um público.
+    const apart = (from: Json) => ({ ...from, sessions: [], pending: [], agents: [], projects: [], machine: { ...from.machine, address: undefined, addresses: undefined, bootedAt: undefined } })
+    same('inventário', apart(real), apart(sim), { free: ['.machine.features'] })
+    // Uma máquina 0.3.1 não diz o protocolo: é assim que o console sabe que ela está atrasada.
+    assert.deepEqual([real.protocol, sim.protocol, other.protocol], [3, 3, undefined])
+    // A 0.3.1 também não diz por que falta a lista de modelos nem quando uma troca vale.
+    const older = other.agents.map((agent: Json) => { assert.ok(!('switching' in agent)); return { ...agent, switching: 'next', modelsReason: null } })
+    const known = 'Só um Claude Code de verdade conta isto; o agente falso do teste não responde.'
+    same('agente', real.agents, [...sim.agents, ...older], { allowed: { '[].models[].contextWindow': known, '[].models[].more': known, '[].commands': 'Comandos de barra só vêm de um Claude Code de verdade; o agente falso do teste não tem nenhum.' } })
     same('projeto', real.projects, [...sim.projects, ...other.projects], { free: ['[].repos'] })
-    same('capacidades do PC', real.capabilities, other.capabilities)
+    same('capacidades da máquina', real.capabilities, other.capabilities)
     const lines = [...real.sessions, stopped, detail.session, open.session]
     same('sessão', lines, [...sim.sessions, ...other.sessions, chat.session, busy.session, old.session], { allowed: {
-      '[].external': 'Só nas conversas abertas no terminal do PC, que o teste não tem.', '[].live': 'Só nas conversas abertas no terminal do PC.',
+      ...Object.fromEntries(['used.model', 'used.label', 'used.effort', 'used.at', 'usage.cacheReadTokens', 'usage.cacheWriteTokens', 'usage.costUsd'].map(path => ['[].' + path, 'O agente falso não deixa histórico; quem confere estes campos é test/usage/host.test.ts.'])),
+      '[].external': 'Só nas conversas abertas no terminal da máquina, que o teste não tem.', '[].live': 'Só nas conversas abertas no terminal da máquina.',
+      '[].openAt.tty': 'Só com a conversa aberta na CLI da máquina; quem confere é test/elsewhere.test.ts.',
       '[].tests.failures[]': 'Só quando algum teste falha; o agente falso sempre passa.', '[].subagents[]': 'Só quando a IA delega a subagentes.',
       // cardRef é null no servidor deste teste, que roda sem o relay do Kanban; o formato {id, number, title} é conferido no teste do Kanban.
     }, free: ['[].cardRef'] })
@@ -129,7 +149,7 @@ test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos camp
     assert.deepEqual([...new Set(sim.sessions.map((row: Json) => row.tests?.state).filter(Boolean))].sort(), ['failed', 'passed', 'running'])
     assert.ok(sim.sessions.some((row: Json) => row.progress.percent !== null && row.progress.total > 0) && sim.sessions.some((row: Json) => row.progress.percent === null))
     assert.ok(sim.sessions.some((row: Json) => row.cardRef), 'sessão com card')
-    // Capacidades desligadas, com o motivo: de agente, de card e do PC; e um projeto que o PC não consegue abrir.
+    // Capacidades desligadas, com o motivo: de agente, de card e da máquina; e um projeto que a máquina não consegue abrir.
     const off = [...sim.agents, ...other.agents].filter((agent: Json) => !agent.capabilities.ready || !agent.capabilities.cards.coder)
     assert.ok(off.length >= 2 && off.every((agent: Json) => agent.capabilities.reason || agent.capabilities.cards.reason))
     assert.ok(Object.values(other.capabilities as Json).some(item => !item.ready && item.reason))
@@ -161,11 +181,11 @@ test('simulador: conversa direta ganha card, o card acompanha a conversa de 0 a 
   assert.equal((await pc('interrupt', { session: 's-fila' })).status, 202)
   const stopped = (await pc('inventory')).body.sessions.find((item: Json) => item.id === 's-fila')
   assert.deepEqual([stopped.situation, stopped.stoppedBy, stopped.status, stopped.state, stopped.tests], ['interrupted', 'user', 'interrompida', 'interrupted', null])
-  // O PC do notebook some: o card da conversa de lá passa a "PC desligado", e volta quando ele religa.
+  // A máquina do notebook some: o card da conversa de lá passa a "PC desligado", e volta quando ele religa.
   const site = async () => (await relay('board')).body.cards.find((item: Json) => item.number === 16) as Json
   assert.equal((await site()).situation, 'working')
   await mock('/__mock/online', { pc: 'notebook', online: false })
-  assert.deepEqual([(await site()).situation, (await site()).situationText], ['offline', 'O PC notebook está desligado.'])
+  assert.deepEqual([(await site()).situation, (await site()).situationText], ['offline', 'A máquina não responde agora.'])
   assert.equal((await relay('cards/' + (await site()).id + '/comment', { text: 'Use fotos quadradas.', toSession: true })).body.delivered, 'next_round')
   await mock('/__mock/reset', {})
   assert.equal((await site()).situation, 'working')
@@ -187,7 +207,7 @@ test('voz: transcrever sem som é recusado do mesmo jeito, e o simulador transcr
     await pc('uploads/' + id + '/complete', {})
     assert.deepEqual(Object.keys((await pc('transcribe', { upload: id })).body), ['text'])
     const silent = await pc('transcribe', { upload: id }, 'notebook')
-    assert.deepEqual([silent.status, silent.body.setup, typeof silent.body.error], [503, true, 'string'], 'sem chave no PC: 503 com setup, como o servidor')
+    assert.deepEqual([silent.status, silent.body.setup, typeof silent.body.error], [503, true, 'string'], 'sem chave na máquina: 503 com setup, como o servidor')
   } finally { app.close() }
 })
 
@@ -217,8 +237,8 @@ test('Kanban: quadro, card, card de conversa, prints, comentário e ações têm
   const simFull = (await relay('cards/' + number(10).id)).body
   same('quadro', { ...board, cards: [], projects: [] }, { ...sim, cards: [], projects: [] })
   same('projeto do quadro', board.projects, sim.projects, { free: ['[].agents'] })
-  // PR, review, publicação e sessão de review são preenchidos pelo motor, que não roda neste teste (test/kanban/engine.test.ts cobre): aqui vale só que o campo existe.
-  same('card no quadro', board.cards, sim.cards, { allowed: { '[].tests.failures[]': 'Só quando algum teste falha.', '[].tests.previous': 'Só no resultado que ficou da tentativa anterior de um card do motor (earlier em src/kanban/domain.ts), e o motor não roda neste teste.' }, free: ['[].pr', '[].review', '[].deployment', '[].reviewSession'] })
+  // PR, review, publicação, documentação e sessão de review são preenchidos pelo motor, que não roda neste teste (test/kanban/engine.test.ts cobre): aqui vale só que o campo existe.
+  same('card no quadro', board.cards, sim.cards, { allowed: { '[].tests.failures[]': 'Só quando algum teste falha.', '[].tests.previous': 'Só no resultado que ficou da tentativa anterior de um card do motor (earlier em src/kanban/domain.ts), e o motor não roda neste teste.' }, free: ['[].pr', '[].review', '[].deployment', '[].docs', '[].reviewSession'] })
   same('card aberto', [full.card, finished, concluded.body.card, again.body.card], [simFull.card, (await relay('cards/' + number(16).id)).body.card])
   same('evento do card', full.events, simFull.events)
   const print = simFull.events.flatMap((event: Json) => event.images ?? [])[0] as Json
@@ -268,7 +288,7 @@ test('simulador: o comando muda com o texto, o card acompanha o pedido respondid
   assert.deepEqual(await command('corrigir o menu do celular'), { action: 'start', project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular' })
   assert.deepEqual(await command('crie um card para exportar o relatório em PDF'), { action: 'card_create', text: 'exportar o relatório em PDF' })
   assert.deepEqual(await command('mova o card #7 para a coluna A fazer'), { action: 'card_move', session: '7', text: 'A fazer' })
-  assert.deepEqual(await command('programe o card #7 do PratoFeito'), { action: 'card_start', project: 'PratoFeito', session: '7' })
+  assert.deepEqual(await command('programe o card #7 do LojaModelo'), { action: 'card_start', project: 'LojaModelo', session: '7' })
   assert.deepEqual(await command('diga na conversa Corrigir a reconexão do relay: rode os testes de novo'), { action: 'message', session: 'Corrigir a reconexão do relay', text: 'rode os testes de novo' })
   assert.deepEqual(await command('quais são as pendências?'), { action: 'list_pending' })
   assert.deepEqual(await command('...'), { action: 'unknown' })
@@ -279,11 +299,11 @@ test('simulador: o comando muda com o texto, o card acompanha o pedido respondid
   assert.equal((await pc('decision', { pending: 'pd-1', option: 'allow' })).status, 200)
   assert.equal((await card()).situation, 'working')
   await mock('/__mock/pending', { pc: 'casa', pending: { id: 'pd-novo', session: 's-perm', kind: 'question', title: 'Qual banco?', expiry: Date.now() + 60_000, questions: [{ question: 'Qual banco?', header: 'Banco', options: [{ label: 'Testes', description: '' }, { label: 'Produção', description: '' }] }] } })
-  assert.deepEqual([(await card()).situation, (await card()).situationText], ['question', 'A IA perguntou: Qual banco?'])
+  assert.deepEqual([(await card()).situation, (await card()).situationText], ['question', 'Qual banco?'])
 
   // Credencial do aparelho (contrato: POST /v1/devices {action: create, name} com elevate → {token, id, machine}).
   const refused = await pc('devices', { action: 'create', name: 'Celular novo' })
-  assert.deepEqual([refused.status, refused.body.error], [403, 'Confirme a senha do console para gerenciar os aparelhos.'])
+  assert.deepEqual([refused.status, refused.body.error], [403, 'Confirme a senha do console para continuar.'])
   assert.equal((await mock('/v1/elevate', { password: 'otg-demo-1234' }, token)).status, 200)
   const created = await pc('devices', { action: 'create', name: 'Celular novo' })
   assert.equal(created.status, 201)
@@ -311,7 +331,7 @@ test('simulador: senha para os comandos do projeto, conclusão com pedido aberto
   const project = board.projects[0] as Json
   for (const change of [{ testCommand: 'bun test --bail' }, { deployCommand: 'deployer up' }, { dev: { ...project.dev, deployCommand: 'deployer up --env outro' } }]) {
     const refused = await patch(project.id, change, fresh)
-    assert.deepEqual([refused.status, refused.body.elevate, refused.body.error], [403, true, 'Os comandos de teste e de publicação rodam no PC. Abra o Terminal, confirme a senha do site e salve de novo.'], JSON.stringify(change))
+    assert.deepEqual([refused.status, refused.body.elevate, refused.body.error], [403, true, 'Os comandos de teste e de publicação rodam na máquina. Abra o Terminal, confirme a senha do site e salve de novo.'], JSON.stringify(change))
   }
   // O que não é comando, e o mesmo comando repetido, salvam sem a senha.
   assert.equal((await patch(project.id, { autoReview: true, testCommand: project.testCommand, deployCommand: project.deployCommand }, fresh)).status, 200)

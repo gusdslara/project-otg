@@ -17,10 +17,10 @@ test('cada fato do card vira um estado só, com o motivo escrito', () => {
   const coding = { column: 'coding', stage: 'coding', leaseUntil: 200 } as const
   const cases: [Partial<Card>, Situation, RegExp?, Partial<Context>?][] = [
     [{}, 'idle'], [{ column: 'todo' }, 'idle', /liberar/], [{ column: 'todo', released: true }, 'queued'],
-    [{ column: 'todo', released: true }, 'queued', /casa está desligado/, { seen: () => false }],
+    [{ column: 'todo', released: true }, 'queued', /^Na fila\. A máquina não responde agora\.$/, { seen: () => false }],
     [{ column: 'todo', released: true }, 'paused', /férias/, { paused: true, reason: 'férias' }],
     [coding, 'working', /Programando/], [{ ...coding, doing: 'Editando soma.ts' }, 'working', /Editando soma.ts/],
-    [{ ...coding, leaseUntil: null }, 'queued'], [{ ...coding, leaseUntil: 50 }, 'offline', /casa/],
+    [{ ...coding, leaseUntil: null }, 'queued'], [{ ...coding, leaseUntil: 50 }, 'offline', /^A máquina não responde agora\.$/],
     [{ ...coding, flag: 'needs_you', hold: 'question', flagReason: 'Qual cor?', leaseUntil: null }, 'question', /Qual cor/],
     [{ ...coding, flag: 'needs_you', hold: 'pending', flagReason: 'rm -r', signal: { situation: 'permission', text: '' } }, 'permission'],
     [{ ...coding, flag: 'needs_you', hold: 'pending', flagReason: 'x?', signal: { situation: 'question', text: '' } }, 'question'],

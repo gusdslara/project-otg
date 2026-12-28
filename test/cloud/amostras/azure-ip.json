@@ -1,0 +1,2 @@
+{ "value": [{ "id": "/subscriptions/00000000-0000-4000-8000-000000000000/resourceGroups/rg-otg/providers/Microsoft.Network/publicIPAddresses/ip1", "name": "ip1", "sku": { "name": "Standard" },
+  "properties": { "ipAddress": "203.0.113.30", "publicIPAllocationMethod": "Static", "ipConfiguration": { "id": "/subscriptions/00000000-0000-4000-8000-000000000000/resourceGroups/rg-otg/providers/Microsoft.Network/networkInterfaces/nic1/ipConfigurations/ipconfig1" } } }] }

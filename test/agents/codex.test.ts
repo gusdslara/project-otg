@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { clearAgentCache, detectAgents, limitText, type Extra } from '../../src/agents.ts'
 import { codexOutcome, codexTurn, probeCodex } from '../../src/codex.ts'
 import type { Data } from '../../src/common.ts'
 import { codexTool, plainCommand } from '../../src/messages.ts'
+import { temporaryFolder } from '../temporary.ts'
 
 /** A codex whose answers come from `script`, which sees every message and can use send, notice and ask. */
 function fakeCodex(script: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'otg-codex-test-')), log = join(dir, 'log')
+  const dir = temporaryFolder('otg-codex-test-'), log = join(dir, 'log')
   writeFileSync(join(dir, 'codex'), `#!${process.execPath}
 if (process.argv[2] === '--version') { console.log('codex-cli 9'); process.exit() }
 const fs = require('node:fs')
@@ -192,7 +192,7 @@ test('o Codex só pode cuidar de cards depois que o isolamento é provado', asyn
   const broken = probe("reply({ exitCode: 1, stdout: '', stderr: 'bwrap: Operation not permitted' })")
   const path = process.env.PATH
   try {
-    assert.deepEqual(await probeCodex(works.env, true), { signedIn: true, reason: null, sandbox: true, models: [{ id: 'gpt-x', label: 'GPT X' }], efforts: ['low'] })
+    assert.deepEqual(await probeCodex(works.env, true), { signedIn: true, reason: null, sandbox: true, models: [{ id: 'gpt-x', label: 'GPT X', efforts: ['low'] }], efforts: ['low'] })
     assert.equal((await probeCodex(leaks.env, true)).sandbox, false)
     assert.equal((await probeCodex(broken.env, true)).sandbox, false)
     process.env.PATH = broken.env.PATH

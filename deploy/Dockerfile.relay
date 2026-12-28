@@ -1,4 +1,4 @@
-FROM oven/bun:1-alpine AS build
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 # The agent SDK is only used on the PC.
@@ -6,14 +6,16 @@ RUN bun install --frozen-lockfile --production --omit optional
 COPY webapp/package.json webapp/bun.lock ./webapp/
 RUN cd webapp && bun install --frozen-lockfile
 COPY shared ./shared
+# The build of the console puts the notices of the libraries and this file together, in licencas.txt.
+COPY THIRD-PARTY-NOTICES.md ./
 COPY webapp ./webapp
 RUN cd webapp && bun run build
 
-FROM node:24-alpine
+FROM node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 WORKDIR /app
 # Makes the small version of the pictures of a card.
 RUN apk add --no-cache ffmpeg
-COPY --chown=node:node package.json ./
+COPY --chown=node:node package.json LICENSE THIRD-PARTY-NOTICES.md ./
 COPY --chown=node:node --from=build /app/node_modules ./node_modules
 COPY --chown=node:node --from=build /app/webapp/dist ./webapp/dist
 COPY --chown=node:node src ./src

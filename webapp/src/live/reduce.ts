@@ -1,7 +1,8 @@
 import type { Board, Card, CardEvent, HostEvent, Inventory, Message, Session, SessionDetail, Todo } from '@/lib/types'
 
 export const RUNNING = new Set(['em execução', 'aguardando'])
-export const isRunning = (session: Session) => RUNNING.has(session.status) || Boolean(session.activity)
+/** A que espera para continuar aparece em andamento nos campos antigos, mas ninguém trabalha nela agora. */
+export const isRunning = (session: Session) => !session.retry && (RUNNING.has(session.status) || Boolean(session.activity))
 
 /** Preenche os campos opcionais de sessions/:id?full=1 (fila, uso e tarefas podem faltar). */
 export function normalizeDetail(raw: Partial<SessionDetail> & { session: Session }): SessionDetail {
@@ -71,7 +72,8 @@ export function reduceSession(detail: SessionDetail, event: HostEvent): SessionD
       if (event.session !== id) return detail
       return { ...detail, activity: event.activity, running: event.activity ? true : detail.running }
     case 'queue': return event.session === id ? { ...detail, queue: event.queue } : detail
-    case 'usage': return event.session === id ? { ...detail, usage: { ...detail.usage, ...event.usage } } : detail
+    // Vem sempre inteiro: o que falta deixou de ser conhecido, como a janela de um modelo novo.
+    case 'usage': return event.session === id ? { ...detail, usage: event.usage } : detail
     default: return detail
   }
 }
@@ -93,6 +95,10 @@ export function reduceInventory(inventory: Inventory, event: HostEvent): Invento
       const row = inventory.sessions[index]
       if (!row || (row.activity?.phase === event.activity?.phase && row.activity?.label === event.activity?.label && row.activity?.since === event.activity?.since)) return inventory
       return { ...inventory, sessions: inventory.sessions.with(index, { ...row, activity: event.activity }) }
+    }
+    case 'usage': {
+      const index = inventory.sessions.findIndex(s => s.id === event.session), row = inventory.sessions[index]
+      return row ? { ...inventory, sessions: inventory.sessions.with(index, { ...row, usage: event.usage }) } : inventory
     }
     default: return inventory
   }

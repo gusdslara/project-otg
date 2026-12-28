@@ -164,8 +164,11 @@ async function closeServer(server: ReturnType<typeof createWearPhoneServer>) {
   }
 }
 
+/** Without a token the channel does not exist. */
+const TOKEN = 'canal-de-teste'
+
 test('WearPhone relay pareia phone e watch e encaminha payloads pequenos, >65KB, fragmentados, em lote e sem máscara', { skip: skipLoopback }, async () => {
-  const server = createWearPhoneServer({ pingIntervalMs: 10_000 })
+  const server = createWearPhoneServer({ tokenHash: digest(TOKEN), pingIntervalMs: 10_000 })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as AddressInfo).port
   const room = randomBytes(32).toString('hex')
@@ -173,7 +176,7 @@ test('WearPhone relay pareia phone e watch e encaminha payloads pequenos, >65KB,
   let phone: RawWsClient | undefined
   let watch: RawWsClient | undefined
   try {
-    const watchRes = await rawUpgrade(port, `/wearphone/ws?role=watch&room=${room.toUpperCase()}`)
+    const watchRes = await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=watch&room=${room.toUpperCase()}`)
     assert.equal(watchRes.status, 101)
     watch = watchRes.client!
 
@@ -181,7 +184,7 @@ test('WearPhone relay pareia phone e watch e encaminha payloads pequenos, >65KB,
     const headPayload = randomBytes(42)
     const phoneRes = await rawUpgrade(
       port,
-      `/wearphone/ws?role=phone&room=${room}`,
+      `/wearphone/ws?token=${TOKEN}&role=phone&room=${room}`,
       {},
       encodeClientFrame(0x2, headPayload),
     )
@@ -245,7 +248,7 @@ test('WearPhone relay pareia phone e watch e encaminha payloads pequenos, >65KB,
 })
 
 test('WearPhone relay isola salas distintas e aplica maxRooms', { skip: skipLoopback }, async () => {
-  const server = createWearPhoneServer({ maxRooms: 2, pingIntervalMs: 10_000 })
+  const server = createWearPhoneServer({ maxRooms: 2, tokenHash: digest(TOKEN), pingIntervalMs: 10_000 })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as AddressInfo).port
   const roomA = 'a'.repeat(64)
@@ -254,14 +257,14 @@ test('WearPhone relay isola salas distintas e aplica maxRooms', { skip: skipLoop
 
   const clients: RawWsClient[] = []
   try {
-    const pA = (await rawUpgrade(port, `/wearphone/ws?role=phone&room=${roomA}`)).client!
-    const wA = (await rawUpgrade(port, `/wearphone/ws?role=watch&room=${roomA}`)).client!
-    const pB = (await rawUpgrade(port, `/wearphone/ws?role=phone&room=${roomB}`)).client!
-    const wB = (await rawUpgrade(port, `/wearphone/ws?role=watch&room=${roomB}`)).client!
+    const pA = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=phone&room=${roomA}`)).client!
+    const wA = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=watch&room=${roomA}`)).client!
+    const pB = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=phone&room=${roomB}`)).client!
+    const wB = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=watch&room=${roomB}`)).client!
     clients.push(pA, wA, pB, wB)
 
     // Third room must be rejected with 503
-    const third = await rawUpgrade(port, `/wearphone/ws?role=phone&room=${roomC}`)
+    const third = await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=phone&room=${roomC}`)
     assert.equal(third.status, 503)
 
     const msgA = Buffer.from('room-A-secret')
@@ -286,7 +289,10 @@ test('WearPhone relay rejeita room/role/path inválidos, enabled=false e valida 
   const port = (server.address() as AddressInfo).port
   const room = 'd'.repeat(64)
 
-  const disabledServer = createWearPhoneServer({ enabled: false })
+  // Without a token it is off, and saying that it is on stops the service instead of opening it to anybody.
+  const disabledServer = createWearPhoneServer({})
+  assert.throws(() => createWearPhoneServer({ enabled: true }), /ligado sem token/)
+  assert.throws(() => createWearPhoneServer({ enabled: true, tokenHash: '' }), /ligado sem token/)
   await new Promise<void>(resolve => disabledServer.listen(0, '127.0.0.1', resolve))
   const disabledPort = (disabledServer.address() as AddressInfo).port
 
@@ -334,7 +340,7 @@ test('WearPhone relay rejeita room/role/path inválidos, enabled=false e valida 
 
 test('WearPhone relay substitui peer da mesma role e fecha o outro peer ao desconectar', { skip: skipLoopback }, async () => {
   const server = serve({ bind: '127.0.0.1', port: 0, web: false }, createRelay({ casa: digest(secret()) }))
-  attachWearPhoneRelay(server, { pingIntervalMs: 10_000 })
+  attachWearPhoneRelay(server, { tokenHash: digest(TOKEN), pingIntervalMs: 10_000 })
   await once(server, 'listening')
   const port = (server.address() as AddressInfo).port
   const room = 'e'.repeat(64)
@@ -345,12 +351,12 @@ test('WearPhone relay substitui peer da mesma role e fecha o outro peer ao desco
     const health = await fetch(`http://127.0.0.1:${port}/health`)
     assert.equal(health.status, 200)
 
-    const phone1 = (await rawUpgrade(port, `/wearphone/ws?role=phone&room=${room}`)).client!
-    const watch1 = (await rawUpgrade(port, `/wearphone/ws?role=watch&room=${room}`)).client!
+    const phone1 = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=phone&room=${room}`)).client!
+    const watch1 = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=watch&room=${room}`)).client!
     clients.push(phone1, watch1)
 
     // New phone replaces old phone; watch1 stays connected
-    const phone2 = (await rawUpgrade(port, `/wearphone/ws?role=phone&room=${room}`)).client!
+    const phone2 = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=phone&room=${room}`)).client!
     clients.push(phone2)
 
     const oldPhoneClose = await phone1.nextFrame()
@@ -372,8 +378,8 @@ test('WearPhone relay substitui peer da mesma role e fecha o outro peer ao desco
     await phone2.waitClosed()
 
     // Abrupt TCP disconnect from phone3 also closes paired watch2 cleanly
-    const phone3 = (await rawUpgrade(port, `/wearphone/ws?role=phone&room=${room}`)).client!
-    const watch2 = (await rawUpgrade(port, `/wearphone/ws?role=watch&room=${room}`)).client!
+    const phone3 = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=phone&room=${room}`)).client!
+    const watch2 = (await rawUpgrade(port, `/wearphone/ws?token=${TOKEN}&role=watch&room=${room}`)).client!
     clients.push(phone3, watch2)
     phone3.close()
     const watch2Close = await watch2.nextFrame()
@@ -387,13 +393,13 @@ test('WearPhone relay substitui peer da mesma role e fecha o outro peer ao desco
 })
 
 test('WearPhone relay é compatível com cliente WebSocket padrão (undici/RFC 6455)', { skip: skipLoopback }, async () => {
-  const server = createWearPhoneServer({ pingIntervalMs: 10_000 })
+  const server = createWearPhoneServer({ tokenHash: digest(TOKEN), pingIntervalMs: 10_000 })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as AddressInfo).port
   const room = 'f'.repeat(64)
 
-  const phone = new WebSocket(`ws://127.0.0.1:${port}/wearphone/ws?role=phone&room=${room}`)
-  const watch = new WebSocket(`ws://127.0.0.1:${port}/wearphone/ws?role=watch&room=${room}`)
+  const phone = new WebSocket(`ws://127.0.0.1:${port}/wearphone/ws?token=${TOKEN}&role=phone&room=${room}`)
+  const watch = new WebSocket(`ws://127.0.0.1:${port}/wearphone/ws?token=${TOKEN}&role=watch&room=${room}`)
   phone.binaryType = 'arraybuffer'
   watch.binaryType = 'arraybuffer'
 

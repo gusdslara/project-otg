@@ -2,6 +2,7 @@ package otg
 
 import android.content.Context
 import org.junit.Assert.assertEquals
+import otg.project.BuildConfig
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -14,7 +15,7 @@ class VaultTest {
 
     @Test
     fun `grava cifrado e lê de volta`() {
-        val machine = Machine("casa", "Casa", "https://a.test", "https://192.168.0.2:8443", "ab".repeat(32), "segredo-123")
+        val machine = Machine("casa", "Casa", "https://a.test", "https://203.0.113.2:8443", "ab".repeat(32), "segredo-123")
         vault.save(machine)
         assertEquals(machine, vault().machine("casa"))
         assertFalse("segredo" in context.getSharedPreferences("machines", Context.MODE_PRIVATE).all.values.toString())
@@ -36,7 +37,7 @@ class VaultTest {
 
     @Test
     fun `o servidor digitado fica, e o de fábrica só aparece enquanto não há outro`() {
-        assertEquals(Vault.DEFAULT_SERVER, vault.server)
+        assertEquals(BuildConfig.DEFAULT_SERVER, vault.server)
         vault.save(casa)
         assertEquals(casa.remote, vault.server)
         // Tirar o último PC não traz o endereço de fábrica de volta.
@@ -58,7 +59,7 @@ class VaultTest {
         context.getSharedPreferences("machines", Context.MODE_PRIVATE).edit().putString("casa", TestSealer.seal(old)).commit()
         vault.save(Machine("notebook", "Notebook", "https://a.test", token = "t2"))
         assertEquals(mapOf("casa" to true, "notebook" to false), vault().machines().associate { it.id to it.limited })
-        assertEquals("o quadro usa a que vê todos os PCs", "notebook", vault.machines().forBoard().first().id)
+        assertEquals("o quadro usa a que vê todas as máquinas", "notebook", vault.machines().forBoard().first().id)
     }
 
     @Test

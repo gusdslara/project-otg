@@ -26,7 +26,7 @@ export async function scene(behave: Behave = soma, settings: Data = {}, extra: P
   const diary = new Diary(file)
   const published: string[] = []
   const web = { healthy: true, ok: true }
-  const deployer: Deployer = { async publish({ sha }) { published.push(sha); return { ok: web.ok, output: 'saida' } }, async healthy() { return web.healthy } }
+  const deployer: Deployer = { async publish({ sha, started }) { started(); published.push(sha); return { ok: web.ok, output: 'saida' } }, async healthy() { return web.healthy } }
   const failures: unknown[] = []
   const base: EngineOptions = {
     api: localApi('casa', w.service.handleHost), sessions: agents.sessions, git: createGit({ env: remoteEnv, localEnv }), github: hub.github, deployer, diary,
@@ -35,7 +35,7 @@ export async function scene(behave: Behave = soma, settings: Data = {}, extra: P
   }
   const engines: Engine[] = []
   const start = (options: Partial<EngineOptions> = {}) => { const engine = createEngine({ ...base, ...options }); engines.push(engine); return engine }
-  const project = await w.project({ autoStart: true, autoReview: true, testCommand: 'sh teste.sh', ...settings }, repo.checkout)
+  const project = await w.project({ autoStart: true, autoReview: true, testCommand: 'sh teste.sh', docs: 'off', ...settings }, repo.checkout)
   /** Keeps the engine working until the card satisfies the condition. */
   const drive = async (engine: Engine, id: string, check: (card: Data) => unknown, label = '') => {
     try {

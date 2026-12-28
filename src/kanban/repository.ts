@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { HttpError, type Data } from '../common.ts'
-import { cardView, projectView, settle, situationOf, type Card, type Context, type Entry, type Image, type Project } from './domain.ts'
+import { cardView, projectView, settle, situationOf, type Card, type Context, type Entry, type Image, type Limit, type Project } from './domain.ts'
 import type { Picture } from './evidence.ts'
 import type { Queryable } from './migrate.ts'
 
@@ -12,12 +12,12 @@ const fields = (kinds: Record<Kind, string>, renamed: Record<string, string> = {
 
 const CARD = fields({
   plain: 'id version title spec priority column stage flag flagReason hold holdKey projectId autoReview autoPublish attempt sessionHost sessionId reviewSession branch worktree url contentVersion runVersion round cycle released publishRequested position origin titleBy environment percent doing archivedBy situation situationText',
-  json: 'acceptance approvals coder reviewer pr tests review deployment snapshot tasks signal',
+  json: 'acceptance approvals coder reviewer pr tests review deployment snapshot tasks signal docs',
   date: 'createdAt updatedAt archivedAt leaseUntil retryAt situationAt',
   number: 'number costUsd fence',
 }, { column: 'board_column' })
 const PROJECT = fields({
-  plain: 'id host path name repo available enabled pausedReason targetBranch testCommand deployCommand url detectedUrl detectedTest autoStart autoReview autoPublish maxAttempts maxMinutes devEnabled devBranch devDeployCommand devUrl',
+  plain: 'id host path name repo available enabled pausedReason targetBranch testCommand deployCommand url detectedUrl detectedTest autoStart autoReview autoPublish maxAttempts maxMinutes devEnabled devBranch devDeployCommand devUrl docs',
   json: 'coder reviewer failedCards agents',
   date: '',
   number: 'budgetUsd',
@@ -210,7 +210,7 @@ export class Repository {
     return after
   }
 
-  /** Cards whose state changed by itself: the PC went away, a slot opened, the general stop was turned on. */
+  /** Cards whose state changed by itself: the machine went away, a slot opened, the general stop was turned on. */
   async review() {
     const context = await this.context()
     const projects = new Map((await this.projects()).map(project => [project.id, project]))
@@ -264,7 +264,22 @@ export class Repository {
     return this.rows(rows)
   }
 
-  /** Repositories with somebody working on them, across every PC, and how many cards this PC already holds. */
+  /** The cards of the board in the projects of this machine that are not over, whoever holds them. Nothing is locked. */
+  async ofHost(host: string): Promise<Row[]> {
+    return this.rows(await this.query(`select ${list(CARD, 'c')}, to_jsonb(p) as project from kanban.cards c
+      join kanban.projects p on p.tenant_id = c.tenant_id and p.id = c.project_id
+      where c.tenant_id = $1 and p.host = $2 and c.origin = 'board' and c.archived_at is null and c.board_column in ('todo', 'coding', 'ready', 'review') order by c.position, c.number`, [host]))
+  }
+
+  /** The agents of this machine that are at their usage limit now, as the cards that stopped for it know them. */
+  async limits(host: string): Promise<Limit[]> {
+    return (await this.query(`select c.snapshot -> case when c.board_column = 'review' then 'reviewer' else 'coder' end as who, c.retry_at as at from kanban.cards c
+      join kanban.projects p on p.tenant_id = c.tenant_id and p.id = c.project_id
+      where c.tenant_id = $1 and p.host = $2 and c.hold = 'quota' and c.retry_at > $3 and c.archived_at is null order by c.retry_at desc`, [host, new Date(this.now)]))
+      .flatMap(({ who, at }) => who?.agent ? [{ agent: who.agent as string, model: (who.model ?? null) as string | null, at: at.getTime() as number }] : [])
+  }
+
+  /** Repositories with somebody working on them, across every machine, and how many cards this machine already holds. */
   async busy(host: string, except: string[]) {
     const rows = await this.query(`select p.host, coalesce(lower(p.repo), p.id::text) as repo from kanban.cards c
       join kanban.projects p on p.tenant_id = c.tenant_id and p.id = c.project_id
@@ -272,7 +287,7 @@ export class Repository {
     return { repos: new Set(rows.map(row => row.repo as string)), here: rows.filter(row => row.host === host).length }
   }
 
-  /** Reservations of a tenant happen one at a time, so two PCs cannot both see the same repository free. */
+  /** Reservations of a tenant happen one at a time, so two machines cannot both see the same repository free. */
   async serializeClaims() {
     await this.query("select pg_advisory_xact_lock(hashtextextended('kanban-claim:' || $1::text, 0))")
   }
@@ -289,7 +304,7 @@ export class Repository {
       .map(row => ({ ...row, images: row.images ?? undefined, created_at: undefined, at: row.created_at.getTime() }))
   }
 
-  /** What the owner wrote in the cards of conversations, for the PC to put in them. */
+  /** What the owner wrote in the cards of conversations, for the machine to put in them. */
   async messages(host: string): Promise<Data[]> {
     return (await this.query(`select m.id, m.card_id as card, c.session_id as session, m.text, m.images from kanban.commands m
       join kanban.cards c on c.tenant_id = m.tenant_id and c.id = m.card_id

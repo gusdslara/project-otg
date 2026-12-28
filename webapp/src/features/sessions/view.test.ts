@@ -17,10 +17,15 @@ describe('estado da conversa para a tela', () => {
     expect(sessionView(session({ status: 'aguardando' }), { pending: [{ kind: 'permission' }] }).situation).toBe('permission')
     expect(sessionView(session({ status: 'aguardando' }), { pending: [{ kind: 'question' }] }).situation).toBe('question')
   })
-  it('com o PC desligado, o que estava em andamento vira "PC desligado"; o que já terminou continua como estava', () => {
-    expect(sessionView(session({ situation: 'working' }), { offline: true })).toMatchObject({ situation: 'offline', text: 'O PC está desligado. Continua quando ele ligar.' })
+  it('com a máquina desligada, o que estava em andamento vira "Sem conexão"; o que já terminou continua como estava', () => {
+    expect(sessionView(session({ situation: 'working' }), { offline: true })).toMatchObject({ situation: 'offline', text: 'A máquina está sem conexão. Continua quando ela voltar.' })
     expect(sessionView(session({ situation: 'permission', status: 'aguardando' }), { offline: true }).situation).toBe('offline')
     expect(sessionView(session({ situation: 'done', status: 'pronta' }), { offline: true }).situation).toBe('done')
+  })
+  it('parada pelo provedor não é falta de conexão: a conversa espera a máquina', () => {
+    const waiting = sessionView(session({ situation: 'working' }), { offline: true, asleep: true })
+    expect([waiting.situation, waiting.info.label, waiting.text]).toEqual(['offline', 'Esperando a máquina', 'A máquina não está ligada agora. Continua quando ela ligar.'])
+    expect(sessionView(session({ situation: 'done', status: 'pronta' }), { offline: true, asleep: true }).info.label).toBe('Concluída')
   })
   it('não repete o rótulo como frase', () => {
     expect(sessionView(session({ situation: 'done', status: 'pronta', situationText: 'Concluída' })).text).toBe('')

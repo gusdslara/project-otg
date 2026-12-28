@@ -1,0 +1,1 @@
+{ "Namespace": "AWS/EC2", "MetricName": "CPUUtilization", "Dimensions": [{ "Name": "InstanceId", "Value": "i-1234567890abcdef0" }], "StartTime": 1798243200, "EndTime": 1798246800, "Period": 300, "Statistics": ["Average", "Maximum"] }

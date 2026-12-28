@@ -1,0 +1,161 @@
+import type { Page } from '@playwright/test'
+import { install, type Finding } from './a11y/measure'
+import { expect, login, mock, PASSWORD, sideways, test } from './helpers'
+
+const LANGUAGES = ['pt-BR', 'es', 'en', 'fr'] as const
+const go = (page: Page, hash: string) => page.evaluate(to => { location.hash = to }, hash)
+const home = (page: Page) => page.getByRole('article', { name: 'Desktop de casa', exact: true })
+
+test('em 390 px, com 8 pedidos abertos, o primeiro diz de que máquina é e o bloco da máquina começa na primeira tela', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'É da tela estreita.')
+  await login(page)
+  const needs = page.getByRole('region', { name: 'Precisa de você' })
+  await expect(needs.getByRole('heading')).toContainText('8')
+  const first = needs.locator('[data-need]').filter({ visible: true })
+  await expect(first).toHaveCount(1)
+  await expect(first).toContainText('Desktop de casa')
+  await expect(first.locator('[data-copy="devops@203.0.113.20"]')).toBeVisible()
+  // O fim da primeira tela é o topo da barra de baixo.
+  const floor = (await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).boundingBox())!.y
+  expect((await first.boundingBox())!.y).toBeLessThan(floor)
+  const block = (await home(page).boundingBox())!
+  expect(block.y).toBeLessThan(floor - 120)
+  await expect(home(page).getByRole('heading', { name: 'Desktop de casa' })).toBeInViewport()
+})
+
+test('em tela estreita, uma máquina por vez nas abas, e a última escolhida volta; em tela larga, duas lado a lado', async ({ page, isMobile }) => {
+  await login(page)
+  const tabs = page.getByRole('main').getByRole('group', { name: 'Máquinas' }), vps = page.getByRole('article', { name: 'VPS de produção', exact: true })
+  if (!isMobile) {
+    await expect(tabs).toBeHidden()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const [one, two] = [(await home(page).boundingBox())!, (await vps.boundingBox())!]
+    expect(two.x).toBeGreaterThan(one.x + one.width - 1)
+    expect(Math.abs(one.y - two.y)).toBeLessThan(2)
+    return
+  }
+  await expect(vps).toBeHidden()
+  await tabs.getByRole('button', { name: /VPS de produção/ }).click()
+  await expect(vps).toBeVisible()
+  await expect(home(page)).toBeHidden()
+  await go(page, '#/projetos'); await go(page, '#/')
+  await expect(vps).toBeVisible()
+})
+
+test('o bloco: seis medidas na ordem fixa, o que está no ar com endereço copiável, e os atalhos', async ({ page, isMobile, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await login(page)
+  if (isMobile) await page.getByRole('main').getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /VPS de produção/ }).click()
+  const vps = page.getByRole('article', { name: 'VPS de produção', exact: true })
+  await expect(vps.locator('button[data-measure]')).toHaveCount(6)
+  expect(await vps.locator('button[data-measure]').evaluateAll(list => list.map(item => item.getAttribute('data-measure')))).toEqual(['load', 'cpu', 'ram', 'swap', 'disk', 'net'])
+  await expect(vps.locator('[data-measure=swap]')).toContainText('Sem swap')
+  const live = vps.getByRole('region', { name: 'No ar' })
+  await live.locator('[data-copy="https://loja.exemplo.com/"]').first().click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://loja.exemplo.com/')
+  // O endereço da máquina também se copia, e é o usuário@IP, não o nome dela.
+  await vps.getByRole('button', { name: /deploy.*203\.0\.113\.10/ }).first().click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('deploy@203.0.113.10')
+  await expect(vps.getByRole('link', { name: 'Terminal' })).toHaveAttribute('href', '#/terminal/vps')
+  await vps.getByRole('button', { name: 'Área de trabalho' }).click()
+  await expect(page).toHaveURL(/#\/maquinas\/vps\/tela$/)
+  await page.goBack()
+  await vps.getByRole('button', { name: 'Sessão', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Nova sessão' })).toBeVisible()
+})
+
+test('a linha do projeto abre no lugar e fecha a outra; o nome abre o projeto ao lado', async ({ page }) => {
+  await login(page)
+  const projects = home(page).getByRole('region', { name: 'Projetos' })
+  await projects.getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click()
+  await expect(projects.getByText('Next.js 16')).toBeVisible()
+  await expect(projects.getByRole('list', { name: 'Serviços de LojaModelo' })).toContainText('lojamodelo-db')
+  await expect(page).toHaveURL(/#\/$/)
+  await projects.getByRole('button', { name: 'Ver medidas e serviços de Project OTG' }).click()
+  await expect(projects.getByText('Next.js 16')).toHaveCount(0)
+  await projects.getByRole('link', { name: 'Project OTG', exact: true }).click()
+  await expect(page).toHaveURL(/lado=projeto/)
+})
+
+test('quem não vê máquinas só vê o que está no ar: nem medida, nem endereço, nem atalho', async ({ page, isMobile }) => {
+  await mock(page, 'me', { user: 'u-eva' })
+  await login(page)
+  if (isMobile && await page.getByRole('main').getByRole('group', { name: 'Máquinas' }).count()) await page.getByRole('main').getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /VPS/ }).click()
+  await expect(page.getByRole('region', { name: 'No ar' }).filter({ visible: true })).toContainText('LojaModelo')
+  const main = page.getByRole('main')
+  await expect(main.locator('[data-machine] button[data-measure]')).toHaveCount(0)
+  await expect(main.getByRole('button', { name: /^(Sessão|Pedir algo)/ })).toHaveCount(0)
+  await expect(main.getByRole('link', { name: 'Terminal' })).toHaveCount(0)
+  expect(await main.innerText()).not.toMatch(/203\.0\.113\.\d+/)
+})
+
+test('a máquina que cai mostra os últimos valores e desde quando, e volta sem recarregar', async ({ page }) => {
+  await login(page)
+  await expect(home(page).locator('button[data-measure]')).toHaveCount(6)
+  await mock(page, 'online', { pc: 'casa', online: false })
+  await expect(home(page)).toContainText(/Sem conexão\. Vista pela última vez (agora|há)/, { timeout: 15_000 })
+  await expect(home(page)).toContainText(/Últimos valores, medidos .*: Carga .* de 12 núcleos/)
+  await expect(home(page).locator('button[data-measure]')).toHaveCount(0)
+  await mock(page, 'online', { pc: 'casa', online: true })
+  await expect(home(page).locator('button[data-measure]')).toHaveCount(6, { timeout: 15_000 })
+})
+
+test('arquivo solto sobre o bloco abre "Pedir algo" naquela máquina, com ele anexado', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Arrastar é do mouse.')
+  await login(page)
+  const vps = page.getByRole('article', { name: 'VPS de produção', exact: true })
+  await expect(vps.getByRole('button', { name: 'Pedir algo' })).toBeVisible()
+  const data = await page.evaluateHandle(() => { const list = new DataTransfer(); list.items.add(new File(['oi'], 'erro.txt', { type: 'text/plain' })); return list })
+  await vps.dispatchEvent('drop', { dataTransfer: data })
+  const ask = page.getByRole('dialog', { name: 'Pedir algo' })
+  await expect(ask.getByRole('listitem', { name: 'erro.txt' })).toBeVisible()
+  await expect(ask).toContainText('VPS de produção')
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  // Colar em qualquer ponto do Painel faz o mesmo, sem escolher a máquina.
+  await page.evaluate(() => { const list = new DataTransfer(); list.items.add(new File(['oi'], 'tela.png', { type: 'image/png' })); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: list, bubbles: true, cancelable: true })) })
+  await expect(ask.getByRole('listitem', { name: 'tela.png' })).toBeVisible()
+})
+
+test('o Painel nos quatro idiomas: nada sobra em português e nada passa da largura', async ({ page }) => {
+  // O idioma da conta vale mais que o do navegador: troca-se o que o servidor conta dela.
+  let language: typeof LANGUAGES[number] = 'pt-BR'
+  await page.route(/\/v1\/me$/, async route => { const response = await route.fetch(), json = await response.json() as { user?: { language: string } }; if (json.user) json.user.language = language; await route.fulfill({ response, json }) })
+  const titles: Record<string, string> = {}
+  for (language of LANGUAGES) {
+    await page.goto('about:blank'); await page.goto('/#/')
+    await page.locator('input[type=password]').fill(PASSWORD); await page.keyboard.press('Enter')
+    await expect(page.locator('html')).toHaveAttribute('lang', language)
+    await expect(page.locator('main button[data-measure]').filter({ visible: true }).first()).toBeVisible()
+    titles[language] = await page.locator('main h1').innerText()
+    if (language !== 'pt-BR') expect(await page.locator('main').innerText(), language).not.toMatch(/Rodando agora|No ar\b|Precisa de você|Terminou hoje|Conversas gerais|Área de trabalho|Vista pela última|vulneráve|Nenhum|Sem swap|contêiner/)
+    expect(await sideways(page), language).toEqual([])
+  }
+  expect(new Set(Object.values(titles)).size).toBeGreaterThanOrEqual(3)
+})
+
+/** Contraste, alvos e rolagem de cada estado, nas cinco larguras e nos dois temas. */
+const STATES: [name: string, hash: string, open?: (page: Page) => Promise<void>][] = [
+  ['painel', '#/'],
+  ['projeto aberto', '#/', async page => { await home(page).getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click() }],
+  ['máquina sem conexão', '#/', async page => { await mock(page, 'online', { pc: 'casa', online: false }); await expect(home(page)).toContainText('Últimos valores', { timeout: 15_000 }) }],
+]
+test('sem achados de acessibilidade em 360, 390, 768, 1280 e 1440 px, no claro e no escuro', async ({ page, isMobile }) => {
+  test.setTimeout(120_000)
+  await page.addInitScript(install)
+  await login(page)
+  const found: string[] = []
+  for (const [name, hash, open] of STATES) {
+    // O Painel precisa sair da tela: as duas trocas de endereço juntas não o fecham, e o projeto aberto no estado de antes continuaria aberto.
+    await go(page, '#/ajustes'); await expect(home(page)).toHaveCount(0); await go(page, hash)
+    await expect(home(page).locator('button[data-measure]')).toHaveCount(6)
+    await open?.(page)
+    for (const width of isMobile ? [360, 390, 768] : [1280, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      await page.evaluate(() => window.otgA11y.settled())
+      const list: Finding[] = await page.evaluate(min => [...window.otgA11y.visual().findings, ...window.otgA11y.targets(min).findings, ...window.otgA11y.sideways()], isMobile ? 44 : 24)
+      found.push(...list.map(item => [name, width, colorScheme, item.rule, item.where, item.detail].join(' · ')))
+    }
+  }
+  expect(found).toEqual([])
+})

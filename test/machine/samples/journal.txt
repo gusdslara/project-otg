@@ -1,0 +1,3 @@
+{"__CURSOR":"s=1;i=1;b=2;m=3;t=4;x=5","__REALTIME_TIMESTAMP":"1798266738812531","MESSAGE":"subiu na porta 8080"}
+{"__CURSOR":"s=1;i=2;b=2;m=3;t=4;x=6","__REALTIME_TIMESTAMP":"1798266739812531","MESSAGE":[27,91,51,49,109,102,97,108,104,111,117,27,91,48,109]}
+{"__CURSOR":"s=1;i=3;b=2;m=3;t=4;x=7","__REALTIME_TIMESTAMP":"1798266740812531","MESSAGE":"usando DATABASE_PASSWORD=minha-senha-forte e ghp_abcdefghijklmnopqrstuvwxyz0123"}

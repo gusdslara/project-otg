@@ -14,16 +14,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import otg.project.R
 
 data class Ask(val machine: Machine, val pending: Pending, val session: Session?) {
     val situation get() = if (pending.permission) Situation.PERMISSION else Situation.QUESTION
 }
 
-/** Uma conversa de um PC, com o nome do projeto para mostrar. */
+/** Uma conversa de uma máquina, com o nome do projeto para mostrar. */
 data class Talk(val machine: Machine, override val session: Session, val project: String) : Seat {
     override val pc get() = machine.id
 }
@@ -36,7 +38,7 @@ data class Edited(val path: String, val added: Int, val removed: Int, val patch:
 
 /** Os arquivos que a IA mudou antes de uma fala. `files` conta também os que não couberam em `items`. */
 data class Changes(val files: Int, val added: Int, val removed: Int, val items: List<Edited>) {
-    val text get() = plural(files, "arquivo mudado", "arquivos mudados")
+    val text get() = trn(R.plurals.files_changed, files)
     val lines get() = "+$added −$removed"
 
     companion object {
@@ -54,7 +56,7 @@ data class Todo(val text: String, val state: String) {
 
 /** Ferramentas usadas antes de uma fala, resumidas em uma linha, com as imagens que produziram e os arquivos que mudaram. */
 data class Steps(val count: Int, val failed: Int, val last: String, val images: List<Picture>, val changes: Changes? = null) {
-    val text get() = listOf(if (count == 1) "1 ferramenta" else "$count ferramentas", if (failed > 0) "$failed com erro" else "", last).filter { it.isNotEmpty() }.joinToString(" · ")
+    val text get() = listOf(trn(R.plurals.tools_used, count), if (failed > 0) tr(R.string.steps_failed, failed) else "", last).filter { it.isNotEmpty() }.joinToString(" · ")
 
     companion object {
         fun of(row: JSONObject?): Steps? = row?.let { Steps(it.optInt("count"), it.optInt("failed"), it.text("last"), Picture.attached(it.optJSONArray("images")), Changes.of(it.optJSONObject("changes"))) }
@@ -67,7 +69,7 @@ data class Line(val role: String, val text: String, val truncated: Boolean, val 
 data class Queued(val id: String, val text: String)
 
 data class Chat(
-    val machine: Machine, val id: String, val title: String = "Conversa", val session: Session? = null, val lines: List<Line> = emptyList(), val before: Long? = null,
+    val machine: Machine, val id: String, val title: String = tr(R.string.talk), val session: Session? = null, val lines: List<Line> = emptyList(), val before: Long? = null,
     val running: Boolean = false, val draft: String = "", val pending: List<Pending> = emptyList(), val queue: List<Queued> = emptyList(),
     /** Ferramentas usadas depois da última fala. */
     val steps: Steps? = null,
@@ -83,7 +85,7 @@ data class CardPage(val card: Card, val events: List<CardEvent> = emptyList(), v
 /** Sessão ou card novo, montado em mais de uma tela. */
 data class Draft(val pc: String = "", val project: String = "", val agent: String = "", val repo: String = "", val text: String = "", val model: String = "", val effort: String = "")
 
-/** Imagem aberta em tela cheia. Sem PC: print de um card. */
+/** Imagem aberta em tela cheia. Sem máquina: print de um card. */
 data class Shot(val machine: Machine?, val picture: Picture)
 
 data class WearState(
@@ -92,14 +94,14 @@ data class WearState(
     val sessions: List<Talk> = emptyList(),
     val cards: List<Card> = emptyList(),
     val repos: List<Repo> = emptyList(),
-    /** O que cada PC oferece, com o motivo do que está desligado. */
+    /** O que cada máquina oferece, com o motivo do que está desligado. */
     val pcs: Map<String, Abilities> = emptyMap(),
     val paused: Boolean? = null,
     val errors: Map<String, String> = emptyMap(),
     val boardError: String? = null,
-    /** O quadro só traz os cards do PC pareado com código: o de todos pede a senha. */
+    /** O quadro só traz os cards da máquina pareada com código: o de todos pede a senha. */
     val limited: Boolean = false,
-    /** PCs que não aceitam mais a credencial: é preciso entrar de novo. */
+    /** Máquinas que não aceitam mais a credencial: é preciso entrar de novo. */
     val refused: List<Machine> = emptyList(),
     /** Card que o servidor não concluiu porque a IA ainda espera uma resposta: a tela pergunta se é para concluir assim mesmo. */
     val concluding: String = "",
@@ -114,10 +116,12 @@ data class WearState(
     /** Pedido aberto na tela de resposta. */
     val asking: String = "",
     val draft: Draft = Draft(),
+    /** O que o formulário de entrada pede além da senha. */
+    val form: Enrollment.Asks = Enrollment.Asks(),
     val shot: Shot? = null,
     /** Mudanças de arquivo abertas em uma tela própria. */
     val changes: Changes? = null,
-    /** PC aberto nos ajustes. */
+    /** Máquina aberta nos ajustes. */
     val pc: String = "",
     val busy: Boolean = false,
     /** Mensagem ditada na tela inicial, à espera de confirmação na conversa certa. */
@@ -127,7 +131,7 @@ data class WearState(
     /** O celular não está por perto: os avisos dependem só do relógio. */
     val alone: Boolean = false,
     val immediate: Boolean = true,
-    /** A fala é gravada aqui e escrita pelo PC, mesmo havendo reconhecimento de voz no relógio. */
+    /** A fala é gravada aqui e escrita pela máquina, mesmo havendo reconhecimento de voz no relógio. */
     val byPc: Boolean = false,
     /** A conexão que avisa na hora está de pé. */
     val live: Boolean = false,
@@ -154,7 +158,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
     /** Pede a permissão de notificar. `true`: o dono tocou para isso, então vale abrir os ajustes se o pedido não aparecer mais. */
     var permit: (Boolean) -> Unit = {}
 
-    /** Um PC acabou de entrar: o formulário pode fechar. */
+    /** Uma máquina acabou de entrar: o formulário pode fechar. */
     val entered = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     var server: String
@@ -177,7 +181,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     suspend fun refresh() {
         val machines = api.vault.machines()
-        // Um login que caiu no meio já deixou o PC aqui, e ninguém escolheu ficar sem avisos.
+        // Um login que caiu no meio já deixou a máquina aqui, e ninguém escolheu ficar sem avisos.
         if (machines.any { !it.viaPhone } && !AlertCenter.decided(context)) turnOn(false)
         val results = machines.map { machine ->
             scope.async {
@@ -195,8 +199,8 @@ class WearModel(private val context: Context, private val api: Api, private val 
                 val snapshot = result.getOrNull()
                 if (snapshot == null) {
                     val error = result.exceptionOrNull()
-                    errors[machine.name] = error?.message ?: "Sem conexão"
-                    // Uma queda de rede não muda o que o PC pediu: tirar daqui fecharia a resposta pela metade.
+                    errors[machine.name] = error?.message ?: tr(R.string.offline)
+                    // Uma queda de rede não muda o que a máquina pediu: tirar daqui fecharia a resposta pela metade.
                     if (error !is Failure || error.status != 401 && !error.pcOff) {
                         asks += old.asks.filter { it.machine.id == machine.id }
                         sessions += old.sessions.filter { it.machine.id == machine.id }
@@ -218,10 +222,10 @@ class WearModel(private val context: Context, private val api: Api, private val 
                 cards = data?.optJSONArray("cards")?.objects()?.mapNotNull(Card::of)?.filter { !it.archived } ?: old.cards,
                 repos = data?.optJSONArray("projects")?.objects()?.mapNotNull(Repo::of) ?: old.repos,
                 paused = data?.optJSONObject("controls")?.optBoolean("paused") ?: old.paused,
-                boardError = board.exceptionOrNull()?.let { it.message ?: "Kanban indisponível" }, limited = data?.optBoolean("limited") ?: old.limited, refused = refused,
+                boardError = board.exceptionOrNull()?.let { it.message ?: tr(R.string.board_unavailable) }, limited = data?.optBoolean("limited") ?: old.limited, refused = refused,
             )
         }
-        // O bloco e a complicação mostram o mesmo que a tela inicial. Sem resposta de nenhum PC, fica o último número conhecido.
+        // O bloco e a complicação mostram o mesmo que a tela inicial. Sem resposta de nenhuma máquina, fica o último número conhecido.
         if (next.errors.size < machines.size) Peer.store(context, Overview.counts(next), System.currentTimeMillis())
         // Com o app na frente o sistema sempre deixa ligar a conexão: é a hora de ligar a que falta.
         Peer.review(context)
@@ -258,7 +262,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
 
     fun openChat(machine: Machine, id: String) {
         val known = state.value.talk(machine.id, id)?.session
-        if (state.value.chat?.id != id) state.update { it.copy(chat = Chat(machine, id, known?.title ?: "Conversa", known)) }
+        if (state.value.chat?.id != id) state.update { it.copy(chat = Chat(machine, id, known?.title ?: tr(R.string.talk), known)) }
         scope.launch { load(machine, id) }
     }
 
@@ -292,7 +296,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
         val result = runCatching { page(machine, id, null) }
         state.update { old ->
             val current = old.chat?.takeIf { it.id == id } ?: return@update old
-            val page = result.getOrNull() ?: return@update old.copy(chat = current.copy(loaded = true, error = result.exceptionOrNull()?.message ?: "Sem conexão"))
+            val page = result.getOrNull() ?: return@update old.copy(chat = current.copy(loaded = true, error = result.exceptionOrNull()?.message ?: tr(R.string.offline)))
             val known = current.lines.filter { line -> page.lines.firstOrNull()?.let { line.sequence < it.sequence } ?: true }
             // Se chegaram mais mensagens do que cabem em uma leitura, há um buraco no meio: recomeça da ponta.
             val joined = known.isEmpty() || page.before == null || page.lines.isNotEmpty() && current.lines.any { it.sequence >= page.lines.first().sequence }
@@ -304,7 +308,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
         val data = Trim.detail(api.get(machine, "/v1/sessions/$id?full=1" + if (before == null) "" else "&before=$before"), older = before != null)
         val session = data.optJSONObject("session")?.let(Session::of)
         return Chat(
-            machine, id, session?.title ?: "Conversa", session,
+            machine, id, session?.title ?: tr(R.string.talk), session,
             data.optJSONArray("messages").objects().map {
                 Line(it.text("role"), it.text("text"), it.optBoolean("truncated"), it.optLong("sequence"), Steps.of(it.optJSONObject("tools")), Picture.attached(it.optJSONArray("images")))
             },
@@ -320,7 +324,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
         } catch (error: Failure) {
             if (error.status != 409) throw error
             drop(ask.pending.id)
-            throw Failure(409, "Já foi resolvido em outro lugar.")
+            throw Failure(409, tr(R.string.already_solved))
         }
         drop(ask.pending.id)
     }
@@ -330,23 +334,23 @@ class WearModel(private val context: Context, private val api: Api, private val 
     }
 
     /** Com a IA ocupada a mensagem entra na fila, e o dono fica sabendo. */
-    fun message(machine: Machine, session: String, text: String) = act("Enviado") {
+    fun message(machine: Machine, session: String, text: String) = act(tr(R.string.sent)) {
         val result = api.post(machine, "/v1/message", json("session" to session, "text" to text))
-        if (result.optBoolean("queued")) say("Na fila: a IA lê quando terminar")
+        if (result.optBoolean("queued")) say(tr(R.string.queued_reads_later))
         load(machine, session)
     }
 
-    fun unqueue(machine: Machine, session: String, id: String) = act("Tirada da fila") {
+    fun unqueue(machine: Machine, session: String, id: String) = act(tr(R.string.unqueued)) {
         api.post(machine, "/v1/queue", json("session" to session, "action" to "remove", "id" to id))
         load(machine, session)
     }
 
-    fun interrupt(machine: Machine, session: String) = act("Interrompido") { api.post(machine, "/v1/interrupt", json("session" to session)) }
+    fun interrupt(machine: Machine, session: String) = act(tr(R.string.interrupted)) { api.post(machine, "/v1/interrupt", json("session" to session)) }
 
-    fun start(draft: Draft) = act("Sessão iniciada") {
-        val machine = api.vault.machine(draft.pc) ?: throw Failure(404, "Escolha o projeto.")
+    fun start(draft: Draft) = act(tr(R.string.session_started)) {
+        val machine = api.vault.machine(draft.pc) ?: throw Failure(404, tr(R.string.need_project))
         val body = json("project" to draft.project, "agent" to draft.agent, "text" to draft.text)
-        // Sem escolha, nada vai: quem decide é o padrão do agente no PC.
+        // Sem escolha, nada vai: quem decide é o padrão do agente na máquina.
         if (draft.model.isNotEmpty()) body.put("model", draft.model)
         if (draft.effort.isNotEmpty()) body.put("effort", draft.effort)
         val session = api.post(machine, "/v1/start", body).optJSONObject("session")?.text("id")
@@ -356,7 +360,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
     }
 
     /** O que foi dito vira o título; se for longo, o título é o começo e a descrição leva tudo. */
-    fun createCard(draft: Draft) = act("Card criado") {
+    fun createCard(draft: Draft) = act(tr(R.string.card_created)) {
         val text = draft.text.trim()
         val long = text.length > TITLE
         val body = json("title" to if (long) text.take(TITLE - 1).trimEnd() + "…" else text, "spec" to if (long) text else "", "acceptance" to JSONArray(), "project" to draft.repo, "priority" to "normal", "column" to "ideas")
@@ -366,8 +370,8 @@ class WearModel(private val context: Context, private val api: Api, private val 
         if (card != null && ID.matches(card)) open(Links.card(card))
     }
 
-    fun pauseAll(paused: Boolean) = act(if (paused) "Kanban pausado" else "Kanban retomado") {
-        api.kanban("/controls", json("paused" to paused).apply { if (paused) put("reason", "Pausado pelo relógio") })
+    fun pauseAll(paused: Boolean) = act(if (paused) tr(R.string.board_paused) else tr(R.string.board_resumed)) {
+        api.kanban("/controls", json("paused" to paused).apply { if (paused) put("reason", tr(R.string.paused_by_watch)) })
         state.update { it.copy(paused = paused) }
     }
 
@@ -384,7 +388,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
             val data = result.getOrNull()
             val card = data?.optJSONObject("card")?.let(Card::of)
             if (data == null || card == null) {
-                val error = result.exceptionOrNull()?.message ?: "Não foi possível abrir o card."
+                val error = result.exceptionOrNull()?.message ?: tr(R.string.card_failed)
                 return@update old.copy(card = old.card?.copy(error = error), cardError = error)
             }
             old.copy(cardError = null, card = CardPage(card, data.optJSONArray("events").objects().map(CardEvent::of).filter { it.text.isNotBlank() }.reversed(), data.optJSONArray("evidence").objects().mapNotNull(Picture::of)))
@@ -414,38 +418,38 @@ class WearModel(private val context: Context, private val api: Api, private val 
     fun concluded() = state.update { it.copy(concluding = "") }
 
     /** O servidor diz quando a IA vai ler: agora, na próxima rodada ou reabrindo o card. */
-    fun comment(id: String, text: String) = act("Enviado à IA") {
+    fun comment(id: String, text: String) = act(tr(R.string.sent_to_ai)) {
         when (api.kanban("/cards/$id/comment", json("text" to text, "toSession" to true)).text("delivered")) {
-            "next_round" -> say("A IA lê na próxima rodada")
-            "reopened" -> say("Card reaberto com a sua mensagem")
+            "next_round" -> say(tr(R.string.reads_next_round))
+            "reopened" -> say(tr(R.string.reopened_by_message))
         }
         loadCard(id)
     }
 
-    /** Frase dita no botão Falar. O PC interpreta e a tela certa abre já preenchida; nada é enviado sem o dono confirmar lá. */
+    /** Frase dita no botão Falar. A máquina interpreta e a tela certa abre já preenchida; nada é enviado sem o dono confirmar lá. */
     fun command(text: String, go: (Destination) -> Unit) {
         val current = state.value
-        val machine = Command.reader(current) ?: return say("Nenhum PC conectado.")
+        val machine = Command.reader(current) ?: return say(tr(R.string.no_machine))
         act(null) {
             val destination = Command.resolve(api.post(machine, "/v1/command", json("text" to text, "names" to Command.names(current))), state.value)
             if (destination is Destination.Unknown) say(destination.reason) else scope.launch(Dispatchers.Main) { go(destination) }
         }
     }
 
-    /** O PC que transcreve a fala gravada: o da conversa aberta, se ele puder, ou qualquer outro que possa. */
+    /** A máquina que transcreve a fala gravada: o da conversa aberta, se ele puder, ou qualquer outro que possa. */
     fun transcriber(): Machine? = state.value.let { now ->
         val able = now.machines.filter { it.name !in now.errors && now.pcs[it.id]?.transcription?.ready == true }
         able.firstOrNull { it.id == now.chat?.machine?.id } ?: able.firstOrNull()
     }
 
-    /** Uma fala gravada e, depois do primeiro envio, o anexo dela no PC. */
+    /** Uma fala gravada e, depois do primeiro envio, o anexo dela na máquina. */
     class Recording(val machine: Machine, val audio: File) {
         @Volatile var upload = ""
 
-        /** O anexo chegou inteiro ao PC. */
+        /** O anexo chegou inteiro à máquina. */
         @Volatile var ready = false
 
-        /** O dono desistiu: o que ainda chegar ao PC sai de lá. */
+        /** O dono desistiu: o que ainda chegar à máquina sai de lá. */
         @Volatile var dropped = false
     }
 
@@ -456,7 +460,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
             val bytes = recording.audio.readBytes()
             if (recording.upload.isEmpty()) {
                 val id = api.post(machine, "/v1/uploads", json("name" to recording.audio.name, "size" to bytes.size, "mime" to if (recording.audio.extension == "ogg") "audio/ogg" else "audio/mp4")).text("id")
-                if (!ID.matches(id)) throw Failure(502, "O PC não aceitou a gravação.")
+                if (!ID.matches(id)) throw Failure(502, tr(R.string.recording_refused))
                 recording.upload = id
             }
             // Repetir uma parte é seguro: o envio que parou no meio continua no mesmo anexo.
@@ -466,11 +470,11 @@ class WearModel(private val context: Context, private val api: Api, private val 
         }
         api.post(machine, "/v1/transcribe", json("upload" to recording.upload)).text("text").trim()
     } finally {
-        // A desistência chegou com o envio no meio: a fala que entrou no PC depois dela ficaria lá por semanas.
+        // A desistência chegou com o envio no meio: a fala que entrou na máquina depois dela ficaria lá por semanas.
         if (recording.dropped) forget(recording)
     }
 
-    /** Só o texto interessa: a gravação sai daqui e do PC. */
+    /** Só o texto interessa: a gravação sai daqui e da máquina. */
     fun discard(recording: Recording) {
         recording.dropped = true
         recording.audio.delete()
@@ -487,9 +491,33 @@ class WearModel(private val context: Context, private val api: Api, private val 
         state.update { it.copy(byPc = on) }
     }
 
-    fun login(address: String, password: String) = act("Pronto") {
-        val result = Enrollment(api, Peer.deviceName).login(address, password, false)
-        if (result.waiting.isNotEmpty()) say("Desligado agora: " + result.waiting.joinToString())
+    /** Confere o que o servidor pede. O campo do código, que só aparece depois da senha certa, continua. */
+    suspend fun look(address: String) {
+        val asks = withContext(Dispatchers.IO) { Enrollment(api, Peer.deviceName).asks(address) }
+        state.update { it.copy(form = asks.keeping(it.form)) }
+    }
+
+    /** O servidor ou o e-mail do formulário mudou: o código pedido para outros não vale. */
+    fun typed(address: String, email: String) = state.update { it.copy(form = it.form.of(address, email)) }
+
+    /** O formulário saiu da tela e a senha com ele: o servidor pede o código de novo se for o caso. */
+    fun forgetCode() = state.update { it.copy(form = it.form.forget()) }
+
+    /** Outra pessoa entrou: as conversas, os cards e os avisos da anterior saem da tela antes de chegarem os dela. */
+    private fun swapped(ids: Set<String>) {
+        AlertCenter.swapped(context, ids)
+        state.update { WearState(machines = api.vault.machines(), form = it.form, busy = it.busy, alone = it.alone, immediate = it.immediate, byPc = it.byPc, live = it.live, blocked = it.blocked) }
+    }
+
+    fun login(address: String, password: String, email: String = "", code: String = "") = act(tr(R.string.all_set)) {
+        val result = try {
+            Enrollment(api, Peer.deviceName) { _, ids -> swapped(ids) }.login(address, password, false, email = email, code = code)
+        } catch (error: Failure) {
+            state.update { it.copy(form = it.form.after(error, address, email)) }
+            throw error
+        }
+        state.update { it.copy(form = Enrollment.Asks()) }
+        if (result.waiting.isNotEmpty()) say(tr(R.string.offline_now, result.waiting.joinToString()))
         entered()
     }
 
@@ -504,25 +532,26 @@ class WearModel(private val context: Context, private val api: Api, private val 
         permit(false)
     }
 
-    fun pair(server: String, pc: String, code: String) = act("Pareado") {
+    fun pair(server: String, pc: String, code: String) = act(tr(R.string.paired)) {
         val link = android.net.Uri.Builder().scheme("otg").authority("pair").appendQueryParameter("remote", server).appendQueryParameter("id", pc)
             .appendQueryParameter("code", code).build()
-        api.pair(link, Peer.deviceName)
+        val paired = api.pair(link, Peer.deviceName)
+        if (paired.kept) say(tr(R.string.already_here, paired.machine.name)) else if (paired.machine.pending) say(tr(R.string.waiting_approval_about))
         entered()
     }
 
-    /** Usa os PCs do telefone pareado. Um PC com credencial própria do relógio continua direto. */
-    fun usePhone() = act("Conectado pelo celular") {
+    /** Usa as máquinas do telefone pareado. Uma máquina com credencial própria do relógio continua direto. */
+    fun usePhone() = act(tr(R.string.connected_by_phone)) {
         val answer = Peer.bridge(context)!!.call(json("operation" to "machines"))
         val found = answer.optJSONArray("machines").objects()
         api.vault.suggest(answer.text("server"))
-        if (found.isEmpty()) throw Failure(404, "Entre primeiro no Project OTG do celular.")
+        if (found.isEmpty()) throw Failure(404, tr(R.string.sign_in_on_phone))
         val direct = api.vault.machines().filter { !it.viaPhone }.map { it.id }
         for (row in found) if (ID.matches(row.text("id")) && row.text("id") !in direct) api.vault.save(Machine(row.text("id"), row.text("name"), viaPhone = true))
         refresh()
     }
 
-    fun remove(machine: Machine) = act("Removido") {
+    fun remove(machine: Machine) = act(tr(R.string.removed)) {
         if (!machine.viaPhone && !machine.account) runCatching { api.post(machine, "/v1/revoke", json()) }
         api.vault.forget(machine.id)
         AlertCenter.forget(context, machine.id)
@@ -552,7 +581,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
         state.update { it.copy(busy = true, notice = null) }
         scope.launch {
             val error = runCatching { work() }.exceptionOrNull()
-            state.update { it.copy(busy = false, notice = error?.let { problem -> (problem as? Failure)?.message ?: "Não foi possível concluir." } ?: it.notice ?: notice) }
+            state.update { it.copy(busy = false, notice = error?.let { problem -> (problem as? Failure)?.message ?: tr(R.string.act_failed) } ?: it.notice ?: notice) }
             if (notice != null || error != null) haptic(error == null)
             // O estado novo chega em um instante: relê já em vez de esperar o próximo ciclo.
             delay(400)
@@ -569,19 +598,19 @@ class WearModel(private val context: Context, private val api: Api, private val 
         fun nudge() = wake.update { it + 1 }
 
         private fun done(action: CardAction) = when (action) {
-            CardAction.START -> "Liberado para a IA"
-            CardAction.APPROVE -> "Aprovado"
-            CardAction.RESUME -> "Retomado"
-            CardAction.RETRY -> "Tentando de novo"
-            CardAction.REVIEW -> "Enviado para review"
-            CardAction.PUBLISH -> "Publicação iniciada"
-            CardAction.PAUSE -> "Pausado"
-            CardAction.TAKE_OVER -> "Você assumiu o card"
-            CardAction.PLAN -> "Movido para A fazer"
-            CardAction.CONCLUDE -> "Concluído"
-            CardAction.REOPEN -> "Reaberto"
-            CardAction.CANCEL -> "Cancelado"
-            CardAction.ARCHIVE -> "Arquivado"
+            CardAction.START -> tr(R.string.did_start)
+            CardAction.APPROVE -> tr(R.string.did_approve)
+            CardAction.RESUME -> tr(R.string.did_resume)
+            CardAction.RETRY -> tr(R.string.retrying)
+            CardAction.REVIEW -> tr(R.string.did_review)
+            CardAction.PUBLISH -> tr(R.string.did_publish)
+            CardAction.PAUSE -> tr(R.string.did_pause)
+            CardAction.TAKE_OVER -> tr(R.string.did_take)
+            CardAction.PLAN -> tr(R.string.did_todo)
+            CardAction.CONCLUDE -> tr(R.string.finished)
+            CardAction.REOPEN -> tr(R.string.did_reopen)
+            CardAction.CANCEL -> tr(R.string.did_cancel)
+            CardAction.ARCHIVE -> tr(R.string.did_archive)
         }
     }
 }

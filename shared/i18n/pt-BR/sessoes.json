@@ -1,0 +1,10 @@
+{
+  "Filtros: {{count}} ligados_one": "Filtros: {{count}} ligado",
+  "Filtros: {{count}} ligados_other": "Filtros: {{count}} ligados",
+  "Mostrar mais {{count}}_one": "Mostrar mais {{count}}",
+  "Mostrar mais {{count}}_other": "Mostrar mais {{count}}",
+  "{{count}} conversas_one": "{{count}} conversa",
+  "{{count}} conversas_other": "{{count}} conversas",
+  "{{count}} máquinas conectadas_one": "{{count}} máquina conectada",
+  "{{count}} máquinas conectadas_other": "{{count}} máquinas conectadas"
+}

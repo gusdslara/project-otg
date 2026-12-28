@@ -5,56 +5,46 @@ import { CardLink } from '@/components/CardLink'
 import { MicButton } from '@/components/MicButton'
 import { SituationIcon } from '@/components/Situation'
 import { Expires } from '@/components/ui/basics'
-import { Button, IconButton, type ButtonProps } from '@/components/ui/button'
+import { Origin } from '@/components/Origin'
+import { Button, IconButton } from '@/components/ui/button'
 import { liveFor } from '@/features/auth/access'
+import { isAsleep } from '@/features/cloud/moment'
 import { chatPath } from '@/features/shell/nav'
-import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
-import { errorText, request } from '@/lib/api'
+import { toast } from '@/features/shell/feedback'
+import { heard } from '@/lib/heard'
+import { useT } from '@/lib/i18n'
 import type { CardRef, Pending, Question } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { queryClient } from '@/features/auth/access'
 import { useVoicePc } from '@/live/hooks'
-import { keys } from '@/live/live'
+import { useMachine } from '@/live/machines'
+import { askTitle, isDeny, optionVariant, useDecide, type Option } from './decide'
 
 type Answer = Record<string, unknown>
-const kindVariant: Record<string, ButtonProps['variant']> = { once: 'primary', session: 'tonal', always: 'tonal', deny: 'danger' }
-const isDeny = (o: { id: string; kind?: string }) => o.kind === 'deny' || /deny|decline|reject|negar/i.test(o.id)
-const isAllow = (o: { id: string; label: string }) => /allow|accept|aprov|permit/i.test(o.id + o.label)
-
 type Voice = ReturnType<typeof useVoicePc>
 
 /**
  * Um pedido da IA (permissão, pergunta ou formulário) pronto para responder. card é o card da mesma conversa, quando há.
- * Com o PC desligado (offline) o pedido fica à vista, mas sem botões: a resposta não teria para onde ir.
+ * Com a máquina sem conexão (offline) o pedido fica à vista, mas sem botões: a resposta não teria para onde ir.
  */
 export function PendingCard({ item, pc, caption, card, offline, className }: { item: Pending; pc: string; caption?: { title: string; where: string }; card?: CardRef | null; offline?: boolean; className?: string }) {
-  const [sending, setSending] = useState(false)
-  const voice = useVoicePc(pc)
+  const t = useT()
+  const { sending, decide, choose } = useDecide(item, pc)
+  const voice = useVoicePc(pc), asleep = isAsleep(useMachine(pc))
   const permission = item.kind === 'permission'
-  const decide = async (values: object) => {
-    const live = liveFor(pc)
-    if (!live) return
-    setSending(true)
-    try {
-      await request(live.device, 'decision', { pending: item.id, ...values })
-      await Promise.all([queryClient.invalidateQueries({ queryKey: keys.inventory(pc) }), queryClient.invalidateQueries({ queryKey: keys.session(pc, item.session) })])
-    } catch (error) { toast(errorText(error), 'error') }
-    finally { setSending(false) }
-  }
-  const first = item.questions?.[0]?.question
-  const heading = permission ? item.title || 'Permissão' : item.title && item.title !== first ? item.title : 'Pergunta'
-  const incomplete = !item.options && !item.questions && !item.schema
+  const heading = askTitle(item)
+  const incomplete = !item.again && !item.options && !item.questions && !item.schema
   return (
     <article aria-label={heading} aria-busy={sending} className={cn('grid content-start gap-3 rounded-xl border border-warn/45 bg-warn-soft p-3.5', className)}>
       <header className="flex items-start gap-2.5">
         <SituationIcon value={permission ? 'permission' : 'question'} decorative className="mt-0.5" />
-        <div className="min-w-0 flex-1"><h3>{heading}</h3>{caption ? <Link to={chatPath(pc, item.session)} className="hit block text-sm text-muted hover:text-ink hover:underline"><span className="block truncate">{caption.title} · {caption.where}</span></Link> : null}</div>
-        <div className="grid shrink-0 justify-items-end gap-0.5">{item.expiry ? <Expires until={item.expiry} skew={liveFor(pc)?.skew} /> : null}<CardLink card={card} compact className="-mr-2 min-h-7" /></div>
+        <div className="min-w-0 flex-1"><h3>{heading}</h3>{caption ? <Link to={chatPath(pc, item.session)} className="hit block text-sm text-muted hover:text-ink hover:underline pointer-coarse:after:-translate-y-3"><span className="block truncate">{caption.title} · {caption.where}</span></Link> : null}{caption ? <Origin pc={pc} className="mt-1.5 pointer-coarse:mt-3.5" /> : null}</div>
+        <div className="grid shrink-0 justify-items-end gap-0.5">{item.expiry && !item.again ? <Expires until={item.expiry} skew={liveFor(pc)?.skew} /> : null}<CardLink card={card} compact className="-mr-2 min-h-7" /></div>
       </header>
-      {offline ? <p role="status" className="text-sm font-medium">O PC está desligado. Dá para responder quando ele ligar.</p> : null}
+      {offline ? <p role="status" className="text-sm font-medium">{asleep ? t('A máquina não está ligada agora. Dá para responder quando ela ligar.') : t('A máquina está sem conexão. Dá para responder quando ela voltar.')}</p> : null}
       <fieldset disabled={sending || offline} className="grid min-w-0 content-start gap-3 disabled:opacity-60">
-        {incomplete ? <Link className="hit w-fit text-sm font-medium text-accent underline" to={chatPath(pc, item.session)}>Responder na conversa</Link>
-          : permission ? <PermissionBody item={item} decide={decide} />
+        {item.again ? <Before item={item} />
+          : incomplete ? <Link className="hit w-fit text-sm font-medium text-accent underline" to={chatPath(pc, item.session)}>{t('Responder na conversa')}</Link>
+          : permission ? <PermissionBody item={item} decide={decide} choose={choose} />
           : item.kind === 'question' ? <QuestionBody questions={item.questions ?? []} decide={decide} voice={voice} disabled={sending || offline} />
           : <SchemaBody item={item} decide={decide} />}
       </fieldset>
@@ -62,21 +52,27 @@ export function PendingCard({ item, pc, caption, card, offline, className }: { i
   )
 }
 
-function PermissionBody({ item, decide }: { item: Pending; decide(values: object): void }) {
+/** O que a IA tinha pedido quando o OTG reiniciou: dá para ler, não para responder. */
+function Before({ item }: { item: Pending }) {
+  const t = useT()
+  return <>
+    {item.questions?.map(q => <p key={q.question} className="font-medium">{q.question}</p>)}
+    {item.summary ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-bg px-3 py-2 font-mono text-[0.8rem]">{item.summary}</pre> : null}
+    <p role="status" className="text-sm text-muted">{t('O OTG reiniciou antes da sua resposta. A IA pergunta de novo quando continuar, se ainda precisar.')}</p>
+  </>
+}
+
+function PermissionBody({ item, decide, choose }: { item: Pending; decide(values: object): void; choose(option: Option): void }) {
+  const t = useT()
   const options = item.options ?? []
-  // Liberar para sempre não tem volta fácil pelo celular: um toque sem querer não pode bastar.
-  const choose = (option: { id: string; label: string; kind?: string }) => attempt(async () => {
-    if (option.kind === 'always' && !await confirmDialog(option.label + '?', 'A IA não vai mais pedir isto' + (item.summary ? ': ' + item.summary.slice(0, 160) : '') + '. Vale também para as próximas conversas.', option.label)) return
-    decide({ option: option.id })
-  })
   return (
     <>
       {item.summary ? <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-bg px-3 py-2 font-mono text-[0.8rem]">{item.summary}</pre> : null}
-      {item.detail && item.detail !== item.summary ? <details><summary className="hit w-fit text-sm font-medium text-muted hover:text-ink">Ver detalhes</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-bg px-3 py-2 font-mono text-[0.78rem]">{item.detail}</pre></details> : null}
-      {options.length ? null : <p className="text-sm text-muted">Sem opções de aprovação por aqui. Você pode negar o pedido ou revisar no PC.</p>}
+      {item.detail && item.detail !== item.summary ? <details><summary className="hit w-fit text-sm font-medium text-muted hover:text-ink">{t('Ver detalhes')}</summary><pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-bg px-3 py-2 font-mono text-[0.78rem]">{item.detail}</pre></details> : null}
+      {options.length ? null : <p className="text-sm text-muted">{t('Sem opções de aprovação por aqui. Você pode negar o pedido ou revisar na máquina.')}</p>}
       <div className="flex flex-wrap gap-2">
-        {options.map(option => <Button key={option.id} size="sm" variant={kindVariant[option.kind ?? ''] ?? (isDeny(option) ? 'danger' : isAllow(option) ? 'primary' : 'outline')} onClick={() => void choose(option)}>{option.label}</Button>)}
-        {options.some(isDeny) ? null : <Button size="sm" variant="danger" onClick={() => decide({ cancelled: true })}>Negar</Button>}
+        {options.map(option => <Button key={option.id} size="sm" variant={optionVariant(option)} onClick={() => choose(option)}>{heard(option.label)}</Button>)}
+        {options.some(isDeny) ? null : <Button size="sm" variant="danger" onClick={() => decide({ cancelled: true })}>{t('Negar')}</Button>}
       </div>
     </>
   )
@@ -84,17 +80,19 @@ function PermissionBody({ item, decide }: { item: Pending; decide(values: object
 
 /** Resposta escrita ou ditada, para quando nenhuma opção serve. */
 function OtherAnswer({ value, onChange, placeholder, voice, disabled, submit, onSubmit }: { value: string; onChange(value: string): void; placeholder: string; voice: Voice; disabled?: boolean; submit: boolean; onSubmit(): void }) {
+  const t = useT()
   const field = useRef<HTMLInputElement>(null)
   return (
     <form className="flex flex-wrap items-center gap-1.5" onSubmit={event => { event.preventDefault(); onSubmit() }}>
-      <input ref={field} className="field min-w-[55%] flex-1" aria-label="Outra resposta" placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} />
+      <input ref={field} className="field min-w-[55%] flex-1" aria-label={t('Outra resposta')} placeholder={placeholder} value={value} onChange={event => onChange(event.target.value)} />
       <MicButton field={field} value={value} onChange={onChange} device={voice.device} transcription={voice.transcription} disabled={disabled} className="max-w-full" />
-      {submit ? <IconButton type="submit" className="ml-auto" variant="primary" icon={SendHorizontal} label="Enviar resposta" /> : null}
+      {submit ? <IconButton type="submit" className="ml-auto" variant="primary" icon={SendHorizontal} label={t('Enviar resposta')} /> : null}
     </form>
   )
 }
 
 function QuestionBody({ questions, decide, voice, disabled }: { questions: Question[]; decide(values: object): void; voice: Voice; disabled?: boolean }) {
+  const t = useT()
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [other, setOther] = useState<Record<string, string>>({})
   // Uma pergunta de escolha única responde no primeiro toque.
@@ -104,7 +102,7 @@ function QuestionBody({ questions, decide, voice, disabled }: { questions: Quest
     for (const q of questions) {
       const text = other[q.question]?.trim()
       const chosen = picked[q.question] ?? []
-      if (!text && !chosen.length) { toast('Responda a todas as perguntas.', 'error'); return }
+      if (!text && !chosen.length) { toast(t('Responda a todas as perguntas.'), 'error'); return }
       // Várias respostas: as opções marcadas e o que foi escrito vão juntos. Uma só: vale o texto, que desmarca a opção.
       result[q.question] = q.multiSelect && chosen.length ? (text ? [...chosen, text] : chosen) : text || chosen[0]
     }
@@ -131,7 +129,7 @@ function QuestionBody({ questions, decide, voice, disabled }: { questions: Quest
                 }}><strong className="font-medium">{option.label}</strong>{option.description ? <span className="text-muted">{option.description}</span> : null}</button>
             )
           })}</div> : null}
-          <OtherAnswer value={other[q.question] ?? ''} placeholder={q.options?.length ? (q.multiSelect ? 'Acrescentar outra resposta…' : 'Outra resposta…') : 'Sua resposta'}
+          <OtherAnswer value={other[q.question] ?? ''} placeholder={q.options?.length ? (q.multiSelect ? t('Acrescentar outra resposta…') : t('Outra resposta…')) : t('Sua resposta')}
             onChange={text => {
               setOther(current => ({ ...current, [q.question]: text }))
               // Escolha única: a resposta escrita toma o lugar da opção, e a opção aparece desmarcada.
@@ -140,12 +138,13 @@ function QuestionBody({ questions, decide, voice, disabled }: { questions: Quest
             voice={voice} disabled={disabled} submit={instant} onSubmit={() => { if (instant && other[q.question]?.trim()) submit() }} />
         </div>
       ))}
-      <div className="flex gap-2">{instant ? null : <Button size="sm" variant="primary" onClick={submit}>Enviar resposta</Button>}<Button size="sm" variant="ghost" onClick={() => decide({ cancelled: true })}>Dispensar</Button></div>
+      <div className="flex gap-2">{instant ? null : <Button size="sm" variant="primary" onClick={submit}>{t('Enviar resposta')}</Button>}<Button size="sm" variant="ghost" onClick={() => decide({ cancelled: true })}>{t('Dispensar')}</Button></div>
     </>
   )
 }
 
 function SchemaBody({ item, decide }: { item: Pending; decide(values: object): void }) {
+  const t = useT()
   const fields = Object.entries(item.schema?.properties ?? {})
   return (
     <form className="grid gap-3" onSubmit={event => {
@@ -165,12 +164,12 @@ function SchemaBody({ item, decide }: { item: Pending; decide(values: object): v
         const numeric = field.type === 'integer' || field.type === 'number'
         return (
           <label key={key} className="grid gap-1 text-sm">{field.title || key}
-            {choices.length ? <select className="field" name={key} required={required} defaultValue=""><option value="" />{choices.map(c => <option key={String(c)} value={String(c)}>{field.type === 'boolean' ? (c ? 'Sim' : 'Não') : String(c)}</option>)}</select>
+            {choices.length ? <select className="field" name={key} required={required} defaultValue=""><option value="" />{choices.map(c => <option key={String(c)} value={String(c)}>{field.type === 'boolean' ? (c ? t('Sim') : t('Não')) : String(c)}</option>)}</select>
               : <input className="field" name={key} required={required} type={numeric ? 'number' : 'text'} step={field.type === 'number' ? 'any' : undefined} />}
           </label>
         )
       })}
-      <div className="flex gap-2"><Button type="submit" size="sm" variant="primary">Enviar resposta</Button><Button size="sm" variant="ghost" onClick={() => decide({ cancelled: true })}>Dispensar</Button></div>
+      <div className="flex gap-2"><Button type="submit" size="sm" variant="primary">{t('Enviar resposta')}</Button><Button size="sm" variant="ghost" onClick={() => decide({ cancelled: true })}>{t('Dispensar')}</Button></div>
     </form>
   )
 }

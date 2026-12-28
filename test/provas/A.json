@@ -6,7 +6,7 @@
     {
       "req": "R01",
       "test": "webapp/src/features/sessions/SessionsPage.celular.test.tsx",
-      "name": "mostra as conversas de todos os PCs e agentes, também as abertas direto no terminal",
+      "name": "mostra as conversas de todas as máquinas e agentes, também as abertas direto no terminal",
       "file": "webapp/src/live/hooks.ts",
       "remove": "byId.set(row.id, row); sessions.push(row)",
       "put": "byId.set(row.id, row); if (!row.external) sessions.push(row)"
@@ -56,15 +56,15 @@
       "test": "webapp/src/features/sessions/StartComposer.celular.test.tsx",
       "name": "começa a conversa no projeto, com o agente, o modelo e o esforço escolhidos",
       "file": "webapp/src/features/sessions/StartComposer.tsx",
-      "remove": "project: project!.id, agent: agent!.id,",
-      "put": "project: projects[0]!.id, agent: agents[0]!.id,"
+      "remove": "project: project!.id }), agent: agent!.id,",
+      "put": "project: projects[0]!.id }), agent: agents[0]!.id,"
     },
     {
       "req": "R03",
       "test": "webapp/src/features/sessions/StartComposer.celular.test.tsx",
       "name": "começa a conversa no projeto, com o agente, o modelo e o esforço escolhidos",
       "file": "webapp/src/features/sessions/StartComposer.tsx",
-      "remove": "model: modelId || undefined, effort: effortId || undefined,",
+      "remove": "model: run?.model?.id, effort: run?.effort || undefined,",
       "put": ""
     },
     {
@@ -79,9 +79,9 @@
       "req": "R04",
       "test": "webapp/src/features/inbox/PendingCard.celular.test.tsx",
       "name": "permissão: uma vez, nesta conversa, sempre e negar mandam cada uma a sua opção",
-      "file": "webapp/src/features/inbox/PendingCard.tsx",
-      "remove": "decide({ option: option.id })",
-      "put": "decide({ option: options[0]!.id })"
+      "file": "webapp/src/features/inbox/decide.ts",
+      "remove": "await decide({ option: option.id })",
+      "put": "await decide({ option: item.options?.[0]?.id })"
     },
     {
       "req": "R04",
@@ -128,7 +128,7 @@
       "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
       "name": "com a IA ocupada a mensagem vai para a fila, e a fila fica à vista",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "data.queue.length ? <QueueList",
+      "remove": "data.queue.length && write ? <QueueList",
       "put": "false ? <QueueList"
     },
     {
@@ -136,7 +136,7 @@
       "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
       "name": "interromper para a IA depois de confirmado",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "const canStop = data.running && mode === 'message' && !offline",
+      "remove": "const canStop = write && data.running && mode === 'message' && !offline",
       "put": "const canStop = false"
     },
     {
@@ -184,7 +184,7 @@
       "test": "webapp/src/components/MicFields.test.tsx",
       "name": "no app, a fala do aparelho entra no campo de",
       "file": "webapp/src/features/chat/Composer.tsx",
-      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} />",
+      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className=\"has-[[data-state=idle]]:shrink-0\" />",
       "put": ""
     },
     {
@@ -248,7 +248,7 @@
       "test": "webapp/src/features/chat/ToolView.test.tsx",
       "name": "as imagens que as ações produziram ficam à vista como miniaturas, mesmo com o grupo recolhido",
       "file": "webapp/src/features/chat/ToolView.tsx",
-      "remove": "<Attachments items={pictures} device={device} label=\"Imagens da IA\" className=\"pl-8\" />",
+      "remove": "<Attachments items={pictures} device={device} label={t('Imagens da IA')} className=\"pl-8\" />",
       "put": ""
     },
     {
@@ -262,9 +262,17 @@
     {
       "req": "R09",
       "test": "webapp/src/features/chat/TerminalPanel.test.tsx",
-      "name": "abre o terminal na pasta da conversa, mostra o que o PC mandou e leva o que foi digitado, também pelas teclas do celular",
-      "file": "webapp/src/features/chat/TerminalPanel.tsx",
-      "remove": "await send({ action: 'input', data: bytesToBase64(new TextEncoder().encode(data)) })",
+      "name": "abre o terminal na pasta da conversa, só com os terminais dela, e leva o que foi digitado em um envio só",
+      "file": "webapp/src/features/terminal/call.ts",
+      "remove": "await term(device, { action: 'input', id, data: bytesToBase64(bytes.subarray(at, at + PART)) }, { ask: false })",
+      "put": "await Promise.resolve()"
+    },
+    {
+      "req": "R09",
+      "test": "webapp/src/features/chat/TerminalPanel.test.tsx",
+      "name": "as teclas do celular: Ctrl preso vale para a tecla seguinte, e só para ela",
+      "file": "webapp/src/features/terminal/Screen.tsx",
+      "remove": "data = withModifiers(data, mods.current); hold({ ctrl: false, alt: false })",
       "put": ""
     },
     {
@@ -280,7 +288,7 @@
       "test": "webapp/src/features/chat/GitPanel.celular.test.tsx",
       "name": "prepara o arquivo e cria o commit com a mensagem escrita",
       "file": "webapp/src/features/chat/GitPanel.tsx",
-      "remove": "void act('commit', { message: message.trim() }, 'Commit criado.').then(ok => { if (ok) setMessage('') })",
+      "remove": "void act('commit', { message: message.trim() }, tr('Commit criado.')).then(ok => { if (ok) setMessage('') })",
       "put": ""
     },
     {
@@ -288,7 +296,7 @@
       "test": "webapp/src/features/chat/GitPanel.celular.test.tsx",
       "name": "pull vai direto; push só depois de confirmado",
       "file": "webapp/src/features/chat/GitPanel.tsx",
-      "remove": "await act('push', { confirm: true }, 'Push feito.')",
+      "remove": "await act('push', { confirm: true }, tr('Push feito.'))",
       "put": "return"
     },
     {
@@ -312,8 +320,8 @@
       "test": "android/src/test/kotlin/otg/SituationTest.kt",
       "name": "todo estado da tabela existe no app com o mesmo rótulo, cor, ícone e regra de aviso",
       "file": "android/build.gradle.kts",
-      "remove": "listOf(quote(row[\"label\"]), quote(row[\"short\"]), \"Tone.\"",
-      "put": "listOf(quote(row[\"short\"]), quote(row[\"short\"]), \"Tone.\""
+      "remove": "listOf(text(\"situation_$id\"), text(\"situation_${id}_short\"), \"Tone.\"",
+      "put": "listOf(text(\"situation_${id}_short\"), text(\"situation_${id}_short\"), \"Tone.\""
     },
     {
       "req": "R11",
@@ -336,7 +344,7 @@
       "test": "webapp/src/components/Situation.test.tsx",
       "name": "todo estado da tabela aparece com ícone, texto e o tom da tabela",
       "file": "webapp/src/components/Situation.tsx",
-      "remove": "<SituationIcon value={info.id} decorative className={cn('size-3.5', solid ? 'text-bg' : 'text-tone-ink')} />",
+      "remove": "<SituationIcon value={info.id} info={info} decorative className={cn('size-3.5', solid ? 'text-bg' : 'text-tone-ink')} />",
       "put": ""
     },
     {
@@ -384,7 +392,7 @@
       "test": "webapp/src/lib/agents.test.ts",
       "name": "agente sem login fica desligado com o motivo e não é o escolhido de início",
       "file": "webapp/src/lib/agents.ts",
-      "remove": "{ agent, enabled: false, reason: capabilities.reason || 'Indisponível neste PC.' }",
+      "remove": "{ agent, enabled: false, reason: heard(capabilities.reason ?? '') || tr('Indisponível nesta máquina.') }",
       "put": "{ agent, enabled: true }"
     },
     {
@@ -392,7 +400,7 @@
       "test": "webapp/src/lib/agents.test.ts",
       "name": "quem pode programar ou revisar um card vem do PC, e o que não pode aparece com o motivo",
       "file": "webapp/src/lib/agents.ts",
-      "remove": "{ agent, enabled: false, reason: cards.reason || 'Ainda não disponível em cards.' }",
+      "remove": "{ agent, enabled: false, reason: heard(cards.reason ?? '') || tr('Ainda não disponível em cards.') }",
       "put": "choice"
     },
     {
@@ -429,17 +437,17 @@
     },
     {
       "req": "R16",
-      "test": "webapp/src/features/sessions/SessionRow.test.tsx",
-      "name": "mostra o estado com ícone e nome, o que a IA faz, o progresso e os testes",
-      "file": "webapp/src/features/sessions/SessionRow.tsx",
-      "remove": "<ProgressBar bare progress={shown.progress} text={progressSaid(shown)} label={'Progresso de ' + row.title} tone={view.info.tone} className=\"max-w-40\" />",
+      "test": "webapp/src/features/sessions/SessionCard.test.tsx",
+      "name": "mostra o estado com ícone e nome, o que a IA faz, o card, o progresso e os testes",
+      "file": "webapp/src/features/sessions/SessionCard.tsx",
+      "remove": "<ProgressBar bare progress={shown.progress} text={progressSaid(shown)} label={t('Progresso de {{title}}', { title: row.title })} tone={view.info.tone} />",
       "put": ""
     },
     {
       "req": "R16",
-      "test": "webapp/src/features/sessions/SessionRow.test.tsx",
-      "name": "mostra o estado com ícone e nome, o que a IA faz, o progresso e os testes",
-      "file": "webapp/src/features/sessions/SessionRow.tsx",
+      "test": "webapp/src/features/sessions/SessionCard.test.tsx",
+      "name": "mostra o estado com ícone e nome, o que a IA faz, o card, o progresso e os testes",
+      "file": "webapp/src/features/sessions/SessionCard.tsx",
       "remove": "<TestsChip tests={row.tests} />",
       "put": ""
     },
@@ -464,7 +472,7 @@
       "test": "webapp/src/features/kanban/KanbanPage.celular.test.tsx",
       "name": "o quadro do celular junta os cards de todos os repositórios e move um deles pelo menu",
       "file": "webapp/src/features/kanban/CardTile.tsx",
-      "remove": "onSelect={() => onMove(t.id)}",
+      "remove": "onSelect={() => onMove(item.id)}",
       "put": ""
     },
     {
@@ -480,8 +488,8 @@
       "test": "webapp/src/features/kanban/model.test.ts",
       "name": "sem arrastar, o card sobe, desce ou vai para o começo da coluna",
       "file": "webapp/src/features/kanban/model.ts",
-      "remove": "label: 'Subir', before: column[at - 1]!.id",
-      "put": "label: 'Subir', before: undefined"
+      "remove": "label: tr('Subir'), before: column[at - 1]!.id",
+      "put": "label: tr('Subir'), before: undefined"
     },
     {
       "req": "R20",
@@ -528,7 +536,7 @@
       "test": "webapp/src/features/kanban/CardTile.test.tsx",
       "name": "mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente",
       "file": "webapp/src/features/kanban/CardTile.tsx",
-      "remove": "<ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={'Progresso do card ' + card.number} />",
+      "remove": "<ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={t('Progresso do card {{number}}', { number: card.number })} />",
       "put": ""
     },
     {
@@ -664,7 +672,7 @@
       "test": "webapp/src/features/kanban/StopAll.celular.test.tsx",
       "name": "a parada geral para a automação depois de confirmada, e o mesmo botão retoma",
       "file": "webapp/src/features/kanban/StopAll.tsx",
-      "remove": "await save({ paused: !controls.paused })",
+      "remove": "await save({ paused: !paused })",
       "put": ""
     },
     {
@@ -754,6 +762,230 @@
       "file": "scripts/provas.ts",
       "remove": "platform === 'A' ? 'celular' : 'desktop'",
       "put": "'desktop'"
+    },
+    {
+      "req": "R50",
+      "test": "webapp/src/features/home/HomePage.test.tsx",
+      "name": "em tela estreita só a máquina escolhida é montada e lida; a outra, quando a aba dela é tocada",
+      "file": "webapp/src/features/home/HomePage.tsx",
+      "remove": "(room || !current ? machines : [current])",
+      "put": "machines"
+    },
+    {
+      "req": "R51",
+      "test": "webapp/src/features/machines/machines.test.tsx",
+      "name": "sem ver máquinas: só o nome e o que está no ar, sem medida, sem aviso e sem endereço",
+      "file": "webapp/src/features/machines/MachineBlock.tsx",
+      "remove": "const view = machine.can.includes('machines.view')",
+      "put": "const view = true"
+    },
+    {
+      "req": "R51",
+      "test": "webapp/e2e/casca.spec.ts",
+      "name": "ocultar endereços vale em todas as telas, e copiar ainda leva o endereço",
+      "file": "webapp/src/components/Origin.tsx",
+      "remove": "{hideAddresses ? '•••' : shortAddress(machine.address)}</span>",
+      "put": "{shortAddress(machine.address)}</span>"
+    },
+    {
+      "req": "R52",
+      "test": "webapp/src/components/Brand.test.tsx",
+      "name": "\"Ícones neutros\" troca todos por Lucide",
+      "file": "webapp/src/components/Brand.tsx",
+      "remove": "if (brand.file && !neutral)",
+      "put": "if (brand.file)"
+    },
+    {
+      "req": "R53",
+      "test": "webapp/src/app.test.tsx",
+      "name": "Vendas não vê o que nunca vai ter: nem Sessões, nem Projetos, nem Máquinas, nem Nova",
+      "file": "webapp/src/features/shell/nav.ts",
+      "remove": "icon: MessagesSquare, needs: 'sessions.view' }",
+      "put": "icon: MessagesSquare, needs: 'cards.view' }"
+    },
+    {
+      "req": "R54",
+      "test": "webapp/src/lib/i18n.test.ts",
+      "name": "começa no idioma do navegador; sem um conhecido, em inglês",
+      "file": "webapp/src/lib/i18n.ts",
+      "remove": "    if (found) return found.id\n",
+      "put": ""
+    },
+    {
+      "req": "R55",
+      "test": "webapp/src/features/machines/machines.test.tsx",
+      "name": "o sistema que não informa: traço na medida e o motivo embaixo, uma vez só",
+      "file": "webapp/src/lib/measures.ts",
+      "remove": "value: '–', tone",
+      "put": "value: '0', tone"
+    },
+    {
+      "req": "R56",
+      "test": "webapp/src/features/machines/machines.test.tsx",
+      "name": "a máquina que cai com a página aberta: a lista fica em cinza, com a hora, sem estado, sem uso e sem ação, e copiar funciona",
+      "file": "webapp/src/features/machines/UnitRow.tsx",
+      "remove": "const may = online && machine",
+      "put": "const may = machine"
+    },
+    {
+      "req": "R57",
+      "test": "webapp/src/features/projects/ProjectRow.test.tsx",
+      "name": "a seta abre no lugar: medidas com o motivo do que falta, versões, dependências e serviços; o nome abre o painel do projeto",
+      "file": "webapp/src/features/projects/ProjectRow.tsx",
+      "remove": "{project.stack?.length ? <Line",
+      "put": "{!project.stack ? <Line"
+    },
+    {
+      "req": "R58",
+      "test": "webapp/src/features/tools/tools.test.tsx",
+      "name": "atualizar várias: tudo vem marcado, dá para tirar, e só o que ficou vai para a prévia",
+      "file": "webapp/src/features/tools/PickUpdates.tsx",
+      "remove": "useState(() => tools.map(tool => tool.id))",
+      "put": "useState<string[]>([])"
+    },
+    {
+      "req": "R59",
+      "test": "webapp/src/features/ops/ops.test.tsx",
+      "name": "firewall: avisa dos 60 s, trava a porta do ssh, separa as do Docker e refaz a prévia a cada escolha",
+      "file": "webapp/src/features/ops/Preview.tsx",
+      "remove": "OPERATIONS[plan.op].reverts && !plan.blocked ?",
+      "put": "OPERATIONS[plan.op].reverts && plan.blocked ?"
+    },
+    {
+      "req": "R60",
+      "test": "webapp/src/features/machines/add/add.test.tsx",
+      "name": "celular: cadastra com o papel certo e mostra o comando do Termux separado do código",
+      "file": "webapp/src/features/machines/add/install.ts",
+      "remove": "(phone ? 'pkg install -y curl && ' : '') + ",
+      "put": "(phone ? '' : '') + "
+    },
+    {
+      "req": "R61",
+      "test": "webapp/src/features/terminal/TerminalPage.test.tsx",
+      "name": "no celular: um terminal por vez, a lista por área, e o que estava aberto sem lugar ganha um e é gravado",
+      "file": "webapp/src/features/terminal/TerminalPage.tsx",
+      "remove": "useMedia('(min-width: 64rem) and (pointer: fine)')",
+      "put": "true"
+    },
+    {
+      "req": "R62",
+      "test": "webapp/src/features/desktop/desktop.test.tsx",
+      "name": "o teclado do celular vira teclas: acento, palavra trocada pelo corretor, apagar e emoji",
+      "file": "webapp/src/features/desktop/keys.ts",
+      "remove": "while (same < a.length && same < b.length && a[same] === b[same]) same++",
+      "put": ""
+    },
+    {
+      "req": "R63",
+      "test": "webapp/src/features/sessions/StartComposer.geral.test.tsx",
+      "name": "quem não pode abrir conversa geral não vê essa escolha",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "machine.can.includes('sessions.general') && ",
+      "put": ""
+    },
+    {
+      "req": "R64",
+      "test": "webapp/src/features/usage/usage.test.tsx",
+      "name": "mostra o limite com a hora de renovar e abre o total no mesmo lugar",
+      "file": "webapp/src/features/usage/UsageStrip.tsx",
+      "remove": "limit.resetsAt ? renewal(limit.resetsAt) : ''",
+      "put": "''"
+    },
+    {
+      "req": "R65",
+      "test": "webapp/src/features/chat/Continuity.test.tsx",
+      "name": "turno sem sinal: conta os minutos e oferece Retomar, sem encerrar nada sozinho",
+      "file": "webapp/src/features/chat/Continuity.tsx",
+      "remove": "{button('silent', t('Retomar'), RotateCw, () => goOn(pc, session.id))}",
+      "put": ""
+    },
+    {
+      "req": "R66",
+      "test": "webapp/src/features/users/users.test.tsx",
+      "name": "remover só segue com o nome escrito",
+      "file": "webapp/src/features/users/InviteDialog.tsx",
+      "remove": "if (typed.trim() === name.trim()) return true",
+      "put": "if (typed.trim()) return true"
+    },
+    {
+      "req": "R67",
+      "test": "webapp/src/features/auth/entrada.test.tsx",
+      "name": "quem tem segundo fator digita o código só depois da senha certa, e ele vai junto",
+      "file": "webapp/src/features/auth/AuthPage.tsx",
+      "remove": "...typed ? { code: typed } : {} ",
+      "put": ""
+    },
+    {
+      "req": "R70",
+      "test": "webapp/src/features/cloud/cloud.test.ts",
+      "name": "a política da tela é a mesma de docs/nuvem.md, e só se oferece o que funciona",
+      "file": "webapp/src/features/cloud/providers.ts",
+      "remove": "\"ec2:RebootInstances\", ",
+      "put": "\"ec2:RebootInstances\", \"ec2:TerminateInstances\", "
+    },
+    {
+      "req": "R71",
+      "test": "webapp/src/features/ops/power.test.tsx",
+      "name": "só oferece esperar quando dá para saber o que está rodando",
+      "file": "webapp/src/features/ops/PowerPreview.tsx",
+      "remove": " && plan?.waits !== false",
+      "put": ""
+    },
+    {
+      "req": "R72",
+      "test": "webapp/src/features/power/energia.test.tsx",
+      "name": "a faixa conta o tempo, adia por uma hora e, no \"Hoje não",
+      "file": "webapp/src/features/power/Strip.tsx",
+      "remove": "onClick={() => void put('today')}",
+      "put": "onClick={() => void put('delay')}"
+    },
+    {
+      "req": "R73",
+      "test": "webapp/src/features/power/wake.test.tsx",
+      "name": "na conversa de uma máquina parada: ligar e começar, as etapas, e cancelar devolve o texto",
+      "file": "webapp/src/features/power/Jobs.tsx",
+      "remove": "await cancelWake(send, machine.id, job.id)",
+      "put": "await Promise.resolve()"
+    },
+    {
+      "req": "R74",
+      "test": "webapp/src/features/always/always.test.tsx",
+      "name": "a linha do serviço mostra a marca e o menu a põe e tira; processo solto diz por que não dá",
+      "file": "webapp/src/features/machines/UnitRow.tsx",
+      "remove": "never[unit.kind] ? t(never[unit.kind]!) : undefined)",
+      "put": "undefined)"
+    },
+    {
+      "req": "R75",
+      "test": "webapp/src/features/dev/dev.test.tsx",
+      "name": "com as operações travadas na máquina, ligar fica apagado e diz por quê",
+      "file": "webapp/src/features/dev/ServerRow.tsx",
+      "remove": "lock = opsLock(machine)",
+      "put": "lock = undefined as string | undefined"
+    },
+    {
+      "req": "R76",
+      "test": "webapp/src/features/dev/dev.test.tsx",
+      "name": "o topo do card que espera um endereço diz isso na língua da tela, e não manda responder em um comentário",
+      "file": "webapp/src/features/kanban/CardSummary.tsx",
+      "remove": "{address ? <AddressWait request={address} /> : ",
+      "put": "{"
+    },
+    {
+      "req": "R77",
+      "test": "webapp/src/features/finance/finance.test.tsx",
+      "name": "sem permissão nada aparece no bloco, e o pedido dos valores nem sai",
+      "file": "webapp/src/features/finance/api.ts",
+      "remove": "enabled: Boolean(device) && view,",
+      "put": "enabled: Boolean(device),"
+    },
+    {
+      "req": "R54",
+      "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
+      "name": "em inglês, o aviso da conversa e o do card dizem o motivo em inglês",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "said(session.situationText)",
+      "put": "session.situationText"
     }
   ]
 }

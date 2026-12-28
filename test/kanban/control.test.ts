@@ -201,7 +201,7 @@ test('limite de uso espera a hora e segue sozinho; login vencido chama o dono na
   await s.query("update kanban.cards set retry_at = now() - interval '1 second' where id = $1", [id])
   assert.equal((await s.drive(engine, id, card => card.column === 'delivered')).flag, null)
   await s.close()
-  const other = await stuck({ state: 'blocked', reason: 'Login vencido no Claude. Entre de novo com /login no PC.' })
+  const other = await stuck({ state: 'blocked', reason: 'Login vencido no Claude. Entre de novo com /login na máquina.' })
   const again = await other.create(other.project.id)
   const login = await other.drive(other.start(), again.id, other.settled)
   assert.deepEqual([login.hold, login.situation, other.agents.messages.length], ['other', 'blocked', 1])
@@ -230,7 +230,7 @@ test('hora do limite lida do texto, também no dia seguinte e com data', () => {
 })
 
 test('conversa que sumiu recomeça em outra, com o card inteiro explicado', { skip }, async () => {
-  const s = await stuck({ state: 'blocked', reason: 'A conversa passou do limite de tokens. Compacte-a no PC ou comece outra.' })
+  const s = await stuck({ state: 'blocked', reason: 'A conversa passou do limite de tokens. Compacte-a na máquina ou comece outra.' })
   const { id } = await s.create(s.project.id)
   assert.equal((await s.drive(s.start(), id, card => card.flag || s.agents.list.size > 1)).flag, null)
   const [first, second] = coder(s)
@@ -409,7 +409,7 @@ test('revisor que para sem veredito é cobrado na mesma conversa, sem reler tudo
 test('conversa que recusa a mensagem não conta como parada da IA, e o comentário não se perde', { skip }, async () => {
   const s = await stuck({ state: 'running' })
   let refuse = 0
-  const engine = s.start({ sessions: { ...s.base.sessions, async send(...input) { if (refuse-- > 0) throw new Error('Esta conversa está aberta no terminal do PC.'); return s.base.sessions.send(...input) } } })
+  const engine = s.start({ sessions: { ...s.base.sessions, async send(...input) { if (refuse-- > 0) throw new Error('Esta conversa está aberta no terminal da máquina.'); return s.base.sessions.send(...input) } } })
   const { id } = await s.create(s.project.id)
   await s.drive(engine, id, () => s.agents.messages.length)
   refuse = 3

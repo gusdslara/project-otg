@@ -19,6 +19,7 @@ import com.google.android.gms.wearable.WearableListenerService
 import org.json.JSONObject
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import otg.project.R
 
 /** O lado do relógio na dupla telefone + relógio. */
 object Peer {
@@ -30,7 +31,7 @@ object Peer {
     /** O relógio sabe que está sem o celular: os avisos dependem só dele. */
     val alone: Boolean get() = covered == false
 
-    val deviceName: String get() = "Relógio · " + Build.MODEL.take(60)
+    val deviceName: String get() = tr(R.string.wear_device, Build.MODEL.take(60))
 
     fun bridge(context: Context): Bridge? = GmsBridge(context)
 
@@ -79,7 +80,7 @@ object Peer {
         if (before != counts) refreshGlances(context)
     }
 
-    /** A fala vai gravada para o PC transcrever, em vez do reconhecimento de voz do relógio. */
+    /** A fala vai gravada para a máquina transcrever, em vez do reconhecimento de voz do relógio. */
     fun byPc(context: Context) = file(context).getBoolean("byPc", false)
 
     fun setByPc(context: Context, on: Boolean) = file(context).edit { putBoolean("byPc", on) }
@@ -167,17 +168,17 @@ class GmsBridge(private val context: Context) : Bridge {
                 val response = JSONObject(String(bytes))
                 val status = response.getInt("status")
                 val body = response.getJSONObject("body")
-                if (status != 200) throw Failure(status, body.text("error").ifEmpty { "Celular indisponível." })
+                if (status != 200) throw Failure(status, body.text("error").ifEmpty { tr(R.string.phone_unavailable) }, body)
                 return body
             } catch (_: ExecutionException) {
                 // Um aparelho pareado sem o Project OTG também aparece na lista.
             } catch (_: java.util.concurrent.TimeoutException) {
-                throw Failure(0, "O celular demorou a responder.", unsure = payload.optJSONObject("body") != null)
+                throw Failure(0, tr(R.string.phone_slow), unsure = payload.optJSONObject("body") != null)
             }
             // Uma ação pode ter chegado mesmo sem resposta: não repetir em outro aparelho.
             if (payload.optJSONObject("body") != null) break
         }
-        throw Failure(503, "Aproxime o celular e, no Project OTG dele, permita o relógio pareado.")
+        throw Failure(503, tr(R.string.bring_phone))
     }
 
     private companion object {

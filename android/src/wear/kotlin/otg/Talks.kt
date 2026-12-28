@@ -55,22 +55,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import otg.project.R
 
-/** Todas as conversas dos PCs, em três grupos: o que espera o dono, o que roda e o resto, do mais novo para o mais antigo. */
+/** Todas as conversas das máquinas, em três grupos: o que espera o dono, o que roda e o resto, do mais novo para o mais antigo. */
 @Composable
 internal fun Talks(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val waiting = state.sessions.filter { it.session.situation.needsYou }.sortedWith(compareBy<Talk> { it.session.situation.rank }.thenByDescending { it.session.updated })
     val running = state.sessions.filter { it.session.running }.sortedByDescending { it.session.updated }
     val recent = state.sessions.filter { !it.session.situation.needsYou && !it.session.running }.sortedByDescending { it.session.updated }
     Screen {
-        title("Conversas")
-        button("Nova sessão", R.drawable.otg_plus, colors = { primary() }) { nav.newSession(model, state) }
+        title(tr(R.string.talks))
+        button(tr(R.string.new_session), R.drawable.otg_plus, colors = { primary() }) { nav.newSession(model, state) }
         trouble(state, nav, phone)
-        if (state.sessions.isEmpty()) note(if (state.loaded) "Nenhuma conversa ainda." else "Carregando…")
-        if (waiting.isNotEmpty()) title("Precisam de você")
+        if (state.sessions.isEmpty()) note(if (state.loaded) tr(R.string.no_talks) else tr(R.string.loading))
+        if (waiting.isNotEmpty()) title(tr(R.string.need_you))
         for (talk in waiting) talkRow(talk, state, model, nav)
-        if (running.isNotEmpty()) title("Rodando")
+        if (running.isNotEmpty()) title(tr(R.string.running))
         for (talk in running) talkRow(talk, state, model, nav)
-        if (recent.isNotEmpty()) title("Recentes")
+        if (recent.isNotEmpty()) title(tr(R.string.recent))
         for (talk in recent) talkRow(talk, state, model, nav)
     }
 }
@@ -93,8 +93,8 @@ private fun Rows.talkRow(talk: Talk, all: WearState, model: WearModel, nav: NavH
 internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     val chat = state.chat
     var confirm by remember { mutableStateOf<Confirm?>(null) }
-    val write = rememberInput(model, "Mensagem") { text -> chat?.let { model.message(it.machine, it.id, text) } }
-    // O PC da conversa saiu do relógio enquanto o app estava fechado.
+    val write = rememberInput(model, tr(R.string.message)) { text -> chat?.let { model.message(it.machine, it.id, text) } }
+    // A máquina da conversa saiu do relógio enquanto o app estava fechado.
     if (chat == null) return LaunchedEffect(Unit) { nav.popBackStack() }
     if (!chat.loaded) {
         return Screen {
@@ -107,7 +107,7 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
     val enabled = !state.busy
     val card = session?.cardRef
     val stopped = session?.situation == Situation.INTERRUPTED || session?.situation == Situation.ERROR
-    val edge: (@Composable () -> Unit)? = if (chat.external) null else ({ Edge("Falar", R.drawable.otg_mic, enabled, click = write.speak) })
+    val edge: (@Composable () -> Unit)? = if (chat.external) null else ({ Edge(tr(R.string.speak), R.drawable.otg_mic, enabled, click = write.speak) })
     val load: (Picture) -> Bitmap = { model.pictures.attachment(chat.machine, it.id) }
     val changed: (Changes) -> Unit = {
         model.show(it)
@@ -118,45 +118,45 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
     Screen(edge, Follow(chat.machine.id + chat.id, first, chat.lines.map { it.sequence }, chat.lines.lastOrNull()?.role == "user")) {
         plain("head") { modifier -> ChatHead(chat, pace, modifier) }
         chat.error?.let { note(it, "error") { MaterialTheme.colorScheme.error } }
-        if (chat.before != null) button("Mais antigas", R.drawable.otg_history, enabled = enabled, key = "older") { model.older() }
+        if (chat.before != null) button(tr(R.string.older), R.drawable.otg_history, enabled = enabled, key = "older") { model.older() }
         for (line in chat.lines) plain("line" + line.sequence) { modifier -> Said(line, modifier, load, changed) { model.show(Shot(chat.machine, it)); nav.to("shot") } }
-        if (chat.lines.isEmpty() && chat.error == null) note("Ainda sem mensagens.")
+        if (chat.lines.isEmpty() && chat.error == null) note(tr(R.string.no_messages))
         chat.steps?.let { steps -> plain("steps") { modifier -> Used(steps, modifier, load, changed) { model.show(Shot(chat.machine, it)); nav.to("shot") } } }
         if (chat.draft.isNotBlank()) note("…" + chat.draft.takeLast(240), "draft")
         if (session?.running == true && (pace.percent != null || pace.tasks.isNotEmpty() || session.tests != null)) plain("pace") { modifier -> PaceLine(session, pace, modifier.padding(horizontal = 10.dp, vertical = 2.dp)) }
-        if (chat.todos.isNotEmpty()) button("Plano", R.drawable.otg_list_checks, "${chat.todos.count { it.done }} de ${chat.todos.size}" + (chat.todos.firstOrNull { it.doing }?.let { " · " + it.text } ?: " tarefas"), key = "plan") { nav.to("plan") }
-        if (chat.lines.any { it.truncated }) button("Mensagem longa", R.drawable.otg_phone, "O resto está no celular", key = "long") { phone(Links.session(chat.machine.id, chat.id)) }
+        if (chat.todos.isNotEmpty()) button(tr(R.string.plan), R.drawable.otg_list_checks, chat.todos.count { it.done }.let { done -> chat.todos.firstOrNull { it.doing }?.let { tr(R.string.count_now, done, chat.todos.size, it.text) } ?: trn(R.plurals.tasks_of, chat.todos.size, done, chat.todos.size) }, key = "plan") { nav.to("plan") }
+        if (chat.lines.any { it.truncated }) button(tr(R.string.long_message), R.drawable.otg_phone, tr(R.string.rest_on_phone), key = "long") { phone(Links.session(chat.machine.id, chat.id)) }
         for (pending in chat.pending) {
             val situation = if (pending.permission) Situation.PERMISSION else Situation.QUESTION
-            entry("Responder", said(situation, pending.body), "p" + pending.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) { nav.ask(model, pending.id) }
+            entry(tr(R.string.answer), said(situation, pending.body), "p" + pending.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) { nav.ask(model, pending.id) }
         }
         for (item in chat.queue) {
-            button(item.text, R.drawable.otg_clock, "Na fila · tocar tira", enabled, "queue" + item.id) {
-                confirm = Confirm("Tirar da fila?", item.text.take(80)) { model.unqueue(chat.machine, chat.id, item.id) }
+            button(item.text, R.drawable.otg_clock, tr(R.string.queued_tap), enabled, "queue" + item.id) {
+                confirm = Confirm(tr(R.string.unqueue_ask), item.text.take(80)) { model.unqueue(chat.machine, chat.id, item.id) }
             }
         }
         if (state.proposal.isNotEmpty() && !chat.external) {
-            note("Enviar nesta conversa?\n“" + state.proposal + "”", "proposal") { Tone.WARN.color() }
-            button("Enviar", R.drawable.otg_send, enabled = enabled, colors = { primary() }) {
+            note(tr(R.string.send_here) + "\n“" + state.proposal + "”", "proposal") { Tone.WARN.color() }
+            button(tr(R.string.send), R.drawable.otg_send, enabled = enabled, colors = { primary() }) {
                 model.message(chat.machine, chat.id, state.proposal)
                 model.propose("")
             }
-            button("Descartar", R.drawable.otg_x) { model.propose("") }
+            button(tr(R.string.discard), R.drawable.otg_x) { model.propose("") }
         }
-        if (!chat.external) button("Teclado", R.drawable.otg_keyboard, enabled = enabled, click = write.type)
+        if (!chat.external) button(tr(R.string.keyboard), R.drawable.otg_keyboard, enabled = enabled, click = write.type)
         if (chat.running && !chat.external) {
-            button("Interromper", R.drawable.otg_stop, enabled = enabled, colors = { danger() }) { model.interrupt(chat.machine, chat.id) }
+            button(tr(R.string.interrupt), R.drawable.otg_stop, enabled = enabled, colors = { danger() }) { model.interrupt(chat.machine, chat.id) }
         } else if (stopped && !chat.external) {
-            button("Continuar", R.drawable.otg_play, "De onde parou", enabled) { model.message(chat.machine, chat.id, CONTINUE) }
+            button(tr(R.string.go_on), R.drawable.otg_play, tr(R.string.where_it_stopped), enabled) { model.message(chat.machine, chat.id, CONTINUE) }
         }
-        if (card != null) button("Abrir card", R.drawable.otg_kanban, "#${card.number} ${card.title}") { nav.card(model, card.id) }
-        button("Abrir no celular", R.drawable.otg_phone) { phone(Links.session(chat.machine.id, chat.id)) }
+        if (card != null) button(tr(R.string.open_card), R.drawable.otg_kanban, "#${card.number} ${card.title}") { nav.card(model, card.id) }
+        button(tr(R.string.open_on_phone), R.drawable.otg_phone) { phone(Links.session(chat.machine.id, chat.id)) }
     }
     Confirmation(confirm) { confirm = null }
 }
 
 /** O que o agente recebe quando o dono manda seguir uma conversa interrompida ou que falhou. */
-private const val CONTINUE = "Continue de onde parou."
+private val CONTINUE: String get() = tr(R.string.sent_continue)
 
 /** Topo da conversa: estado com ícone e cor, o que está acontecendo, andamento e testes. */
 @Composable
@@ -176,12 +176,12 @@ private fun ChatHead(chat: Chat, pace: Pace, modifier: Modifier) = Column(modifi
 @Composable
 internal fun PaceLine(session: Session, pace: Pace, modifier: Modifier) = Column(modifier, Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
     val progress = session.progress
-    val tasks = if (pace.ofCard) pace.tasks else progress?.takeIf { it.percent != null }?.let { "${it.done} de ${it.total}" }.orEmpty()
+    val tasks = if (pace.ofCard) pace.tasks else progress?.takeIf { it.percent != null }?.let { tr(R.string.out_of, it.done, it.total) }.orEmpty()
     if (pace.percent != null || tasks.isNotEmpty()) {
         Row(if (pace.percent == null) Modifier else Modifier.semantics(true) { stateDescription = "${pace.percent}%" }, Arrangement.Center, Alignment.CenterVertically) {
             if (pace.percent != null) Ring(pace.percent, session.situation.tone, Modifier.size(18.dp), 2.5.dp)
             Text(
-                listOf(pace.percent?.let { if (pace.ofCard) "$it% do card" else "$it%" }.orEmpty(), tasks, progress?.label.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(start = 6.dp),
+                listOf(pace.percent?.let { if (pace.ofCard) tr(R.string.card_percent, it) else "$it%" }.orEmpty(), tasks, progress?.label.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(start = 6.dp),
                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -202,7 +202,7 @@ private fun Said(line: Line, modifier: Modifier, load: (Picture) -> Bitmap, chan
             Text(
                 text, Modifier.padding(start = if (mine) 14.dp else 0.dp, end = if (mine) 0.dp else 6.dp).clip(RoundedCornerShape(16.dp))
                     .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 8.dp)
-                    .semantics { contentDescription = (if (mine) "Você: " else "Agente: ") + text.text },
+                    .semantics { contentDescription = tr(if (mine) R.string.said_you else R.string.said_agent, text.text) },
                 MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -256,8 +256,8 @@ internal fun ShotScreen(state: WearState, model: WearModel, nav: NavHostControll
             // Parada no tamanho da tela, a imagem não captura o arrasto: deslizar para a direita continua voltando.
             .then(if (zoom > 1f) Modifier.pointerInput(Unit) { detectDragGestures { change, drag -> change.consume(); move += drag } } else Modifier)
             .semantics {
-                contentDescription = "Imagem ampliada: " + picture.caption.ifEmpty { "sem legenda" }
-                stateDescription = "Zoom de ${(zoom * 100).toInt()}%"
+                contentDescription = tr(R.string.picture_large, picture.caption.ifEmpty { tr(R.string.no_caption) })
+                stateDescription = tr(R.string.zoom_state, (zoom * 100).toInt())
             },
         Alignment.Center,
     ) {
@@ -273,7 +273,7 @@ internal fun ShotScreen(state: WearState, model: WearModel, nav: NavHostControll
                 contentScale = ContentScale.Fit,
             )
             image == null -> CircularProgressIndicator(Modifier.size(28.dp))
-            else -> Text(image?.exceptionOrNull()?.message ?: "Não foi possível abrir a imagem.", Modifier.padding(24.dp), textAlign = TextAlign.Center)
+            else -> Text(image?.exceptionOrNull()?.message ?: tr(R.string.image_failed), Modifier.padding(24.dp), textAlign = TextAlign.Center)
         }
         if (zoom == 1f && picture.caption.isNotEmpty() && bitmap != null) {
             Text(

@@ -1,0 +1,40 @@
+{
+ "LayersSize": 3000000000,
+ "Images": [
+  {
+   "Containers": 1,
+   "Id": "1",
+   "SharedSize": 0,
+   "Size": 1000000000
+  },
+  {
+   "Containers": 0,
+   "Id": "2",
+   "SharedSize": 500000000,
+   "Size": 2000000000
+  }
+ ],
+ "Volumes": [
+  {
+   "Name": "loja_dados",
+   "UsageData": {
+    "Size": 700000000,
+    "RefCount": 1
+   }
+  }
+ ],
+ "BuildCache": [
+  {
+   "ID": "x",
+   "InUse": false,
+   "Shared": false,
+   "Size": 400000000
+  },
+  {
+   "ID": "y",
+   "InUse": true,
+   "Shared": false,
+   "Size": 100000000
+  }
+ ]
+}

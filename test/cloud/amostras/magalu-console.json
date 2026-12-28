@@ -1,0 +1,7 @@
+{
+  "logs": [
+    "[\u001b[0;32m  OK  \u001b[0m] Started Getty on tty1.",
+    "Ubuntu 24.04 LTS vps-dev ttyS0",
+    "[23326360.639968] Out of memory: Killed process 416788 (node)"
+  ]
+}

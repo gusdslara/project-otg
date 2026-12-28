@@ -87,7 +87,7 @@ it('microfone tocado antes de o estado do PC chegar: quem assume é decidido na 
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn() } })
   try {
     const device = { id: 'casa', name: 'Casa', online: true } as Device
-    const { rerender } = render(<Field transcription={{ ready: false, reason: 'PC offline.' }} />)
+    const { rerender } = render(<Field transcription={{ ready: false, reason: 'Esta máquina está fora do ar.' }} />)
     await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
     rerender(<Field device={device} transcription={{ ready: true, reason: null }} />)
     act(() => FakeRecognition.last.onerror!({ error: 'network' }))

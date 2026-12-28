@@ -1,18 +1,20 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Data, Request } from '../src/common.ts'
 import { createHost } from '../src/host.ts'
 import { Store } from '../src/store.ts'
+import { temporaryFolder } from './temporary.ts'
 
-export async function until<T>(check: () => T | undefined | false | Promise<T | undefined | false>, ms = 8000): Promise<T> {
+/** The limit only ends what will never come. It measures nothing: a full machine takes many times what an idle one does. */
+export async function until<T>(check: () => T | undefined | false | Promise<T | undefined | false>, ms = 30_000): Promise<T> {
   for (const end = Date.now() + ms; Date.now() < end; await wait(15)) { const value = await check(); if (value) return value }
   throw new Error('Tempo de espera do teste excedido.')
 }
 
 // "autorizar" runs the tests only after the owner allows it. The words of the prompt choose what this agent does. "espera" keeps the turn open until the file "pode" appears.
+// While the file "semrede" exists, it gives up like the real one without network: half of the work, the notice in the place of the answer and a turn that ended well.
 const mock = (path: string) => `const readline = require('node:readline'), fs = require('node:fs');
 const send = message => console.log(JSON.stringify({jsonrpc:'2.0',...message}));
 const update = value => send({method:'session/update',params:{sessionId:'s',update:value}});
@@ -22,7 +24,9 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') {
     if (fs.existsSync(${JSON.stringify(join(path, 'recusa'))})) process.exit(3);
-    send({id:m.id,result:{protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true},sessionCapabilities:{resume:{}}}}});
+    // While the file "abrindo" exists it is still opening, and heard nothing yet.
+    const open = () => fs.existsSync(${JSON.stringify(join(path, 'abrindo'))}) ? setTimeout(open, 15) : send({id:m.id,result:{protocolVersion:1,agentCapabilities:{promptCapabilities:{image:true},sessionCapabilities:{resume:{}}}}});
+    open();
   }
   if (m.method === 'session/new' || m.method === 'session/resume') send({id:m.id,result:{sessionId:m.params.sessionId || 's-' + process.pid}});
   if (m.method === 'session/cancel' && turn) send({id:turn,result:{stopReason:'cancelled'}});
@@ -39,6 +43,13 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   const text = m.params.prompt.at(-1).text, has = word => text.includes(word);
   fs.appendFileSync(${JSON.stringify(join(path, 'prompts'))}, JSON.stringify(text) + '\\n');
   const end = (stopReason = 'end_turn') => send({id:m.id,result:{stopReason}});
+  if (fs.existsSync(${JSON.stringify(join(path, 'semrede'))})) {
+    if (has('metade')) { say('Vou começar.'); update({sessionUpdate:'tool_call',toolCallId:'m',title:'Editar a.txt',kind:'edit',status:'completed',rawInput:{path:'a.txt'}}); }
+    if (has('dizendo')) say('Falta pouco.');
+    say('\\n⚠ There was a network issue connecting to the server, please try again.\\n');
+    return end();
+  }
+  if (fs.existsSync(${JSON.stringify(join(path, 'cota'))})) return send({id:m.id,error:{code:8,message:'Quota exhausted for this model'}});
   if (has('calada')) return end();
   if (has('recusar')) { say('Não posso.'); return end('refusal'); }
   if (has('tokens')) return end('max_tokens');
@@ -60,6 +71,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     update({sessionUpdate:'tool_call_update',toolCallId:'t',status:'completed',content:[{type:'content',content:{type:'text',text:' 12 pass\\n 0 fail\\nRan 12 tests across 2 files. [1.2s]'}}]});
   }
   if (has('aberta')) update({sessionUpdate:'tool_call',toolCallId:'a',title:'Run sleep',kind:'execute',status:'pending',rawInput:{CommandLine:'sleep 999'}});
+  if (has('aviso')) { say('⚠ A tabela de preços está sem índice.'); return end(); }
   if (has('imagem')) {
     update({sessionUpdate:'tool_call',toolCallId:'i',title:'Captura',kind:'other',status:'pending'});
     update({sessionUpdate:'tool_call_update',toolCallId:'i',status:'completed',content:[{type:'content',content:{type:'image',mimeType:'image/png',data:fs.readFileSync(${JSON.stringify(join(path, 'tela.png'))}).toString('base64')}}]});
@@ -73,21 +85,29 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(join(path, 'pode'))})) { clearInterval(timer); end(); } }, 15);
 });`
 
+/** Puts the pretend Antigravity in a folder of the PATH. */
+export function pretendAgy(path: string) {
+  writeFileSync(join(path, 'mock.cjs'), mock(path))
+  writeFileSync(join(path, 'agy'), `#!/bin/sh\ncase "$1" in models|--version) echo 1.0.0; exit 0;; esac\nexec "${process.execPath}" "${join(path, 'mock.cjs')}" "$@"\n`, { mode: 0o700 })
+}
+
 type Options = { config?: Data; timing?: Parameters<typeof createHost>[2]; before?: (path: string) => void }
 
 /** A host with a pretend Antigravity and a pretend "claude agents", in a home folder of its own. */
-export function hostApp({ config: more = {}, timing = { observe: 60, resume: 30, retries: [40, 40] }, before }: Options = {}) {
-  const path = mkdtempSync(join(tmpdir(), 'otg-host-')), saved = { PATH: process.env.PATH, HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
-  writeFileSync(join(path, 'mock.cjs'), mock(path))
-  writeFileSync(join(path, 'agy'), `#!/bin/sh\ncase "$1" in models|--version) echo 1.0.0; exit 0;; esac\nexec "${process.execPath}" "${join(path, 'mock.cjs')}" "$@"\n`, { mode: 0o700 })
-  writeFileSync(join(path, 'claude'), `#!/bin/sh\n[ "$1" = agents ] && { [ -f "${path}/claude-falha" ] && exit 1; cat "${path}/claude.json"; exit 0; }\necho 2.1.0\n`, { mode: 0o700 })
+export function hostApp({ config: more = {}, timing: times = {}, before }: Options = {}) {
+  // Nothing here looks at the real services: a test that needs them away says so.
+  const timing = { observe: 60, resume: 30, retries: [40, 40], look: 40, online: async () => undefined, ...times }
+  const path = temporaryFolder('otg-host-'), saved = { PATH: process.env.PATH, HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
+  pretendAgy(path)
+  writeFileSync(join(path, 'claude'), `#!/bin/sh\n[ "$1" = agents ] && { [ -f "${path}/claude-lento" ] && sleep 1; [ -f "${path}/claude-falha" ] && exit 1; cat "${path}/claude.json"; exit 0; }\necho 2.1.0\n`, { mode: 0o700 })
   writeFileSync(join(path, 'claude.json'), '[]')
   Object.assign(process.env, { PATH: path + ':' + saved.PATH, HOME: path, CLAUDE_CONFIG_DIR: join(path, '.claude') })
   delete process.env.CODEX_HOME
   const project = join(path, 'projeto'), file = join(path, 'db.sqlite')
   mkdirSync(project)
   before?.(path)
-  const config = { id: 'casa', name: 'Casa', database: file, projects: [{ id: 'otg', name: 'OTG', cwd: project }], ...more }
+  // Counting reads histories and opens the agents to ask for their models: only the tests of it do.
+  const config = { id: 'casa', name: 'Casa', usage: false, database: file, projects: [{ id: 'otg', name: 'OTG', cwd: project }], ...more }
   let store = new Store(file), host = createHost(config, store, timing)
   const token = store.pair(store.issuePairing(), 'Web')
   const items: Data[] = []
@@ -111,7 +131,8 @@ export function hostApp({ config: more = {}, timing = { observe: 60, resume: 30,
     close() {
       host.close(); store.close()
       for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value
-      rmSync(path, { recursive: true, force: true })
+      // An agent opened only to be asked for its models may still be writing in this HOME when it is ended.
+      rmSync(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
     },
   }
 }

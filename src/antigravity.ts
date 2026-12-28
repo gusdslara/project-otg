@@ -1,7 +1,7 @@
 import { Acp, acpUsage, configureAcpMode, configureAcpSession, toolSummary, usableTitle, type Ask, type Event, type Extra } from './agents.ts'
 import { string, type Data } from './common.ts'
 import { acpImages, acpTool, todosFrom, type Tool } from './messages.ts'
-import { stopOutcome } from './situation.ts'
+import { networkNotice, stopOutcome } from './situation.ts'
 import { acpContent, type Heard, type LocalAttachment } from './uploads.ts'
 
 export type AntigravityExtra = Extra & {
@@ -20,13 +20,16 @@ export async function antigravityTurn(cwd: string, input: string, attachments: L
   ask: Ask, event: Event, provider: (id: string) => void, extra: AntigravityExtra) {
   let buffer = ''
   let role = 'assistant'
+  /** Where a piece that starts with the warning sign begins: it may be the CLI speaking, not the model. */
+  let notice = -1
   // Loading a saved session replays it; those updates are already in this conversation.
   let replaying = false
   const tools = new Map<string, { sequence: number; tool: Tool }>()
-  const flush = () => { extra.draft?.(null); event(role, buffer); buffer = '' }
+  const flush = () => { extra.draft?.(null); event(role, buffer); buffer = ''; notice = -1 }
   const say = (nextRole: string, text: string) => {
     if (nextRole !== role) flush()
     role = nextRole
+    if (/^\s*⚠/.test(text)) notice = buffer.length
     buffer += text
     if (role === 'assistant') { extra.draft?.(buffer); extra.activity?.('writing') }
     if (buffer.length >= 8000) flush()
@@ -68,6 +71,7 @@ export async function antigravityTurn(cwd: string, input: string, attachments: L
   let over = false
   const acp = new Acp(cwd, data => { flush(); return ask(data) }, update => {
     if (replaying || over) return
+    extra.alive?.()
     const kind = update.sessionUpdate
     if (kind === 'plan') { const list = todosFrom(update.entries); if (list) extra.todos?.(list) }
     else if ((kind === 'agent_message_chunk' || kind === 'user_message_chunk') && update.content?.type === 'text') say(kind === 'user_message_chunk' ? 'user' : 'assistant', update.content.text)
@@ -101,7 +105,12 @@ export async function antigravityTurn(cwd: string, input: string, attachments: L
     extra.activity?.('thinking')
     if (input) {
       const result = await acp.call('session/prompt', { sessionId: session, prompt: acpContent(input, attachments, acp.capabilities.promptCapabilities, extra.heard) }, signal)
-      extra.outcome?.(stopOutcome(result.stopReason))
+      const outcome = stopOutcome(result.stopReason)
+      // Without network the CLI gives up with a notice in the place of the answer, and ends the turn as if it had gone well.
+      if (outcome.situation === 'done' && role === 'assistant' && notice >= 0 && networkNotice(buffer.slice(notice), !buffer.slice(0, notice).trim())) {
+        buffer = buffer.slice(0, notice)
+        extra.outcome?.({ situation: 'error', reason: 'O Antigravity ficou sem rede e parou antes de terminar.', network: true })
+      } else extra.outcome?.(outcome)
     }
   } finally {
     signal.removeEventListener('abort', cancel)

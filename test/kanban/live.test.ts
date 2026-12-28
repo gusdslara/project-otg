@@ -43,7 +43,7 @@ test('conversa sem card vira card uma vez, no projeto certo, e guarda atividades
   const loose = (await talk(w, { session: 's2', path: '/tmp/solto' })).body.card
   const other = (await w.client('GET', '/projects')).body.projects.find((item: Data) => item.path === '/tmp/solto')
   assert.deepEqual([(await w.card(loose.id)).project.id, other.enabled, other.available], [other.id, false, false])
-  // The same conversation name on another PC is another conversation.
+  // The same conversation name on another machine is another conversation.
   assert.notEqual((await talk(w, {}, 'notebook')).body.card.id, id)
   await w.service.close()
 })
@@ -329,19 +329,20 @@ test('avisos: um por mudança que interessa, com o nome do estado, e também qua
   await report({ flag: null })
   await report({ flag: 'needs_you', hold: 'question', flagReason: 'Qual cor?' })
   await until(() => notices.length === 1)
-  assert.deepEqual([notices[0].title, notices[0].tag], ['Tem pergunta', 'card:' + id])
+  // The words travel as the key of the text, for the relay to say them in the language of each person.
+  assert.deepEqual([notices[0].title, notices[0].tag], [{ text: 'Tem pergunta' }, 'card:' + id])
   await talk(w)
   await talk(w, { situation: 'question', situationText: 'Qual banco?' })
   await talk(w, { situation: 'interrupted', situationText: 'Você interrompeu.', stoppedBy: 'user' })
   await talk(w, { situation: 'done', situationText: 'Pronto' })
   await until(() => notices.length === 2)
-  assert.equal(notices[1].title, 'Concluída')
+  assert.deepEqual(notices[1].title, { text: 'Concluída' })
   // The provisional title is what the owner wrote: the notice says only which card it is, until there is a real name.
-  assert.match(notices[1].body, /^Card #\d+$/)
+  assert.match(notices[1].body.text, /^Card #\d+$/)
   await talk(w, { title: 'Criar a tela de login', titleBy: 'ai' })
   await talk(w, { situation: 'done', situationText: 'De novo' })
   await until(() => notices.length === 3)
-  assert.match(notices[2].body, /^#\d+ Criar a tela de login$/)
+  assert.match(notices[2].body.text, /^#\d+ Criar a tela de login$/)
   const project = (await w.card(id)).project.id
   for (let i = 0; i < 3; i++) {
     const card = await w.create(project)
@@ -350,7 +351,7 @@ test('avisos: um por mudança que interessa, com o nome do estado, e também qua
     await w.host('report', { card: job.card.id, fence: job.fence, flag: 'failed', hold: 'other', flagReason: 'Falhou' }, 'casa', randomUUID())
   }
   const stopped = await until(() => notices.find(item => item.tag === 'project:' + project))
-  assert.deepEqual([stopped.title, stopped.hash], ['Projeto pausado', '#/kanban'])
+  assert.deepEqual([stopped.title, stopped.hash], [{ text: 'Projeto pausado' }, '#/kanban'])
   await w.service.close()
 })
 

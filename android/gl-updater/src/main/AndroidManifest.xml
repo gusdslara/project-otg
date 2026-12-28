@@ -10,18 +10,18 @@
     <application>
         <!-- Liga o atualizador sozinho quando o processo do app sobe (sem código no app). -->
         <provider
-            android:name="pro.gustavolara.apps.UpdaterInitProvider"
+            android:name="otg.updater.UpdaterInitProvider"
             android:authorities="${applicationId}.gl-updater"
             android:exported="false"
             android:initOrder="50" />
 
         <service
-            android:name="pro.gustavolara.apps.UpdateJobService"
+            android:name="otg.updater.UpdateJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
-            android:name="pro.gustavolara.apps.UpdateReceiver"
+            android:name="otg.updater.UpdateReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

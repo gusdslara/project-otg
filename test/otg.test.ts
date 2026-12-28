@@ -78,24 +78,25 @@ test('intermediador separa Casa e Trabalho e volta a rotear após reconexão', a
   const homeKey = secret()
   const workKey = secret()
   const relay = createRelay({ casa: digest(homeKey), trabalho: digest(workKey) }, { poll: 25, job: 150, online: 85 })
-  const request = get('/pc/casa/v1/inventory', 'dispositivo')
+  const request = get('/pc/casa/v1/inventory', 'aparelho-casa')
   async function call(value: Request) {
     try { return await relay(value) } catch (error) { return errorReply(error) }
   }
   assert.equal((await call(request)).status, 503)
   assert.equal((await call(post('/host/casa/poll', {}, workKey))).status, 401)
   async function goOnline(name: string, hostKey: string) {
-    const waiting = call(post('/host/' + name + '/poll', { devices: [digest('dispositivo')] }, hostKey))
-    const answer = call(get('/pc/' + name + '/v1/inventory', 'dispositivo'))
+    const waiting = call(post('/host/' + name + '/poll', { devices: [digest('aparelho-' + name)] }, hostKey))
+    const answer = call(get('/pc/' + name + '/v1/inventory', 'aparelho-' + name))
     const poll = await waiting
     assert.equal(poll.body.job.request.path, '/v1/inventory')
-    assert.equal(poll.body.job.request.token, 'dispositivo')
+    assert.equal(poll.body.job.request.token, 'aparelho-' + name)
     const result = reply({ machine: name })
     await call(post('/host/' + name + '/result', { id: poll.body.job.id, result }, hostKey))
     assert.deepEqual(await answer, result)
   }
   await Promise.all([goOnline('casa', homeKey), goOnline('trabalho', workKey)])
   assert.equal((await call(get('/pc/casa/v1/inventory', 'desconhecido'))).status, 401)
+  assert.equal((await call(get('/pc/casa/v1/inventory', 'aparelho-trabalho'))).status, 404)
   await wait(100)
   assert.equal((await call(request)).status, 503)
   await goOnline('casa', homeKey)
@@ -216,7 +217,7 @@ test('interpretador recebe apenas a transcrição e devolve uma intenção valid
     assert.equal(body.contents[0].parts[0].text, text)
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(intent) }] } }] })
   })
-  // The names of the conversations stay on the PC: another company only gets the sentence.
+  // The names of the conversations stay on the machine: another company only gets the sentence.
   const names = { projects: ['OTG'], sessions: ['Conversa reservada'] }
   assert.deepEqual(await interpret({ kind: 'gemini', model: 'teste' }, text, undefined, names), intent)
   assert.deepEqual(await interpret({ kind: 'openai', model: 'teste' }, text, undefined, names), intent)
@@ -264,8 +265,8 @@ test('quadro GitHub é atendido pela VPS com o PC offline, e issues continuam no
   const login = await relay(post('/v1/login',{password}))
   assert.deepEqual((await relay(post('/pc/trabalho/v1/github',{action:'boards'},login.body.token))).body,{items:[]})
   assert.deepEqual(calls,[{action:'boards'}])
-  await assert.rejects(relay(post('/pc/trabalho/v1/github',{action:'issues',project:'p'},login.body.token)), /PC offline/)
-  await assert.rejects(relay(post('/pc/trabalho/v1/github',{action:'boards'},'estranho')), /PC offline|não pareado/)
+  await assert.rejects(relay(post('/pc/trabalho/v1/github',{action:'issues',project:'p'},login.body.token)), /fora do ar/)
+  await assert.rejects(relay(post('/pc/trabalho/v1/github',{action:'boards'},'estranho')), /fora do ar|não pareado/)
   assert.equal(calls.length,1)
 })
 
@@ -325,6 +326,10 @@ test('enrollment seguro de host offline: uso único, vinculado ao host, revogáv
 
   const login = await relay(post('/v1/login', { password }))
   const webToken = login.body.token
+
+  // O login sozinho não basta: gerar código pede a senha de poucos minutos atrás
+  await assert.rejects(relay(post('/v1/hosts/termux/enrollment', {}, webToken)), (error: { data?: Record<string, unknown> }) => error.data?.elevate === true && error.data.fresh === true)
+  await relay(post('/v1/elevate', { password }, webToken))
 
   // Gera e revoga código
   const first = await relay(post('/v1/hosts/termux/enrollment', {}, webToken))

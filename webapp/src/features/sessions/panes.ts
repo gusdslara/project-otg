@@ -1,4 +1,5 @@
 import { chatPath } from '@/features/shell/nav'
+import { parseSheet } from '@/features/shell/sheets'
 
 export interface PaneRef { pc: string; id: string }
 export const MAX_PANES = 4
@@ -6,7 +7,9 @@ const PARAM = 'lado'
 
 /** Conversas lado a lado ficam no endereço: #/s/pc/id?lado=pc~id,pc~id. Voltar e recarregar funcionam. */
 export function parsePanes(pc: string, id: string, search: string): PaneRef[] {
-  const extra = (new URLSearchParams(search).get(PARAM) ?? '').split(',').flatMap(item => {
+  // O painel lateral usa o mesmo nome (?lado=medida:pc/ram): cada valor é de um dos dois, e nunca se misturam.
+  const own = new URLSearchParams(search).getAll(PARAM).find(value => !parseSheet(value)) ?? ''
+  const extra = own.split(',').flatMap(item => {
     const cut = item.lastIndexOf('~')
     return cut > 0 && cut < item.length - 1 ? [{ pc: item.slice(0, cut), id: item.slice(cut + 1) }] : []
   })

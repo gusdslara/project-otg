@@ -1,0 +1,2 @@
+{"kind":"site","hosts":["loja.exemplo.com"],"proxy":["web:3000"],"root":null}
+{"kind":"site","hosts":["blog.exemplo.com"],"proxy":[],"root":"{{raiz}}/blog/dist"}

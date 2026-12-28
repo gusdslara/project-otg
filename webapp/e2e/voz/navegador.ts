@@ -30,7 +30,7 @@ export async function microphone(name?: string): Promise<Microphone> {
 export async function login(page: Page, hash: string) {
   await page.goto('/' + hash)
   await page.getByLabel('Senha de acesso').fill('senha-de-teste')
-  // O estado do PC diz se ele transcreve. Numa máquina ocupada ele chega bem depois da tela.
+  // O estado da máquina diz se ela transcreve. Numa máquina ocupada ele chega bem depois da tela.
   const known = page.waitForResponse(response => response.url().includes('/v1/inventory') && response.ok())
   await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page.getByLabel('Senha de acesso')).toBeHidden()

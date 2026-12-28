@@ -1,0 +1,4 @@
+{"kind":"container","id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"/loja-web-1","image":"loja-web:3","state":"running","health":"healthy","startedAt":"2026-12-26T00:00:00.5Z","exitCode":0,"network":"loja_default","ports":{"3000/tcp":[{"HostIp":"0.0.0.0","HostPort":"3000"},{"HostIp":"::","HostPort":"3000"}],"9229/tcp":null},"project":"loja","service":"web","folder":"{{raiz}}/loja"}
+{"kind":"container","id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","name":"/blog-api-1","image":"blog-api","state":"exited","health":null,"startedAt":"2026-12-26T00:00:00Z","exitCode":1,"network":"blog_default","ports":{},"project":"blog","service":"api","folder":"{{raiz}}/blog"}
+{"kind":"service","name":"fila.service","title":"Fila","active":"active","sub":"running","folder":"{{raiz}}/loja/fila","pid":910,"since":1798246800,"memory":1000,"cpuNs":5}
+Erro solto que não é JSON

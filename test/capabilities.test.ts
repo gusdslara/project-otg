@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { clearAgentCache, detectAgents, extractSubagents } from '../src/agents.ts'
+import { agentEnv, clearAgentCache, detectAgents, extractSubagents } from '../src/agents.ts'
 import type { Data, Request } from '../src/common.ts'
 import { createHost } from '../src/host.ts'
 import { Store } from '../src/store.ts'
@@ -80,25 +80,30 @@ echo "1.5.30"
     assert.equal(claude.available, true)
     assert.equal(claude.version, '2.1.999 (Claude Code)')
     assert.deepEqual(claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.deepEqual(claude.models.map(m => m.id), ['default', 'opus', 'sonnet', 'haiku', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'])
+    // None of these said which models it has, so none is invented, and the reason is told.
+    assert.deepEqual(claude.models.map(m => m.id), ['default'])
+    assert.match(String(claude.modelsReason), /Claude Code/)
 
     const agy = first[1]
     assert.equal(agy.name, 'Antigravity (AGY)')
     assert.equal(agy.available, true)
     assert.equal(agy.version, '1.5.30')
     assert.deepEqual(agy.efforts, ['low', 'medium', 'high', 'xhigh'])
-    assert.deepEqual(agy.models.map(m => m.id), ['default', 'neon', 'carbon', 'helium', 'hydrogen'])
+    assert.deepEqual(agy.models.map(m => m.id), ['default'])
 
     const codex = first[2]
     assert.equal(codex.name, 'Codex')
     assert.equal(codex.available, false)
     assert.equal(codex.version, null)
     assert.deepEqual(codex.efforts, ['low', 'medium', 'high'])
-    assert.deepEqual(codex.models.map(m => m.id), ['default', 'gpt-5.4', 'gpt-5.3-codex', 'o3'])
+    assert.deepEqual(codex.models.map(m => m.id), ['default'])
+    assert.equal(codex.modelsReason, 'Instale o Codex nesta máquina.')
 
     // Second call hits 60s cache (no additional claude invocation)
     const second = await detectAgents()
-    assert.deepEqual(second, first)
+    // Antigravity is asked for its models in the background and may answer between the two calls: only that reason can change.
+    const settled = (list: typeof first) => list.map(item => item.id === 'antigravity' ? { ...item, modelsReason: '' } : item)
+    assert.deepEqual(settled(second), settled(first))
     assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').length, 1)
 
     // Force refresh invokes again
@@ -110,6 +115,10 @@ echo "1.5.30"
     process.env.HOME = prevHome
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('os agentes acham o que o mise instalou pela tela de ferramentas', () => {
+  assert.ok(agentEnv().PATH!.split(delimiter).includes(join(homedir(), '.local', 'share', 'mise', 'shims')))
 })
 
 test('GET /v1/inventory inclui agents e POST /v1/start valida model e effort', async () => {

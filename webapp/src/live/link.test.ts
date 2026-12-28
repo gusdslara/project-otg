@@ -24,7 +24,7 @@ describe('EventLink', () => {
     await settle(50)
     first.close()
     await settle(150)
-    expect(request.mock.calls[1]![0]).toBe('/pc/casa/v1/events?after=6&epoch=E1')
+    expect(request.mock.calls[1]![0]).toBe('/pc/casa/v1/events?v=3&after=6&epoch=E1')
     second.send({ type: 'hello', epoch: 'E1', seq: 7 }); second.send(event(6)); second.send(event(7))
     await settle(50)
     expect(t.seqs()).toEqual([5, 6, 7])

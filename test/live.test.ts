@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -14,8 +13,9 @@ import { createHost } from '../src/host.ts'
 import { acpTool, claudeTool, finishTool, TodoTracker, unifiedDiff } from '../src/messages.ts'
 import { connectRelay, createRelay } from '../src/relay.ts'
 import { Store } from '../src/store.ts'
-import { unescapeOutput } from '../src/terminal.ts'
+import { unescapeOutput } from '../src/terminal/tmux.ts'
 import { acpContent, claudeContent, CHUNK, codexContent, hear } from '../src/uploads.ts'
+import { temporaryFolder } from './temporary.ts'
 
 const skip = process.env.OTG_TEST_LOOPBACK !== '1'
 const get = (path: string, token = '', query?: Record<string, string>): Request => ({ path, token, method: 'GET', query })
@@ -41,15 +41,16 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     send({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'tool_call',toolCallId:'t1',title:'Editar a.txt',kind:'edit',status:'pending',rawInput:{path:'a.txt'}}}});
     send({method:'session/update',params:{sessionId:'s',update:{sessionUpdate:'tool_call_update',toolCallId:'t1',status:'completed',content:[{type:'diff',path:'a.txt',oldText:'um\\ndois',newText:'um\\ntrês'}]}}});
     say('eco: ');
-    setTimeout(() => say(text), 120);
-    const finish = () => setTimeout(() => send({id:m.id,result:{stopReason:'end_turn'}}), 250);
+    // Apart enough for a busy machine to show the two pieces in two drafts.
+    setTimeout(() => say(text), 400);
+    const finish = () => setTimeout(() => send({id:m.id,result:{stopReason:'end_turn'}}), 600);
     if (!text.includes('devagar')) return finish();
     const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(join(path, 'pode'))})) { clearInterval(timer); finish(); } }, 20);
   }
 });`
 
 function app(options: { file?: string } = {}) {
-  const path = mkdtempSync(join(tmpdir(), 'otg-live-'))
+  const path = temporaryFolder('otg-live-')
   const previous = process.env.PATH
   writeFileSync(join(path, 'mock.cjs'), mock(path))
   writeFileSync(join(path, 'agy'), `#!/bin/sh\nexec "${process.execPath}" "${join(path, 'mock.cjs')}"\n`, { mode: 0o700 })
@@ -59,7 +60,9 @@ function app(options: { file?: string } = {}) {
   const file = options.file ?? join(path, 'db.sqlite')
   let store = new Store(file)
   const config = { id: 'casa', name: 'Casa', database: file, projects: [{ id: 'otg', name: 'OTG', cwd: project }] }
-  let host = createHost(config, store)
+  // Nothing here looks at the real services of the agents.
+  const timing = { online: async () => undefined }
+  let host = createHost(config, store, timing)
   const token = store.pair(store.issuePairing(), 'Web')
   const call = async (method: 'GET' | 'POST', route: string, body?: Data, extra: Partial<Request> = {}) => {
     const answer = await host.handle(method === 'GET' ? { ...get('/v1/' + route, token), ...extra } : post('/v1/' + route, body ?? {}, token, extra))
@@ -68,7 +71,7 @@ function app(options: { file?: string } = {}) {
   const prompts = () => { try { return readFileSync(join(path, 'prompts'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) } catch { return [] } }
   return {
     path, project, call, prompts, token, get host() { return host }, get store() { return store },
-    restart() { host.close(); store.close(); store = new Store(file); host = createHost(config, store) },
+    restart() { host.close(); store.close(); store = new Store(file); host = createHost(config, store, timing) },
     close() { host.close(); store.close(); process.env.PATH = previous; rmSync(path, { recursive: true, force: true }) },
   }
 }
@@ -141,7 +144,7 @@ test('enviar agora interrompe o turno e passa na frente da fila; interromper soz
   } finally { a.close() }
 })
 
-test('turno cortado por reinício continua sozinho, uma única vez', async () => {
+test('turno cortado por reinício continua sozinho, e a segunda queda seguida espera mais', async () => {
   const a = app()
   try {
     const { session } = (await a.call('POST', 'start', { project: 'otg', agent: 'antigravity', text: 'devagar' })).body
@@ -151,8 +154,9 @@ test('turno cortado por reinício continua sozinho, uma única vez', async () =>
     await until(() => a.prompts().length === 2, 8000)
     assert.match(a.prompts()[1].at(-1).text, /reiniciou no meio do turno/)
     a.restart()
-    await wait(3400)
-    assert.equal(a.prompts().length, 2)
+    const [{ attempts, next }] = a.store.retries()
+    assert.equal(attempts, 2)
+    assert.ok(next! - Date.now() > 8000, 'a primeira espera é de 3 s, a segunda de 10 s')
   } finally { a.close() }
 })
 
@@ -183,7 +187,7 @@ test('anexo de várias partes é retomável, conferido e chega ao agente', async
     const [image, text] = a.prompts()[0]
     assert.equal(image.type, 'image')
     assert.equal(Buffer.from(image.data, 'base64').length, png.length)
-    assert.match(text.text, /^veja\n\nAnexos salvos neste PC:/)
+    assert.match(text.text, /^veja\n\nAnexos salvos nesta máquina:/)
     assert.equal(a.store.page(session.id)[0].attachments[0].id, upload.id)
     assert.equal('path' in a.store.page(session.id)[0].attachments[0], false)
   } finally { a.close() }
@@ -204,7 +208,7 @@ test('conteúdo adulterado é recusado e imagem falsa vira arquivo comum', async
 })
 
 test('cada agente recebe o anexo no formato que entende', async () => {
-  const path = mkdtempSync(join(tmpdir(), 'otg-blocos-'))
+  const path = temporaryFolder('otg-blocos-')
   try {
     const item = (name: string, kind: any, mime: string) => { writeFileSync(join(path, name), 'x'); return { id: name, name, kind, mime, size: 1, path: join(path, name) } }
     const image = item('a.png', 'image', 'image/png'), pdf = item('b.pdf', 'pdf', 'application/pdf'), audio = item('c.mp3', 'audio', 'audio/mpeg')
@@ -306,7 +310,7 @@ test('push e pull recusados dizem em português o que houve e o que fazer', asyn
     run(a.project, 'remote', 'add', 'origin', remote)
     assert.equal(await act('push'), '200 ')
     execFileSync('git', ['clone', '-q', remote, other])
-    writeFileSync(join(other, 'a.txt'), 'de outro PC\n')
+    writeFileSync(join(other, 'a.txt'), 'de outra máquina\n')
     run(other, 'commit', '-qam', 'dois'); run(other, 'push', '-q')
     writeFileSync(join(a.project, 'a.txt'), 'daqui\n')
     assert.match(await act('pull'), /^409 O pull mudaria arquivos que você alterou/)

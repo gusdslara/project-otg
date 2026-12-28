@@ -144,7 +144,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "responder uma pergunta de escolha única custa dois toques",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "{ model.decide(ask, pending.answerBody(option)!!, \"Resposta enviada\") }",
+      "remove": "{ model.decide(ask, pending.answerBody(option)!!, tr(R.string.answer_sent)) }",
       "put": "{ }"
     },
     {
@@ -160,7 +160,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "a pergunta de escolha única também aceita a resposta falada, depois de conferida",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "pending.answerBody(text)?.let { model.decide(ask, it, \"Resposta enviada\") }",
+      "remove": "pending.answerBody(text)?.let { model.decide(ask, it, tr(R.string.answer_sent)) }",
       "put": ""
     },
     {
@@ -168,7 +168,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "permitir uma vez e negar vão com um toque, cada um com a sua opção",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "about = pending.id) { model.decide(ask, pending.allowBody()!!, \"Permitido\") }",
+      "remove": "about = pending.id) { model.decide(ask, pending.allowBody()!!, tr(R.string.allowed)) }",
       "put": "about = pending.id) { }"
     },
     {
@@ -176,7 +176,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "a permissão mostra o comando antes do botão e deixa permitir só nesta conversa",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "model.decide(ask, pending.sessionBody()!!, \"Permitido nesta conversa\")",
+      "remove": "model.decide(ask, pending.sessionBody()!!, tr(R.string.allowed_in_talk))",
       "put": ""
     },
     {
@@ -184,7 +184,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "permitir sempre diz que vale para outras conversas e só vai depois da confirmação",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "model.decide(ask, pending.alwaysBody()!!, \"Permitido sempre\")",
+      "remove": "model.decide(ask, pending.alwaysBody()!!, tr(R.string.allowed_always))",
       "put": ""
     },
     {
@@ -192,7 +192,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "permitir uma vez e negar vão com um toque, cada um com a sua opção",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "model.decide(ask, pending.denyBody(), \"Negado\")",
+      "remove": "model.decide(ask, pending.denyBody(), tr(R.string.denied))",
       "put": ""
     },
     {
@@ -216,7 +216,7 @@
       "test": "android/src/testWear/kotlin/otg/WearModelTest.kt",
       "name": "com a IA ocupada, a mensagem entra na fila e o dono fica sabendo",
       "file": "android/src/wear/kotlin/otg/WearModel.kt",
-      "remove": "if (result.optBoolean(\"queued\")) say(\"Na fila: a IA lê quando terminar\")",
+      "remove": "if (result.optBoolean(\"queued\")) say(tr(R.string.queued_reads_later))",
       "put": ""
     },
     {
@@ -256,8 +256,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "a pergunta de escolha única também aceita a resposta falada, depois de conferida",
       "file": "android/src/wear/kotlin/otg/WearApp.kt",
-      "remove": "Edge(\"Falar\", R.drawable.otg_mic, enabled, click = voice.speak)",
-      "put": "Edge(\"Falar\", R.drawable.otg_mic, enabled) { }"
+      "remove": "Edge(tr(R.string.speak), R.drawable.otg_mic, enabled, click = voice.speak)",
+      "put": "Edge(tr(R.string.speak), R.drawable.otg_mic, enabled) { }"
     },
     {
       "req": "R06",
@@ -272,8 +272,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "o comentário falado vai para o card e para a IA dele",
       "file": "android/src/wear/kotlin/otg/Board.kt",
-      "remove": "\"A IA do card recebe\", enabled, click = comment.speak",
-      "put": "\"A IA do card recebe\", enabled, click = { }"
+      "remove": "tr(R.string.card_ai_gets), enabled, click = comment.speak",
+      "put": "tr(R.string.card_ai_gets), enabled, click = { }"
     },
     {
       "req": "R06",
@@ -296,8 +296,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "com a IA ocupada, a mensagem falada vai para a fila e aparece na conversa",
       "file": "android/src/wear/kotlin/otg/Talks.kt",
-      "remove": "Edge(\"Falar\", R.drawable.otg_mic, enabled, click = write.speak)",
-      "put": "Edge(\"Falar\", R.drawable.otg_mic, enabled) { }"
+      "remove": "Edge(tr(R.string.speak), R.drawable.otg_mic, enabled, click = write.speak)",
+      "put": "Edge(tr(R.string.speak), R.drawable.otg_mic, enabled) { }"
     },
     {
       "req": "R06",
@@ -312,8 +312,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "o card novo também pode ser escrito no teclado",
       "file": "android/src/wear/kotlin/otg/Board.kt",
-      "remove": "button(\"Teclado\", R.drawable.otg_keyboard, click = input.type)",
-      "put": "button(\"Teclado\", R.drawable.otg_keyboard) { }"
+      "remove": "button(tr(R.string.keyboard), R.drawable.otg_keyboard, click = input.type)",
+      "put": "button(tr(R.string.keyboard), R.drawable.otg_keyboard) { }"
     },
     {
       "req": "R06",
@@ -552,8 +552,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "a tela do PC diz o que está pronto e o que está desligado, com o motivo",
       "file": "android/src/wear/kotlin/otg/Setup.kt",
-      "remove": "name + if (ability.ready) \": pronto\" else \": desligado\"",
-      "put": "name + \": pronto\""
+      "remove": "tr(if (ability.ready) R.string.ability_on else R.string.ability_off, name)",
+      "put": "tr(R.string.ability_on, name)"
     },
     {
       "req": "R14",
@@ -688,7 +688,7 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "os testes do card dizem se estão rodando, passaram ou falharam, quantos e o resumo da falha",
       "file": "android/src/main/kotlin/otg/Model.kt",
-      "remove": "if (count == 1) \"1 teste passou\" else \"$count testes passaram\"",
+      "remove": "trn(R.plurals.tests_passed, count)",
       "put": "state.label"
     },
     {
@@ -882,6 +882,22 @@
       "file": "scripts/provas.ts",
       "remove": "[name, name + '[*']",
       "put": "[name]"
+    },
+    {
+      "req": "R54",
+      "test": "android/src/test/kotlin/otg/LanguagesTest.kt",
+      "name": "os quatro idiomas têm os mesmos textos e os mesmos encaixes",
+      "file": "android/src/wear/res/values-es/strings.xml",
+      "remove": "    <string name=\"resume_all\">Retomar todo</string>\n",
+      "put": ""
+    },
+    {
+      "req": "R54",
+      "test": "android/src/testWear/kotlin/otg/OverviewTest.kt",
+      "name": "em inglês, o relógio diz em inglês por que a conversa e o card pararam e por que a pasta não abre",
+      "file": "android/src/main/kotlin/otg/Model.kt",
+      "remove": "said(now.ifBlank { situationText })",
+      "put": "now.ifBlank { situationText }"
     }
   ]
 }

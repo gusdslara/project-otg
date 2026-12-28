@@ -1,9 +1,12 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { homedir, hostname } from 'node:os'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, hostname, tmpdir, userInfo } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { agentEnv, detectAgents } from './agents.ts'
+import { INSTALLERS } from './tools/steps.ts'
+import type { Helper } from '../shared/contract.ts'
 import { digest, id, publicUrl, secret, type Data } from './common.ts'
 
 export type EnvironmentKind = 'termux' | 'linux' | 'macos' | 'other'
@@ -14,13 +17,19 @@ export type SetupOptions = {
   id?: string
   name?: string
   relay?: string
-  token?: string
-  enroll?: string
+  /** The code or the token comes in the first line of the input, out of the list of processes and of the history. Neither has an option with a value. */
+  stdin?: 'enroll' | 'token'
+  /** Where the program is, by a path that does not change with the version. */
+  appDir?: string
+  node?: string
+  helper?: Helper
   port?: number
   dirs: string[]
   configPath?: string
   databasePath?: string
   noService?: boolean
+  /** Only puts the service that is already here in order. */
+  onlyService?: boolean
   rotateToken?: boolean
   prune?: boolean
   help?: boolean
@@ -126,6 +135,8 @@ export function addProjects(existing: ProjectEntry[], found: ProjectEntry[]): Pr
   return result
 }
 
+const ON_THE_LINE = 'O código e a credencial da máquina não vão na linha de comando nem em OTG_HOST_TOKEN: apareceriam na lista de processos ou no histórico. Mande em uma linha pela entrada, com --enroll-stdin ou --token-stdin.'
+
 export function parseSetupArgs(argv: string[]): SetupOptions {
   const options: SetupOptions = { dirs: [] }
   for (let i = 0; i < argv.length; i++) {
@@ -139,14 +150,23 @@ export function parseSetupArgs(argv: string[]): SetupOptions {
     else if (arg === '--id') options.id = next()
     else if (arg === '--name') options.name = next()
     else if (arg === '--relay') options.relay = next()
-    else if (arg === '--token') options.token = next()
-    else if (arg === '--enroll') options.enroll = next()
+    else if (/^--(token|enroll)(=|$)/.test(arg)) throw new Error(ON_THE_LINE)
+    else if (arg === '--enroll-stdin') options.stdin = 'enroll'
+    else if (arg === '--token-stdin') options.stdin = 'token'
+    else if (arg === '--app-dir') options.appDir = next()
+    else if (arg === '--node') options.node = next()
+    else if (arg === '--helper') {
+      const helper = next()
+      if (helper !== 'none' && helper !== 'read' && helper !== 'full') throw new Error('--helper aceita none, read ou full.')
+      options.helper = helper
+    }
     else if (arg === '--port') options.port = Number(next())
     else if (arg === '--dir' || arg === '--project') options.dirs.push(next())
     else if (arg === '--config') options.configPath = next()
     else if (arg === '--database') options.databasePath = next()
     else if (arg === '--prune') options.prune = true
     else if (arg === '--no-service') options.noService = true
+    else if (arg === '--only-service') options.onlyService = true
     else if (arg === '--rotate-token') options.rotateToken = true
     else throw new Error(`Opção desconhecida: ${arg}`)
   }
@@ -186,17 +206,98 @@ export function buildHostConfig(params: {
   }
 }
 
+const ENV_FILE = 'EnvironmentFile=-%h/.config/project-otg/voice.env'
+/** An older systemd would only complain in its log about what it does not know. */
+const growing = (systemd = Infinity) => systemd >= 254 ? ['RestartSteps=6', 'RestartMaxDelaySec=300'] : []
+/** Without this, one program of an AI that the kernel ends for lack of memory takes the whole OTG with it. */
+const enduring = (systemd = Infinity) => systemd >= 243 ? ['OOMPolicy=continue'] : []
+
+/**
+ * Undefined where systemd is not what started this machine. A container, a chroot or a WSL without it may have the program systemctl, which
+ * tells its version and starts nothing. OTG_SYSTEMD_DIR only exists for the tests.
+ */
+export function systemdVersion(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  if (!existsSync(env.OTG_SYSTEMD_DIR || '/run/systemd/system')) return
+  const { status, stdout } = spawnSync('systemctl', ['--user', '--version'], { encoding: 'utf8', env })
+  return status === 0 ? Number(/^systemd (\d+)/m.exec(stdout)?.[1]) || Infinity : undefined
+}
+
+/**
+ * The Node.js in a line ExecStart: the words, and which of them is the program. It may come after "/usr/bin/env" and have options of its
+ * own. Undefined when what runs is another thing, and then the line is of who wrote it.
+ */
+export function nodeIn(line: string): { words: string[]; at: number } | undefined {
+  const words = line.replace(/^ExecStart=/, '').trim().split(/\s+/), main = words.findIndex(word => /(^|\/)src\/main\.ts$/.test(word))
+  if (main < 1 || /["'\\]/.test(line)) return
+  const at = words.slice(0, main).findLastIndex(word => /^(node|nodejs|otg-node)$/.test(basename(word)))
+  // Any program right before the file is what opens it.
+  return at >= 0 ? { words, at } : main === 1 ? { words, at: 0 } : undefined
+}
+
+/**
+ * The unit already on the machine, with what it takes to come back by itself and everything else as the owner left it. The one of 0.3.1
+ * waited for a target that does not exist for a user, had no file of variables and pointed to a version of Node.js.
+ */
+export function repairUnit(text: string, { systemd, launcher }: { systemd?: number; launcher: string }): string {
+  const wanted: Record<string, string[]> = {
+    Unit: ['StartLimitIntervalSec=0'], Service: [ENV_FILE, 'Restart=always', 'RestartSec=3', ...growing(systemd), ...enduring(systemd)], Install: ['WantedBy=default.target'],
+  }
+  const nameOf = (line: string) => line.slice(0, line.indexOf('='))
+  // Only these have one right value. The rest of the unit is of who wrote it.
+  const ours = new Set(['StartLimitIntervalSec', 'Restart', 'RestartSteps', 'RestartMaxDelaySec', 'OOMPolicy'])
+  const sections: { name: string; lines: string[] }[] = [{ name: '', lines: [] }]
+  for (const line of text.trimEnd().split('\n')) { const title = /^\[(\w+)\]\s*$/.exec(line)?.[1]; if (title) sections.push({ name: title, lines: [] }); else sections.at(-1)!.lines.push(line) }
+  for (const name of Object.keys(wanted)) if (!sections.some(section => section.name === name)) sections.push({ name, lines: [] })
+  for (const section of sections) {
+    const needs = wanted[section.name] ?? [], first = sections.find(({ name }) => name === section.name) === section
+    section.lines = section.lines.filter(line => !ours.has(nameOf(line)) || needs.includes(line)).flatMap(line => {
+      if (section.name === 'Unit' && /^(After|Wants)=/.test(line)) { const rest = line.slice(line.indexOf('=') + 1).split(/\s+/).filter(target => target && target !== 'network-online.target'); return rest.length ? [nameOf(line) + '=' + rest.join(' ')] : [] }
+      const program = /^ExecStart=/.test(line) ? nodeIn(line) : undefined
+      return [program ? 'ExecStart=' + program.words.with(program.at, launcher).join(' ') : line]
+    })
+    if (!first) continue
+    while (section.lines.at(-1)?.trim() === '') section.lines.pop()
+    for (const need of needs) if (!section.lines.some(line => need === ENV_FILE ? line === need : nameOf(line) === nameOf(need))) section.lines.push(need)
+  }
+  return sections.filter(({ name, lines }) => name || lines.some(line => line.trim())).map(({ name, lines }) => (name ? ['[' + name + ']', ...lines] : lines).join('\n').trimEnd()).join('\n\n') + '\n'
+}
+
+/** Starts the program with a Node.js that exists. The one of the day of the installation goes away when its version is changed. */
+export function renderNodeLauncher(nodeBin: string): string {
+  return `#!/bin/sh
+# Abre o Project OTG com um Node.js que exista. O de quando ele foi instalado pode sair numa troca de versão.
+NODE="${nodeBin}"
+serve() { [ -x "$1" ] && [ "$("$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 24 ]; }
+if [ ! -x "$NODE" ]; then
+  NODE=''
+  for one in "$HOME/.volta/bin/node" "$HOME"/.local/share/mise/installs/node/*/bin/node "$HOME"/.local/share/fnm/node-versions/v*/installation/bin/node "\${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node "$(command -v node 2>/dev/null || :)" "$HOME/.local/share/otg/node/bin/node"; do
+    if serve "$one"; then NODE=$one; fi
+  done
+fi
+[ -n "$NODE" ] || { echo 'Erro: não achei o Node.js 24 ou mais novo nesta máquina. Instale-o e o OTG liga sozinho.' >&2; exit 1; }
+[ "\${1-}" != --qual ] || { printf '%s\\n' "$NODE"; exit 0; }
+PATH=$(dirname "$NODE"):$PATH; export PATH
+exec "$NODE" "$@"
+`
+}
+export const launcherIn = (home: string) => join(home, '.local', 'share', 'project-otg', 'otg-node')
+
 export function renderSystemdUnit(params: {
   hostId: string
   repoDir: string
   nodeBin: string
   configPath: string
   pathEnv: string
+  /** With one of the two permissions of root accepted, the service has to be able to call sudo. */
+  sudo?: boolean
+  /** The version of systemd; without it, the newest is assumed. */
+  systemd?: number
+  /** Lines that the owner of the machine added to [Service]. */
+  extra?: string[]
 }): string {
   return [
     '[Unit]',
     `Description=Project OTG Host (${params.hostId})`,
-    'After=network-online.target',
     // Never give up on starting; the wait between tries grows instead.
     'StartLimitIntervalSec=0',
     '',
@@ -204,11 +305,15 @@ export function renderSystemdUnit(params: {
     'Type=simple',
     `WorkingDirectory=${params.repoDir}`,
     `Environment=PATH=${params.pathEnv}`,
+    ...(params.extra ?? []),
+    ENV_FILE,
     `ExecStart=${params.nodeBin} ${join(params.repoDir, 'src', 'main.ts')} host ${params.configPath}`,
     'Restart=always',
     'RestartSec=3',
-    'RestartSteps=6',
-    'RestartMaxDelaySec=300',
+    ...growing(params.systemd),
+    ...enduring(params.systemd),
+    ...(params.sudo ? [] : ['NoNewPrivileges=yes']),
+    'UMask=0077',
     '',
     '[Install]',
     'WantedBy=default.target',
@@ -224,6 +329,8 @@ export function renderHostRunnerScript(params: {
   pidFile: string
   pathEnv: string
   isTermux: boolean
+  /** The file itself, to call its own loop. */
+  runner?: string
 }): string {
   const wakeLock = params.isTermux
     ? '  command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock || true\n'
@@ -241,50 +348,136 @@ CONFIG_PATH="${params.configPath}"
 LOG_FILE="${params.logFile}"
 PID_FILE="${params.pidFile}"
 
+SELF="${params.runner ?? '$0'}"
+
 mkdir -p "$(dirname "$LOG_FILE")" "$(dirname "$PID_FILE")"
 
-is_running() {
-  [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+command_of() {
+  if [ -r "/proc/$1/cmdline" ]; then { tr '\\0' ' ' <"/proc/$1/cmdline"; } 2>/dev/null || true; else ps -p "$1" -o args= 2>/dev/null || true; fi
+}
+parent_of() {
+  local line
+  if [ -r "/proc/$1/stat" ]; then
+    { read -r line <"/proc/$1/stat"; } 2>/dev/null || return 0
+    line="\${line##*) }"; line="\${line#* }"; echo "\${line%% *}"
+  else ps -p "$1" -o ppid= 2>/dev/null | tr -d ' ' || true; fi
+}
+# Um número guardado pode ser de outro programa depois de um reinício, e o laço pode morrer sem o OTG. Por isso quem diz o que roda são os
+# próprios processos: só conta o que tem o comando e a configuração daqui, sem as cópias que o shell faz de si por um instante.
+runs() { case "$(command_of "$1") " in *"$2 $CONFIG_PATH "*) return 0 ;; esac; return 1; }
+first() { local one; for one in $1; do echo "$one"; return 0; done; }
+ours() {
+  local pid found=' '
+  for pid in $(if [ -d /proc/self ]; then grep -lF -- "$CONFIG_PATH" /proc/[0-9]*/cmdline 2>/dev/null | tr -dc '0-9\\n'; else ps -axwwo pid=,args= | grep -F -- "$CONFIG_PATH" | awk '{ print $1 }'; fi || true); do
+    if runs "$pid" "$1" && kill -0 "$pid" 2>/dev/null; then found="$found$pid "; fi
+  done
+  for pid in $found; do case "$found" in *" $(parent_of "$pid") "*) ;; *) echo "$pid" ;; esac; done
+}
+loops() { ours "$SELF laco"; }
+# O que o termux-services abriu tem quem cuide dele.
+hosts() {
+  local pid
+  for pid in $(ours "/src/main.ts host"); do case "$(command_of "$(parent_of "$pid")")" in runsv*|*/runsv*) ;; *) echo "$pid" ;; esac; done
+}
+
+# Quem reergue o OTG onde não há systemd: ele caiu, volta em 3 s, e a espera cresce até 5 min se ele não para em pé.
+keep_up() {
+  local child='' stopping=0 pause=3 began
+  trap 'stopping=1; [ -z "$child" ] || kill "$child" 2>/dev/null || true' TERM INT HUP
+  cd "$REPO_DIR"
+  # Um OTG que ficou sem laço continua trabalhando. Este passa a cuidar dele em vez de abrir outro ao lado, que brigaria pela mesma porta.
+  while child="$(first "$(hosts)")"; [ -n "$child" ]; do
+    while runs "$child" "/src/main.ts host"; do sleep 2 & wait "$!" 2>/dev/null || true; done
+  done
+  while [ "$stopping" = 0 ]; do
+    [ "$(wc -c <"$LOG_FILE" 2>/dev/null || echo 0)" -lt 5000000 ] || mv -f "$LOG_FILE" "$LOG_FILE.1"
+    began=$(date +%s)
+    sh "$NODE_BIN" "$REPO_DIR/src/main.ts" host "$CONFIG_PATH" >>"$LOG_FILE" 2>&1 &
+    child=$!
+    # O pedido de parar pode ter vindo antes de haver a quem repassar.
+    [ "$stopping" = 0 ] || kill "$child" 2>/dev/null || true
+    # Um sinal interrompe a espera; o OTG ainda tem de terminar de sair.
+    while kill -0 "$child" 2>/dev/null; do wait "$child" 2>/dev/null || true; done
+    child=''
+    [ "$stopping" = 0 ] || break
+    if [ $(($(date +%s) - began)) -ge 60 ]; then pause=3; fi
+    echo "O OTG saiu. Volta em $pause s." >>"$LOG_FILE"
+    sleep "$pause" & child=$!
+    wait "$child" 2>/dev/null || true
+    child=''
+    pause=$((pause * 2)); [ "$pause" -le 300 ] || pause=300
+  done
 }
 
 start_host() {
-  if is_running; then
-    echo "Project OTG já está rodando (PID $(cat "$PID_FILE"))."
+  local loop host
+  loop="$(first "$(loops)")"
+  if [ -n "$loop" ]; then
+    echo "Project OTG já está rodando (PID $loop)."
     return 0
   fi
-${wakeLock}  cd "$REPO_DIR"
-  nohup "$NODE_BIN" "$REPO_DIR/src/main.ts" host "$CONFIG_PATH" >>"$LOG_FILE" 2>&1 &
-  echo $! > "$PID_FILE"
-  echo "Project OTG iniciado em segundo plano (PID $(cat "$PID_FILE"))."
+  host="$(first "$(hosts)")"
+${wakeLock}  nohup bash "$SELF" laco "$CONFIG_PATH" >/dev/null 2>&1 </dev/null &
+  loop=$!
+  echo "$loop" > "$PID_FILE"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do if [ -n "$(loops)" ]; then break; fi; sleep 0.1; done
+  sleep 0.3
+  if ! kill -0 "$loop" 2>/dev/null; then echo "O OTG não ficou de pé. Confira se esta pasta existe: $REPO_DIR" >&2; return 1; fi
+  if [ -n "$host" ]; then echo "Project OTG já estava rodando (PID $host). Agora há quem o ligue de novo se ele cair."
+  else echo "Project OTG iniciado em segundo plano (PID $loop)."; fi
   echo "Logs: $LOG_FILE"
 }
 
+# Um OTG travado só é encerrado pelo vigia dele depois de 1 min; por isso a força só vem depois disso.
+PATIENCE="\${OTG_HOST_PATIENCE:-75}"
 stop_host() {
-  if is_running; then
-    kill "$(cat "$PID_FILE")" 2>/dev/null || true
-    rm -f "$PID_FILE"
-    echo "Project OTG parado."
-  else
+  local now pid asked=' ' began=$SECONDS told=0
+  now="$(loops; hosts)"
+  if [ -z "$now" ]; then
     rm -f "$PID_FILE"
     echo "Project OTG não estava rodando."
+  else
+    while :; do
+      # O laço passa o pedido ao OTG que ele cuida. Pedir aos dois seria pedir duas vezes ao mesmo.
+      now="$(loops)"; [ -n "$now" ] || now="$(hosts)"
+      [ -n "$now" ] || break
+      if [ $((SECONDS - began)) -ge "$PATIENCE" ]; then
+        if [ $((SECONDS - began)) -ge $((PATIENCE + 10)) ]; then echo 'O OTG não saiu nem à força.' >&2; return 1; fi
+        if [ "$told" != 2 ]; then echo 'O OTG não saiu a tempo e foi encerrado à força.' >&2; told=2; fi
+        for pid in $(hosts) $(loops); do kill -9 "$pid" 2>/dev/null || true; done
+      else
+        for pid in $now; do case "$asked" in *" $pid "*) ;; *) kill "$pid" 2>/dev/null || true; asked="$asked$pid " ;; esac; done
+        if [ "$told" = 0 ] && [ $((SECONDS - began)) -ge 5 ]; then echo "O OTG ainda está encerrando. Espero até $PATIENCE s."; told=1; fi
+      fi
+      sleep 0.2
+    done
+    rm -f "$PID_FILE"
+    echo "Project OTG parado."
   fi
 ${wakeUnlock}}
 
 case "\${1:-status}" in
-  start) start_host ;;
+  start) unset OTG_PARTIDA; start_host ;;
+  # Quem chama é a partida da máquina, e não uma pessoa: é o que prova que o OTG volta sozinho.
+  partida) export OTG_PARTIDA=1; start_host ;;
   stop) stop_host ;;
-  restart) stop_host; sleep 1; start_host ;;
+  # Mesmo que o antigo não saia, o laço novo fica: ele liga o OTG assim que o outro sair.
+  restart) unset OTG_PARTIDA; stop_host || true; start_host ;;
+  laco) keep_up ;;
+  # Só para um OTG que já roda: diz se há quem o ligue de novo, e põe quem o faça sem parar nada.
+  vigiado) [ -n "$(loops)" ] ;;
+  cuidar) [ -n "$(loops)" ] || { [ -n "$(hosts)" ] && start_host; } ;;
   fg)
     cd "$REPO_DIR"
-    exec "$NODE_BIN" "$REPO_DIR/src/main.ts" host "$CONFIG_PATH"
+    exec sh "$NODE_BIN" "$REPO_DIR/src/main.ts" host "$CONFIG_PATH"
     ;;
   logs)
     touch "$LOG_FILE"
     tail -n 60 -f "$LOG_FILE"
     ;;
   status)
-    if is_running; then
-      echo "Project OTG ativo (PID $(cat "$PID_FILE"))."
+    if [ -n "$(loops)" ]; then echo "Project OTG ativo (PID $(first "$(loops)"))."
+    elif [ -n "$(hosts)" ]; then echo "Project OTG ativo (PID $(first "$(hosts)")), mas nada o liga de novo se ele cair. Para resolver sem parar nada: otg-host start"
     else
       echo "Project OTG parado."
       exit 1
@@ -303,20 +496,35 @@ export function renderTermuxServiceRun(params: {
   nodeBin: string
   configPath: string
   pathEnv: string
+  logFile: string
 }): string {
   return `#!/data/data/com.termux/files/usr/bin/sh
 export PATH="${params.pathEnv}:$PATH"
+# Sem isto o Android para o OTG com a tela apagada.
+command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock
 cd "${params.repoDir}"
-exec "${params.nodeBin}" "${join(params.repoDir, 'src', 'main.ts')}" host "${params.configPath}" 2>&1
+[ "$(wc -c <"${params.logFile}" 2>/dev/null || echo 0)" -lt 5000000 ] || mv -f "${params.logFile}" "${params.logFile}.1"
+exec sh "${params.nodeBin}" "${join(params.repoDir, 'src', 'main.ts')}" host "${params.configPath}" >>"${params.logFile}" 2>&1
 `
 }
+
+/** What Termux:Boot runs when the phone starts, and there nothing of the terminal is ready: neither the PATH nor the interpreters of the first line. */
+export function renderTermuxBoot({ prefix, runner, services }: { prefix: string; runner: string; services: boolean }): string {
+  return `#!/data/data/com.termux/files/usr/bin/sh
+# Liga o Project OTG quando o celular liga. Precisa do app Termux:Boot, da mesma loja do Termux, aberto uma vez.
+PREFIX="${prefix}"; PATH="$PREFIX/bin:$PATH"; export PREFIX PATH
+command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock
+${services ? 'OTG_PARTIDA=1; export OTG_PARTIDA\n. "$PREFIX/etc/profile.d/start-services.sh"' : `exec bash "${runner}" partida`}
+`
+}
+export const termuxBootIn = (home: string) => join(home, '.termux', 'boot', 'otg-host.sh')
 
 const readConfig = (path: string): Data | undefined => {
   try { const value = JSON.parse(readFileSync(path, 'utf8')); return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined } catch { return undefined }
 }
 
 /**
- * The configuration already on this PC. A damaged file is never taken as "no configuration": the token of the machine and the
+ * The configuration already on this machine. A damaged file is never taken as "no configuration": the token of the machine and the
  * list of projects are in it, so the last good copy is used or the setup stops.
  */
 export function savedConfig(path: string): { data?: Data; from?: string } {
@@ -345,98 +553,161 @@ function buildEffectivePath(nodeBin: string): string {
   return parts.join(delimiter)
 }
 
-function installService(params: {
-  envKind: EnvironmentKind
-  hostId: string
-  repoDir: string
-  nodeBin: string
-  configPath: string
-  pathEnv: string
-  home: string
-  env: NodeJS.ProcessEnv
-}): { mode: string; detail: string } {
-  if (params.envKind === 'linux') {
-    const systemctl = spawnSync('systemctl', ['--user', '--version'], { stdio: 'ignore' })
-    if (systemctl.status === 0) {
-      const unitDir = join(params.home, '.config', 'systemd', 'user')
-      const unitPath = join(unitDir, 'otg-host.service')
-      mkdirSync(unitDir, { recursive: true })
-      writeFileSync(unitPath, renderSystemdUnit(params), 'utf8')
-      const reload = spawnSync('systemctl', ['--user', 'daemon-reload'], { encoding: 'utf8' })
-      const enable = spawnSync('systemctl', ['--user', 'enable', '--now', 'otg-host.service'], { encoding: 'utf8' })
-      if (reload.status === 0 && enable.status === 0) {
-        return { mode: 'systemd-user', detail: `Serviço ativo em ${unitPath} (systemctl --user status otg-host)` }
-      }
-      return { mode: 'systemd-user-file', detail: `Unit gravada em ${unitPath}. Inicie com: systemctl --user enable --now otg-host.service` }
-    }
-  }
+function putScript(path: string, content: string) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path + '.novo', content, { mode: 0o755 })
+  chmodSync(path + '.novo', 0o755)
+  // One that is running is read as it goes: it is changed for another file, never in the middle.
+  renameSync(path + '.novo', path)
+}
+const NO_LINGER = (user: string) => `Aviso: o sistema não deixou o OTG começar com a máquina. Assim ele para quando você sai dela e não volta depois de um reinício. Rode: sudo loginctl enable-linger ${user}`
 
-  const isTermux = params.envKind === 'termux'
-  const binDir = isTermux && params.env.PREFIX ? join(params.env.PREFIX, 'bin') : join(params.home, '.local', 'bin')
-  const stateDir = join(params.home, '.local', 'share', 'project-otg')
-  const runnerPath = join(binDir, 'otg-host')
-  mkdirSync(binDir, { recursive: true })
+/** Lets the services of this user begin with the machine and go on after they leave. False when the system refused. */
+function linger(): boolean {
+  const { username } = userInfo(), on = () => spawnSync('loginctl', ['show-user', username, '--property=Linger', '--value'], { encoding: 'utf8' }).stdout?.trim() === 'yes'
+  if (on()) return true
+  spawnSync('loginctl', ['enable-linger', username, '--no-ask-password'], { stdio: 'ignore' })
+  return on()
+}
+
+const CRON = '# project-otg'
+export const cronLine = (runner: string) => `@reboot bash "${runner}" partida ${CRON}`
+/** The table of the user with the line of the OTG once, and everything else as it was. */
+export const withCron = (table: string, runner: string) => [...table.split('\n').filter(line => line.trim() && !line.endsWith(CRON)), cronLine(runner)].join('\n') + '\n'
+function cron(runner: string): boolean {
+  const { stdout, status, error } = spawnSync('crontab', ['-l'], { encoding: 'utf8' })
+  if (error) return false
+  const table = status === 0 ? stdout : ''
+  return table.includes(cronLine(runner)) || spawnSync('crontab', ['-'], { input: withCron(table, runner), stdio: ['pipe', 'ignore', 'ignore'] }).status === 0
+}
+
+type Place = { envKind: EnvironmentKind; hostId: string; repoDir: string; nodeBin: string; configPath: string; pathEnv: string; home: string; env: NodeJS.ProcessEnv; helper?: Helper }
+export const unitFileIn = (home: string) => join(home, '.config', 'systemd', 'user', 'otg-host.service')
+export const runnerIn = (home: string, env: NodeJS.ProcessEnv = process.env) => join(detectEnvironment(env) === 'termux' && env.PREFIX ? join(env.PREFIX, 'bin') : join(home, '.local', 'bin'), 'otg-host')
+
+/** Writes what keeps the OTG up where there is no systemd: the command with its loop, and what calls it when the machine starts. */
+function putRunner(place: Place): { runner: string; services: boolean; notes: string[] } {
+  const { home, env, hostId } = place, isTermux = place.envKind === 'termux', stateDir = join(home, '.local', 'share', 'project-otg')
+  const runner = runnerIn(home, env), logFile = join(stateDir, `${hostId}.log`)
   mkdirSync(stateDir, { recursive: true })
-  writeFileSync(runnerPath, renderHostRunnerScript({
-    repoDir: params.repoDir,
-    nodeBin: params.nodeBin,
-    configPath: params.configPath,
-    logFile: join(stateDir, `${params.hostId}.log`),
-    pidFile: join(stateDir, `${params.hostId}.pid`),
-    pathEnv: params.pathEnv,
-    isTermux,
-  }), { mode: 0o755 })
-  chmodSync(runnerPath, 0o755)
+  putScript(runner, renderHostRunnerScript({ ...place, logFile, pidFile: join(stateDir, `${hostId}.pid`), isTermux, runner }))
+  if (!isTermux || !env.PREFIX) return { runner, services: false, notes: cron(runner) ? [] : [`Aviso: nada liga o OTG quando a máquina volta: aqui não há systemd nem cron. Ponha no início do sistema: bash ${runner} partida`] }
+  const folder = join(env.PREFIX, 'var', 'service'), services = existsSync(folder)
+  if (services) putScript(join(folder, 'otg-host', 'run'), renderTermuxServiceRun({ ...place, logFile }))
+  // Written also without the app: nobody comes back here after installing it.
+  putScript(termuxBootIn(home), renderTermuxBoot({ prefix: env.PREFIX, runner, services }))
+  return { runner, services, notes: ['Para o OTG voltar quando o celular reiniciar: instale o app Termux:Boot, da mesma loja de onde veio o Termux, e abra-o uma vez. Tire também o Termux da economia de bateria.'] }
+}
 
-  if (isTermux && params.env.PREFIX) {
-    const svDir = join(params.env.PREFIX, 'var', 'service')
-    if (existsSync(svDir)) {
-      const serviceDir = join(svDir, 'otg-host')
-      const runFile = join(serviceDir, 'run')
-      mkdirSync(serviceDir, { recursive: true })
-      writeFileSync(runFile, renderTermuxServiceRun(params), { mode: 0o755 })
-      chmodSync(runFile, 0o755)
-      const svEnable = spawnSync('sv-enable', ['otg-host'], { stdio: 'ignore' })
-      spawnSync('sv', ['up', 'otg-host'], { stdio: 'ignore' })
-      if (svEnable.status === 0) {
-        return { mode: 'termux-services', detail: `Serviço Termux ativo (sv status otg-host) + atalho ${runnerPath}` }
-      }
-    }
-    const bootDir = join(params.home, '.termux', 'boot')
-    if (existsSync(bootDir)) {
-      const bootFile = join(bootDir, 'otg-host.sh')
-      writeFileSync(bootFile, `#!/data/data/com.termux/files/usr/bin/sh\n"${runnerPath}" start\n`, { mode: 0o755 })
-      chmodSync(bootFile, 0o755)
-    }
-    spawnSync(runnerPath, ['restart'], { stdio: 'inherit' })
-    return { mode: 'termux-runner', detail: `Iniciado via ${runnerPath} (comandos: otg-host status | logs | restart | stop)` }
+/** failed: the configuration is written and the OTG is not on. */
+function installService(place: Place): { mode: string; detail: string; notes: string[]; failed?: true } {
+  const systemd = place.envKind === 'linux' ? systemdVersion() : undefined, launcher = launcherIn(place.home)
+  putScript(launcher, renderNodeLauncher(place.nodeBin))
+  place = { ...place, nodeBin: launcher }
+  if (systemd !== undefined) {
+    const unitPath = unitFileIn(place.home), before = existsSync(unitPath) ? readFileSync(unitPath, 'utf8') : ''
+    mkdirSync(dirname(unitPath), { recursive: true })
+    // Without a new answer about root, what the service already had goes on.
+    const sudo = place.helper ? place.helper !== 'none' : before !== '' && !/^NoNewPrivileges=(yes|true)$/m.test(before)
+    writeFileSync(unitPath, renderSystemdUnit({ ...place, sudo, systemd, extra: before.split('\n').filter(line => /^Environment=(?!"?PATH=)/.test(line)) }), 'utf8')
+    const notes = linger() ? [] : [NO_LINGER(userInfo().username)]
+    // "enable --now" leaves a running service with the old version and the old configuration.
+    const done = [['daemon-reload'], ['enable', 'otg-host.service'], ['restart', 'otg-host.service']].every(args => spawnSync('systemctl', ['--user', ...args], { stdio: 'ignore' }).status === 0)
+    return done ? { mode: 'systemd-user', detail: `Serviço ativo em ${unitPath} (systemctl --user status otg-host)`, notes }
+      : { mode: 'systemd-user-file', detail: `Unidade gravada em ${unitPath}, mas o OTG não ligou`, notes: [...notes, `Aviso: o systemd não respondeu a ${userInfo().username} ou não conseguiu ligar o serviço. Entre com esse usuário por ssh, em vez de su, e rode: systemctl --user daemon-reload && systemctl --user enable --now otg-host.service`], failed: true }
   }
+  const { runner, services, notes } = putRunner(place)
+  if (services) {
+    const enabled = spawnSync('sv-enable', ['otg-host'], { stdio: 'ignore' })
+    spawnSync('sv', ['restart', 'otg-host'], { stdio: 'ignore' })
+    if (enabled.status === 0) return { mode: 'termux-services', detail: `Serviço Termux ativo (sv status otg-host) + atalho ${runner}`, notes }
+  }
+  if (spawnSync('bash', [runner, 'restart'], { stdio: 'inherit' }).status !== 0) return { mode: 'runner-file', detail: `Comando gravado em ${runner}, mas o OTG não ligou`, notes: [...notes, `Aviso: o motivo está acima. Depois de resolver, rode: bash ${runner} restart`], failed: true }
+  return { mode: place.envKind === 'termux' ? 'termux-runner' : 'runner', detail: `Iniciado via ${runner} (comandos: otg-host status | logs | restart | stop)`, notes }
+}
 
-  spawnSync(runnerPath, ['restart'], { stdio: 'inherit' })
-  return { mode: 'runner', detail: `Iniciado via ${runnerPath} (comandos: otg-host status | logs | restart | stop)` }
+/**
+ * What an update leaves right on a machine installed by an older version, without starting or stopping anything: the service as it should be
+ * and the permission to begin with the machine. What the owner wrote in the unit stays.
+ */
+export function refreshService(place: Place): { changed: boolean; notes: string[] } {
+  const launcher = launcherIn(place.home), unitPath = unitFileIn(place.home), systemd = place.envKind === 'linux' ? systemdVersion() : undefined
+  if (systemd !== undefined && existsSync(unitPath)) {
+    putScript(launcher, renderNodeLauncher(place.nodeBin))
+    const before = readFileSync(unitPath, 'utf8'), after = repairUnit(before, { systemd, launcher }), notes = linger() ? [] : [NO_LINGER(userInfo().username)]
+    if (after === before) return { changed: false, notes }
+    writeFileSync(unitPath, after, 'utf8')
+    spawnSync('systemctl', ['--user', 'daemon-reload'], { stdio: 'ignore' })
+    return { changed: true, notes }
+  }
+  const runner = runnerIn(place.home, place.env)
+  if (!existsSync(runner)) return { changed: false, notes: [] }
+  putScript(launcher, renderNodeLauncher(place.nodeBin))
+  const before = readFileSync(runner, 'utf8'), pathEnv = /^export PATH="(.*):\$PATH"$/m.exec(before)?.[1] ?? place.pathEnv, repoDir = /^REPO_DIR="(.*)"$/m.exec(before)?.[1] ?? place.repoDir
+  const { notes } = putRunner({ ...place, nodeBin: launcher, pathEnv, repoDir, configPath: /^CONFIG_PATH="(.*)"$/m.exec(before)?.[1] ?? place.configPath })
+  return { changed: readFileSync(runner, 'utf8') !== before, notes }
 }
 
 function printHelp() {
-  console.log(`Uso: node src/main.ts setup [opções]
-
-Configura este computador ou Termux como um host do Project OTG.
+  console.log(`Uso: otg setup [opções]             configura esta máquina
+     otg setup relay --help       instala o painel neste servidor
+     otg setup admin --help       ativa a conta do administrador do painel
 
 Opções:
-  --id <id>          ID único da máquina no relay (ex: trabalho, termux, casa)
+  --id <id>          ID único da máquina no relay (ex: vps-dev, notebook, celular)
   --name <nome>      Nome amigável exibido no app (ex: "Celular (Termux)")
-  --relay <url>      URL HTTPS do relay (padrão: https://projetos.gustavolara.pro)
-  --enroll <código>  Código temporário de uso único gerado no console web (ou env OTG_ENROLL_CODE)
-  --token <token>    Token da máquina cadastrado no relay (ou env OTG_HOST_TOKEN; se omitido, gera um novo)
+  --relay <url>      Endereço do seu painel, com https:// (ex: https://otg.exemplo.com)
+  --enroll-stdin     Lê da entrada o código de uso único que o painel mostra (ou env OTG_ENROLL_CODE)
+  --token-stdin      Lê da entrada o token da máquina cadastrado no relay (se omitido, gera um novo)
+  --helper <nível>   Permissão com root já aceita no instalador: none, read ou full
   --dir <pasta>      Pasta de projeto para expor (pode repetir; soma às que já estão configuradas)
-  --port <porta>     Porta local loopback (padrão: 8788)
+  --port <porta>     Porta local loopback (padrão: a primeira livre a partir de 8788)
   --config <caminho> Caminho do host.json (padrão: ~/.config/project-otg/host.json)
   --database <arq>   Caminho do banco SQLite
   --prune            Tira da lista os projetos cuja pasta não existe mais (sem isso, eles são mantidos)
   --rotate-token     Gera um novo token mesmo se já existir configuração
   --no-service       Apenas grava o host.json sem instalar/iniciar o serviço
+  --only-service     Só deixa em ordem o serviço que já existe, sem ligar nem parar nada
 
 O setup não altera a configuração do Claude Code. No fim ele mostra os dois comandos que
 ligam o OTG a um Claude aberto no terminal (hook-settings).`)
+}
+
+/** Another Linux user of this same machine may already have an OTG on the usual port. The tests start from another one, to not take the port of each other. */
+async function freePort(first = Number(process.env.OTG_FIRST_PORT) || 8788): Promise<number> {
+  for (let port = first; port < first + 50; port++) {
+    const probe = createServer()
+    const free = await new Promise<boolean>(done => { probe.once('error', () => done(false)); probe.listen(port, '127.0.0.1', () => done(true)) })
+    await new Promise<void>(done => { if (free) probe.close(() => done()); else done() })
+    if (free) return port
+  }
+  return first
+}
+
+/**
+ * The folder of the program. Installed by a package, it is a link, which goes on being right after an update: "atual" for the machine and
+ * "painel" for the panel, each with its own version when the same user has both.
+ */
+export function appFolder(link: 'atual' | 'painel' = 'atual'): string {
+  const here = resolve(dirname(fileURLToPath(import.meta.url)), '..'), current = resolve(here, '../..', link)
+  try { if (existsSync(join(here, 'VERSAO')) && realpathSync(current) === here) return current } catch { /* Not installed by a package. */ }
+  return here
+}
+
+/** The official installers, one after the other. Tells which ones did not work. */
+export function installAgents(names: string[]): string[] {
+  const failed: string[] = []
+  for (const name of names) {
+    const installer = INSTALLERS[name as keyof typeof INSTALLERS]
+    if (!installer) throw new Error('Não sei instalar o agente ' + name + '. Use claude, codex ou antigravity.')
+    const [url, shell, env] = installer, folder = mkdtempSync(join(tmpdir(), 'otg-agente-')), script = join(folder, 'instalar.sh')
+    try {
+      const got = spawnSync('curl', ['-fsSL', '--proto', '=https', '--retry', '2', '-o', script, url], { stdio: ['ignore', 'inherit', 'inherit'] })
+      const ran = got.status === 0 ? spawnSync(shell, [script], { env: { ...agentEnv(), ...env }, stdio: ['ignore', 'inherit', 'inherit'] }) : got
+      if (ran.status !== 0) failed.push(name)
+    } finally { rmSync(folder, { recursive: true, force: true }) }
+  }
+  return failed
 }
 
 const quoted = (path: string) => /^[\w./-]+$/.test(path) ? path : "'" + path.replaceAll("'", "'\\''") + "'"
@@ -487,26 +758,35 @@ export async function runSetup(argv: string[]) {
     return
   }
 
-  const envEnroll = process.env.OTG_ENROLL_CODE?.trim()
-  const envToken = process.env.OTG_HOST_TOKEN?.trim()
+  if (process.env.OTG_HOST_TOKEN) throw new Error(ON_THE_LINE)
+  const given = options.stdin ? readFileSync(0, 'utf8').split('\n')[0].trim() : ''
+  if (options.stdin && !given) throw new Error('Faltou o código na entrada.')
+  const enrollCode = options.stdin === 'enroll' ? given : process.env.OTG_ENROLL_CODE?.trim()
+  const explicitToken = options.stdin === 'token' ? given : undefined
   delete process.env.OTG_ENROLL_CODE
-  delete process.env.OTG_HOST_TOKEN
 
   const home = homedir()
   const envKind = detectEnvironment()
-  const repoDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const repoDir = options.appDir ? resolve(options.appDir) : appFolder(), nodeBin = resolve(options.node ?? process.env.OTG_NODE ?? process.execPath)
   const configPath = resolve(options.configPath ?? join(home, '.config', 'project-otg', 'host.json'))
 
   const { data: existing, from: restored } = savedConfig(configPath)
+  if (options.onlyService) {
+    if (typeof existing?.id !== 'string') throw new Error('Esta máquina ainda não tem o OTG configurado.')
+    const { changed, notes } = refreshService({ envKind, hostId: existing.id, repoDir, nodeBin, configPath, pathEnv: buildEffectivePath(nodeBin), home, env: process.env })
+    if (changed) console.log('O serviço do OTG foi atualizado para voltar sozinho com a máquina. Vale a partir da próxima vez que ele ligar.')
+    for (const note of notes) console.log(note)
+    return
+  }
 
   const defaultId = envKind === 'termux' ? 'termux' : slugifyId(hostname(), 'host')
   const hostId = id(options.id ?? (typeof existing?.id === 'string' ? existing.id : defaultId), 'Máquina')
   const defaultName = envKind === 'termux' ? 'Celular (Termux)' : (hostname() || hostId)
   const hostName = options.name ?? (typeof existing?.name === 'string' ? existing.name : defaultName)
-  const relayUrl = publicUrl(options.relay ?? (typeof existing?.relay?.url === 'string' ? existing.relay.url : 'https://projetos.gustavolara.pro'))
+  const relayAddress = options.relay ?? existing?.relay?.url
+  if (typeof relayAddress !== 'string') throw new Error('Faltou o endereço do painel. Use --relay https://otg.exemplo.com.')
+  const relayUrl = publicUrl(relayAddress)
 
-  const enrollCode = options.enroll?.trim() || envEnroll
-  const explicitToken = options.token?.trim() || envToken
   const existingToken = typeof existing?.relay?.token === 'string' ? existing.relay.token : undefined
   let enrolled: { token: string; hash: string; persisted: boolean } | undefined
   let token: string
@@ -522,7 +802,7 @@ export async function runSetup(argv: string[]) {
   } else {
     token = existingToken
   }
-  const port = options.port ?? (typeof existing?.port === 'number' ? existing.port : 8788)
+  const port = options.port ?? (typeof existing?.port === 'number' ? existing.port : await freePort())
   const databasePath = resolve(options.databasePath ?? (typeof existing?.database === 'string' ? existing.database : join(home, '.local', 'share', 'project-otg', `${hostId}.sqlite`)))
 
   const agents = await detectAgents(true)
@@ -592,12 +872,13 @@ export async function runSetup(argv: string[]) {
   }
 
   if (!options.noService) {
-    const pathEnv = buildEffectivePath(process.execPath)
+    const pathEnv = buildEffectivePath(nodeBin)
     const service = installService({
       envKind,
       hostId: config.id,
       repoDir,
-      nodeBin: process.execPath,
+      nodeBin,
+      helper: options.helper,
       configPath,
       pathEnv,
       home,
@@ -605,6 +886,8 @@ export async function runSetup(argv: string[]) {
     })
     console.log('')
     console.log(`  Serviço:  ${service.detail}`)
+    for (const note of service.notes) console.log('  ' + note)
+    if (service.failed) process.exitCode = 1
   }
   if (config.claudeHooks) {
     console.log('')

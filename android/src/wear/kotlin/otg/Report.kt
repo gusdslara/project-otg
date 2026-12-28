@@ -37,7 +37,7 @@ internal fun PlanScreen(state: WearState, nav: NavHostController) {
     if (state.chat?.loaded == false) return Screen { loading() }
     if (todos.isEmpty()) return LaunchedEffect(Unit) { nav.popBackStack() }
     Screen {
-        title("Plano · ${todos.count { it.done }} de ${todos.size}")
+        title(tr(R.string.plan_count, todos.count { it.done }, todos.size))
         for ((index, todo) in todos.withIndex()) plain("t$index") { modifier -> Task(todo, modifier) }
     }
 }
@@ -45,9 +45,9 @@ internal fun PlanScreen(state: WearState, nav: NavHostController) {
 @Composable
 private fun Task(todo: Todo, modifier: Modifier) {
     val (icon, tone, said) = when {
-        todo.done -> Triple(R.drawable.otg_circle_check, Tone.OK, "Feita")
-        todo.doing -> Triple(R.drawable.otg_loader_circle, Tone.BUSY, "Fazendo agora")
-        else -> Triple(R.drawable.otg_circle_dashed, Tone.MUTED, "Falta")
+        todo.done -> Triple(R.drawable.otg_circle_check, Tone.OK, tr(R.string.todo_done))
+        todo.doing -> Triple(R.drawable.otg_loader_circle, Tone.BUSY, tr(R.string.todo_doing))
+        else -> Triple(R.drawable.otg_circle_dashed, Tone.MUTED, tr(R.string.todo_missing))
     }
     Row(modifier.padding(horizontal = 10.dp, vertical = 3.dp).semantics(true) { stateDescription = said }) {
         Icon(painterResource(icon), null, Modifier.padding(top = 2.dp).size(18.dp), tone.color())
@@ -66,8 +66,8 @@ internal fun ChangesScreen(state: WearState, nav: NavHostController, phone: (Str
         title(changes.text)
         for ((index, change) in changes.items.withIndex()) plain("f$index") { modifier -> FileChange(change, modifier) }
         val hidden = changes.files - changes.items.size
-        if (hidden > 0) note("E mais " + plural(hidden, "arquivo", "arquivos"))
-        state.chat?.let { chat -> button("Ver tudo no celular", R.drawable.otg_phone) { phone(Links.session(chat.machine.id, chat.id)) } }
+        if (hidden > 0) note(trn(R.plurals.more_files, hidden))
+        state.chat?.let { chat -> button(tr(R.string.see_all_on_phone), R.drawable.otg_phone) { phone(Links.session(chat.machine.id, chat.id)) } }
     }
 }
 
@@ -77,12 +77,12 @@ private fun FileChange(change: Edited, modifier: Modifier) = Column(modifier.pad
     if (change.folder.isNotEmpty()) {
         Text(change.folder, Modifier.padding(horizontal = 14.dp), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
     }
-    Row(Modifier.clearAndSetSemantics { contentDescription = plural(change.added, "linha a mais", "linhas a mais") + ", ${change.removed} a menos" }, Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.clearAndSetSemantics { contentDescription = trn(R.plurals.lines_added, change.added) + ", " + trn(R.plurals.lines_removed, change.removed) }, Arrangement.spacedBy(10.dp)) {
         Text("+${change.added}", color = Tone.OK.color(), style = MaterialTheme.typography.labelLarge)
         Text("−${change.removed}", color = Tone.DANGER.color(), style = MaterialTheme.typography.labelLarge)
     }
     if (change.patch.isNotBlank()) Snippet(change.patch)
-    if (change.more) Text("Trecho do que mudou por último", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+    if (change.more) Text(tr(R.string.last_change), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
 }
 
 private val HUNK = Regex("@@ -\\S+ \\+(\\d+)\\S* @@.*")
@@ -95,7 +95,7 @@ private fun Snippet(patch: String) = Column(Modifier.fillMaxWidth().clip(Rounded
     for (line in lines) {
         val start = HUNK.matchEntire(line)
         if (start != null) {
-            Text("Linha " + start.groupValues[1], Modifier.padding(horizontal = 10.dp, vertical = 2.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            Text(tr(R.string.line, start.groupValues[1]), Modifier.padding(horizontal = 10.dp, vertical = 2.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             continue
         }
         val tone = if (line.startsWith("+")) Tone.OK else if (line.startsWith("-")) Tone.DANGER else null

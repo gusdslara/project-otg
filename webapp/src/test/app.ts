@@ -6,11 +6,11 @@ import type { Device, Inventory, SessionDetail } from '@/lib/types'
 export const pc = (id = 'casa', name = 'Casa'): Device => ({ id, name, prefix: '/pc/' + id, token: 't' })
 export const inventory = (change: Partial<Inventory> = {}, { id, name }: Pick<Device, 'id' | 'name'> = pc()): Inventory => ({ machine: { id, name }, projects: [{ id: 'p1', name: 'Loja' }], sessions: [], pending: [], ...change })
 
-/** Entra no console com estes PCs, sem abrir conexão com nenhum. */
+/** Entra no console com estas máquinas, sem abrir conexão com nenhum. */
 export function enter(...devices: Device[]) { access.access.set({ ready: true, passwordLogin: true, devices, adding: false, locked: false }) }
 export function leave() { access.access.set({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false }) }
 
-/** Os PCs respondem e estão ligados; read é o que a releitura de uma conversa traz. */
+/** As máquinas respondem e estão ligadas; read é o que a releitura de uma conversa traz. */
 export function online(read?: () => SessionDetail) {
   return vi.spyOn(access, 'liveFor').mockImplementation(id => {
     const device = access.access.get().devices.find(item => item.id === id)

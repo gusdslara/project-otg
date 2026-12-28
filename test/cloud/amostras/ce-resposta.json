@@ -1,0 +1,4 @@
+{ "GroupDefinitions": [{ "Key": "otg-maquina", "Type": "TAG" }],
+  "ResultsByTime": [{ "Estimated": true, "TimePeriod": { "Start": "2026-12-01", "End": "2026-12-27" }, "Total": {}, "Groups": [
+    { "Keys": ["otg-maquina$vps-dev"], "Metrics": { "UnblendedCost": { "Amount": "11.4803300457", "Unit": "USD" } } },
+    { "Keys": ["otg-maquina$"], "Metrics": { "UnblendedCost": { "Amount": "2.1337464807", "Unit": "USD" } } } ] }] }

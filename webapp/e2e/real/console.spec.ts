@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { composer } from '../helpers'
+import { composer, confirmPassword } from '../helpers'
 
 const problems: string[] = []
 test.beforeEach(({ page }) => {
@@ -42,7 +42,7 @@ test('conversa, anexo, fila, git, arquivos e terminal no servidor real', async (
   await expect(page.getByRole('region', { name: 'Fila de mensagens' })).toBeHidden()
 
   await page.getByRole('button', { name: 'Abrir painel' }).click()
-  const panel = page.getByRole('complementary', { name: 'Painel da conversa' })
+  const panel = page.getByRole('complementary', { name: 'Lateral da conversa' })
   await panel.getByRole('button', { name: /^M a\.txt/ }).click()
   await expect(panel).toContainText('dois')
   await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
@@ -50,11 +50,11 @@ test('conversa, anexo, fila, git, arquivos e terminal no servidor real', async (
   await panel.getByRole('button', { name: 'Editar' }).click()
   await panel.getByRole('textbox').fill('três')
   await panel.getByRole('button', { name: 'Salvar' }).click()
+  // Gravar na pasta do projeto pede a senha de novo.
+  await confirmPassword(page, 'senha-de-teste')
   await expect(page.getByText('Arquivo salvo.')).toBeVisible()
   await panel.getByRole('tab', { name: 'Terminal', exact: true }).click()
-  await panel.getByRole('button', { name: 'Confirmar senha' }).click()
-  await page.getByLabel('Senha do site').fill('senha-de-teste')
-  await page.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  // A senha que acabou de ser confirmada vale também aqui.
   await panel.getByRole('button', { name: 'Abrir terminal' }).click()
   await page.locator('.xterm').click()
   await page.waitForTimeout(800)
@@ -76,7 +76,7 @@ test('card do início ao fim no Kanban real: projeto desligado, começar, aprova
   for (const option of await agents.locator('option', { hasText: '(indisponível)' }).all()) {
     await expect(option).toBeDisabled()
     const name = (await option.textContent())!.replace(' (indisponível)', '')
-    await expect(form.getByRole('list', { name: 'Indisponíveis em quem programa' }).getByRole('listitem').filter({ hasText: name })).toHaveText(new RegExp('^' + name + ' indisponível: .{8,}'))
+    await expect(form.getByRole('list', { name: 'Quem programa: indisponíveis' }).getByRole('listitem').filter({ hasText: name })).toHaveText(new RegExp('^' + name + ' indisponível: .{8,}'))
   }
   await form.getByLabel('Título').fill('Somar números')
   await form.getByLabel(/Descrição/).fill('Crie a soma.')
@@ -121,7 +121,7 @@ test('ajustes do projeto no servidor real: mudar o comando de testes recebe 403 
   expect(first.status()).toBe(403)
   expect(await first.json()).toMatchObject({ elevate: true })
   const ask = page.getByRole('dialog', { name: 'Confirme a sua senha' })
-  await expect(ask).toContainText('Os comandos de teste e de publicação rodam no PC, como o terminal.')
+  await expect(ask).toContainText('Os comandos de teste e de publicação rodam na máquina, como o terminal.')
   await ask.getByLabel('Senha do site').fill('senha-de-teste')
   const accepted = patch()
   await ask.getByRole('button', { name: 'Confirmar', exact: true }).click()

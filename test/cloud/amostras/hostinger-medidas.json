@@ -1,0 +1,45 @@
+{
+  "period": "daily",
+  "resolution": "5m",
+  "points": [
+    {
+      "timestamp": 1798250100,
+      "cpu_usage": {
+        "avg": 12.5,
+        "min": 1,
+        "max": 47.9
+      },
+      "cpu_usage_throttled": {
+        "avg": 0,
+        "min": 0,
+        "max": 3.2
+      },
+      "memory": {
+        "used_avg": 536870912,
+        "used_max": 805306368,
+        "total": 8589934592
+      },
+      "disk": {
+        "used_avg": 10737418240,
+        "used_max": 12884901888
+      },
+      "bandwidth": {
+        "in": 52428800,
+        "out": 10485760,
+        "total": 62914560
+      },
+      "uptime": 6392190,
+      "cpu_limit": null
+    },
+    {
+      "timestamp": 1798250400,
+      "cpu_usage": null,
+      "cpu_usage_throttled": null,
+      "memory": null,
+      "disk": null,
+      "bandwidth": null,
+      "uptime": null,
+      "cpu_limit": null
+    }
+  ]
+}

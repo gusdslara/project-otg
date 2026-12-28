@@ -1,5 +1,5 @@
-import { generateTitle } from './agents.ts'
-import { digest, HttpError, type Data, type Reply } from './common.ts'
+import { generateTitle, type Project } from './agents.ts'
+import { digest, HttpError, publicUrl, type Data, type Reply } from './common.ts'
 import type { CardRef, SessionChange } from './contract.ts'
 import { pack } from './engine/prints.ts'
 import type { Api } from './engine/ports.ts'
@@ -7,7 +7,7 @@ import type { createHost } from './host.ts'
 import { clip, mask, plainLinks } from './kanban/text.ts'
 import type { Store } from './store.ts'
 
-type Host = Pick<ReturnType<typeof createHost>, 'automation' | 'handle' | 'projects'>
+type Host = Pick<ReturnType<typeof createHost>, 'automation' | 'handle' | 'projects' | 'context'>
 type Options = {
   host: Host; store: Store; api: Api
   /** Writes a title from the first request; null when it cannot. */
@@ -15,7 +15,7 @@ type Options = {
   delayMs?: number; pollMs?: number; retryMs?: number
   onError?: (error: unknown) => void
 }
-/** What this PC remembers about the card of a conversation. */
+/** What this machine remembers about the card of a conversation. */
 type Memory = {
   /** Last message already told. */
   sequence: number
@@ -28,9 +28,11 @@ type Memory = {
   described?: boolean
 }
 
-const ACTIVE = ['working', 'question', 'permission']
+/** "queued" is a turn that waits to go on by itself; the board knows it as work. */
+const ACTIVE = ['working', 'queued', 'question', 'permission']
 const TITLE = 60
 const MAX_TEXT = 4000
+const DAY = 86_400_000
 const MAX_PICTURES = 12
 /** Below this it is an icon of the project, not a screen worth showing. */
 const MIN_PICTURE = 4096
@@ -112,10 +114,12 @@ export function startSessionCards(options: Options) {
   const remember = (session: string, value: Memory) => store.configure(nameOf(session), JSON.stringify({ ...value, mine: value.mine.slice(-20) }))
 
   function heard(change: SessionChange) {
+    // A general conversation is private and never becomes a card by itself.
+    if ((change.session as Data).kind === 'general') return
     const { session } = change
     // The cards of the engine tell their own story.
     if (closed || session.card || mode() === 'off' || (change.extern && mode() === 'otg')) return
-    // Only what works from now on becomes a card; the history of the PC stays where it is.
+    // Only what works from now on becomes a card; the history of the machine stays where it is.
     if (!session.cardRef && !waiting.has(session.id) && !ACTIVE.includes(session.situation)) return
     if (!session.cardRef) wait(session.id, true)
     const news = latest.get(session.id)?.session.situation !== session.situation
@@ -160,8 +164,8 @@ export function startSessionCards(options: Options) {
       title: own ? clip(mask(String(own)), TITLE) : request.trim() ? provisionalTitle(request) : clip('Conversa em ' + String(path).split('/').at(-1), TITLE), titleBy: own ? 'ai' : 'auto',
       spec: described ? '' : clip(mask(request), MAX_TEXT),
       agent: session.agent, model: session.model ?? null, effort: session.effort ?? null,
-      situation: session.situation, situationText: mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
-      progress: session.progress, tests, now: session.situation === 'working' ? mask(String(session.situationText ?? '')) : null,
+      situation: session.situation === 'queued' ? 'working' : session.situation, situationText: mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
+      progress: session.progress, tests, now: ['working', 'queued'].includes(session.situation) ? mask(String(session.situationText ?? '')) : null,
       costUsd: typeof usage.costUsd === 'number' ? usage.costUsd : null, startedAt: session.situationAt ?? null, events,
     }
     const signature = digest(JSON.stringify(body))
@@ -263,6 +267,34 @@ export function startSessionCards(options: Options) {
     return upload
   }
 
+  /**
+   * The card a person asks for in a general conversation: a summary and the way back. The words are kept before they are sent, so asking
+   * again after a lost answer repeats the same request, and the board answers with the same card.
+   */
+  async function toCard(id: string, project: Project): Promise<CardRef> {
+    const name = 'toCard:' + id
+    const kept = ((): { path: string; body: Data; at: number } | undefined => { try { return JSON.parse(store.setting(name) || 'null') ?? undefined } catch { return undefined } })()
+    const open = kept && Date.now() - kept.at < DAY ? kept : undefined
+    if (open && open.path !== project.cwd) throw new HttpError(409, 'O pedido anterior, para o projeto “' + open.path.split('/').at(-1) + '”, ainda não foi confirmado. Repita com o mesmo projeto.')
+    const intent = open ?? { path: project.cwd, body: summary(id, project), at: Date.now() }
+    if (!open) store.configure(name, JSON.stringify(intent))
+    const answer = await api.call('card', intent.body, 'to-card-' + id + '-' + intent.at).catch(error => { report(error); return undefined })
+    if (!answer || answer.status >= 500 || answer.status === 429) throw new HttpError(503, 'O Kanban não respondeu. Tente de novo: o card não sai repetido.')
+    store.configure(name, '')
+    if (answer.status === 404) throw new HttpError(409, 'O console ainda não sabe criar card de uma conversa geral. Atualize o OTG do servidor do console.')
+    if (answer.status >= 300) throw new HttpError(409, String(answer.body.error ?? 'O Kanban recusou o card.'))
+    return answer.body.card as CardRef
+  }
+
+  function summary(id: string, project: Project): Data {
+    const session = store.get(id), last = store.lastText(id), { relay, id: machine } = host.context.config
+    const request = String(store.messages(id).find(row => row.role === 'user')?.text ?? '')
+    const link = relay?.url ? publicUrl(relay.url) + '/#/s/' + encodeURIComponent(machine) + '/' + encodeURIComponent(id) : ''
+    const spec = [request, last ? '## O que a IA respondeu por último\n\n' + clip(plainLinks(last), MAX_TEXT) : '', link ? '[Conversa de origem](' + link + '), aberta só para quem a começou.' : '']
+    return { path: project.cwd, title: session.titleBy === 'auto' && request.trim() ? provisionalTitle(request) : clip(mask(String(session.title)), TITLE), spec: spec.filter(part => part.trim()).map(part => clip(mask(part), 16_000)).join('\n\n') }
+  }
+
+  const forget = host.automation.onToCard(toCard)
   const stop = host.automation.onSession(heard)
   // Conversations that were still waiting for the relay when the service stopped.
   for (const session of waiting) store.onSession(session)
@@ -279,6 +311,7 @@ export function startSessionCards(options: Options) {
     async stop() {
       closed = true
       stop()
+      forget()
       clearInterval(poll)
       for (const timer of timers.values()) clearTimeout(timer)
       await Promise.all([round, ...working.values()])

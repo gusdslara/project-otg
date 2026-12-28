@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -51,6 +52,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -62,10 +64,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -75,6 +81,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import otg.project.R
 
 @Composable
@@ -100,14 +107,14 @@ fun PhoneApp(app: OtgActivity) = OtgTheme {
 
 @Composable
 private fun LockScreen(app: OtgActivity) = Message(
-    R.drawable.otg_lock, "Project OTG bloqueado", app.lockProblem ?: "Use sua biometria ou o bloqueio do aparelho.", "Desbloquear", app::unlock,
+    R.drawable.otg_lock, tr(R.string.app_locked), app.lockProblem ?: tr(R.string.unlock_how), tr(R.string.unlock), app::unlock,
 )
 
 @Composable
 fun Page(title: String, back: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back != null) {
-            IconButton(back) { Icon(painterResource(R.drawable.otg_back), "Voltar") }
+            IconButton(back) { Icon(painterResource(R.drawable.otg_back), tr(R.string.back)) }
         } else {
             Spacer(Modifier.size(8.dp))
         }
@@ -135,13 +142,13 @@ fun Problem(text: String?) {
 private fun LoginScreen(app: OtgActivity) {
     val first = app.machines.isEmpty()
     var code by rememberSaveable { mutableStateOf(false) }
-    Page(if (first) "Project OTG" else "Entrar de novo", if (first) null else app::openConsole) {
+    Page(if (first) "Project OTG" else tr(R.string.sign_in_again), if (first) null else app::openConsole) {
         if (first) Image(painterResource(R.drawable.otg_mark), null, Modifier.align(Alignment.CenterHorizontally).size(120.dp))
         Text(
             if (code) {
-                "Use o código mostrado no PC. Se ele mostrar um QR, aponte a câmera do celular: o app abre sozinho."
+                tr(R.string.code_about)
             } else {
-                "A senha é pedida só agora. Depois, cada PC dá a este aparelho um acesso próprio, que você pode revogar."
+                tr(R.string.password_about)
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -153,7 +160,7 @@ private fun LoginScreen(app: OtgActivity) {
                 app.error = null
             },
             Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp), enabled = !app.busy,
-        ) { Text(if (code) "Entrar com a senha" else "Parear com código") }
+        ) { Text(if (code) tr(R.string.sign_in_password) else tr(R.string.pair_with_code)) }
     }
 }
 
@@ -165,31 +172,59 @@ private fun PasswordForm(app: OtgActivity) {
     val password = remember { TextFieldState() }
     var reveal by remember { mutableStateOf(false) }
     var terminal by rememberSaveable { mutableStateOf(false) }
-    val submit = {
-        val typed = password.text.toString()
-        password.clearText()
-        app.login(server, typed, terminal)
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    val form = app.form
+    LaunchedEffect(server) {
+        delay(400)
+        app.look(server)
     }
+    LaunchedEffect(server, email, form) { app.typed(server, email) }
+    DisposableEffect(Unit) { onDispose { app.forgetCode() } }
+    val ready = password.text.isNotEmpty() && (!form.email || form.optional || email.isNotBlank()) && (!form.code || code.isNotBlank()) && !app.busy
+    val submit = {
+        // Com a senha certa e o código por digitar, ela continua no campo; errada, sai.
+        app.login(server, password.text.toString(), terminal, if (form.email) email else "", if (form.code) code else "") { keep ->
+            code = ""
+            if (!keep) password.clearText()
+        }
+    }
+    val plain = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next)
     if (editing) {
         OutlinedTextField(
-            server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Servidor") }, singleLine = true, enabled = !app.busy,
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            server, { server = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.server)) }, singleLine = true, enabled = !app.busy,
+            keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
         )
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(server.removePrefix("https://"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            TextButton({ editing = true }, Modifier.heightIn(min = 48.dp), enabled = !app.busy) { Text("Trocar") }
+            TextButton({ editing = true }, Modifier.heightIn(min = 48.dp), enabled = !app.busy) { Text(tr(R.string.change)) }
         }
     }
+    if (form.email) {
+        OutlinedTextField(
+            email, { email = it }, Modifier.fillMaxWidth().semantics { contentType = ContentType.EmailAddress }, enabled = !app.busy, singleLine = true,
+            label = { Text(tr(if (form.optional) R.string.email_optional else R.string.email)) }, keyboardOptions = plain.copy(keyboardType = KeyboardType.Email),
+        )
+    }
     OutlinedSecureTextField(
-        password, Modifier.fillMaxWidth(), label = { Text("Senha do console") }, enabled = !app.busy,
+        password, Modifier.fillMaxWidth(), label = { Text(tr(R.string.password)) }, enabled = !app.busy,
         textObfuscationMode = if (reveal) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
-        trailingIcon = { TextButton({ reveal = !reveal }) { Text(if (reveal) "Ocultar" else "Mostrar") } },
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
-        onKeyboardAction = { if (password.text.isNotEmpty()) submit() },
+        trailingIcon = { TextButton({ reveal = !reveal }) { Text(if (reveal) tr(R.string.hide) else tr(R.string.show)) } },
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = if (form.code) ImeAction.Next else ImeAction.Go),
+        onKeyboardAction = { next -> if (form.code) next() else if (ready) submit() },
     )
-    Toggle("Liberar o terminal neste aparelho", "Permite abrir um terminal dos PCs por aqui, sem pedir a senha.", terminal) { terminal = it }
-    Button(submit, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = password.text.isNotEmpty() && !app.busy) { Waiting(app.busy, "Entrar") }
+    if (form.code) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        // Texto, e não só números: o código de reserva também entra aqui.
+        OutlinedTextField(
+            code, { code = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(tr(R.string.second_code)) }, enabled = !app.busy, singleLine = true,
+            keyboardOptions = plain.copy(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { if (ready) submit() }),
+        )
+    }
+    Toggle(tr(R.string.allow_terminal), tr(R.string.allow_terminal_about), terminal) { terminal = it }
+    Button(submit, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ready) { Waiting(app.busy, tr(R.string.sign_in)) }
 }
 
 /** O endereço digitado fica guardado a cada letra: trocar de formulário, bloquear ou fechar o app não traz de volta o de fábrica. */
@@ -213,10 +248,10 @@ private fun CodeForm(app: OtgActivity) {
     val pasted = code.trim().startsWith("otg://")
     val plain = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false)
     if (!pasted) {
-        OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Servidor") }, singleLine = true, keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri))
-        OutlinedTextField(pc, { pc = it }, Modifier.fillMaxWidth(), label = { Text("ID do PC") }, placeholder = { Text("casa") }, singleLine = true, keyboardOptions = plain)
+        OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.server)) }, singleLine = true, keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri))
+        OutlinedTextField(pc, { pc = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.machine_id)) }, placeholder = { Text("vps-dev") }, singleLine = true, keyboardOptions = plain)
     }
-    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Código de 12 caracteres ou link") }, singleLine = true, keyboardOptions = plain)
+    OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.code_or_link)) }, singleLine = true, keyboardOptions = plain)
     Button(
         {
             val link = if (pasted) {
@@ -228,23 +263,23 @@ private fun CodeForm(app: OtgActivity) {
             app.pair(link)
         },
         Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !app.busy && code.isNotBlank() && (pasted || pc.isNotBlank()),
-    ) { Waiting(app.busy, "Parear") }
+    ) { Waiting(app.busy, tr(R.string.pair)) }
 }
 
 @Composable
 private fun InviteDialog(app: OtgActivity, link: Uri) {
-    val name = (link.getQueryParameter("name") ?: link.getQueryParameter("id") ?: "este PC").take(60)
-    val host = Uri.parse(link.getQueryParameter("remote") ?: link.getQueryParameter("local") ?: "").host ?: "endereço desconhecido"
+    val name = (link.getQueryParameter("name") ?: link.getQueryParameter("id") ?: tr(R.string.this_machine)).take(60)
+    val host = Uri.parse(link.getQueryParameter("remote") ?: link.getQueryParameter("local") ?: "").host ?: tr(R.string.unknown_address)
     AlertDialog(
-        { app.invite = null }, title = { Text("Parear com $name?") },
+        { app.invite = null }, title = { Text(tr(R.string.pair_with, name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Este aparelho passa a controlar os agentes desse PC por $host. Só continue se foi você que gerou o código.")
+                Text(tr(R.string.pair_warning, host))
                 Problem(app.error)
             }
         },
-        confirmButton = { TextButton({ app.pair(link) }, enabled = !app.busy) { Text(if (app.busy) "Pareando…" else "Parear") } },
-        dismissButton = { TextButton({ app.invite = null }) { Text("Cancelar") } },
+        confirmButton = { TextButton({ app.pair(link) }, enabled = !app.busy) { Text(if (app.busy) tr(R.string.pairing) else tr(R.string.pair)) } },
+        dismissButton = { TextButton({ app.invite = null }) { Text(tr(R.string.cancel)) } },
     )
 }
 
@@ -263,9 +298,9 @@ fun Toggle(title: String, about: String, on: Boolean, enabled: Boolean = true, c
 @Composable
 fun AlertChoice(mode: Int, change: (Int) -> Unit) = Column(Modifier.selectableGroup()) {
     val choices = listOf(
-        "Quase imediatos" to "Mantém uma conexão aberta com os PCs. Mostra um aviso fixo discreto e gasta um pouco mais de bateria.",
-        "A cada 15 minutos" to "Confere de tempos em tempos, sem aviso fixo.",
-        "Desligados" to "Você só vê novidades ao abrir o app.",
+        tr(R.string.live_alerts) to tr(R.string.live_alerts_about),
+        tr(R.string.slow_alerts) to tr(R.string.slow_alerts_about),
+        tr(R.string.no_alerts) to tr(R.string.no_alerts_about),
     )
     for ((index, choice) in choices.withIndex()) {
         Row(
@@ -286,15 +321,15 @@ private fun AlertsScreen(app: OtgActivity) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var watch by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) { app.offerNotices() }
-    Page("Avisos") {
+    Page(tr(R.string.alerts)) {
         Text(
-            "Já estão ligados: você sabe quando a IA termina, pergunta, trava ou é interrompida e responde direto da notificação. Escolha como receber. Com o celular bloqueado, mostrar ou esconder o conteúdo segue a escolha do Android; em Ajustes você confere.",
+            tr(R.string.alerts_about),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AlertChoice(mode) { mode = it }
         if (app.watch) {
             HorizontalDivider()
-            Toggle("Usar também no relógio", "Seu relógio está conectado. Ele vê e responde os agentes pela conexão deste telefone.", watch) { watch = it }
+            Toggle(tr(R.string.also_watch), tr(R.string.also_watch_about), watch) { watch = it }
         }
         Button(
             {
@@ -303,7 +338,7 @@ private fun AlertsScreen(app: OtgActivity) {
                 app.openConsole()
             },
             Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) { Text("Continuar") }
+        ) { Text(tr(R.string.go_on)) }
     }
 }
 
@@ -313,7 +348,7 @@ private fun Banner(@DrawableRes icon: Int, text: String, action: String, click: 
         Glyph(icon, MaterialTheme.colorScheme.tertiary)
         Text(text, Modifier.weight(1f).padding(vertical = 8.dp), MaterialTheme.colorScheme.onTertiaryContainer, style = MaterialTheme.typography.bodyMedium)
         TextButton(click, Modifier.heightIn(min = 48.dp)) { Text(action, color = MaterialTheme.colorScheme.tertiary) }
-        dismiss?.let { IconButton(it) { Icon(painterResource(R.drawable.otg_x), "Agora não", Modifier.size(20.dp), MaterialTheme.colorScheme.onTertiaryContainer) } }
+        dismiss?.let { IconButton(it) { Icon(painterResource(R.drawable.otg_x), tr(R.string.not_now), Modifier.size(20.dp), MaterialTheme.colorScheme.onTertiaryContainer) } }
     }
 }
 
@@ -321,22 +356,22 @@ private fun Banner(@DrawableRes icon: Int, text: String, action: String, click: 
 private fun ConsoleScreen(app: OtgActivity) = Column(Modifier.fillMaxSize()) {
     if (app.console == null && !Console.supported(app)) {
         Message(
-            R.drawable.otg_alert, "Atualize o Android System WebView",
-            "O console precisa da versão ${Console.OLDEST} ou mais nova do componente que mostra páginas no Android. Os avisos continuam funcionando.",
-            "Abrir a loja", { app.external("https://play.google.com/store/apps/details?id=com.google.android.webview") },
-            "Ajustes do aparelho" to app::openSettings,
+            R.drawable.otg_alert, tr(R.string.update_webview),
+            tr(R.string.update_webview_about, Console.OLDEST),
+            tr(R.string.open_store), { app.external("https://play.google.com/store/apps/details?id=com.google.android.webview") },
+            tr(R.string.device_settings) to app::openSettings,
         )
         return@Column
     }
     val refusal = app.refusal
     if (refusal != null) {
-        Banner(R.drawable.otg_lock, refusal, "Entrar", app::openLogin)
+        Banner(R.drawable.otg_lock, refusal, tr(R.string.sign_in), app::openLogin)
     } else if (app.route.startsWith("#/kanban")) {
         app.narrow?.let { name ->
-            Banner(R.drawable.otg_kanban, "Aqui só aparecem os cards de $name. O quadro de todos os PCs pede entrar com a senha.", "Entrar", app::openLogin, app::dismissNarrow)
+            Banner(R.drawable.otg_kanban, tr(R.string.narrow_board, name), tr(R.string.sign_in), app::openLogin, app::dismissNarrow)
         }
     }
-    if (app.watch) Banner(R.drawable.otg_watch, "Relógio conectado. Ver e responder os agentes por ele?", "Ligar", { app.share(true) }) { app.share(false) }
+    if (app.watch) Banner(R.drawable.otg_watch, tr(R.string.offer_watch), tr(R.string.turn_on), { app.share(true) }) { app.share(false) }
     // O console ainda não conhece os ajustes do aparelho: a entrada para eles aparece junto dos ajustes dele.
     if (app.route.startsWith("#/ajustes") || app.route.startsWith("#/mais")) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -345,7 +380,7 @@ private fun ConsoleScreen(app: OtgActivity) = Column(Modifier.fillMaxSize()) {
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 Glyph(R.drawable.otg_phone, MaterialTheme.colorScheme.primary)
-                Text("Avisos, bloqueio e PCs deste aparelho", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(tr(R.string.device_settings_about), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Glyph(R.drawable.otg_chevron_right)
             }
         }
@@ -364,8 +399,8 @@ private fun ConsoleScreen(app: OtgActivity) = Column(Modifier.fillMaxSize()) {
             OtgActivity.Page.LOADING -> LinearProgressIndicator(Modifier.fillMaxWidth())
             OtgActivity.Page.OFFLINE -> {
                 Message(
-                    R.drawable.otg_offline, "Sem conexão com o console", app.trouble + " O app volta sozinho assim que der.",
-                    if (app.trying) "Tentando…" else "Tentar agora", app::retry, "Ajustes do aparelho" to app::openSettings,
+                    R.drawable.otg_offline, tr(R.string.console_offline), app.trouble + " " + tr(R.string.back_by_itself),
+                    if (app.trying) tr(R.string.trying) else tr(R.string.try_now), app::retry, tr(R.string.device_settings) to app::openSettings,
                 )
                 if (app.trying) LinearProgressIndicator(Modifier.fillMaxWidth())
             }

@@ -1,0 +1,8 @@
+{
+  "{{count}} horas_one": "{{count}} hora",
+  "{{count}} horas_other": "{{count}} horas",
+  "{{count}} nomes de outras máquinas_one": "{{count}} nome de outras máquinas",
+  "{{count}} nomes de outras máquinas_other": "{{count}} nomes de outras máquinas",
+  "{{count}} registros que não são do OTG_one": "{{count}} registro que não é do OTG",
+  "{{count}} registros que não são do OTG_other": "{{count}} registros que não são do OTG"
+}

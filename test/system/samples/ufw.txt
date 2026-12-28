@@ -1,0 +1,15 @@
+Status: active
+Logging: on (low)
+Default: deny (incoming), allow (outgoing), disabled (routed)
+New profiles: skip
+
+To                         Action      From
+--                         ------      ----
+2222/tcp                   LIMIT IN    Anywhere                   # ssh
+80,443/tcp                 ALLOW IN    Anywhere
+60000:61000/udp            ALLOW IN    Anywhere
+5432                       DENY IN     Anywhere
+3000/tcp                   ALLOW IN    203.0.113.7
+8080/tcp on tailscale0     ALLOW IN    Anywhere
+2222/tcp (v6)              LIMIT IN    Anywhere (v6)              # ssh
+80,443/tcp (v6)            ALLOW IN    Anywhere (v6)

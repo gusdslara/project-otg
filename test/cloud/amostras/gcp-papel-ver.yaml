@@ -1,0 +1,8 @@
+title: Project OTG - ver
+stage: GA
+includedPermissions:
+- compute.instances.list
+- compute.instances.get
+- compute.instances.getSerialPortOutput
+- compute.zoneOperations.get
+- monitoring.timeSeries.list

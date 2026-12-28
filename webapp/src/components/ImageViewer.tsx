@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Download, ExternalLink, ImageOff, LoaderCircle, Maximize, Scan, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { Dialog as Radix } from 'radix-ui'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useT } from '@/lib/i18n'
 import { fileName, imageKeys, type RemoteImage } from '@/lib/images'
 import { native } from '@/lib/native'
 import { cn } from '@/lib/utils'
@@ -45,6 +46,7 @@ const fromCenter = (area: HTMLElement, clientX: number, clientY: number): Point 
 }
 
 export function ImageViewer({ images, index, onIndex, onClose }: { images: RemoteImage[]; index: number; onIndex(index: number): void; onClose(): void }) {
+  const t = useT()
   const image = images[Math.min(images.length - 1, Math.max(0, index))]
   const [view, setView] = useState(FIT)
   const [shown, setShown] = useState(index)
@@ -132,17 +134,17 @@ export function ImageViewer({ images, index, onIndex, onClose }: { images: Remot
           <header className="flex items-center gap-0.5 border-b bg-surface px-2 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-ink">
             <div className="min-w-0 flex-1 px-2">
               <Radix.Title className="truncate text-sm font-semibold">{image.name}</Radix.Title>
-              <p role="status" className="truncate font-mono text-xs text-muted">{many ? index + 1 + ' de ' + images.length + ' · ' : ''}{url ? Math.round(view.scale * 100) + '%' : full.isError ? 'Falhou' : 'Carregando…'}</p>
+              <p role="status" className="truncate font-mono text-xs text-muted">{many ? t('{{index}} de {{total}}', { index: index + 1, total: images.length }) + ' · ' : ''}{url ? Math.round(view.scale * 100) + '%' : full.isError ? t('Falhou') : t('Carregando…')}</p>
             </div>
             {/* aria-disabled, e não disabled: um botão com foco que é desativado engole as teclas, e o visualizador pararia de responder. */}
-            <IconButton icon={ZoomOut} label="Afastar" aria-disabled={view.scale <= 1 || undefined} onClick={() => zoom(1 / 1.5)} />
-            <IconButton icon={ZoomIn} label="Aproximar" aria-disabled={view.scale >= MAX_SCALE || !url || undefined} onClick={() => zoom(1.5)} />
-            <IconButton icon={view.scale > 1 ? Maximize : Scan} label={view.scale > 1 ? 'Ajustar à tela' : 'Tamanho real'} disabled={!url} onClick={() => toggle()} />
+            <IconButton icon={ZoomOut} label={t('Afastar')} aria-disabled={view.scale <= 1 || undefined} onClick={() => zoom(1 / 1.5)} />
+            <IconButton icon={ZoomIn} label={t('Aproximar')} aria-disabled={view.scale >= MAX_SCALE || !url || undefined} onClick={() => zoom(1.5)} />
+            <IconButton icon={view.scale > 1 ? Maximize : Scan} label={view.scale > 1 ? t('Ajustar à tela') : t('Tamanho real')} disabled={!url} onClick={() => toggle()} />
             {url && !native() ? <>
-              <LinkButton size="icon" variant="ghost" icon={ExternalLink} href={url} target="_blank" rel="noopener noreferrer" aria-label="Abrir em outra aba" title="Abrir em outra aba" />
-              <LinkButton size="icon" variant="ghost" icon={Download} href={url} download={fileName(image)} aria-label="Baixar" title="Baixar" />
+              <LinkButton size="icon" variant="ghost" icon={ExternalLink} href={url} target="_blank" rel="noopener noreferrer" aria-label={t('Abrir em outra aba')} title={t('Abrir em outra aba')} />
+              <LinkButton size="icon" variant="ghost" icon={Download} href={url} download={fileName(image)} aria-label={t('Baixar')} title={t('Baixar')} />
             </> : null}
-            <Radix.Close asChild><IconButton icon={X} label="Fechar" /></Radix.Close>
+            <Radix.Close asChild><IconButton icon={X} label={t('Fechar')} /></Radix.Close>
           </header>
           <div ref={stage} data-testid="viewer-stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={event => toggle(fromCenter(event.currentTarget, event.clientX, event.clientY))}
             className={cn('relative min-h-0 flex-1 touch-none select-none overflow-hidden', view.scale > 1 ? 'cursor-grab active:cursor-grabbing' : many ? 'cursor-ew-resize' : '')}>
@@ -150,12 +152,12 @@ export function ImageViewer({ images, index, onIndex, onClose }: { images: Remot
               style={{ transform: 'translate3d(' + view.x + 'px, ' + view.y + 'px, 0) scale(' + view.scale + ')' }} className={cn('absolute inset-0 m-auto max-h-full max-w-full object-contain', !url && 'h-full opacity-60')} /> : null}
             {full.isError ? (
               <div role="alert" className="absolute inset-0 m-auto grid h-fit w-fit max-w-xs justify-items-center gap-2 rounded-xl border bg-surface p-4 text-center text-sm text-ink">
-                <ImageOff aria-hidden className="size-6 text-muted" />A imagem não carregou.<Button size="sm" onClick={() => void full.refetch()}>Tentar de novo</Button>
+                <ImageOff aria-hidden className="size-6 text-muted" />{t('A imagem não carregou.')}<Button size="sm" onClick={() => void full.refetch()}>{t('Tentar de novo')}</Button>
               </div>
             ) : url ? null : <span aria-hidden className="absolute inset-0 m-auto grid size-11 place-items-center rounded-full bg-surface text-ink"><LoaderCircle className="size-5 animate-spin" /></span>}
             {many ? <>
-              <IconButton icon={ChevronLeft} label="Imagem anterior" variant="outline" aria-disabled={index <= 0 || undefined} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0 aria-disabled:focus-visible:opacity-60" />
-              <IconButton icon={ChevronRight} label="Próxima imagem" variant="outline" aria-disabled={index >= images.length - 1 || undefined} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0 aria-disabled:focus-visible:opacity-60" />
+              <IconButton icon={ChevronLeft} label={t('Imagem anterior')} variant="outline" aria-disabled={index <= 0 || undefined} onClick={() => go(index - 1)} className="absolute left-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0 aria-disabled:focus-visible:opacity-60" />
+              <IconButton icon={ChevronRight} label={t('Próxima imagem')} variant="outline" aria-disabled={index >= images.length - 1 || undefined} onClick={() => go(index + 1)} className="absolute right-2 top-1/2 -translate-y-1/2 aria-disabled:pointer-events-none aria-disabled:opacity-0 aria-disabled:focus-visible:opacity-60" />
             </> : null}
           </div>
           {image.caption && image.caption !== image.name ? <p className="border-t bg-surface px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 text-sm text-ink">{image.caption}</p> : null}

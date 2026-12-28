@@ -1,11 +1,12 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, existsSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, constants, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join, relative } from 'node:path'
-import { setTimeout as wait } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import type { Project } from './agents.ts'
 import { HttpError, id, object, string, type Data } from './common.ts'
+import { bridgeOf } from './dev/bridge.ts'
+import type { Row } from './dev/servers.ts'
 import { mask } from './kanban/text.ts'
 
 const exec = promisify(execFile)
@@ -34,6 +35,7 @@ export type RuntimeContainer = {
   ports: string
   /** Only containers created from a registered project can be read or controlled remotely. */
   controllable: boolean
+  projectId: string | null
 }
 
 export type RuntimeTunnel = {
@@ -59,17 +61,15 @@ export type ManagedProcess = {
   exitCode: number | null
 }
 
-type ManagedRecord = ManagedProcess & {
-  child: ChildProcess
-  lines: string[]
-}
-
 type TunnelRecord = RuntimeTunnel & {
   child?: ChildProcess
+  /** How many times in a row it fell, and when it tries again. */
+  falls: number
+  again?: NodeJS.Timeout
 }
 
-const MAX_LOG_LINES = 120
-const MAX_MANAGED_HISTORY = 30
+/** After a fall the wait doubles, up to a few minutes. An ssh that did not leave in settleMs is an open tunnel. The tests change them. */
+export const tunnelTiming = { againMs: 5000, mostMs: 5 * 60_000, settleMs: 800 }
 const CONTAINER_ID_RE = /^[a-z0-9][a-z0-9_.-]{0,127}$/i
 const SSH_USER_HOST_RE = /^[a-z0-9][a-z0-9._-]*@[a-z0-9][a-z0-9.-]*$/i
 const SSH_ALIAS_RE = /^[a-z0-9][a-z0-9._-]*$/i
@@ -100,7 +100,7 @@ function findBinary(name: string): string | undefined {
   return undefined
 }
 
-/** The command line of any program of the PC goes to the screen, so what looks like a credential stays out of it. */
+/** The command line of any program of the machine goes to the screen, so what looks like a credential stays out of it. */
 const shown = (command: string) => mask(command).replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api-?key|senha)[\w-]*)[ =]+(?!-)\S+/gi, '$1 [segredo]')
 
 function belongs(directory: string, project: Project): boolean {
@@ -180,71 +180,21 @@ function validateSshTarget(value: unknown): string {
   return target
 }
 
-function appendLines(target: string[], chunk: string, state: { partial: string }) {
-  const text = state.partial + chunk
-  const parts = text.split(/\r?\n/)
-  state.partial = parts.pop() ?? ''
-  for (const line of parts) {
-    target.push(line)
-  }
-  while (target.length > MAX_LOG_LINES) target.shift()
-}
-
-function attachLineCollector(stream: NodeJS.ReadableStream | null, target: string[]) {
-  if (!stream) return
-  const state = { partial: '' }
-  stream.setEncoding('utf8')
-  stream.on('data', (chunk: string) => appendLines(target, chunk, state))
-  stream.on('end', () => {
-    if (state.partial) {
-      target.push(state.partial)
-      state.partial = ''
-      while (target.length > MAX_LOG_LINES) target.shift()
-    }
-  })
-}
-
-function killManagedChild(entry: ManagedRecord) {
-  const pid = entry.pid
-  if (pid && pid > 1) {
-    try {
-      process.kill(-pid, 'SIGTERM')
-      return
-    } catch {
-      // Fall back to direct child kill.
-    }
-  }
-  try {
-    entry.child.kill('SIGTERM')
-  } catch {
-    // Ignore already exited processes.
-  }
-}
-
 export function createRuntime(projects: Map<string, Project>, config?: Data) {
-  const managed = new Map<string, ManagedRecord>()
   const tunnels = new Map<string, TunnelRecord>()
+  /** The dev servers have a module of their own (src/dev); these old routes speak with it. */
+  const bridge = bridgeOf(config ?? {})
+  let closed = false
 
-  function trimManagedHistory() {
-    if (managed.size <= MAX_MANAGED_HISTORY) return
-    for (const [key, entry] of managed) {
-      if (managed.size <= MAX_MANAGED_HISTORY) break
-      if (!entry.running) managed.delete(key)
-    }
-  }
-
-  function managedPublic(entry: ManagedRecord): ManagedProcess {
+  /** A dev server as the apps of version 0.3.1 know it. */
+  function managedOf(row: Row): ManagedProcess {
+    const phase = bridge.servers!.phase(row.id), running = phase === 'running' || phase === 'starting'
     return {
-      id: entry.id,
-      project: entry.project,
-      projectName: entry.projectName,
-      command: entry.command,
-      pid: entry.pid,
-      startedAt: entry.startedAt,
-      running: entry.running,
-      exitCode: entry.exitCode,
+      id: row.id, project: row.project, projectName: projects.get(row.project)?.name ?? row.project, command: row.command.join(' '),
+      pid: running ? bridge.servers!.pids(row.id)[0] ?? null : null, startedAt: row.started ?? 0, running, exitCode: null,
     }
   }
+  const managedList = () => (bridge.servers?.rows() ?? []).filter(row => row.started).map(managedOf)
 
   function tunnelPublic(entry: TunnelRecord): RuntimeTunnel {
     return {
@@ -260,21 +210,16 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
     }
   }
 
-  function runningManagedPids(): Set<number> {
-    const pids = new Set<number>()
-    for (const entry of managed.values()) {
-      if (entry.running && entry.pid) pids.add(entry.pid)
-    }
-    return pids
-  }
+  const runningManagedPids = () => new Set((bridge.servers?.rows() ?? []).flatMap(({ id }) => bridge.servers!.pids(id)))
 
-  async function listServers(): Promise<RuntimeServer[]> {
+  /** Undefined when this machine could not tell which ports are in use, which is not the same as having none. */
+  async function listServers(): Promise<RuntimeServer[] | undefined> {
     let stdout = ''
     try {
       const result = await exec('ss', ['-tlnpH'], { timeout: 3000, maxBuffer: 1024 * 1024 })
       stdout = result.stdout
     } catch {
-      return []
+      return undefined
     }
 
     const managedPids = runningManagedPids()
@@ -369,8 +314,10 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
       try {
         const row = JSON.parse(trimmed) as Data
         const folder = /(?:^|,)com\.docker\.compose\.project\.working_dir=([^,]*)/.exec(String(row.Labels ?? ''))?.[1] ?? ''
+        const project = isAbsolute(folder) ? matchProject(folder, projects) : undefined
         containers.push({
-          controllable: config?.dockerAll === true || (isAbsolute(folder) && Boolean(matchProject(folder, projects))),
+          controllable: config?.dockerAll === true || Boolean(project),
+          projectId: project?.id ?? null,
           id: String(row.ID ?? row.id ?? '').slice(0, 12),
           name: String(row.Names ?? row.names ?? row.Name ?? row.name ?? ''),
           image: String(row.Image ?? row.image ?? ''),
@@ -392,126 +339,56 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
       typeof config?.tunnel?.target === 'string' && config.tunnel.target.trim(),
     )
     return {
-      servers,
+      servers: servers ?? [],
+      ...(servers ? {} : { unread: true as const }),
       containers,
       tunnels: [...tunnels.values()].map(tunnelPublic),
-      managed: [...managed.values()].map(managedPublic),
+      managed: managedList(),
       devProxy: { available: devProxyAvailable },
       tunnelConfigured,
       now: Date.now(),
     }
   }
 
-  function resolveDevCommand(cwd: string): { bin: string; args: string[]; label: string } {
-    if (findBinary('devctl')) {
-      return { bin: 'devctl', args: ['up', '--dev', cwd], label: `devctl up --dev ${cwd}` }
-    }
-    const pkgPath = join(cwd, 'package.json')
-    if (existsSync(pkgPath)) {
-      let pkg: Data | undefined
-      try {
-        pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as Data
-      } catch {
-        throw new HttpError(400, 'package.json inválido no projeto.')
-      }
-      if (typeof pkg?.scripts?.dev === 'string' && pkg.scripts.dev.trim()) {
-        if (findBinary('bun')) {
-          return { bin: 'bun', args: ['run', 'dev'], label: 'bun run dev' }
-        }
-        if (findBinary('npm')) {
-          return { bin: 'npm', args: ['run', 'dev'], label: 'npm run dev' }
-        }
-        throw new HttpError(503, 'Nem bun nem npm está disponível para iniciar o servidor de dev.')
-      }
-    }
-    throw new HttpError(400, 'Projeto sem devctl disponível e sem script "dev" no package.json.')
-  }
-
   async function startDev(data: Data): Promise<ManagedProcess> {
-    const projectId = id(data.project, 'Projeto')
-    const project = projects.get(projectId)
+    const project = projects.get(id(data.project, 'Projeto'))
     if (!project) throw new HttpError(404, 'Projeto não cadastrado.')
-
-    const { bin, args, label } = resolveDevCommand(project.cwd)
-    const child = spawn(bin, args, {
-      cwd: project.cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
-    })
-
-    const entryId = 'dev-' + randomUUID().slice(0, 12)
-    const record: ManagedRecord = {
-      id: entryId,
-      project: project.id,
-      projectName: project.name,
-      command: label,
-      pid: child.pid ?? null,
-      startedAt: Date.now(),
-      running: true,
-      exitCode: null,
-      child,
-      lines: [],
-    }
-    managed.set(entryId, record)
-    trimManagedHistory()
-
-    attachLineCollector(child.stdout, record.lines)
-    attachLineCollector(child.stderr, record.lines)
-
-    child.on('error', err => {
-      record.running = false
-      record.exitCode = record.exitCode ?? 1
-      record.lines.push(`[erro] ${err.message}`)
-      while (record.lines.length > MAX_LOG_LINES) record.lines.shift()
-    })
-    child.on('exit', code => {
-      record.running = false
-      record.exitCode = code
-    })
-
-    // Give spawn a tick to surface immediate ENOENT errors if any.
-    await wait(50)
-    return managedPublic(record)
+    if (!bridge.servers) throw new HttpError(503, 'Os servidores de desenvolvimento ainda não estão prontos nesta máquina.')
+    const row = await bridge.servers.ensure({ project: { id: project.id, name: project.name, path: project.cwd }, name: 'web' })
+    bridge.servers.up(row.id)
+    return managedOf(bridge.servers.get(row.id)!)
   }
 
   async function stopProcess(data: Data) {
     if (data.id !== undefined) {
       const procId = string(data.id, 'ID do processo', 128)
-      const entry = managed.get(procId)
-      if (!entry) throw new HttpError(404, 'Processo gerenciado não encontrado.')
-      if (entry.running) {
-        killManagedChild(entry)
-      }
-      return { ok: true, id: procId, pid: entry.pid }
+      if (!bridge.servers?.get(procId)) throw new HttpError(404, 'Processo gerenciado não encontrado.')
+      const [pid = null] = bridge.servers.pids(procId)
+      await bridge.servers.down(procId)
+      return { ok: true, id: procId, pid }
     }
 
     const pid = parsePort(data.pid, 'PID', 2, 4_194_304)
-    const managedEntry = [...managed.values()].find(entry => entry.running && entry.pid === pid)
-    if (managedEntry) {
-      killManagedChild(managedEntry)
-      return { ok: true, pid, id: managedEntry.id }
+    // One process of a dev server alone would be opened again, or leave the others behind: the whole of it stops.
+    const own = bridge.servers?.rows().find(({ id }) => bridge.servers!.pids(id).includes(pid))
+    if (own) {
+      await bridge.servers!.down(own.id)
+      return { ok: true, pid, id: own.id }
     }
 
-    const statIds = readProcStatIds(pid)
-    const managedPids = runningManagedPids()
-    const isManagedChild = statIds !== undefined && (managedPids.has(statIds.pgrp) || managedPids.has(statIds.ppid))
-    let belongsToProject = isManagedChild
-
-    if (!belongsToProject) {
-      let cwd = ''
-      try {
-        cwd = readlinkSync(`/proc/${pid}/cwd`)
-      } catch {
-        throw new HttpError(403, 'Processo inacessível ou fora dos projetos cadastrados.')
-      }
-      belongsToProject = Boolean(matchProject(cwd, projects))
+    let cwd = ''
+    try {
+      cwd = readlinkSync(`/proc/${pid}/cwd`)
+    } catch {
+      throw new HttpError(403, 'Processo inacessível ou fora dos projetos cadastrados.')
     }
+    const belongsToProject = Boolean(matchProject(cwd, projects))
 
     if (!belongsToProject) {
       throw new HttpError(403, 'Só é permitido encerrar processos dos projetos cadastrados.')
     }
     // A broad project such as ~/dev also contains agents, editors and this service; only servers can be stopped here.
-    if (pid === process.pid || pid === process.ppid || (!isManagedChild && !(await listServers()).some(server => server.pid === pid))) {
+    if (pid === process.pid || pid === process.ppid || !(await listServers())?.some(server => server.pid === pid)) {
       throw new HttpError(403, 'Só é permitido encerrar servidores que aparecem no painel.')
     }
 
@@ -543,9 +420,9 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
     }
     if (kind === 'managed') {
       const procId = string(data.id, 'ID do processo', 128)
-      const entry = managed.get(procId)
-      if (!entry) throw new HttpError(404, 'Processo gerenciado não encontrado.')
-      return { logs: entry.lines.join('\n'), running: entry.running, exitCode: entry.exitCode }
+      if (!bridge.servers?.get(procId)) throw new HttpError(404, 'Processo gerenciado não encontrado.')
+      const phase = bridge.servers.phase(procId)
+      return { logs: bridge.servers.lines(procId, 500).join('\n'), running: phase === 'running' || phase === 'starting', exitCode: null }
     }
     throw new HttpError(400, 'Tipo de log inválido.')
   }
@@ -587,7 +464,7 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
 
     if (mode === 'dev-proxy') {
       if (!findBinary('dev-proxy')) {
-        throw new HttpError(400, 'dev-proxy não está disponível neste PC.')
+        throw new HttpError(400, 'dev-proxy não está disponível nesta máquina.')
       }
       try {
         const { stdout, stderr } = await exec('dev-proxy', ['expose', String(localPort)], {
@@ -604,7 +481,7 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
       }
     }
 
-    // The PC only opens a way in for the address written in its own configuration. What the request says can only repeat it.
+    // The machine only opens a way in for the address written in its own configuration. What the request says can only repeat it.
     const configured = typeof config?.tunnel?.target === 'string' ? config.tunnel.target.trim() : ''
     const target = validateSshTarget(data.target !== undefined && String(data.target).trim() ? data.target : configured || data.target)
 
@@ -613,16 +490,37 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
       : (config?.tunnel?.defaultRemotePort ?? localPort)
     const remotePort = parsePort(rawRemote, 'Porta remota', 1024, 65_535)
 
-    if (!configured) throw new HttpError(409, 'Este PC não tem destino de túnel. Defina "tunnel.target" no host.json e reinicie o serviço.')
-    if (target !== configured) throw new HttpError(403, 'O túnel só abre para o destino definido no host.json deste PC.')
+    if (!configured) throw new HttpError(409, 'Esta máquina não tem destino de túnel. Defina "tunnel.target" no host.json e reinicie o serviço.')
+    if (target !== configured) throw new HttpError(403, 'O túnel só abre para o destino definido no host.json desta máquina.')
 
+    const record: TunnelRecord = {
+      id: 'tun-' + randomUUID().slice(0, 12), localPort, remotePort, target, url: buildPreviewUrl(target, remotePort),
+      pid: null, startedAt: Date.now(), status: 'active', lastError: null, falls: 0,
+    }
+    tunnels.set(record.id, record)
+    const failure = await connect(record)
+    if (failure !== null) {
+      tunnels.delete(record.id)
+      throw new HttpError(502, failure.slice(0, 400))
+    }
+    // Written down, so it comes back when the OTG or the machine restarts.
+    if (tunnels.has(record.id)) bridge.db?.prepare('INSERT INTO tunnels(id, port, remotePort, bind, created) VALUES (?, ?, ?, ?, ?)').run(record.id, localPort, remotePort, bindAddress(), record.startedAt)
+    return tunnelPublic(record)
+  }
+
+  function bindAddress(): string {
     const rawBind = typeof config?.tunnel?.bindAddr === 'string' && config.tunnel.bindAddr.trim()
       ? config.tunnel.bindAddr.trim()
       : '127.0.0.1'
     if (rawBind.startsWith('-') || !BIND_ADDR_RE.test(rawBind)) {
       throw new HttpError(400, 'Endereço de bind do túnel inválido.')
     }
+    return rawBind
+  }
 
+  /** Opens the ssh of a tunnel. Null when it stayed open; a text says why it did not. */
+  async function connect(record: TunnelRecord): Promise<string | null> {
+    const rawBind = bindAddress()
     const sshArgs = [
       '-N',
       '-o', 'BatchMode=yes',
@@ -637,25 +535,10 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
       sshArgs.push('-i', keyPath)
     }
 
-    sshArgs.push('-R', `${rawBind}:${remotePort}:127.0.0.1:${localPort}`, target)
+    sshArgs.push('-R', `${rawBind}:${record.remotePort}:127.0.0.1:${record.localPort}`, record.target)
 
     const child = spawn('ssh', sshArgs, { stdio: ['ignore', 'ignore', 'pipe'] })
-    const tunnelId = 'tun-' + randomUUID().slice(0, 12)
-    const url = buildPreviewUrl(target, remotePort)
-
-    const record: TunnelRecord = {
-      id: tunnelId,
-      localPort,
-      remotePort,
-      target,
-      url,
-      pid: child.pid ?? null,
-      startedAt: Date.now(),
-      status: 'active',
-      lastError: null,
-      child,
-    }
-    tunnels.set(tunnelId, record)
+    Object.assign(record, { child, pid: child.pid ?? null, startedAt: Date.now(), status: 'active', lastError: null })
 
     const stderrChunks: string[] = []
     if (child.stderr) {
@@ -667,34 +550,65 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
     }
 
     const earlyFailure = new Promise<string | null>(resolve => {
-      const timer = setTimeout(() => resolve(null), 800)
+      const timer = setTimeout(() => resolve(null), tunnelTiming.settleMs)
       child.once('error', err => {
         clearTimeout(timer)
         resolve(err.message)
       })
       child.once('exit', code => {
         clearTimeout(timer)
-        const stderr = stderrChunks.join('').trim()
-        resolve(stderr || `ssh encerrou com código ${code ?? 'desconhecido'}.`)
+        // What ssh wrote may still be in the pipe when it leaves. Something it left running can hold the pipe, so the wait is short.
+        const tell = () => { clearTimeout(late); resolve(stderrChunks.join('').trim() || `ssh encerrou com código ${code ?? 'desconhecido'}.`) }
+        const late = setTimeout(tell, tunnelTiming.settleMs)
+        child.once('close', tell)
       })
     })
 
     const failure = await earlyFailure
     if (failure !== null) {
-      tunnels.delete(tunnelId)
       try { child.kill('SIGTERM') } catch {}
-      throw new HttpError(502, failure.slice(0, 400))
+      return failure
     }
 
     child.on('exit', code => {
-      if (!tunnels.has(tunnelId)) return
+      if (closed || tunnels.get(record.id) !== record) return
       record.status = code === 0 ? 'closed' : 'error'
       if (code !== 0 && !record.lastError) {
         record.lastError = `Túnel encerrado (código ${code ?? 'desconhecido'}).`
       }
+      // One that stayed open for a while fell by an accident of the network, and not because it never works.
+      if (Date.now() - record.startedAt > tunnelTiming.mostMs) record.falls = 0
+      retry(record)
     })
+    return null
+  }
 
-    return tunnelPublic(record)
+  /** A tunnel that somebody opened stays open until somebody closes it. */
+  function retry(record: TunnelRecord) {
+    record.again = setTimeout(() => {
+      if (closed || tunnels.get(record.id) !== record) return
+      void connect(record).catch(error => error instanceof Error ? error.message : 'Falha ao abrir o túnel.').then(failure => {
+        if (failure === null || closed || tunnels.get(record.id) !== record) return
+        Object.assign(record, { status: 'error', lastError: failure.slice(-500) })
+        retry(record)
+      })
+    }, Math.min(tunnelTiming.mostMs, tunnelTiming.againMs * 2 ** record.falls++))
+    record.again.unref()
+  }
+  /** The ones of before this service started. Only to the destination written now in host.json: another one was not accepted for them. */
+  bridge.reopen = () => {
+    const target = typeof config?.tunnel?.target === 'string' ? config.tunnel.target.trim() : ''
+    for (const row of bridge.db?.prepare('SELECT * FROM tunnels ORDER BY created').all() ?? []) {
+      const localPort = Number(row.port), remotePort = Number(row.remotePort)
+      if (!target || tunnels.has(String(row.id))) continue
+      const record: TunnelRecord = { id: String(row.id), localPort, remotePort, target, url: buildPreviewUrl(target, remotePort), pid: null, startedAt: Date.now(), status: 'error', lastError: null, falls: 0 }
+      tunnels.set(record.id, record)
+      void (async () => { validateSshTarget(target); return connect(record) })().catch(error => error instanceof Error ? error.message : 'Falha ao abrir o túnel.').then(failure => {
+        if (failure === null || closed || tunnels.get(record.id) !== record) return
+        Object.assign(record, { status: 'error', lastError: failure.slice(-500) })
+        retry(record)
+      })
+    }
   }
 
   function closeTunnel(data: Data) {
@@ -702,6 +616,8 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
     const entry = tunnels.get(tunnelId)
     if (!entry) throw new HttpError(404, 'Túnel não encontrado.')
     tunnels.delete(tunnelId)
+    clearTimeout(entry.again)
+    bridge.db?.prepare('DELETE FROM tunnels WHERE id = ?').run(tunnelId)
     try {
       entry.child?.kill('SIGTERM')
     } catch {
@@ -722,15 +638,21 @@ export function createRuntime(projects: Map<string, Project>, config?: Data) {
     throw new HttpError(404, 'Ação de runtime desconhecida.')
   }
 
+  /** The servers go on without this service; the tunnels are part of it, and come back with it. */
   function close() {
+    closed = true
     for (const entry of tunnels.values()) {
+      clearTimeout(entry.again)
       try { entry.child?.kill('SIGTERM') } catch {}
     }
     tunnels.clear()
-    for (const entry of managed.values()) {
-      if (entry.running) killManagedChild(entry)
-    }
   }
 
-  return { inspect, action, close }
+  /** What this service holds open. A dev server only counts here where there is no systemd to hold it, so that its processes are not taken for somebody's work. */
+  const working = () => ({
+    servers: (bridge.servers?.rows() ?? []).flatMap(row => { const pid = bridge.servers!.ownProcess(row.id); return pid && bridge.servers!.phase(row.id) ? [{ name: projects.get(row.project)?.name ?? row.project, project: row.project, since: row.started ?? 0, pid }] : [] }),
+    tunnels: [...tunnels.values()].filter(entry => entry.status === 'active').map(({ localPort, startedAt }) => ({ port: localPort, since: startedAt })),
+  })
+
+  return { inspect, action, working, close }
 }

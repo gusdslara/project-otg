@@ -30,7 +30,7 @@ class SessionAlertsTest {
         server.answer = { call ->
             when {
                 call.path.startsWith("/pc/casa/") -> FakeServer.ok(snapshot(200, listOf(row("s1", "done", 150)), listOf(question("q1", "s2"))))
-                call.path.startsWith("/pc/notebook/") -> FakeServer.status(503, "PC offline.", "offline" to true, "since" to 1000)
+                call.path.startsWith("/pc/notebook/") -> FakeServer.status(503, "Esta máquina está fora do ar.", "offline" to true, "since" to 1000)
                 call.path.startsWith("/pc/velho/") -> FakeServer.status(401)
                 else -> FakeServer.ok(json("cards" to list(card("c1", "publish"))))
             }

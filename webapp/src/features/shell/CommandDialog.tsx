@@ -6,6 +6,7 @@ import { Field, Hint, Input, Textarea } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { errorText } from '@/lib/api'
+import { useT } from '@/lib/i18n'
 import { createStore, useStore } from '@/lib/store'
 import { pcFilter, useVoicePc } from '@/live/hooks'
 import { interpret, type Proposal } from './command'
@@ -23,6 +24,7 @@ export function CommandHost() {
 
 /** Dois passos: dizer o que quer; depois conferir o que a IA entendeu antes de qualquer coisa ser criada. */
 function CommandDialog({ initial, go, onClose }: { initial: string; go(path: string): void; onClose(): void }) {
+  const t = useT()
   const [text, setText] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -35,10 +37,10 @@ function CommandDialog({ initial, go, onClose }: { initial: string; go(path: str
   const understand = () => guard(async () => { const next = await interpret(text.trim(), go); if (!next) return onClose(); setValues(Object.fromEntries((next.fields ?? []).map(field => [field.id, field.value]))); setProposal(next) })
   const problem = error ? <p role="alert" className="flex items-start gap-2 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{error}</p> : null
   return (
-    <Dialog title="Comando rápido" onClose={onClose}>
+    <Dialog title={t('Comando rápido')} onClose={onClose}>
       {proposal ? (
-        <section aria-label="O que foi entendido" className="grid gap-4">
-          <div><Hint>Entendi isto. Confira antes de confirmar.</Hint><h3 className="mt-1">{proposal.title}</h3></div>
+        <section aria-label={t('O que foi entendido')} className="grid gap-4">
+          <div><Hint>{t('Entendi isto. Confira antes de confirmar.')}</Hint><h3 className="mt-1">{proposal.title}</h3></div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
             {proposal.facts.map(([label, value]) => <Fragment key={label}><dt className="text-muted">{label}</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{value}</dd></Fragment>)}
           </dl>
@@ -49,7 +51,7 @@ function CommandDialog({ initial, go, onClose }: { initial: string; go(path: str
           {proposal.note ? <Hint>{proposal.note}</Hint> : null}
           {problem}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" disabled={busy} onClick={() => { setProposal(null); setError('') }}>Voltar</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => { setProposal(null); setError('') }}>{t('Voltar')}</Button>
             {proposal.adjust ? <Button disabled={busy} onClick={() => { onClose(); proposal.adjust!.run(values) }}>{proposal.adjust.label}</Button> : null}
             <Button variant="primary" busy={busy} onClick={() => void guard(async () => { await proposal.run(values); onClose() })}>{proposal.confirm}</Button>
           </div>
@@ -57,14 +59,14 @@ function CommandDialog({ initial, go, onClose }: { initial: string; go(path: str
       ) : (
         <form className="grid gap-4" onSubmit={event => { event.preventDefault(); if (text.trim() && !busy) void understand() }}>
           <div className="grid gap-1.5">
-            <Field label="O que você quer fazer?"><Textarea ref={field} rows={4} autoFocus value={text} onChange={event => setText(event.target.value)} /></Field>
-            <Hint className="text-xs">Ex.: “iniciar Codex no site com: corrigir o menu”, “criar card no Project OTG: exportar conversa”, “abrir o Project OTG”.</Hint>
+            <Field label={t('O que você quer fazer?')}><Textarea ref={field} rows={4} autoFocus value={text} onChange={event => setText(event.target.value)} /></Field>
+            <Hint className="text-xs">{t('Ex.: “iniciar Codex no site com: corrigir o menu”, “criar card no Project OTG: exportar conversa”, “abrir o Project OTG”.')}</Hint>
           </div>
           {problem}
           <div className="flex flex-wrap items-center gap-2">
             <MicButton field={field} value={text} onChange={setText} device={voice.device} transcription={voice.transcription} className="flex-auto" />
-            <Button variant="ghost" className="ml-auto" onClick={onClose}>Cancelar</Button>
-            <Button type="submit" variant="primary" busy={busy} disabled={!text.trim()}>Interpretar</Button>
+            <Button variant="ghost" className="ml-auto" onClick={onClose}>{t('Cancelar')}</Button>
+            <Button type="submit" variant="primary" busy={busy} disabled={!text.trim()}>{t('Interpretar')}</Button>
           </div>
         </form>
       )}

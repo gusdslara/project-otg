@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test'
-import { composer, expect, login, mock, PASSWORD, test } from './helpers'
+import type { Locator, Page } from '@playwright/test'
+import { composer, confirmPassword, expect, login, mock, PASSWORD, quickCommand, test } from './helpers'
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 /** Reconhecimento de fala do navegador trocado por um que o teste comanda: window.speech.say(texto). */
@@ -24,18 +24,22 @@ test('login recusa a senha errada, aceita a certa e não guarda o token', async 
   await expect(page.getByRole('alert')).toContainText('Senha inválida')
   await page.getByLabel('Senha de acesso').fill(PASSWORD)
   await page.getByRole('button', { name: 'Entrar' }).click()
-  await expect(page.getByRole('heading', { name: 'Entrada' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
 })
 
-test('responde uma permissão e uma pergunta direto da Entrada', async ({ page }) => {
+test('responde uma permissão e uma pergunta direto do Painel', async ({ page }) => {
   await login(page)
-  const permission = page.getByRole('article', { name: 'Executar comando' })
-  await expect(permission).toContainText('bun run migrate')
-  await permission.getByRole('button', { name: 'Permitir', exact: true }).click()
+  const needs = page.getByRole('region', { name: 'Precisa de você' })
+  const permission = needs.locator('[data-need=permission]')
+  await expect(permission.locator('[data-command]')).toContainText('bun run migrate')
+  // Há mais do que a linha mostra: permitir só aparece depois de abrir o comando.
+  await expect(permission.getByRole('button', { name: 'Permitir desta vez', exact: true })).toHaveCount(0)
+  await permission.getByRole('button', { name: 'Ver o comando' }).click()
+  await permission.getByRole('button', { name: 'Permitir desta vez', exact: true }).click()
   await expect(permission).toBeHidden()
-  await page.getByRole('button', { name: /^CSV/ }).click()
-  await expect(page.getByRole('button', { name: /^CSV/ })).toBeHidden()
+  await page.getByRole('button', { name: /^CSV/ }).filter({ visible: true }).click()
+  await expect(page.getByRole('button', { name: /^CSV/ })).toHaveCount(0)
   const { items } = await mock(page, 'log')
   expect(items!.filter(i => i.path.endsWith('/decision')).map(i => i.body)).toEqual([{ pending: 'pd-1', option: 'allow' }, { pending: 'pd-2', answers: { 'Formato do relatório?': 'CSV' } }])
 })
@@ -70,7 +74,7 @@ test('um arquivo com erro pode ser enviado de novo sem perder os outros', async 
 
 test('mensagens entram na fila, podem ser editadas, reordenadas e enviadas agora', async ({ page }) => {
   await login(page, '#/s/casa/s-relay')
-  await composer(page).fill('devagar por favor')
+  await composer(page).fill('sem parar, por favor')
   await page.getByRole('button', { name: 'Enviar', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Interromper', exact: true }).last()).toBeVisible()
   for (const text of ['primeira', 'segunda']) { await composer(page).fill(text); await page.getByRole('button', { name: 'Colocar na fila' }).click(); await expect(composer(page)).toHaveValue('') }
@@ -109,8 +113,9 @@ test('depois de uma queda recebe o que perdeu, sem repetir', async ({ page }) =>
 })
 
 test('carrega mensagens anteriores e volta para a lista no mesmo lugar', async ({ page, isMobile }) => {
+  await page.addInitScript(() => { localStorage.setItem('otg-sessions-group', 'projeto') })
   await login(page, '#/sessoes')
-  await page.getByRole('region', { name: 'PratoFeito' }).getByRole('button', { name: /Mostrar mais/ }).click()
+  await page.getByRole('region', { name: 'LojaModelo' }).getByRole('button', { name: /Mostrar mais/ }).click()
   const row = page.locator('main').getByRole('link', { name: /Tarefa antiga número 20/ })
   await row.scrollIntoViewIfNeeded()
   const before = await row.evaluate(node => node.getBoundingClientRect().top)
@@ -130,7 +135,7 @@ test('carrega mensagens anteriores e volta para a lista no mesmo lugar', async (
 test('terminal pede a senha, digita e respeita a CSP', async ({ page }) => {
   await login(page, '#/s/casa/s-relay')
   await page.getByRole('button', { name: 'Ações da conversa' }).click()
-  await page.getByRole('menuitem', { name: 'Terminal' }).click()
+  await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click()
   await page.getByRole('button', { name: 'Confirmar senha' }).click()
   await page.getByLabel('Senha do site').fill('errada')
   await page.getByRole('button', { name: 'Confirmar', exact: true }).click()
@@ -150,10 +155,9 @@ test('terminal legível também com movimento reduzido', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await login(page, '#/s/casa/s-relay')
   await page.getByRole('button', { name: 'Ações da conversa' }).click()
-  await page.getByRole('menuitem', { name: 'Terminal' }).click()
+  await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click()
   await page.getByRole('button', { name: 'Confirmar senha' }).click()
-  await page.getByLabel('Senha do site').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  await confirmPassword(page)
   await page.getByRole('button', { name: 'Abrir terminal' }).click()
   const rows = page.locator('.xterm-rows')
   await expect(rows).toContainText('demo@casa')
@@ -170,10 +174,9 @@ for (const colorScheme of ['light', 'dark'] as const) test('terminal: texto sobr
   await page.emulateMedia({ colorScheme })
   await login(page, '#/s/casa/s-relay')
   await page.getByRole('button', { name: 'Ações da conversa' }).click()
-  await page.getByRole('menuitem', { name: 'Terminal' }).click()
+  await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click()
   await page.getByRole('button', { name: 'Confirmar senha' }).click()
-  await page.getByLabel('Senha do site').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Confirmar', exact: true }).click()
+  await confirmPassword(page)
   await page.getByRole('button', { name: 'Abrir terminal' }).click()
   await expect(page.locator('.xterm-rows')).toContainText('demo@casa')
   await page.locator('.xterm').click()
@@ -192,7 +195,7 @@ for (const colorScheme of ['light', 'dark'] as const) test('terminal: texto sobr
 test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', async ({ page }) => {
   await login(page, '#/s/casa/s-relay')
   await page.getByRole('button', { name: 'Abrir painel' }).click()
-  const panel = page.getByRole('complementary', { name: 'Painel da conversa' })
+  const panel = page.getByRole('complementary', { name: 'Lateral da conversa' })
   await panel.getByRole('button', { name: /^M relay\.ts/ }).click()
   await expect(panel).toContainText('const novo = true')
   await panel.getByRole('button', { name: 'Preparar src/relay.ts' }).click()
@@ -204,12 +207,13 @@ test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', asy
   await panel.getByRole('button', { name: 'Editar' }).click()
   await panel.getByRole('textbox').fill('# Novo título')
   await panel.getByRole('button', { name: 'Salvar' }).click()
+  await confirmPassword(page)
   await expect(page.getByText('Arquivo salvo.')).toBeVisible()
 })
 
 test('fechar o painel ou trocar de aba não apaga o arquivo em edição nem a mensagem do commit', async ({ page, isMobile }) => {
   await login(page, '#/s/casa/s-relay')
-  const toggle = page.getByRole('button', { name: 'Abrir painel' }), panel = page.getByRole('complementary', { name: 'Painel da conversa' })
+  const toggle = page.getByRole('button', { name: 'Abrir painel' }), panel = page.getByRole('complementary', { name: 'Lateral da conversa' })
   // Na tela estreita o painel é uma camada e o Esc também o fecha.
   const close = async () => { if (isMobile) await page.keyboard.press('Escape'); else await panel.getByRole('button', { name: 'Fechar painel' }).click(); await expect(panel).toBeHidden() }
   await toggle.click()
@@ -224,6 +228,7 @@ test('fechar o painel ou trocar de aba não apaga o arquivo em edição nem a me
   await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
   await expect(panel.getByRole('textbox', { name: 'Conteúdo de README.md' })).toHaveValue('# Texto que não pode sumir')
   await panel.getByRole('button', { name: 'Salvar' }).click()
+  await confirmPassword(page)
   await expect(page.getByText('Arquivo salvo.')).toBeVisible()
   // Salvo, o arquivo deixa de estar em edição.
   await close(); await toggle.click()
@@ -242,7 +247,11 @@ test('começa uma conversa nova e @ sugere arquivos do projeto', async ({ page, 
   await dialog.getByRole('button', { name: 'Iniciar conversa' }).click()
   await expect(page).toHaveURL(/#\/s\/casa\/s-/)
   await expect(page.getByRole('log')).toContainText('Recebi: Leia @src/relay.ts')
-  if (!isMobile) await expect(page.getByRole('navigation', { name: 'Sessões recentes' })).toContainText('Leia @src/relay.ts')
+  // A resposta acaba em um segundo, e a conversa sai da lista. Com uma que não acaba, ela está lá.
+  if (isMobile) return
+  await composer(page).fill('Siga sem parar')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: 'Em andamento' })).toContainText('Leia @src/relay.ts')
 })
 
 test('a conversa mostra o estado, o progresso com a tarefa atual, os testes e o card, em qualquer largura', async ({ page }) => {
@@ -261,11 +270,11 @@ test('a conversa mostra o estado, o progresso com a tarefa atual, os testes e o 
 test('impedida, falhou e interrompida dizem o motivo e oferecem a ação que retoma', async ({ page }) => {
   await login(page, '#/s/casa/s-limite')
   const blocked = page.getByRole('region', { name: 'Impedida' })
-  await expect(blocked).toContainText('Limite de uso do Codex atingido. Volta às 18h.')
+  await expect(blocked).toContainText('Limite de uso até 18:00')
   await expect(page.locator('header span[data-situation=blocked]')).toContainText('Impedida')
   // O motivo aparece uma vez só, no aviso com a ação: a mensagem do sistema com o mesmo texto não se repete na conversa.
   await expect(page.getByRole('log')).toContainText('Troque o robô de preços por uma fila de trabalhos.')
-  await expect(page.getByRole('log')).not.toContainText('Limite de uso do Codex atingido.')
+  await expect(page.getByRole('log')).not.toContainText('Limite de uso até')
   await blocked.getByRole('button', { name: 'Tentar de novo' }).click()
   await expect(page.getByRole('log')).toContainText('Recebi: Tente de novo.')
   await page.goto('/#/s/casa/s-parada')
@@ -326,7 +335,7 @@ test('dita a mensagem, a outra resposta de uma pergunta e o comando rápido', as
   await page.getByRole('form', { name: 'Mensagem' }).getByRole('button', { name: 'Ditar' }).click()
   await say(page, 'rode a suíte inteira')
   await expect(composer(page)).toHaveValue('Depois rode a suíte inteira')
-  await page.goto('/#/')
+  await page.goto('/#/sessoes?situacao=voce')
   const question = page.getByRole('article', { name: 'Pergunta' })
   await question.getByRole('button', { name: 'Ditar' }).click()
   await say(page, 'os dois formatos')
@@ -334,8 +343,7 @@ test('dita a mensagem, a outra resposta de uma pergunta e o comando rápido', as
   await question.getByRole('button', { name: 'Parar o ditado' }).click()
   await question.getByRole('button', { name: 'Enviar resposta' }).click()
   await expect(question).toBeHidden()
-  await page.getByRole('button', { name: 'Comando', exact: true }).click()
-  const command = page.getByRole('dialog', { name: 'Comando rápido' })
+  const command = await quickCommand(page)
   await command.getByRole('button', { name: 'Ditar' }).click()
   await say(page, 'iniciar no otg com: corrigir o menu')
   await expect(command.getByRole('textbox', { name: 'O que você quer fazer?' })).toHaveValue('iniciar no otg com: corrigir o menu')
@@ -344,8 +352,7 @@ test('dita a mensagem, a outra resposta de uma pergunta e o comando rápido', as
 
 test('o comando rápido mostra o que entendeu e só inicia a conversa depois de confirmado', async ({ page }) => {
   await login(page)
-  await page.getByRole('button', { name: 'Comando', exact: true }).click()
-  const command = page.getByRole('dialog', { name: 'Comando rápido' })
+  const command = await quickCommand(page)
   await command.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('corrigir o menu do celular')
   await command.getByRole('button', { name: 'Interpretar' }).click()
   const proposal = command.getByRole('region', { name: 'O que foi entendido' })
@@ -366,21 +373,23 @@ test('nova conversa mostra o que cada agente faz e por que uma opção está des
   await login(page)
   await page.getByRole('button', { name: 'Nova', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Nova sessão' })
-  await expect(dialog.getByText(/^Claude Code neste PC: recebe .+ · faz perguntas · planeja antes de mexer · programa e revisa cards\.$/)).toBeVisible()
-  await expect(dialog.getByRole('combobox', { name: 'Projeto' }).getByRole('option', { name: /Notas.*\(indisponível\)/ })).toBeDisabled()
-  await dialog.getByRole('combobox', { name: 'Projeto' }).selectOption({ label: 'Portfólio · Notebook' })
+  await expect(dialog.getByText(/^Claude Code nesta máquina: recebe .+ · faz perguntas · planeja antes de mexer · programa e revisa cards\.$/)).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Onde' }).click()
+  const places = dialog.getByRole('listbox', { name: 'Onde' })
+  await expect(places.getByRole('option', { name: /^Notas/ })).toHaveAttribute('aria-disabled', 'true')
+  await places.getByRole('group', { name: /Notebook/ }).getByRole('option', { name: 'Portfólio' }).click()
   await dialog.getByRole('button', { name: /^Agente: / }).click()
   const codex = page.getByRole('menuitemcheckbox', { name: /Codex/ }).or(page.getByRole('menuitem', { name: /Codex/ }))
   await expect(codex).toHaveAttribute('aria-disabled', 'true')
-  await expect(codex).toContainText('Instale o Codex neste PC.')
+  await expect(codex).toContainText('Instale o Codex nesta máquina.')
 })
 
 test('o agente que não recebe áudio barra o anexo na entrada, com o motivo, e não oferece gravar', async ({ page }) => {
-  // s-limite é uma conversa do Codex, que neste PC só recebe imagem e arquivo.
+  // s-limite é uma conversa do Codex, que nesta máquina só recebe imagem e arquivo.
   await login(page, '#/s/casa/s-limite')
   const form = page.getByRole('form', { name: 'Mensagem' })
   await form.getByLabel('Escolher arquivos').setInputFiles([{ name: 'recado.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('som') }, { name: 'notas.txt', mimeType: 'text/plain', buffer: Buffer.from('oi') }])
-  await expect(page.getByRole('alert').filter({ hasText: 'Codex não recebe áudio neste PC: recado.mp3 ficou de fora.' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Codex não recebe áudio nesta máquina: recado.mp3 ficou de fora.' })).toBeVisible()
   await expect(form.getByRole('listitem', { name: 'notas.txt' })).toBeVisible()
   await expect(form.getByRole('listitem', { name: 'recado.mp3' })).toHaveCount(0)
   await form.getByRole('button', { name: 'Anexar' }).click()
@@ -402,11 +411,45 @@ test('o aviso rápido não cobre o campo de mensagem no celular', async ({ page,
   expect(notice!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
 })
 
+test('no computador o aviso rápido não cobre o campo de mensagem nem os botões do painel lateral', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'No celular o aviso fica no alto.')
+  const toast = page.locator('[aria-live=polite] > [role=status], [aria-live=polite] > [role=alert]').first()
+  const clear = async (what: Locator) => { const [notice, box] = await Promise.all([toast.boundingBox(), what.boundingBox()]); expect(notice!.y + notice!.height <= box!.y || notice!.x + notice!.width <= box!.x || notice!.x >= box!.x + box!.width).toBe(true) }
+  await login(page, '#/s/casa/s-relay')
+  await page.getByRole('button', { name: 'Ações da conversa' }).click()
+  await page.getByRole('menuitem', { name: 'Copiar caminho da pasta' }).click()
+  await expect(toast).toBeVisible()
+  await clear(page.getByRole('form', { name: 'Mensagem' }))
+  await page.goto('/#/projetos?lado=projeto:vps/p-loja')
+  const sheet = page.locator('[data-sheet]')
+  await expect(sheet.locator('footer')).toBeVisible()
+  await sheet.getByRole('button', { name: /^Copiar/ }).first().click()
+  await expect(toast).toBeVisible()
+  await clear(sheet.locator('footer'))
+})
+
+test('o menu aberto enquanto a conversa carrega continua aberto quando ela chega; sem menu, o campo ganha o foco', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'No celular o campo não pede o foco.')
+  let hold = true
+  await page.route(/\/v1\/sessions\/s-relay/, async route => { while (hold) await new Promise(resolve => setTimeout(resolve, 50)); await route.continue() })
+  await login(page, '#/s/casa/s-relay')
+  await page.getByRole('button', { name: 'Conta: Ana Souza' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await expect(composer(page)).toHaveCount(0)
+  hold = false
+  await expect(composer(page)).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.goto('about:blank')
+  await login(page, '#/s/casa/s-relay')
+  await expect(composer(page)).toBeFocused()
+})
+
 test('com o celular deitado sobra conversa para ler, mesmo com um pedido aberto', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'Tela baixa é o celular deitado.')
   await page.setViewportSize({ width: 740, height: 360 })
   await login(page, '#/s/casa/s-perm')
-  await expect(page.getByRole('article', { name: 'Executar comando' })).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Claude quer usar Bash' })).toBeVisible()
   const feed = await page.getByRole('log').boundingBox()
   // Antes sobravam 74 px: duas linhas de conversa.
   expect(feed!.height).toBeGreaterThanOrEqual(130)
@@ -419,8 +462,7 @@ test('comando rápido: mensagem para uma conversa e mover um card viram proposta
   await login(page, '#/s/casa/s-relay')
   await composer(page).fill('rascunho que já estava aqui')
   await page.goto('/#/')
-  await page.getByRole('button', { name: 'Comando', exact: true }).click()
-  const command = page.getByRole('dialog', { name: 'Comando rápido' })
+  const command = await quickCommand(page)
   await command.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('diga na conversa Corrigir a reconexão do relay: rode os testes de novo')
   await command.getByRole('button', { name: 'Interpretar' }).click()
   const proposal = command.getByRole('region', { name: 'O que foi entendido' })
@@ -437,7 +479,7 @@ test('comando rápido: mensagem para uma conversa e mover um card viram proposta
 
   // Mover um card: pelo Kanban do OTG, com proposta. Nada vai ao GitHub.
   await page.goto('/#/')
-  await page.getByRole('button', { name: 'Comando', exact: true }).click()
+  await quickCommand(page)
   await command.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('mova o card #1 para a coluna A fazer')
   await command.getByRole('button', { name: 'Interpretar' }).click()
   await expect(proposal.getByRole('heading', { name: 'Mover um card' })).toBeVisible()
@@ -450,7 +492,7 @@ test('comando rápido: mensagem para uma conversa e mover um card viram proposta
   expect(await sent(page, '/github')).toEqual([])
 })
 
-test('um número só: conversa de card do motor mostra o percentual do card, com as tarefas em palavras, na conversa, na Entrada e em Sessões', async ({ page, isMobile }) => {
+test('um número só: conversa de card do motor mostra o percentual do card, com as tarefas em palavras, na conversa, no Painel e em Sessões', async ({ page }) => {
   // O card #6 está em 22%; a lista da conversa dele tem 1 de 3 tarefas feitas e 1 em andamento (50% pela conta das tarefas).
   await login(page, '#/s/casa/s-perm')
   const progress = page.getByRole('region', { name: 'Andamento' })
@@ -461,18 +503,17 @@ test('um número só: conversa de card do motor mostra o percentual do card, com
   // O card da mesma tarefa mostra o mesmo número.
   await page.goto('/#/kanban/00000000-0000-4000-8000-000000000006')
   await expect(page.getByRole('dialog').getByRole('region', { name: 'Resumo' }).getByRole('progressbar', { name: 'Progresso do card' })).toHaveAttribute('aria-valuenow', '22')
-  // Na Entrada e em Sessões, a conversa que trabalha num card do motor (#5, em 60%) mostra o número do card.
+  // No Painel e em Sessões, a conversa que trabalha num card do motor (#5, em 60%) mostra o número do card.
   for (const hash of ['#/', '#/sessoes']) {
     await page.goto('/' + hash)
-    const row = page.getByRole('main').getByRole('link', { name: /Fila de mensagens editável/ }).first()
+    const row = page.getByRole('main').getByRole('article', { name: 'Fila de mensagens editável' }).filter({ visible: true }).first()
     await expect(row.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toHaveAttribute('aria-valuenow', '60')
     await expect(row).toContainText('60%'); await expect(row).toContainText('2 de 4 tarefas')
     await expect(row).not.toContainText('63%')
   }
-  if (!isMobile) await expect(page.getByRole('navigation', { name: 'Sessões recentes' }).getByRole('link', { name: /Fila de mensagens editável/ })).toContainText('Trabalhando · 60%')
   // O card anda ao vivo e a linha acompanha, sem recarregar.
   await mock(page, 'live', { number: 5, change: { progress: { percent: 71, done: 3, total: 4, label: 'Abrindo o PR' } } })
-  await expect(page.getByRole('main').getByRole('link', { name: /Fila de mensagens editável/ }).first()).toContainText('71%')
+  await expect(page.getByRole('main').getByRole('article', { name: 'Fila de mensagens editável' }).filter({ visible: true }).first()).toContainText('71%')
 })
 
 test('conversa sem card do motor tira o percentual das tarefas e diz a conta', async ({ page }) => {
@@ -514,11 +555,11 @@ test('o rascunho da mensagem é durável por conversa: volta em outra aba, some 
   await other.close()
 })
 
-test('com o PC desligado a ação que rodava para de girar e de contar o tempo', async ({ page }) => {
+test('com a máquina sem conexão a ação que rodava para de girar e de contar o tempo', async ({ page }) => {
   await login(page, '#/s/casa/s-fila')
   const log = page.getByRole('log')
   await expect(log.locator('.animate-spin').first()).toBeVisible()
   await mock(page, 'online', { pc: 'casa', online: false })
-  await expect(page.getByText('O PC está desligado. O que você escrever fica guardado aqui', { exact: false })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('A máquina está sem conexão. O que você escrever fica guardado aqui', { exact: false })).toBeVisible({ timeout: 15_000 })
   await expect(log.locator('.animate-spin')).toHaveCount(0)
 })

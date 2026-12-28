@@ -1,0 +1,41 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { render, screen } from '@testing-library/react'
+import { afterEach, expect, it } from 'vitest'
+import type { AlertLimits, Metrics } from '@/lib/contract'
+import { setLanguage } from '@/lib/i18n'
+import { Meter } from './Meter'
+
+const GB = 1024 ** 3
+const limits: AlertLimits = { load: [1, 2], ram: [80, 92], swap: [50, 80], disk: [80, 90] }
+const ram = (used: number): Partial<Metrics> => ({ ram: { value: { used: used * GB, total: 10 * GB } } } as unknown as Partial<Metrics>)
+const tone = () => screen.getByRole('button').dataset.tone
+afterEach(() => setLanguage('pt-BR', false))
+
+it('a cor sai dos limites que a máquina manda, não de um número da tela', () => {
+  const { rerender } = render(<Meter kind="ram" metrics={ram(8.5)} limits={limits} />)
+  expect(tone()).toBe('warn')
+  expect(screen.getByRole('button', { name: 'RAM: 8,5 de 10 GB, 85%, atenção' })).toBeVisible()
+  rerender(<Meter kind="ram" metrics={ram(8.5)} limits={{ ...limits, ram: [90, 95] }} />)
+  expect(tone()).toBe('muted')
+  rerender(<Meter kind="ram" metrics={ram(8.5)} limits={{ ...limits, ram: [50, 60] }} />)
+  expect(tone()).toBe('danger')
+  rerender(<Meter kind="ram" metrics={ram(9.9)} />)
+  expect(tone()).toBe('muted')
+})
+it('o que a máquina não informa aparece como "–", nunca como zero', () => {
+  render(<Meter kind="ram" metrics={{ ram: { unknown: 'Sem permissão.' } } as unknown as Partial<Metrics>} limits={limits} />)
+  expect(screen.getByRole('button')).toHaveTextContent('–')
+  expect(screen.getByRole('button', { name: 'RAM: não informado' })).toBeVisible()
+})
+it('os números seguem o idioma', async () => {
+  await setLanguage('en', false)
+  render(<Meter kind="ram" metrics={ram(8.5)} limits={limits} />)
+  expect(screen.getByRole('button', { name: 'RAM: 8.5 of 10 GB, 85%, attention' })).toBeVisible()
+})
+it('nenhuma tela compara uma medida com um número escrito nela', () => {
+  const root = join(import.meta.dirname, '..')
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(name => /\.tsx?$/.test(name) && !name.includes('.test.'))
+  const found = files.flatMap(name => readFileSync(join(root, name), 'utf8').split('\n').flatMap((line, index) => /\b(ram|swap|disk|disco|load|cpu)\w*\s*(>=?|<=?)\s*0?\.?\d{2,}/i.test(line) ? [name + ':' + (index + 1)] : []))
+  expect(found).toEqual([])
+})

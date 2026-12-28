@@ -1,0 +1,11 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "OtgVer", "Effect": "Allow",
+      "Action": ["ec2:DescribeInstances", "ec2:DescribeInstanceStatus", "ec2:DescribeRegions", "ec2:DescribeAddresses", "cloudwatch:GetMetricStatistics"],
+      "Resource": "*" },
+    { "Sid": "OtgConsole", "Effect": "Allow", "Action": "ec2:GetConsoleOutput",
+      "Resource": "arn:aws:ec2:*:123456789012:instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/otg": "sim" } } }
+  ]
+}

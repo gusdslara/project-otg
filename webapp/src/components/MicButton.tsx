@@ -1,6 +1,7 @@
 import { LoaderCircle, Mic, MicOff, Square } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { dictationVia, insertSpoken, recordReady, startDictation, type Dictation, type DictationState } from '@/lib/dictation'
+import { tr, useT } from '@/lib/i18n'
 import { tell } from '@/lib/native'
 import type { Capability, Device } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -15,7 +16,7 @@ import { IconButton } from './ui/button'
  *   <MicButton field={field} value={text} onChange={setText} device={device} transcription={pcCapability(inventory, 'transcription')} />
  *
  * No app Android usa o ditado do aparelho; no navegador, o reconhecimento de fala em pt-BR; sem nenhum dos dois,
- * ou quando eles não servem, grava e pede a transcrição ao PC (por isso device e transcription). Sem caminho possível,
+ * ou quando eles não servem, grava e pede a transcrição à máquina (por isso device e transcription). Sem caminho possível,
  * o botão aparece desligado com o motivo. Os estados "Abrindo o microfone…", "Ouvindo…", "Transcrevendo…" e o erro aparecem ao lado do botão.
  *
  * Passe disabled enquanto o texto é enviado: a escuta em curso termina ali e o que ela ainda entender é ignorado,
@@ -25,12 +26,13 @@ export function MicButton({ field, value, onChange, device, transcription, disab
   field: RefObject<HTMLTextAreaElement | HTMLInputElement | null>
   value: string
   onChange(value: string): void
-  /** PC que transcreve quando o aparelho não tem ditado próprio. */
+  /** Máquina que transcreve quando o aparelho não tem ditado próprio. */
   device?: Device
   transcription?: Capability
   disabled?: boolean
   className?: string
 }) {
+  const t = useT()
   const [state, setState] = useState<DictationState>('idle')
   /** O motivo do erro ou, ouvindo, o aviso que toma o lugar de "Ouvindo…". */
   const [message, setMessage] = useState('')
@@ -84,7 +86,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
     running.current = startDictation(support.via, {
       onPartial: text => write(text, false),
       onFinal: text => { write(text, true); tell('haptic', 'success') },
-      onState: (next, reason = next === 'error' ? 'O ditado falhou.' : '') => {
+      onState: (next, reason = next === 'error' ? tr('O ditado falhou.') : '') => {
         setState(next); setMessage(reason)
         if (next === 'error') { spoken.current = null; tell('haptic', 'error') }
         if (next === 'idle' || next === 'error') running.current = null
@@ -95,7 +97,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
     })
   }
   const listening = state === 'listening' || state === 'starting'
-  const label = !support.via ? 'Ditado indisponível: ' + support.reason : listening ? 'Parar o ditado' : state === 'transcribing' ? 'Transcrevendo' : 'Ditar'
+  const label = !support.via ? t('Ditado indisponível: {{reason}}', { reason: support.reason }) : listening ? t('Parar o ditado') : state === 'transcribing' ? t('Transcrevendo') : t('Ditar')
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
       <IconButton icon={!support.via || state === 'error' ? MicOff : listening ? Square : state === 'transcribing' ? LoaderCircle : Mic} label={label} aria-pressed={listening}
@@ -103,7 +105,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
         variant={listening ? 'outline' : 'ghost'} className={cn(listening && 'border-tone bg-tone-soft text-tone-ink hover:bg-tone-soft', state === 'transcribing' && '[&_svg]:animate-spin')}
         onClick={() => { if (listening) running.current?.stop(); else if (state !== 'transcribing') start() }} />
       <span role="status" className={cn('min-w-0 text-xs', state === 'error' ? 'wrap-anywhere text-danger' : 'truncate text-muted')}>
-        {state === 'starting' ? 'Abrindo o microfone…' : listening ? message || 'Ouvindo…' : state === 'transcribing' ? 'Transcrevendo…' : state === 'error' ? message : ''}
+        {state === 'starting' ? t('Abrindo o microfone…') : listening ? message || t('Ouvindo…') : state === 'transcribing' ? t('Transcrevendo…') : state === 'error' ? message : ''}
       </span>
     </span>
   )

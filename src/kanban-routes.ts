@@ -6,7 +6,9 @@ import type { Push } from './push.ts'
 const frame = (data: Data, seq?: number) => (seq === undefined ? '' : 'id: ' + seq + '\n') + 'data: ' + JSON.stringify(data) + '\n\n'
 
 /** The board's own event stream: saved in the database, so it resumes even after the relay restarts. */
-export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe' | 'live'>, query: Record<string, string> = {}, allowed: () => boolean): Reply {
+export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe' | 'live'>, query: Record<string, string> = {}, allowed: () => boolean,
+  /** Receives what ends the stream right away, and gives back what forgets it. */
+  cut: (end: () => void) => () => void = () => () => {}): Reply {
   return {
     status: 200, body: {},
     stream: async (write, signal) => {
@@ -25,6 +27,7 @@ export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe' | 'live
       const stop = kanban.subscribe(item => { if (ready) send(item); else late.push(item) })
       const ping = setInterval(() => { if (!allowed()) finish(); else write(': ping\n\n') }, 15_000)
       signal.addEventListener('abort', finish, { once: true })
+      const forget = cut(() => finish())
       if (signal.aborted) finish()
       try {
         const from = /^\d{1,15}$/.test(query.after ?? '') ? Number(query.after) : undefined
@@ -47,6 +50,7 @@ export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe' | 'live
       } finally {
         clearInterval(ping)
         signal.removeEventListener('abort', finish)
+        forget()
         stop()
       }
     },
@@ -77,7 +81,7 @@ export async function kanbanNotices(kanban: Pick<Kanban, 'subscribe' | 'handleCl
       projects.set(id, pausedReason ?? '')
       const tag = 'project:' + id
       push.cancel(tag)
-      if (pausedReason) push.notify({ title: 'Projeto pausado', body: (name + ': ' + pausedReason).slice(0, 200), tag, hash: '#/kanban' }, String(item.at))
+      if (pausedReason) push.notify({ title: { text: 'Projeto pausado' }, body: { text: '{{name}}: {{reason}}', params: { name, reason: pausedReason.slice(0, 200) } }, tag, hash: '#/kanban', to: { project: { host: item.project.host, path: item.project.path } } }, String(item.at))
       return
     }
     if (item.type !== 'card') return
@@ -88,12 +92,12 @@ export async function kanbanNotices(kanban: Pick<Kanban, 'subscribe' | 'handleCl
     push.cancel(tag)
     // A provisional title is a piece of what the owner wrote, and a notice shows on a locked screen.
     const name = card.titleBy === 'auto' ? `Card #${card.number}` : `#${card.number} ${card.title}`
-    if (now) push.notify({ title: SITUATIONS[card.situation as Situation].label, body: name.slice(0, 200), tag, hash: '#/kanban/' + card.id }, now)
+    if (now) push.notify({ title: { text: SITUATIONS[card.situation as Situation].label }, body: { text: name.slice(0, 200) }, tag, hash: '#/kanban/' + card.id, to: { project: { host: card.project.host, path: card.project.path }, card: card.id } }, now)
   })
 }
 
-export function kanbanRequest(kanban: Kanban | undefined, request: Request, allowed: () => boolean): Reply | Promise<Reply> {
+export function kanbanRequest(kanban: Kanban | undefined, request: Request, allowed: () => boolean, cut?: (end: () => void) => () => void): Reply | Promise<Reply> {
   if (!allowed()) throw new HttpError(401, 'Entre com a senha do console.')
   if (!kanban) throw new HttpError(503, 'O Kanban ainda não foi configurado no intermediador.')
-  return request.method === 'GET' && request.path === '/v1/kanban/events' ? kanbanStream(kanban, request.query, allowed) : kanban.handleClient(request)
+  return request.method === 'GET' && request.path === '/v1/kanban/events' ? kanbanStream(kanban, request.query, allowed, cut) : kanban.handleClient(request)
 }

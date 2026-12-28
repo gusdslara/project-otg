@@ -5,6 +5,7 @@ import { github } from '@/features/projects/github'
 import { newSession } from '@/features/sessions/NewSession'
 import { agentChoice, initialAgent, pcCapability, pickChoice, resolveAgents, sendMode } from '@/lib/agents'
 import { ApiError, request } from '@/lib/api'
+import { tr } from '@/lib/i18n'
 import { saved } from '@/lib/store'
 import type { Board, Card, Device, Inventory, Session } from '@/lib/types'
 import { keys } from '@/live/live'
@@ -39,24 +40,24 @@ function named<T extends object>(values: T[], term: string | undefined, key: key
 async function select<T extends object>(values: T[], term: string | undefined, key: keyof T, title: string): Promise<T> {
   const { exact, near } = named(values, term, key)
   const found = exact.length ? exact : near
-  if (!found.length) throw new Error('Nenhum resultado para o comando.')
+  if (!found.length) throw new Error(tr('Nenhum resultado para o comando.'))
   if (found.length === 1) return found[0]!
   const picked = await chooseDialog(title, found.slice(0, 30), item => String(item[key]))
-  if (!picked) throw new Error('Seleção cancelada.')
+  if (!picked) throw new Error(tr('Seleção cancelada.'))
   return picked
 }
 const inventoryOf = (pc: string) => queryClient.getQueryData<Inventory>(keys.inventory(pc))
-/** Ligado é quem respondeu à última consulta: o inventário guardado de um PC que caiu não conta. */
+/** Ligado é quem respondeu à última consulta: o inventário guardado de uma máquina que caiu não conta. */
 const isOnline = (device: Device) => Boolean(inventoryOf(device.id)) && !queryClient.getQueryState(keys.inventory(device.id))?.error
 
-/** PCs que podem interpretar o comando: o do filtro primeiro, depois os outros ligados com a IA de comandos pronta. */
+/** Máquinas que podem interpretar o comando: o do filtro primeiro, depois os outros ligados com a IA de comandos pronta. */
 function interpreters(online: Device[]): Device[] {
   const ready = online.filter(device => pcCapability(inventoryOf(device.id), 'command').ready)
   if (ready.length) return [...ready].sort((a, b) => Number(b.id === pcFilter.get()) - Number(a.id === pcFilter.get()))
-  if (!online.length) throw new Error('Nenhum PC ligado para interpretar o comando.')
-  throw new Error(pcCapability(inventoryOf(online[0]!.id), 'command').reason || 'O comando por texto não está configurado neste PC.')
+  if (!online.length) throw new Error(tr('Nenhuma máquina conectada para interpretar o comando.'))
+  throw new Error(pcCapability(inventoryOf(online[0]!.id), 'command').reason || tr('O comando por texto não está configurado nesta máquina.'))
 }
-/** Pede a interpretação ao primeiro PC; se ele acabou de cair ou está sem a IA (503, sem resposta), tenta o seguinte. */
+/** Pede a interpretação à primeira máquina; se ele acabou de cair ou está sem a IA (503, sem resposta), tenta o seguinte. */
 async function ask(candidates: Device[], text: string, names: object): Promise<{ device: Device; intent: Intent }> {
   let first: unknown
   for (const device of candidates) {
@@ -94,7 +95,7 @@ function names(online: Device[], board: Board | undefined) {
   }
 }
 const IN_PROJECT = ['open_project', 'start', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move']
-/** Sem dizer o PC, vale o que tem o projeto ou a conversa citada: quem interpretou a frase é só um deles. */
+/** Sem dizer a máquina, vale o que tem o projeto ou a conversa citada: quem interpretou a frase é só um deles. */
 function owner(online: Device[], first: Device, intent: Intent): Device {
   const look = (device: Device) => { const data = inventoryOf(device.id)!; return IN_PROJECT.includes(intent.action) ? named(data.projects, intent.project, 'name') : named(data.sessions, intent.session, 'title') }
   const all = [first, ...online.filter(device => device.id !== first.id)]
@@ -106,31 +107,31 @@ async function cardProposal(board: Board, intent: Intent, go: (path: string) => 
   const pool = board.cards.filter(card => card.origin !== 'session' && card.column !== 'delivered' && (!wanted || [card.project.id, card.project.name].some(name => name.toLowerCase().includes(wanted))))
   const term = String(intent.session ?? '').trim()
   const number = /^#?(\d+)$/.exec(term)?.[1]
-  const card = pool.find(item => String(item.number) === number) ?? (await select(pool.map(item => ({ card: item, name: cardName(item) })), term || undefined, 'name', 'Qual card?')).card
+  const card = pool.find(item => String(item.number) === number) ?? (await select(pool.map(item => ({ card: item, name: cardName(item) })), term || undefined, 'name', tr('Qual card?'))).card
   const done = () => { void queryClient.invalidateQueries({ queryKey: ['kanban'] }); go(cardPath(card.id)) }
-  const facts: Proposal['facts'] = [['Card', cardName(card)], ['Projeto', card.project.name]]
+  const facts: Proposal['facts'] = [['Card', cardName(card)], [tr('Projeto'), card.project.name]]
   if (intent.action === 'card_start') {
     const project = board.projects.find(item => item.id === card.project.id)
     if (!actionsFor(card, project).main.includes('start')) {
-      throw new Error(cardName(card) + ' não pode começar agora: ' + (card.column === 'ideas' ? 'está em Ideias. Mova para A fazer primeiro.'
-        : card.column !== 'todo' ? 'já está em ' + columnLabel(card.column) + '.' : project?.enabled === false ? 'a automação de ' + card.project.name + ' está desligada.' : 'já está na fila.'))
+      throw new Error(tr('{{card}} não pode começar agora: {{why}}', { card: cardName(card), why: card.column === 'ideas' ? tr('está em Ideias. Mova para A fazer primeiro.')
+        : card.column !== 'todo' ? tr('já está em {{column}}.', { column: columnLabel(card.column) }) : project?.enabled === false ? tr('a automação de {{project}} está desligada.', { project: card.project.name }) : tr('já está na fila.') }))
     }
     return {
-      title: 'Programar um card', confirm: 'Programar agora', facts: [...facts, ['Coluna', columnLabel(card.column)]],
-      note: 'A IA começa a trabalhar neste card assim que você confirmar.',
+      title: tr('Programar um card'), confirm: tr('Programar agora'), facts: [...facts, [tr('Coluna'), columnLabel(card.column)]],
+      note: tr('A IA começa a trabalhar neste card assim que você confirmar.'),
       run: async () => { await kanban('cards/' + card.id + '/action', { action: 'start' }); done() },
     }
   }
-  const to = await select(columns.filter(column => column.id !== card.column), intent.text, 'label', 'Mover para')
+  const to = await select(columns.filter(column => column.id !== card.column), intent.text, 'label', tr('Mover para'))
   if (!canMove(card, to.id)) throw new Error(moveBlocked(card, to.id))
   return {
-    title: 'Mover um card', confirm: 'Mover card', facts: [...facts, ['De', columnLabel(card.column)], ['Para', to.label]], note: moveHint(card.column, to.id) + '.',
+    title: tr('Mover um card'), confirm: tr('Mover card'), facts: [...facts, [tr('De'), columnLabel(card.column)], [tr('Para'), to.label]], note: moveHint(card.column, to.id) + '.',
     run: async () => { await kanban('cards/' + card.id + '/move', { column: to.id, version: card.version }); done() },
   }
 }
 
 /**
- * Comando em linguagem natural (escrito ou ditado), interpretado pela IA configurada no PC.
+ * Comando em linguagem natural (escrito ou ditado), interpretado pela IA configurada na máquina.
  * Abrir uma tela acontece na hora (devolve null). Iniciar uma conversa ou criar um card volta como proposta, para confirmar.
  */
 export async function interpret(text: string, go: (path: string) => void): Promise<Proposal | null> {
@@ -139,20 +140,20 @@ export async function interpret(text: string, go: (path: string) => void): Promi
   const asked = await ask(interpreters(online), text, names(online, board))
   const intent = asked.intent
   let device = asked.device
-  if (intent.action === 'unknown') throw new Error('Não entendi o comando. Diga o que quer fazer e em qual projeto.')
-  // Os cards são do Kanban do OTG, que o relay guarda: não dependem de escolher PC nem projeto.
+  if (intent.action === 'unknown') throw new Error(tr('Não entendi o comando. Diga o que quer fazer e em qual projeto.'))
+  // Os cards são do Kanban do OTG, que o relay guarda: não dependem de escolher máquina nem projeto.
   if (board && (intent.action === 'card_start' || intent.action === 'card_move')) return cardProposal(board, intent, go)
   if (intent.machine) {
     const wanted = intent.machine.toLowerCase()
     const chosen = online.find(d => { const machine = inventoryOf(d.id)!.machine; return [machine.id, machine.name].some(n => n.toLowerCase().includes(wanted)) })
-    if (!chosen) throw new Error('Nenhum PC ligado com o nome “' + intent.machine + '”.')
+    if (!chosen) throw new Error(tr('Nenhuma máquina conectada com o nome “{{name}}”.', { name: intent.machine }))
     device = chosen
   } else device = owner(online, device, intent)
   const pc = device.id
   const data = inventoryOf(pc)!
   if (intent.action === 'list_pending') { go('/'); return null }
   if (IN_PROJECT.includes(intent.action)) {
-    const project = await select(data.projects, intent.project, 'name', 'Qual projeto?')
+    const project = await select(data.projects, intent.project, 'name', tr('Qual projeto?'))
     if (intent.action === 'open_project') { go('/sessoes?busca=' + encodeURIComponent(project.name)); return null }
     const where = project.name + (online.length > 1 ? ' · ' + data.machine.name : '')
     if (intent.action === 'start') {
@@ -162,15 +163,15 @@ export async function interpret(text: string, go: (path: string) => void): Promi
       const agents = resolveAgents(data)
       const agent = agents.find(a => a.id === initialAgent(agents, intent.agent ?? saved.get('otg-agent')))
       const choice = agent && agentChoice(agent)
-      if (!agent || !choice?.enabled) throw new Error((agent?.name ?? 'O agente') + ': ' + (choice?.reason ?? 'não está disponível neste PC.'))
+      if (!agent || !choice?.enabled) throw new Error((agent?.name ?? tr('O agente')) + ': ' + (choice?.reason ?? tr('não está disponível nesta máquina.')))
       // O mesmo modelo e esforço que a pessoa escolheu por último para este agente, como na tela de nova conversa.
       const model = pickChoice(agent.models, saved.get('otg-model/' + agent.id), agent.defaultModel)
       const effort = pickChoice(agent.efforts, saved.get('otg-effort/' + agent.id), agent.defaultEffort)
       const labelOf = (items: { id: string; label: string }[], id: string) => items.find(item => item.id === id)?.label ?? id
       return {
-        title: 'Iniciar uma conversa', confirm: 'Iniciar conversa', adjust: { label: 'Ajustar', run: adjust },
-        facts: [['Projeto', where], ['Agente', agent.name], ...(model ? [['Modelo', labelOf(agent.models, model)] as [string, string]] : []), ...(effort ? [['Esforço', labelOf(agent.efforts, effort)] as [string, string]] : []), ['Pedido', intent.text.trim()]],
-        note: data.settings?.autoCards && data.settings.autoCards !== 'off' ? 'A conversa ganha sozinha um card no Kanban, com um nome dado pela IA.' : undefined,
+        title: tr('Iniciar uma conversa'), confirm: tr('Iniciar conversa'), adjust: { label: tr('Ajustar'), run: adjust },
+        facts: [[tr('Projeto'), where], [tr('Agente'), agent.name], ...(model ? [[tr('Modelo'), labelOf(agent.models, model)] as [string, string]] : []), ...(effort ? [[tr('Esforço'), labelOf(agent.efforts, effort)] as [string, string]] : []), [tr('Pedido'), intent.text.trim()]],
+        note: data.settings?.autoCards && data.settings.autoCards !== 'off' ? tr('A conversa ganha sozinha um card no Kanban, com um nome dado pela IA.') : undefined,
         run: async () => {
           const result = await request<{ session: Session }>(device, 'start', { project: project.id, agent: agent.id, text: intent.text!.trim(), model: model || undefined, effort: effort || undefined })
           void queryClient.invalidateQueries({ queryKey: keys.inventory(pc) })
@@ -179,17 +180,17 @@ export async function interpret(text: string, go: (path: string) => void): Promi
       }
     }
     if (intent.action === 'card_create' && board) {
-      if (!intent.text?.trim()) throw new Error('Diga o título do card.')
+      if (!intent.text?.trim()) throw new Error(tr('Diga o título do card.'))
       const target = board.projects.find(p => p.host === pc && p.name === project.name)
-      if (!target) throw new Error(project.name + ' ainda não está no Kanban. Ative o projeto em Projetos.')
+      if (!target) throw new Error(tr('{{project}} ainda não está no Kanban. Ative o projeto em Projetos.', { project: project.name }))
       const proposed = cardText(intent.text)
       return {
-        title: 'Criar um card', confirm: 'Criar card', facts: [['Projeto', where], ['Coluna', 'Ideias']],
-        fields: [{ id: 'title', label: 'Título', value: proposed.title, maxLength: 200 }, { id: 'spec', label: 'Descrição', value: proposed.spec, multiline: true }],
-        note: 'Nenhuma IA começa a trabalhar agora: o card fica em Ideias até você mover.',
+        title: tr('Criar um card'), confirm: tr('Criar card'), facts: [[tr('Projeto'), where], [tr('Coluna'), tr('Ideias')]],
+        fields: [{ id: 'title', label: tr('Título'), value: proposed.title, maxLength: 200 }, { id: 'spec', label: tr('Descrição'), value: proposed.spec, multiline: true }],
+        note: tr('Nenhuma IA começa a trabalhar agora: o card fica em Ideias até você mover.'),
         run: async (values = {}) => {
           const title = (values.title ?? proposed.title).trim(), spec = (values.spec ?? proposed.spec).trim()
-          if (!title) throw new Error('Dê um título ao card.')
+          if (!title) throw new Error(tr('Dê um título ao card.'))
           const { card } = await kanban<{ card: Card }>('cards', { project: target.id, title, column: 'ideas', ...(spec ? { spec } : {}) })
           void queryClient.invalidateQueries({ queryKey: ['kanban'] })
           go(cardPath(card.id))
@@ -200,39 +201,39 @@ export async function interpret(text: string, go: (path: string) => void): Promi
     if (intent.action === 'issue_start') {
       const { items } = await issues<{ items: { number: number; title: string; url: string }[] }>('issues')
       const number = String(intent.session ?? '').replace(/^#/, '')
-      const item = items.find(i => String(i.number) === number) ?? await select(items, intent.session, 'title', 'Qual issue?')
+      const item = items.find(i => String(i.number) === number) ?? await select(items, intent.session, 'title', tr('Qual issue?'))
       newSession({ pc, project: project.id, agent: intent.agent, text: item.title + ' ' + item.url })
       return null
     }
     if (intent.action.startsWith('card_')) {
-      const githubBoard = await select((await github<{ items: { number: number; owner: string; title: string }[] }>('boards')).items, undefined, 'title', 'Qual quadro?')
+      const githubBoard = await select((await github<{ items: { number: number; owner: string; title: string }[] }>('boards')).items, undefined, 'title', tr('Qual quadro?'))
       const place = { board: githubBoard.number, owner: githubBoard.owner }
       if (intent.action === 'card_create') {
-        const title = await textDialog({ title: 'Novo card em ' + githubBoard.title, label: 'Título', value: intent.text ?? '', confirm: 'Criar card' })
+        const title = await textDialog({ title: tr('Novo card em {{board}}', { board: githubBoard.title }), label: tr('Título'), value: intent.text ?? '', confirm: tr('Criar card') })
         if (title) await github('draft', { ...place, title })
         go('/quadro'); return null
       }
       const cards = await github<{ items: { id: string; title: string; content?: { url?: string } }[]; statuses: { id: string; name: string }[] }>('cards', place)
-      const item = await select(cards.items, intent.session, 'title', 'Qual card?')
+      const item = await select(cards.items, intent.session, 'title', tr('Qual card?'))
       if (intent.action === 'card_move') {
-        const status = await select(cards.statuses, intent.text, 'name', 'Mover para')
-        if (await confirmDialog('Mover card?', item.title + ' → ' + status.name, 'Mover')) await github('move', { ...place, item: item.id, status: status.id })
+        const status = await select(cards.statuses, intent.text, 'name', tr('Mover para'))
+        if (await confirmDialog(tr('Mover card?'), item.title + ' → ' + status.name, tr('Mover'))) await github('move', { ...place, item: item.id, status: status.id })
         go('/quadro'); return null
       }
       newSession({ pc, project: project.id, agent: intent.agent, text: (item.title + ' ' + (item.content?.url ?? '')).trim() })
       return null
     }
-    const title = await textDialog({ title: (intent.action === 'issue_update' ? 'Renomear issue em ' : 'Nova issue em ') + project.name, label: 'Título', value: intent.text ?? '', confirm: 'Salvar no GitHub' })
+    const title = await textDialog({ title: intent.action === 'issue_update' ? tr('Renomear issue em {{project}}', { project: project.name }) : tr('Nova issue em {{project}}', { project: project.name }), label: tr('Título'), value: intent.text ?? '', confirm: tr('Salvar no GitHub') })
     if (!title) return null
     if (intent.action === 'issue_update') {
       const number = Number(String(intent.session ?? '').replace(/^#/, ''))
-      if (!Number.isSafeInteger(number) || number < 1) throw new Error('Informe o número da issue.')
+      if (!Number.isSafeInteger(number) || number < 1) throw new Error(tr('Informe o número da issue.'))
       await issues('update', { number, title })
     } else await issues('create', { title })
     go('/issues/' + encodeURIComponent(pc) + '/' + encodeURIComponent(project.id))
     return null
   }
-  const session = await select(data.sessions.filter(s => !intent.agent || s.agent === intent.agent), intent.session, 'title', 'Qual sessão?')
+  const session = await select(data.sessions.filter(s => !intent.agent || s.agent === intent.agent), intent.session, 'title', tr('Qual sessão?'))
   if (intent.action === 'message' && intent.text?.trim()) {
     const proposed = intent.text.trim()
     // Entra depois do que já estava no campo da conversa (aberta ou não), sem apagar o rascunho de lá.
@@ -240,12 +241,12 @@ export async function interpret(text: string, go: (path: string) => void): Promi
     // Conversa do terminal ou só de histórico não recebe mensagem direto: o texto vai para o campo, e a conversa explica.
     if (sendMode(session) !== 'message') { review(proposed); return null }
     return {
-      title: 'Enviar uma mensagem', confirm: 'Enviar', facts: [['Conversa', session.title + (online.length > 1 ? ' · ' + data.machine.name : '')]],
-      fields: [{ id: 'text', label: 'Mensagem', value: proposed, multiline: true }],
-      adjust: { label: 'Revisar na conversa', run: (values = {}) => review((values.text ?? proposed).trim() || proposed) },
+      title: tr('Enviar uma mensagem'), confirm: tr('Enviar'), facts: [[tr('Conversa'), session.title + (online.length > 1 ? ' · ' + data.machine.name : '')]],
+      fields: [{ id: 'text', label: tr('Mensagem'), value: proposed, multiline: true }],
+      adjust: { label: tr('Revisar na conversa'), run: (values = {}) => review((values.text ?? proposed).trim() || proposed) },
       run: async (values = {}) => {
         const body = (values.text ?? proposed).trim()
-        if (!body) throw new Error('Escreva a mensagem.')
+        if (!body) throw new Error(tr('Escreva a mensagem.'))
         await request(device, 'message', { session: session.id, text: body })
         void queryClient.invalidateQueries({ queryKey: keys.session(pc, session.id) })
         go(chatPath(pc, session.id))
@@ -253,6 +254,6 @@ export async function interpret(text: string, go: (path: string) => void): Promi
     }
   }
   go(chatPath(pc, session.id))
-  if (intent.action === 'interrupt' && await confirmDialog('Interromper?', session.title, 'Interromper', true)) await request(device, 'interrupt', { session: session.id })
+  if (intent.action === 'interrupt' && await confirmDialog(tr('Interromper?'), session.title, tr('Interromper'), true)) await request(device, 'interrupt', { session: session.id })
   return null
 }

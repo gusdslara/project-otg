@@ -10,7 +10,7 @@ describe('capacidades informadas pelo PC', () => {
   const agents = resolveAgents(inventory({
     claude: { name: 'Claude Code', available: true, capabilities: full },
     antigravity: { name: 'Antigravity', available: true, capabilities: { ...full, modes: ['default', 'plan', 'inexistente'], attachments: ['image', 'zip'] } },
-    codex: { name: 'Codex', available: true, capabilities: { ...full, modes: ['default', 'auto'], cards: { coder: false, reviewer: false, reason: 'O sandbox do Codex não funciona neste PC.' } } },
+    codex: { name: 'Codex', available: true, capabilities: { ...full, modes: ['default', 'auto'], cards: { coder: false, reviewer: false, reason: 'O sandbox do Codex não funciona nesta máquina.' } } },
     novo: { name: 'Agente novo', available: true, capabilities: { ready: false, reason: 'Faça login no agente novo.', modes: [], attachments: [], questions: false, plan: false, cards: { coder: true, reviewer: true } } },
   }))
   const by = (id: string) => agents.find(agent => agent.id === id)!
@@ -24,7 +24,7 @@ describe('capacidades informadas pelo PC', () => {
   })
   it('quem pode programar ou revisar um card vem do PC, e o que não pode aparece com o motivo', () => {
     expect(cardAgents(agents, 'coder').map(choice => [choice.agent.id, choice.enabled, choice.reason])).toEqual([
-      ['claude', true, undefined], ['antigravity', true, undefined], ['codex', false, 'O sandbox do Codex não funciona neste PC.'], ['novo', false, 'Faça login no agente novo.'],
+      ['claude', true, undefined], ['antigravity', true, undefined], ['codex', false, 'O sandbox do Codex não funciona nesta máquina.'], ['novo', false, 'Faça login no agente novo.'],
     ])
     const reviewer = resolveAgents(inventory({ codex: { available: true, capabilities: { ...full, cards: { coder: false, reviewer: true, reason: 'Só revisa.' } } } }))
     expect(cardAgents(reviewer, 'reviewer').find(choice => choice.agent.id === 'codex')).toMatchObject({ enabled: true })
@@ -43,17 +43,17 @@ describe('PC antigo, que não informa capacidades', () => {
     expect(ids(modesFor(agents.find(agent => agent.id === 'antigravity')))).toEqual(['default', 'acceptEdits', 'plan'])
     expect(ids(modesFor('claude'))).toEqual(['default', 'acceptEdits', 'plan', 'auto'])
     expect(cardAgents(agents, 'coder').map(choice => [choice.agent.id, choice.enabled])).toEqual([['claude', true], ['antigravity', true], ['codex', false]])
-    expect(agentChoice(agents.find(agent => agent.id === 'codex')!).reason).toBe('Não está instalado neste PC.')
+    expect(agentChoice(agents.find(agent => agent.id === 'codex')!).reason).toBe('Não está instalado nesta máquina.')
   })
 })
 
 describe('PC que transcreve o ditado', () => {
   const pc = (id: string) => ({ id, name: id, prefix: '/pc/' + id, token: 't' })
-  const able = (ready: boolean) => inventory({}, { capabilities: { command: { ready: true }, transcription: { ready, reason: ready ? null : 'Sem chave neste PC.' }, terminal: { ready: true }, images: { ready: true } } })
+  const able = (ready: boolean) => inventory({}, { capabilities: { command: { ready: true }, transcription: { ready, reason: ready ? null : 'Sem chave nesta máquina.' }, terminal: { ready: true }, images: { ready: true } } })
   const inventories: Record<string, Inventory> = { casa: able(true), notebook: able(false) }
   const of = (id: string) => inventories[id]
   it('usa o PC da conversa quando ele está ligado, mesmo sem transcrição, e mostra o motivo', () => {
-    expect(voicePc([pc('casa'), pc('notebook')], of, 'notebook')).toEqual({ device: pc('notebook'), transcription: { ready: false, reason: 'Sem chave neste PC.' } })
+    expect(voicePc([pc('casa'), pc('notebook')], of, 'notebook')).toEqual({ device: pc('notebook'), transcription: { ready: false, reason: 'Sem chave nesta máquina.' } })
   })
   it('sem PC preferido (ou com ele desligado), escolhe o primeiro ligado que transcreve', () => {
     expect(voicePc([pc('notebook'), pc('casa')], of).device?.id).toBe('casa')
@@ -61,7 +61,7 @@ describe('PC que transcreve o ditado', () => {
     expect(voicePc([pc('notebook')], of)).toMatchObject({ device: { id: 'notebook' }, transcription: { ready: false } })
   })
   it('sem nenhum PC ligado não há quem transcreva', () => {
-    expect(voicePc([], of)).toEqual({ device: undefined, transcription: { ready: false, reason: 'PC offline.' } })
+    expect(voicePc([], of)).toEqual({ device: undefined, transcription: { ready: false, reason: 'Máquina sem conexão.' } })
   })
 })
 
@@ -75,6 +75,6 @@ describe('capacidades do PC', () => {
     expect(pcCapability(inventory({}, { settings: { transcription: 'off' } }), 'transcription').ready).toBe(false)
     expect(pcCapability(inventory({}, { settings: { transcription: 'gemini' } }), 'transcription').ready).toBe(true)
     expect(pcCapability(inventory({}), 'terminal').ready).toBe(true)
-    expect(pcCapability(undefined, 'terminal')).toEqual({ ready: false, reason: 'PC offline.' })
+    expect(pcCapability(undefined, 'terminal')).toEqual({ ready: false, reason: 'Máquina sem conexão.' })
   })
 })

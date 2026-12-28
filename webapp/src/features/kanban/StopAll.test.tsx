@@ -12,6 +12,8 @@ it('parada geral pede confirmação e para a automação inteira; retomar vale n
   await userEvent.click(screen.getByRole('button', { name: 'Parada geral' }))
   const confirm = await screen.findByRole('dialog', { name: 'Parar toda a automação?' })
   expect(request).not.toHaveBeenCalled()
+  // Enter logo depois de abrir não pode parar tudo.
+  await waitFor(() => expect(within(confirm).getByRole('button', { name: 'Cancelar' })).toHaveFocus())
   await userEvent.click(within(confirm).getByRole('button', { name: 'Parar tudo' }))
   await waitFor(() => expect(request).toHaveBeenCalledWith(undefined, 'kanban/controls', { paused: true }, {}))
   first.unmount()

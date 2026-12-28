@@ -5,6 +5,7 @@ import * as access from '@/features/auth/access'
 import * as feedback from '@/features/shell/feedback'
 import * as api from '@/lib/api'
 import type { Pending } from '@/lib/types'
+import { listMachines, stopped } from '@/test/machines'
 import { mount } from '@/test/render'
 import { PendingCard } from './PendingCard'
 
@@ -15,11 +16,24 @@ it('o pedido traz o card da mesma conversa, a um toque', () => {
   mount(<PendingCard item={permission} pc="casa" card={{ id: 'c6', number: 6, title: 'Migrar o cadastro' }} />)
   expect(screen.getByRole('link', { name: 'Abrir o card 6: Migrar o cadastro' })).toHaveAttribute('href', '/kanban/c6')
 })
-it('com o PC desligado o pedido fica à vista, mas sem botões que não teriam efeito, e diz por quê', () => {
+it('com a máquina desligada o pedido fica à vista, mas sem botões que não teriam efeito, e diz por quê', () => {
   mount(<PendingCard item={permission} pc="casa" offline />)
-  expect(screen.getByRole('status')).toHaveTextContent('O PC está desligado. Dá para responder quando ele ligar.')
+  expect(screen.getByRole('status')).toHaveTextContent('A máquina está sem conexão. Dá para responder quando ela voltar.')
   expect(screen.getByRole('button', { name: 'Permitir' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Negar' })).toBeDisabled()
+})
+it('com a máquina parada pelo provedor, o pedido espera ela ligar, e não uma conexão', () => {
+  access.access.set(current => ({ ...current, devices: [{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' }] }))
+  mount(<PendingCard item={permission} pc="casa" offline />, '/', queries => listMachines(queries, [stopped()]))
+  expect(screen.getByRole('status')).toHaveTextContent('A máquina não está ligada agora. Dá para responder quando ela ligar.')
+  access.access.set(current => ({ ...current, devices: [] }))
+})
+it('pedido de antes de um reinício: dá para ler, não para responder, e diz que a IA pergunta de novo', () => {
+  mount(<PendingCard item={{ ...permission, options: [], again: true, expiry: Date.now() + 60_000 }} pc="casa" />)
+  expect(screen.queryByText(/expira em/)).toBeNull()
+  expect(screen.getByText('bun run migrate')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent('A IA pergunta de novo quando continuar')
+  expect(screen.queryByRole('button')).toBeNull()
 })
 class FakeRecognition {
   static last: FakeRecognition

@@ -20,6 +20,9 @@ export function quotaEnd(reason: string, now: number): number {
   return Math.max(at.getTime(), now) + MARGIN
 }
 
+/** When the turn may be tried again, if what stopped it was a limit of use. */
+export const quotaOf = (reason: string, now: number) => QUOTA.test(reason) ? quotaEnd(reason, now) : undefined
+
 export type Halt = { hold: 'interrupted' | 'quota' | 'other'; flag: 'paused' | 'needs_you'; reason: string; retryAt?: number }
 
 /** What a turn that ended badly asks of the owner, or null when the engine may simply ask the agent to go on. */

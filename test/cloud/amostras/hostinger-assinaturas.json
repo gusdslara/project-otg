@@ -1,0 +1,16 @@
+[
+  {
+    "id": "SubExemplo0001",
+    "name": "KVM 2",
+    "status": "active",
+    "billing_period": 1,
+    "billing_period_unit": "month",
+    "currency_code": "BRL",
+    "total_price": 5999,
+    "renewal_price": 9999,
+    "is_auto_renewed": true,
+    "created_at": "2026-09-05T07:25:36Z",
+    "expires_at": null,
+    "next_billing_at": "2027-01-05T07:25:36Z"
+  }
+]

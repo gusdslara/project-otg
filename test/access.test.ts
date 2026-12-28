@@ -42,8 +42,8 @@ test('o quadro separa os PCs: aparelho pareado com um não lê, comenta nem conc
     ['PATCH', '/cards/' + theirs.id, { version: theirs.version, project: project.id }], ['POST', '/x/kanban/cards/' + mine.id + '/action', { action: 'conclude' }],
   ] as [string, string, Data?][]) assert.equal((await ask(method, path, body)).status, 404, method + ' ' + path)
   assert.equal((await ask('POST', '/controls', { paused: true })).status, 403)
-  assert.equal((await board.card(mine.id)).version, mine.version, 'nada mudou no card do outro PC')
-  assert.equal((await ask('POST', '/cards/' + theirs.id + '/comment', { text: 'do dono dele' })).status, 201, 'no próprio PC continua valendo')
+  assert.equal((await board.card(mine.id)).version, mine.version, 'nada mudou no card do outra máquina')
+  assert.equal((await ask('POST', '/cards/' + theirs.id + '/comment', { text: 'do dono dele' })).status, 201, 'na própria máquina continua valendo')
   // A picture is found by an id of its own, so the answer says of which PC it is.
   const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   const picture = async (card: string) => '/evidence/' + (await board.client('POST', '/cards/' + card + '/evidence', { name: 'a.png', data: dot })).body.image.id
@@ -67,19 +67,27 @@ test('o quadro separa os PCs: aparelho pareado com um não lê, comenta nem conc
   await running
   assert.ok(!JSON.stringify(items).includes('segredo da casa') && !JSON.stringify(items).includes(mine.id))
 
-  // The owner's phone was created with the password, so it sees every PC, also after the relay restarts.
-  await a.poll('casa', ['fone-casa'])
+  // The owner's phone was created with the password and its token was made here, so it sees every machine, also after the relay restarts.
+  await a.poll('casa', ['fone-casa'], { protocol: 3 })
   const web = await a.login()
   assert.equal((await ask('GET', '/board', undefined, web)).body.cards.length, 2)
   await a.call('POST', '/v1/elevate', { password: 'senha-de-teste' }, web)
-  const create = a.call('POST', '/pc/casa/v1/devices', { action: 'create', name: 'S23' }, web)
-  const { job } = (await a.poll('casa', ['fone-casa'])).body
-  await a.call('POST', '/host/casa/result', { id: job.id, result: reply({ id: digest('fone-dono'), token: 'fone-dono' }) }, 'pc-casa')
-  assert.equal((await create).status, 200)
-  assert.equal((await ask('GET', '/board', undefined, 'fone-dono')).body.cards.length, 2)
-  const next = relayApp({ kanban: board.service, devices: { casa: [digest('fone-dono'), digest('fone-casa')], outro: [] }, access: JSON.parse(JSON.stringify(kept.access)) })
-  assert.equal((await next.call('GET', '/v1/kanban/board', undefined, 'fone-dono')).body.cards.length, 2)
-  assert.equal((await next.call('GET', '/v1/kanban/board', undefined, 'fone-casa')).body.cards.length, 1)
+  const made = async (answer: (body: Data) => Data, more: Data = {}) => {
+    await a.poll('casa', ['fone-casa'], more)
+    const create = a.call('POST', '/pc/casa/v1/devices', { action: 'create', name: 'S23', direct: true }, web), { job } = (await a.poll('casa', ['fone-casa'], more)).body
+    await a.call('POST', '/host/casa/result', { id: job.id, result: reply(answer(job.request.body), 201) }, 'pc-casa')
+    return (await create).body as { token: string; limited?: true }
+  }
+  const { token: phone } = await made(({ hash }) => ({ id: hash }), { protocol: 3 })
+  const whole = (await ask('GET', '/board', undefined, phone)).body
+  assert.deepEqual([whole.cards.length, whole.limited], [2, undefined])
+  // A host of version 0.3.1 makes the token itself, and then it is worth in that machine only, and the answers say so.
+  const old = await made(() => ({ id: digest('fone-antigo'), token: 'fone-antigo' }))
+  assert.deepEqual([old.token, old.limited], ['fone-antigo', true])
+  const part = (await ask('GET', '/board', undefined, 'fone-antigo')).body
+  assert.deepEqual([part.cards.map((card: Data) => card.id), part.limited], [[mine.id], true])
+  const next = relayApp({ kanban: board.service, devices: { casa: [phone, 'fone-antigo', 'fone-casa'].map(digest), outro: [] }, access: JSON.parse(JSON.stringify(kept.access)) })
+  for (const [token, count] of [[phone, 2], ['fone-antigo', 1], ['fone-casa', 1]] as const) assert.equal((await next.call('GET', '/v1/kanban/board', undefined, token)).body.cards.length, count)
 })
 
 test('mudar comando que roda no PC pede a senha de novo ou um aparelho com terminal liberado', { skip }, async () => {
@@ -109,7 +117,7 @@ test('login e confirmação da senha sobrevivem ao reinício do intermediador, s
 
   const b = relayApp(options())
   const asked = b.call('GET', '/pc/casa/v1/inventory', undefined, web)
-  assert.equal((await asked).status, 503, 'continua dentro: só o PC está fora')
+  assert.equal((await asked).status, 503, 'continua dentro: só a máquina está fora')
   const waiting = b.poll('casa', ['fone'])
   await wait(5)
   const open = b.call('POST', '/pc/casa/v1/terminal', { action: 'list' }, web)
@@ -118,8 +126,8 @@ test('login e confirmação da senha sobrevivem ao reinício do intermediador, s
   await b.call('POST', '/host/casa/result', { id: job.id, result: reply({ ok: true }) }, 'pc-casa')
   assert.equal((await open).status, 200)
 
-  // Expired is told apart from unknown.
-  kept = { ...kept, sessions: { [digest(web)]: Date.now() - 1000 } }
+  // Expired is told apart from unknown, also in a file version 0.3.1 wrote.
+  kept = { password: kept!.password, sessions: { [digest(web)]: Date.now() - 1000 } }
   const c = relayApp(options())
   assert.deepEqual([(await c.call('GET', '/pc/casa/v1/inventory', undefined, web))].map(({ status, body }) => [status, body.error]), [[401, 'Sessão expirada. Entre de novo.']])
   assert.equal((await c.call('GET', '/v1/push', undefined, web)).body.error, 'Sessão expirada. Entre de novo.')
@@ -144,7 +152,7 @@ test('quem não tem acesso não descobre quais PCs existem nem desde quando est�
   assert.equal((await a.call('POST', '/host/inventado/poll', {}, 'x')).status, 401)
   const known = await a.call('GET', '/pc/casa/v1/inventory', undefined, 'fone')
   assert.deepEqual([known.status, typeof known.body.since], [503, 'number'], 'quem tem acesso continua sabendo')
-  // A phone is never told that it was removed by a relay that has no list of that PC yet.
+  // A phone is never told that it was removed by a relay that has no list of that machine yet.
   assert.equal((await relayApp().call('GET', '/pc/casa/v1/inventory', undefined, 'fone')).status, 503)
 })
 

@@ -1,0 +1,2 @@
+{ "kind": "compute#operation", "name": "operation-1798250400001-def", "operationType": "start", "status": "DONE", "progress": 100, "targetId": "7414582710231984412", "httpErrorStatusCode": 503, "httpErrorMessage": "SERVICE UNAVAILABLE",
+  "error": { "errors": [{ "code": "ZONE_RESOURCE_POOL_EXHAUSTED", "message": "The zone does not have enough resources available to fulfill the request." }] } }

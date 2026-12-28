@@ -9,11 +9,12 @@ import type { Outcome, ToolImage } from './contract.ts'
 import { ASKED, claudeTool, closeTool, finishTool, isTaskTool, ownerText, resultImages, TodoTracker, type Todo, type Tool } from './messages.ts'
 import type { Policy } from './policy.ts'
 import { brief, failure } from './situation.ts'
+import { claudeKnown, forgetClaude } from './usage/plan.ts'
 
 const exec = promisify(execFile)
 const sdkName = '@anthropic-ai/claude-agent-sdk'
 export const claudeSdk = () => import(sdkName).catch(() => {
-  throw new HttpError(503, 'Instale o Claude Agent SDK no PC para iniciar ou retomar Claude Code pelo OTG.')
+  throw new HttpError(503, 'Instale o Claude Agent SDK na máquina para iniciar ou retomar Claude Code pelo OTG.')
 })
 
 export type Project = { id: string; name: string; cwd: string }
@@ -25,6 +26,8 @@ export type Activity = (phase: 'thinking' | 'tool' | 'writing' | 'starting', lab
 // Approvals remembered for one OTG conversation. Each agent turn starts a new process, so the host keeps them.
 export type Grants = { has: (key: string) => boolean; add: (key: string) => void; list: () => string[] }
 export type Extra = {
+  /** Any sign of the agent's program, also the ones that change nothing on the screen. */
+  alive?: () => void
   draft?: Draft
   fork?: boolean
   activity?: Activity
@@ -41,6 +44,8 @@ export type Extra = {
   todos?: (todos: Todo[]) => void
   /** Always the total of the whole conversation, never what one turn added. */
   usage?: (usage: Data) => void
+  /** How much each model holds, when the agent says it. */
+  onWindows?: (windows: [string, number][]) => void
   /** How the turn ended. Without this callback a turn that ended badly throws instead. */
   outcome?: (outcome: Outcome) => void
   /** A name in Portuguese for what is being done, given by the agent itself. */
@@ -69,13 +74,21 @@ export type Abilities = {
   cards: { coder: boolean; reviewer: boolean; reason: string | null }
 }
 
-export type AgentModelOption = { id: string; label: string }
+/**
+ * "efforts" are the levels this model takes; without it nobody said. "resolved" is the model behind a name like "opus", and behind "default" the one a
+ * conversation of this person gets. "cards": what "default" is in a card, which leaves the personal settings out, when it is another one. The window comes from what the agent told.
+ */
+export type AgentModelOption = { id: string; label: string; resolved?: string; cards?: string; efforts?: string[]; defaultEffort?: string; contextWindow?: number; more?: boolean; default?: boolean }
 export type AgentCapability = {
   id: 'claude' | 'antigravity' | 'codex'
   name: string
   available: boolean
   version: string | null
   models: AgentModelOption[]
+  /** Why the list has only the default: the agent did not say which models it has. Null when it did. */
+  modelsReason: string | null
+  /** When another model or effort begins to count in a conversation that already exists. "none": only in a new one. */
+  switching: 'next' | 'none'
   efforts: string[]
   capabilities: Abilities
 }
@@ -163,6 +176,8 @@ export function agentEnv(): NodeJS.ProcessEnv {
     join(homedir(), '.local', 'bin'),
     join(homedir(), '.npm-global', 'bin'),
     join(homedir(), '.bun', 'bin'),
+    // What the tools page installs through mise (src/tools).
+    join(homedir(), '.local', 'share', 'mise', 'shims'),
     ...(env.PREFIX ? [join(env.PREFIX, 'bin')] : []),
   ]
   const parts = (env.PATH ?? '').split(delimiter).filter(Boolean)
@@ -173,6 +188,7 @@ export function agentEnv(): NodeJS.ProcessEnv {
   return env
 }
 
+/** Only "Padrão" is written here: which models exist is said by each installed agent, and a list of ours would grow old. */
 const AGENT_SPECS: Array<{
   id: AgentCapability['id']
   name: string
@@ -186,15 +202,6 @@ const AGENT_SPECS: Array<{
     binary: 'claude',
     models: [
       { id: 'default', label: 'Padrão' },
-      // Aliases follow the newest release of each family; the full IDs pin one version.
-      { id: 'opus', label: 'Opus (mais recente)' },
-      { id: 'sonnet', label: 'Sonnet (mais recente)' },
-      { id: 'haiku', label: 'Haiku (mais recente)' },
-      { id: 'claude-opus-5-6', label: 'Opus 5.6' },
-      { id: 'claude-opus-5-5', label: 'Opus 5.5' },
-      { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
-      { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
-      { id: 'claude-fable-5-2', label: 'Fable 5.2' },
     ],
     efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
@@ -204,10 +211,6 @@ const AGENT_SPECS: Array<{
     binary: 'agy',
     models: [
       { id: 'default', label: 'Padrão' },
-      { id: 'neon', label: 'Neon (Pro)' },
-      { id: 'carbon', label: 'Carbon' },
-      { id: 'helium', label: 'Helium' },
-      { id: 'hydrogen', label: 'Hydrogen (Rápido)' },
     ],
     efforts: ['low', 'medium', 'high', 'xhigh'],
   },
@@ -217,9 +220,6 @@ const AGENT_SPECS: Array<{
     binary: 'codex',
     models: [
       { id: 'default', label: 'Padrão' },
-      { id: 'gpt-5.4', label: 'GPT-5.4' },
-      { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
-      { id: 'o3', label: 'o3' },
     ],
     efforts: ['low', 'medium', 'high'],
   },
@@ -269,7 +269,7 @@ const TITLE_RULES = `Você dá nome a conversas de programação. A entrada traz
 Responda só com o título, em português do Brasil, com até ${TITLE} caracteres, dizendo o que está sendo feito, sem aspas e sem ponto final.
 Exemplos: Corrige login sem internet; Cria tela de relatórios de vendas`
 
-/** Names a conversation from its first request when the agent did not. Null when Claude Code is not available on this PC. */
+/** Names a conversation from its first request when the agent did not. Null when Claude Code is not available on this machine. */
 export async function generateTitle(request: string, { hint, apiKey }: { hint?: string; apiKey?: string } = {}): Promise<string | null> {
   const text = '<pedido>\n' + request.slice(0, 4000) + '\n</pedido>' + (hint ? '\nTítulo que o agente sugeriu: ' + hint.slice(0, 200) : '')
   try { return cleanTitle((await askHaiku(TITLE_RULES, text, { apiKey })).result) || null } catch { return null }
@@ -289,9 +289,9 @@ async function claudeLogin(env: NodeJS.ProcessEnv): Promise<boolean> {
 const MEDIA = ['image', 'pdf', 'video', 'audio', 'file']
 
 function abilities(spec: (typeof AGENT_SPECS)[number], available: boolean, signedIn: boolean, codex?: CodexProbe): Abilities {
-  const reason = !available ? `Instale o ${spec.name} neste PC.`
-    : !(spec.id === 'codex' ? codex?.signedIn : signedIn) ? spec.id === 'codex' ? codex?.reason ?? 'O Codex não respondeu.' : `Entre no ${spec.name} neste PC para usar.` : null
-  const blocked = reason ?? (spec.id === 'codex' && !codex?.sandbox ? 'O isolamento do Codex não funciona neste PC, então ele não pode trabalhar sozinho em cards.' : null)
+  const reason = !available ? `Instale o ${spec.name} nesta máquina.`
+    : !(spec.id === 'codex' ? codex?.signedIn : signedIn) ? spec.id === 'codex' ? codex?.reason ?? 'O Codex não respondeu.' : `Entre no ${spec.name} nesta máquina para usar.` : null
+  const blocked = reason ?? (spec.id === 'codex' && !codex?.sandbox ? 'O isolamento do Codex não funciona nesta máquina, então ele não pode trabalhar sozinho em cards.' : null)
   return {
     ready: !reason, reason,
     modes: spec.id === 'claude' ? ['default', 'acceptEdits', 'plan', 'auto'] : spec.id === 'antigravity' ? ['default', 'acceptEdits', 'plan']
@@ -314,6 +314,7 @@ async function probeCliVersion(binary: string, env: NodeJS.ProcessEnv): Promise<
 
 export function clearAgentCache() {
   agentCache = null
+  forgetClaude()
   agyModels = { at: 0, models: [], signedIn: true }
 }
 
@@ -322,16 +323,18 @@ let agyModels: { at: number; models: AgentModelOption[]; signedIn: boolean; pend
 
 /** Lines are "id<TAB>Label (Effort)"; effort is a separate choice in OTG, so variants collapse into one model. */
 export function parseAgyModels(output: string): AgentModelOption[] {
-  const models = new Map<string, string>()
+  const models = new Map<string, AgentModelOption & { efforts: string[] }>()
   for (const line of output.split(/\r?\n/)) {
     const match = /^([a-z0-9][a-z0-9._-]{2,79})\t(.+)$/i.exec(line.trim())
     if (!match) continue
     const variant = /^(.+)-(low|medium|high|xhigh|max)$/i.exec(match[1])
     const base = variant ? variant[1] : match[1]
     const label = variant ? match[2].replace(/\s*\([^)]*\)\s*$/, '') : match[2]
-    if (!models.has(base)) models.set(base, label.trim().slice(0, 80))
+    if (!models.has(base)) models.set(base, { id: base, label: label.trim().slice(0, 80), efforts: [] })
+    if (variant) models.get(base)!.efforts.push(variant[2].toLowerCase())
   }
-  return [...models].map(([id, label]) => ({ id, label }))
+  const order = ['low', 'medium', 'high', 'xhigh', 'max']
+  return [...models.values()].map(model => ({ ...model, efforts: model.efforts.sort((a, b) => order.indexOf(a) - order.indexOf(b)) }))
 }
 
 function refreshAgyModels(env: NodeJS.ProcessEnv) {
@@ -343,9 +346,25 @@ function refreshAgyModels(env: NodeJS.ProcessEnv) {
 }
 
 function modelsFor(spec: (typeof AGENT_SPECS)[number], codex?: CodexProbe): AgentModelOption[] {
-  if (spec.id === 'codex' && codex?.models.length) return [spec.models[0], ...codex.models]
+  if (spec.id === 'codex' && codex?.models.length) return [{ ...spec.models[0], ...codex.standard }, ...codex.models]
   if (spec.id === 'antigravity' && agyModels.models.length) return [spec.models[0], ...agyModels.models]
+  const claude = spec.id === 'claude' ? claudeKnown().value?.models ?? [] : []
+  if (claude.length) return claude.some(model => model.id === 'default') ? claude : [spec.models[0], ...claude]
   return spec.models.map(model => ({ ...model }))
+}
+
+/** The models of an agent, and why there is only the default when it did not say. */
+function listed(spec: (typeof AGENT_SPECS)[number], ready: boolean, codex?: CodexProbe): Pick<AgentCapability, 'models' | 'modelsReason'> {
+  const models = modelsFor(spec, codex)
+  const asking = spec.id === 'claude' ? !claudeKnown().value : spec.id === 'antigravity' && !agyModels.at
+  return { models, modelsReason: models.length > 1 ? null : !ready ? `${spec.name} ainda não está pronto nesta máquina, então não disse quais modelos tem.`
+    : asking ? `Perguntando ao ${spec.name} quais modelos ele tem.` : `${spec.name} não informou quais modelos tem.` }
+}
+
+/** The models of an agent as last told, without asking again. Empty while nobody asked. */
+export function knownModels(agent: string): AgentModelOption[] {
+  const item = agentCache?.result.find(item => item.id === agent)
+  return !item?.available ? [] : agent === 'codex' ? item.models : modelsFor(AGENT_SPECS.find(spec => spec.id === agent)!)
 }
 
 /** Detect locally installed agent CLIs (Claude Code, Antigravity, Codex) with a 60s cache. */
@@ -356,7 +375,9 @@ export async function detectAgents(force = false): Promise<AgentCapability[]> {
     // What Antigravity answers in the background may have arrived after the rest.
     return structuredClone(agentCache.result).map(item => {
       const spec = AGENT_SPECS.find(spec => spec.id === item.id)!
-      return spec.id === 'antigravity' ? { ...item, models: modelsFor(spec), capabilities: abilities(spec, item.available, agyModels.signedIn) } : item
+      if (!item.available || spec.id === 'codex') return item
+      const capabilities = spec.id === 'antigravity' ? abilities(spec, item.available, agyModels.signedIn) : item.capabilities
+      return { ...item, ...listed(spec, capabilities.ready), capabilities }
     })
   }
   if (!force && agentProbe && agentProbe.pathKey === pathKey) {
@@ -367,14 +388,16 @@ export async function detectAgents(force = false): Promise<AgentCapability[]> {
     if (spec.id === 'antigravity' && probe.available) refreshAgyModels(env)
     const codex = spec.id === 'codex' && probe.available ? await probeCodex(env, force) : undefined
     const signedIn = spec.id === 'claude' ? !probe.available || await claudeLogin(env) : agyModels.signedIn
+    const capabilities = abilities(spec, probe.available, signedIn, codex)
     return {
       id: spec.id,
       name: spec.name,
       available: probe.available,
       version: probe.version,
-      models: modelsFor(spec, codex),
+      ...(probe.available ? listed(spec, capabilities.ready, codex) : { models: [...spec.models], modelsReason: capabilities.reason }),
+      switching: 'next' as const,
       efforts: codex?.efforts.length ? codex.efforts : [...spec.efforts],
-      capabilities: abilities(spec, probe.available, signedIn, codex),
+      capabilities,
     }
   })).then(result => {
     agentCache = { at: Date.now(), pathKey, result }
@@ -513,13 +536,13 @@ export function limitText(resetsAt: unknown, now = Date.now()): string {
 /** The error names of Claude Code, as they come in a message and in the StopFailure hook. */
 export function claudeFailure(error: string, resetsAt?: unknown): Outcome {
   const blocked = (reason: string): Outcome => ({ situation: 'blocked', reason })
-  if (['authentication_failed', 'cloud_credential_error'].includes(error)) return blocked('Login vencido no Claude. Entre de novo com /login no PC.')
-  if (['oauth_org_not_allowed', 'account_on_hold', 'verification_required'].includes(error)) return blocked('A conta do Claude precisa de atenção. Abra o Claude Code no PC para ver o motivo.')
+  if (['authentication_failed', 'cloud_credential_error'].includes(error)) return blocked('Login vencido no Claude. Entre de novo com /login na máquina.')
+  if (['oauth_org_not_allowed', 'account_on_hold', 'verification_required'].includes(error)) return blocked('A conta do Claude precisa de atenção. Abra o Claude Code na máquina para ver o motivo.')
   if (error === 'billing_error') return blocked('Há um problema de pagamento ou de créditos na conta do Claude.')
   if (error === 'rate_limit') return blocked(limitText(resetsAt))
   if (error === 'max_output_tokens') return blocked('A IA parou no limite de tokens da resposta.')
   if (error === 'model_not_found') return { situation: 'error', reason: 'O modelo escolhido não está disponível nesta conta.' }
-  if (['overloaded', 'server_error'].includes(error)) return { situation: 'error', reason: 'O Claude está fora do ar ou sobrecarregado. Tente de novo em instantes.' }
+  if (['overloaded', 'server_error'].includes(error)) return { situation: 'error', reason: 'O Claude está fora do ar ou sobrecarregado. Tente de novo em instantes.', network: true }
   return { situation: 'error', reason: 'O Claude Code parou com um erro.' }
 }
 
@@ -530,7 +553,7 @@ export function claudeOutcome(result: Data | undefined, seen: { error?: string; 
   if (!result) {
     if (known) return known
     const other = failure(crash)
-    return other.situation === 'blocked' ? other : { situation: 'error', reason: brief('O Claude Code parou antes de terminar' + (crash ? ': ' + crash : '.')) }
+    return other.situation === 'blocked' ? other : { ...other, situation: 'error', reason: brief('O Claude Code parou antes de terminar' + (crash ? ': ' + crash : '.')) }
   }
   const ended = String(result.terminal_reason ?? '')
   if (result.stop_reason === 'refusal' || seen.refused) return blocked('A IA recusou o pedido.')
@@ -538,7 +561,7 @@ export function claudeOutcome(result: Data | undefined, seen: { error?: string; 
   if (result.subtype === 'error_max_turns' || ended === 'max_turns') return blocked('A IA parou no limite de passos do turno.')
   if (result.subtype === 'error_max_budget_usd' || ended === 'budget_exhausted') return blocked('A IA parou no limite de gasto.')
   if (['blocking_limit', 'five_hour_line_reached'].includes(ended)) return blocked(limitText(seen.resetsAt))
-  if (ended === 'prompt_too_long') return blocked('A conversa passou do limite de tokens. Compacte-a no PC ou comece outra.')
+  if (ended === 'prompt_too_long') return blocked('A conversa passou do limite de tokens. Compacte-a na máquina ou comece outra.')
   if (!result.is_error && result.subtype === 'success') return result.stop_reason === 'max_tokens' ? claudeFailure('max_output_tokens') : { situation: 'done' }
   if (known && known.reason !== claudeFailure('').reason) return known
   const text = String(result.result || result.errors?.[0] || '')
@@ -611,6 +634,8 @@ export async function claudeTurn(
   })
   let draft = ''
   let contextTokens = 0
+  /** The model of the last answer. The helpers have others. */
+  let model: string | undefined
   let session = resume
   let result: Data | undefined
   /** Last text of the agent, while nothing came after it. */
@@ -629,6 +654,7 @@ export async function claudeTurn(
   }
   try {
     for await (const message of query) {
+      extra.alive?.()
       if (message.session_id) { session = message.session_id; provider(message.session_id) }
       if (message.type === 'rate_limit_event' && message.rate_limit_info?.status === 'rejected') seen.resetsAt = message.rate_limit_info.resetsAt
       if (message.type === 'system' && message.subtype === 'model_refusal_no_fallback') seen.refused = true
@@ -651,6 +677,7 @@ export async function claudeTurn(
         // A later answer means that the failure was overcome.
         seen.error = typeof message.error === 'string' ? message.error : undefined
         const used = message.message.usage
+        if (typeof message.message.model === 'string' && message.message.model !== '<synthetic>') model = message.message.model
         if (used) {
           contextTokens = (used.input_tokens ?? 0) + (used.cache_read_input_tokens ?? 0) + (used.cache_creation_input_tokens ?? 0) + (used.output_tokens ?? 0)
           extra.usage?.({ contextTokens })
@@ -695,10 +722,14 @@ export async function claudeTurn(
         result = message
         // Both numbers already count the turns before this one, also in a conversation that was resumed.
         const models = Object.values(message.modelUsage ?? {}) as Data[]
+        const windows = Object.entries<Data>(message.modelUsage ?? {}).filter(([, item]) => item.contextWindow > 0).map(([model, item]): [string, number] => [String(item.canonicalModel ?? model.replace(/\[.*\]$/, '')), item.contextWindow])
+        extra.onWindows?.(windows)
         extra.usage?.({
           ...(contextTokens ? { contextTokens } : {}),
-          ...(models.length ? { contextWindow: Math.max(...models.map(item => item.contextWindow ?? 0)) } : {}),
+          // This list has every model the conversation ever used, and only the one of the last answer says how much fits now.
+          ...(models.length ? { contextWindow: models.length === 1 ? windows[0]?.[1] : windows.find(([name]) => name === model)?.[1] } : {}),
           inputTokens: models.reduce((sum, item) => sum + (item.inputTokens ?? 0) + (item.cacheReadInputTokens ?? 0) + (item.cacheCreationInputTokens ?? 0), 0),
+          cacheReadTokens: models.reduce((sum, item) => sum + (item.cacheReadInputTokens ?? 0), 0), cacheWriteTokens: models.reduce((sum, item) => sum + (item.cacheCreationInputTokens ?? 0), 0),
           outputTokens: models.reduce((sum, item) => sum + (item.outputTokens ?? 0), 0),
           ...(typeof message.total_cost_usd === 'number' ? { costUsd: message.total_cost_usd } : {}),
         })
@@ -772,7 +803,7 @@ export function acpUsage(update: Data, before: Data = {}): Data {
   const total = (name: string, ...parts: string[]) => (before[name] ?? 0) + parts.reduce((sum, part) => sum + (turn[part] ?? 0), 0)
   return {
     ...(update.used > 0 ? { contextTokens: update.used } : {}), ...(update.size > 0 ? { contextWindow: update.size } : {}),
-    ...(turn ? { inputTokens: total('inputTokens', 'inputTokens', 'cachedReadTokens', 'cachedWriteTokens'), outputTokens: total('outputTokens', 'outputTokens') } : {}),
+    ...(turn ? { inputTokens: total('inputTokens', 'inputTokens', 'cachedReadTokens', 'cachedWriteTokens'), ...(turn.cachedReadTokens >= 0 ? { cacheReadTokens: total('cacheReadTokens', 'cachedReadTokens') } : {}), ...(turn.cachedWriteTokens >= 0 ? { cacheWriteTokens: total('cacheWriteTokens', 'cachedWriteTokens') } : {}), outputTokens: total('outputTokens', 'outputTokens') } : {}),
   }
 }
 
@@ -861,7 +892,7 @@ export class Acp {
       this.requests.delete(id)
       if (message.error) {
         const { code, message: text } = message.error, other = failure(brief(String(text ?? '')))
-        request?.reject(new Error(code === -32000 || /authenticat|unauthori[sz]ed|\b(sign|log)[ -]?in\b/i.test(String(text)) ? 'Login vencido no Antigravity. Abra o agy no PC e entre de novo.'
+        request?.reject(new Error(code === -32000 || /authenticat|unauthori[sz]ed|\b(sign|log)[ -]?in\b/i.test(String(text)) ? 'Login vencido no Antigravity. Abra o agy na máquina e entre de novo.'
           : other.situation === 'blocked' || /exhausted/i.test(String(text)) ? 'Limite de uso do Antigravity atingido.'
           : `O Antigravity recusou a operação (${typeof code === 'number' ? code : 'erro'}): ${brief(String(text ?? 'sem detalhe'))}`))
       } else {

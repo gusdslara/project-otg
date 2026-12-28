@@ -7,10 +7,11 @@ import android.util.LruCache
 import androidx.core.graphics.scale
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import otg.project.R
 
 /** Baixa as imagens de cards e conversas com a credencial do aparelho. Bloqueia: use fora da thread principal. */
 class Pictures(private val api: Api) {
-    /** Print de um card: responde o servidor, mesmo com o PC desligado. */
+    /** Print de um card: responde o servidor, mesmo com a máquina desligada. */
     fun evidence(id: String, full: Boolean = false): Bitmap = cached(id, "e/$id/$full") {
         api.kanban("/evidence/$id?size=" + if (full) "full" else "thumb").text("data")
     }
@@ -21,19 +22,19 @@ class Pictures(private val api: Api) {
     }
 
     private fun cached(id: String, key: String, load: () -> Any): Bitmap {
-        if (!ID.matches(id)) throw Failure(400, "Imagem inválida.")
+        if (!ID.matches(id)) throw Failure(400, tr(R.string.bad_image))
         cache[key]?.let { return it }
         return decode(load()).also { cache.put(key, it) }
     }
 
     companion object {
-        /** O anexo inteiro. O PC manda em partes, porque uma foto não cabe em uma resposta. */
+        /** O anexo inteiro. A máquina manda em partes, porque uma foto não cabe em uma resposta. */
         fun original(api: Api, machine: Machine, id: String): ByteArray {
             val out = ByteArrayOutputStream()
             var part = 0
             do {
                 val reply = api.get(machine, "/v1/uploads/$id/content?part=$part")
-                if (reply.optInt("parts", 1) > PARTS) throw Failure(413, "Imagem grande demais. Abra no celular.")
+                if (reply.optInt("parts", 1) > PARTS) throw Failure(413, tr(R.string.image_too_big))
                 out.write(Base64.decode(reply.text("data"), Base64.DEFAULT))
             } while (++part < reply.optInt("parts", 1))
             return out.toByteArray()
@@ -49,7 +50,7 @@ class Pictures(private val api: Api) {
             while (maxOf(options.outWidth, options.outHeight) / shrink > LARGEST) shrink *= 2
             options.inSampleSize = shrink
             options.inJustDecodeBounds = false
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw Failure(502, "Não foi possível abrir a imagem.")
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw Failure(502, tr(R.string.image_failed))
         }
 
         /** A imagem em JPEG com o maior lado até `side` e, em base64, até `room` caracteres, no formato das respostas do servidor. */
@@ -65,6 +66,8 @@ class Pictures(private val api: Api) {
                 scale *= 0.75f
             }
         }
+
+        fun clear() = cache.evictAll()
 
         /** Maior lado de uma imagem aberta. */
         private const val LARGEST = 1600

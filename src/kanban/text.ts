@@ -11,11 +11,11 @@ const patterns: [RegExp, string][] = [
 ]
 const inline: [RegExp, string][] = [
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, '$1 [segredo]'],
-  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]*:[^\s/@]+@/gi, '$1[segredo]@'],
+  [/([a-z][a-z0-9+.-]{0,64}:\/\/)[^\s/:@]*:[^\s/@]+@/gi, '$1[segredo]@'],
   [/\b([A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_KEY|SENHA)[A-Z0-9_]*["']?\s*[=:]\s*)(?:"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;]{4,})/gi, '$1[segredo]'],
 ]
 
-/** Removes credentials from anything that leaves the PC or is stored with a card. */
+/** Removes credentials from anything that leaves the machine or is stored with a card. */
 export function mask(value: string, literals: readonly string[] = []): string {
   let text = value
   for (const literal of literals) if (literal.length >= 8) text = text.replaceAll(literal, '[segredo]')
@@ -44,7 +44,7 @@ export function slug(title: string): string {
   return text || 'card'
 }
 
-/** A link to a file of the PC opens nothing outside it, so only its name stays. */
+/** A link to a file of the machine opens nothing outside it, so only its name stays. */
 export const plainLinks = (text: string) => text.replace(/!?\[([^\]\n]*)\]\(<?(?:file:|\/|~\/)[^)\n]*\)/g, '$1').replace(/file:\/\/[^\s)>\]]*?([^/\s)>\]]+)(?=[\s)>\]]|$)/g, '$1')
 
 /** What the agent said, short enough to read at a glance: its last question, or how the answer begins. */

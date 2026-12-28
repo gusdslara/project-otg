@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLog
 import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,6 +42,7 @@ class EventStreamTest {
         }
 
         override suspend fun item(item: JSONObject) {
+            if (item.has("ruim")) item.getJSONObject("ruim")
             log += item.text("type") + ":" + item.text("id")
         }
 
@@ -116,6 +118,33 @@ class EventStreamTest {
     }
 
     @Test
+    fun `evento de um servidor mais novo que não dá para ler é pulado, e o fluxo segue`() {
+        server.answer = { server.stream(hello("e1", 1), event(2, "a").put("ruim", 1), json("type" to "machine.metrics", "seq" to 3, "id" to "m", "mais" to list()), event(4, "b")) }
+        follow { "session:b" in feed.log }
+        assertEquals(listOf("leitura", "LIVE", "machine.metrics:m", "session:b"), feed.log.toList())
+        assertEquals("não é pedido de novo", Cursor("e1", 4), cursors.saved)
+    }
+
+    @Test
+    fun `o conteúdo de um evento pulado não vai para o registro do aparelho`() {
+        server.answer = { server.stream(hello("e1", 1), event(2, "a").put("ruim", "segredo da conversa"), event(3, "b")) }
+        follow { "session:b" in feed.log }
+        val logs = ShadowLog.getLogsForTag("otg")
+        assertTrue("o tipo fica anotado", logs.any { "session" in it.msg })
+        assertTrue(logs.toString(), logs.none { "segredo" in it.msg || "segredo" in it.throwable?.toString().orEmpty() })
+    }
+
+    @Test
+    fun `à espera de aprovação o fluxo tenta de novo, sem dar a credencial por perdida`() {
+        server.answer = { FakeServer.status(403, "Espere um administrador aprovar este aparelho.") }
+        follow { "WAITING" in feed.log }
+        assertTrue(feed.log.toString(), "EXPIRED" !in feed.log)
+        pauses.clear()
+        server.answer = { if (server.calls.size < 3) FakeServer.status(403, "Espere um administrador aprovar este aparelho.") else server.stream(hello("e1", 1)) }
+        follow(tries = 3) { "LIVE" in feed.log }
+    }
+
+    @Test
     fun `credencial recusada encerra`() {
         server.answer = { FakeServer.status(401) }
         follow(tries = 9) { false }
@@ -125,7 +154,7 @@ class EventStreamTest {
 
     @Test
     fun `PC desligado é diferente de falta de rede`() {
-        server.answer = { FakeServer.status(503, "PC offline.", "offline" to true, "since" to 1234) }
+        server.answer = { FakeServer.status(503, "Esta máquina está fora do ar.", "offline" to true, "since" to 1234) }
         follow { pauses.isNotEmpty() }
         assertEquals(listOf("PC_OFF@1234"), feed.log.toList())
         feed.log.clear()

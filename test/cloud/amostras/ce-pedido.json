@@ -1,0 +1,1 @@
+{ "TimePeriod": { "Start": "2026-12-01", "End": "2026-12-27" }, "Granularity": "MONTHLY", "Metrics": ["UnblendedCost"], "GroupBy": [{ "Type": "TAG", "Key": "otg-maquina" }] }

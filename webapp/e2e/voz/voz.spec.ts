@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
+import { quickCommand } from '../helpers'
 import { closeBrowser, login, microphone, phrase, same, shot, words, type Microphone } from './navegador'
 
 test.afterEach(closeBrowser)
@@ -12,16 +13,16 @@ async function dictate({ page, seconds, asked }: Microphone, area: Locator, fiel
   await area.getByRole('button', { name: 'Parar o ditado' }).click()
   await expect(field).not.toHaveValue('', { timeout: patience })
   await expect(area.getByRole('button', { name: 'Ditar', exact: true })).toBeVisible()
-  expect(asked.length, 'quem transcreveu foi o PC').toBeGreaterThan(0)
+  expect(asked.length, 'quem transcreveu foi a máquina').toBeGreaterThan(0)
   return field.inputValue()
 }
-test('Ajustes diz que a fala vira texto neste PC, sem chave', async () => {
+test('Ajustes diz que a fala vira texto nesta máquina, sem chave', async () => {
   const { page } = await microphone()
-  await login(page, '#/ajustes')
+  await login(page, '#/ajustes/maquinas')
   const field = page.getByLabel(/^Transcrição e ditado por voz/)
   await expect(field).toHaveValue('auto')
-  await expect(field.getByRole('option', { name: 'Automática (neste PC)' })).toBeAttached()
-  await expect(page.getByText('o áudio não sai dele', { exact: false })).toBeVisible()
+  await expect(field.getByRole('option', { name: 'Automática (nesta máquina)' })).toBeAttached()
+  await expect(page.getByText('o áudio não sai dela', { exact: false })).toBeVisible()
   await field.scrollIntoViewIfNeeded()
   await shot(page, 'ajustes')
 })
@@ -40,7 +41,7 @@ test('ditar uma mensagem, que o agente recebe', async () => {
   await expect(page.getByRole('log')).toContainText('eco: ' + text)
 })
 
-// Numa máquina ocupada a transcrição passa dos 22 s que o relay espera pelo PC: o pedido é repetido e espera o trabalho em andamento.
+// Numa máquina ocupada a transcrição passa dos 22 s que o relay espera pela máquina: o pedido é repetido e espera o trabalho em andamento.
 test('fala longa chega inteira, mesmo quando a transcrição demora mais que o prazo do relay', async () => {
   const mic = await microphone('longa'), { page } = mic
   await login(page, '#/nova')
@@ -57,11 +58,11 @@ test('fala longa chega inteira, mesmo quando a transcrição demora mais que o p
 
 test('ditar a resposta de uma pergunta da IA', async () => {
   const mic = await microphone('resposta'), { page } = mic
-  await login(page, '#/')
+  await login(page, '#/sessoes?situacao=voce')
   const card = page.getByRole('article').filter({ hasText: 'Qual banco usar?' }).first()
   same(await dictate(mic, card, card.getByLabel('Outra resposta')), 'resposta', 'banco', 'tabela')
   await shot(page, 'resposta')
-  // A resposta ditada é a que vai: o pedido sai da Entrada.
+  // A resposta ditada é a que vai: o pedido sai da lista.
   await card.getByRole('button', { name: 'Enviar resposta' }).click()
   await expect(card).toBeHidden()
 })
@@ -91,8 +92,7 @@ test('ditar um card novo e um comentário nele', async () => {
 test('ditar o comando rápido', async () => {
   const mic = await microphone('comando'), { page } = mic
   await login(page, '#/')
-  await page.getByRole('button', { name: 'Comando', exact: true }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Comando rápido' })
+  const dialog = await quickCommand(page)
   same(await dictate(mic, dialog, dialog.getByLabel('O que você quer fazer?')), 'comando', 'card', 'projeto', 'conversa')
   await shot(page, 'comando')
 })
@@ -100,8 +100,7 @@ test('ditar o comando rápido', async () => {
 test('microfone mudo: nada é escrito, e a tela diz que não ouviu', async () => {
   const { page, seconds } = await microphone()
   await login(page, '#/')
-  await page.getByRole('button', { name: 'Comando', exact: true }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Comando rápido' })
+  const dialog = await quickCommand(page)
   await dialog.getByRole('button', { name: 'Ditar', exact: true }).click()
   await expect(dialog.getByText('Ouvindo…')).toBeVisible()
   await page.waitForTimeout(seconds * 1000)

@@ -1,0 +1,42 @@
+package otg
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import otg.project.BuildConfig
+import java.io.File
+
+/**
+ * O repositório é público: o endereço de quem publica o app vem de fora, na hora do build.
+ * A identidade já publicada (o pacote do atualizador e os nomes que o Android guardou dele) é a exceção, e só ela.
+ */
+@RunWith(RobolectricTestRunner::class)
+class IdentityTest {
+    private val files = File(".").walk().onEnter { it.name !in setOf("build", ".gradle", ".kotlin", "test") }
+        .filter { it.isFile && it.extension in setOf("kt", "kts", "java", "xml", "js", "properties", "toml", "sh", "pro") }.toList()
+
+    @Test
+    fun `nenhum endereço de verdade no código`() {
+        val example = Regex("(^|\\.)(exemplo|example|test|localhost|google|android|apache|w3|gradle|mozilla)\\b|^a\\.b$|^(127\\.|0\\.0\\.0\\.0|203\\.0\\.113\\.)")
+        val found = files.flatMap { file ->
+            Regex("https?://([a-zA-Z0-9.-]+\\.[a-zA-Z0-9-]+)|\\b(\\d{1,3}(?:\\.\\d{1,3}){3})\\b").findAll(file.readText()).map { it.groupValues.drop(1).first(String::isNotEmpty) }.filterNot(example::containsMatchIn).map { file.path + ": " + it }
+        }
+        assertEquals(emptyList<String>(), found)
+    }
+
+    @Test
+    fun `sem a variável do build o campo do servidor nasce vazio e o app não procura atualização`() {
+        // O computador que publica define as duas; quem só compila o código, não.
+        if (System.getenv("OTG_DEFAULT_SERVER") == null) assertEquals("", BuildConfig.DEFAULT_SERVER)
+        if (System.getenv("OTG_UPDATES_URL") == null) assertFalse(BuildConfig.UPDATES)
+    }
+
+    @Test
+    fun `o pacote e a assinatura são os do app publicado`() {
+        val build = File("build.gradle.kts").readText()
+        assertEquals("otg.project", Regex("applicationId = \"([^\"]+)\"").findAll(build).map { it.groupValues[1] }.distinct().single())
+        assertEquals("30", Regex("minSdk = (\\d+)").findAll(build).map { it.groupValues[1] }.distinct().single())
+    }
+}

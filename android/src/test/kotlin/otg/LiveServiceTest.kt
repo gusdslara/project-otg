@@ -17,7 +17,7 @@ class LiveServiceTest {
     private val service: ServiceController<LiveService> = Robolectric.buildService(LiveService::class.java).create()
     private var inventory = snapshot(100)
 
-    /** Resposta de cada PC ao pedido de eventos. */
+    /** Resposta de cada máquina ao pedido de eventos. */
     private val feeds = mutableMapOf<String, () -> mockwebserver3.MockResponse>()
 
     @Before
@@ -51,15 +51,28 @@ class LiveServiceTest {
     fun `conta só os PCs deste aparelho e não os que saíram`() {
         for (id in listOf("casa", "notebook")) vault().save(server.machine(id))
         run()
-        wait({ "dois PCs: " + text() }) { text() == "Conectado a 2 PCs" }
+        wait({ "dois PCs: " + text() }) { text() == "Conectado a 2 máquinas" }
         vault().forget("notebook")
         service.startCommand(0, 2)
-        assertEquals("Conectado a 1 PC", text())
-        // Credencial nova é outra conexão, não um PC a mais.
+        assertEquals("Conectado a 1 máquina", text())
+        // Credencial nova é outra conexão, não uma máquina a mais.
         vault().save(server.machine("casa", "outra"))
         service.startCommand(0, 3)
-        wait("a nova conexão") { text() == "Conectado a 1 PC" }
+        wait("a nova conexão") { text() == "Conectado a 1 máquina" }
         assertEquals("a credencial nova lê o estado do começo", 2, server.calls.count { it.path == "/pc/casa/v1/inventory" })
+    }
+
+    @Test
+    fun `com outra credencial, a conexão do quadro não segue com a anterior`() {
+        vault().save(server.machine("casa", "da-ana"))
+        val answer = server.answer
+        server.answer = { call -> if (call.path.startsWith("/v1/kanban/events")) server.stream(json("type" to "hello", "epoch" to "e", "seq" to 1)) else if (call.path == "/v1/kanban/board") FakeServer.ok(json("cards" to list())) else answer(call) }
+        fun board() = server.calls.filter { it.path.startsWith("/v1/kanban/events") }.map { it.token }
+        run()
+        wait("a conexão do quadro") { board() == listOf("da-ana") }
+        vault().save(server.machine("casa", "da-bia"))
+        service.startCommand(0, 2)
+        wait({ "a conexão da Bia: " + board() }) { board().last() == "da-bia" }
     }
 
     @Test
@@ -87,7 +100,7 @@ class LiveServiceTest {
         run()
         wait("a recusa") { text() == "Acesso recusado: entre de novo no app" }
         assertEquals("Acesso a Casa recusado", shown().getValue("x/casa").title)
-        // Entrou de novo: o aviso some sozinho assim que o PC aceita.
+        // Entrou de novo: o aviso some sozinho assim que a máquina aceita.
         feeds.clear()
         vault().save(server.machine("casa", "nova"))
         service.startCommand(0, 2)
@@ -99,15 +112,15 @@ class LiveServiceTest {
     fun `PC desligado há mais de 5 minutos avisa sem som e some na volta`() {
         vault().save(server.machine())
         AlertCenter.inventory(context, server.machine(), snapshot(100))
-        feeds["casa"] = { FakeServer.status(503, "PC offline.", "offline" to true, "since" to System.currentTimeMillis() - AlertBook.AWAY) }
+        feeds["casa"] = { FakeServer.status(503, "Esta máquina está fora do ar.", "offline" to true, "since" to System.currentTimeMillis() - AlertBook.AWAY) }
         run()
         wait("o aviso") { "h/casa" in shown() }
-        assertEquals("PC Casa saiu do ar" to "quiet", shown().getValue("h/casa").let { it.title to it.channelId })
-        wait("o texto") { text() == "O PC está desligado" }
+        assertEquals("Casa · Sem conexão" to "quiet", shown().getValue("h/casa").let { it.title to it.channelId })
+        wait("o texto") { text() == "Sem conexão com a máquina" }
         // Abrir o app tenta na hora, sem esperar o fim da pausa.
         feeds.clear()
         service.startCommand(0, 2)
-        wait("a volta") { text() == "Conectado a 1 PC" }
+        wait("a volta") { text() == "Conectado a 1 máquina" }
         assertEquals(false, "h/casa" in shown())
     }
 
@@ -124,10 +137,11 @@ class LiveServiceTest {
     @Test
     fun `o texto do aviso fixo diz a verdade em cada caso`() {
         fun text(vararg states: LinkState) = LiveService.summary(states.toList())
-        assertEquals("Nenhum PC conectado a este aparelho", text())
-        assertEquals("Conectado a 1 de 3 PCs", text(LinkState.LIVE, LinkState.PC_OFF, LinkState.EXPIRED))
-        assertEquals("Os PCs estão desligados", text(LinkState.PC_OFF, LinkState.PC_OFF))
+        assertEquals("Nenhuma máquina conectada a este aparelho", text())
+        assertEquals("Conectado a 1 de 3 máquinas", text(LinkState.LIVE, LinkState.PC_OFF, LinkState.EXPIRED))
+        assertEquals("Sem conexão com as máquinas", text(LinkState.PC_OFF, LinkState.PC_OFF))
         assertEquals("Conectando…", text(LinkState.CONNECTING))
-        assertEquals("Sem conexão com os PCs, tentando de novo", text(LinkState.OFFLINE, LinkState.EXPIRED))
+        assertEquals(tr(otg.project.R.string.waiting_approval), text(LinkState.WAITING))
+        assertEquals("Sem conexão com as máquinas, tentando de novo", text(LinkState.OFFLINE, LinkState.EXPIRED))
     }
 }

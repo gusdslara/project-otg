@@ -1,0 +1,4 @@
+POST https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=00001111-aaaa-2222-bbbb-3333cccc4444&scope=https%3A%2F%2Fmanagement.azure.com%2F.default&client_secret=EXEMPLO

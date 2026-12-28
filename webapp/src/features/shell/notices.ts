@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { cardPath } from '@/components/CardLink'
 import { pendingBySession } from '@/features/sessions/view'
+import { tr } from '@/lib/i18n'
 import { cardSituation, sessionSituation, situationInfo } from '@/lib/situations'
 import { createStore, saved, useStore } from '@/lib/store'
 import type { Card, Inventory, Session, Situation } from '@/lib/types'
 import { chatPath, openHash } from './nav'
 import { toast } from './feedback'
-import { access } from '@/features/auth/access'
+import { access, queryClient } from '@/features/auth/access'
+import { machinesKey } from '@/live/machines'
 import { pushOn, subscribePush, unsubscribePush } from './push'
 
 /** Avisos do sistema só existem no navegador; dentro do app Android quem avisa é o próprio app. */
@@ -15,9 +17,9 @@ export const notifyOn = createStore(saved.get('otg-notify') === 'on' && notifySu
 export async function toggleNotify() {
   const { passwordLogin, devices } = access.get()
   if (notifyOn.get()) { saved.remove('otg-notify'); notifyOn.set(false); await unsubscribePush(passwordLogin ? devices[0] : undefined); return }
-  if (await Notification.requestPermission() !== 'granted') throw new Error('As notificações estão bloqueadas neste navegador.')
+  if (await Notification.requestPermission() !== 'granted') throw new Error(tr('As notificações estão bloqueadas neste navegador.'))
   saved.set('otg-notify', 'on'); notifyOn.set(true)
-  if (passwordLogin && devices[0] && !await subscribePush(devices[0])) toast('Os avisos chegam enquanto o console estiver aberto.')
+  if (passwordLogin && devices[0] && !await subscribePush(devices[0])) toast(tr('Os avisos chegam enquanto o console estiver aberto.'))
 }
 async function notify(title: string, body: string, tag: string, path: string) {
   // No Android só o service worker pode mostrar notificações.
@@ -69,16 +71,25 @@ const toldHere = memory(), toldBySystem = memory()
 
 /** Com o console em primeiro plano, um aviso discreto; fora dele, a notificação do sistema (o relay manda a dele quando há push). Nunca os dois. */
 function announce(situation: Situation, name: string, origin: string, path: string, tag: string, watching: boolean) {
-  const info = situationInfo(situation), text = info.label + ' · ' + name, news = tag + ' ' + info.label
+  const info = situationInfo(situation), text = tr(info.label) + ' · ' + name, news = tag + ' ' + info.label
   if (inFront() || (!document.hidden && !notifyOn.get())) {
     // O push passou na frente da atualização desta tela: já foi avisado.
     if (toldBySystem.has(news)) { toldBySystem.delete(news); return }
     toldHere.add(news)
-    if (!watching) toast(text, situation === 'error' ? 'error' : info.needsYou ? 'warn' : 'info', { label: 'Abrir', run: () => openHash(path) })
+    if (!watching) toast(text, situation === 'error' ? 'error' : info.needsYou ? 'warn' : 'info', { label: tr('Abrir'), run: () => openHash(path) })
     return
   }
   toldHere.delete(news)
   if (notifyOn.get() && !pushOn.get()) void notify('Project OTG · ' + origin, text, tag, path)
+}
+
+const IDLE = 'power-idle:', wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+/** Com o painel em uso, a contagem na faixa (power/Strip) já é o aviso da parada. Só vale se ela estiver mesmo na tela. */
+async function onStrip(machine: string): Promise<boolean> {
+  const shown = () => Boolean(document.querySelector('[data-strip="' + CSS.escape(machine) + '"]'))
+  if (!inFront()) return false
+  if (!shown()) { await Promise.race([queryClient.refetchQueries({ queryKey: machinesKey }), wait(700)]); await wait(50) }
+  return shown()
 }
 
 /** A inscrição é refeita a cada login, porque o relay ou o navegador podem tê-la descartado. */
@@ -94,6 +105,8 @@ export function usePush() {
     if (!worker) return
     const answer = (event: MessageEvent<{ type?: string; tag?: string; title?: string }>) => {
       if (event.data?.type !== 'notice') return
+      const { tag = '' } = event.data, port = event.ports[0]
+      if (tag.startsWith(IDLE)) { void onStrip(tag.slice(IDLE.length)).then(seen => port?.postMessage(seen)); return }
       const news = event.data.tag + ' ' + event.data.title, seen = inFront() && toldHere.has(news)
       if (seen) toldHere.delete(news); else toldBySystem.add(news)
       event.ports[0]?.postMessage(seen)
@@ -103,7 +116,7 @@ export function usePush() {
   }, [])
 }
 
-/** Avisa quando uma conversa de qualquer PC muda para um estado que interessa ao dono. */
+/** Avisa quando uma conversa de qualquer máquina muda para um estado que interessa ao dono. */
 export function useSessionNotices(inventories: Map<string, Inventory>) {
   const known = useRef(new Map<string, Map<string, Situation>>())
   useEffect(() => {
@@ -114,7 +127,7 @@ export function useSessionNotices(inventories: Map<string, Inventory>) {
       for (const row of inventory.sessions) {
         const situation = sessionSituation(row, asked.get(pc + '/' + row.id))
         states.set(row.id, situation)
-        // Sem lista anterior é a primeira leitura deste PC: nada ali é novidade. Conversa do terminal só avisa se o OTG a acompanha.
+        // Sem lista anterior é a primeira leitura desta máquina: nada ali é novidade. Conversa do terminal só avisa se o OTG a acompanha.
         if (!previous || (row.external && !row.hook) || !sessionNews(previous.get(row.id), situation, row)) continue
         announce(situation, row.title, inventory.machine.name, chatPath(pc, row.id), 'session:' + pc + ':' + row.id, onScreen(location.hash, row.id))
       }

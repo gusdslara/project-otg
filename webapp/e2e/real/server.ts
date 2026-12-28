@@ -1,4 +1,4 @@
-// Sobe o relay, um PC e o motor do Kanban de verdade (src/), com Postgres embutido, um repositório local e agentes falsos.
+// Sobe o relay, uma máquina e o motor do Kanban de verdade (src/), com Postgres embutido, um repositório local e agentes falsos.
 // Roda com node, com HOME e TMPDIR descartáveis: nada aqui lê as conversas ou as contas do usuário.
 // Para provar os avisos com o site fechado num navegador de verdade: OTG_REAL_PUSH é o arquivo de chaves e inscrições do
 // push (aí o relay avisa pelo serviço do navegador) e OTG_REAL_KEEP é uma pasta que sobrevive ao reinício do servidor.
@@ -79,6 +79,8 @@ async function close() {
   closing = true
   clearInterval(ticking); cancel.abort(); host.close(); server.close(); server.closeAllConnections()
   await world.close().catch(() => {}); await stopCluster().catch(() => {})
+  // Os terminais do host moram no servidor tmux dele, na pasta do estado; o "otg" é o das versões antigas.
+  spawnSync('tmux', ['-S', join(folder, 'terminal', 'tmux.sock'), 'kill-server'])
   spawnSync('tmux', ['-L', 'otg', 'kill-server'], { env: { ...process.env, TMUX_TMPDIR: folder } })
   store.close(); if (!kept) rmSync(folder, { recursive: true, force: true })
   process.exit(0)

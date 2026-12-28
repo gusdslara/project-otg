@@ -13,7 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
-/** O que o relógio pede ao PC e ao Kanban, e o que ele conta ao dono depois. */
+/** O que o relógio pede à máquina e ao Kanban, e o que ele conta ao dono depois. */
 @RunWith(RobolectricTestRunner::class)
 class WearModelTest {
     private val server = FakeServer()
@@ -124,7 +124,7 @@ class WearModelTest {
         runBlocking { model.refresh() }
         assertEquals("p1", model.state.value.ask()?.pending?.id)
         assertEquals(setOf("Casa"), model.state.value.errors.keys)
-        desk.reply = { FakeServer.status(503, "PC offline.", "offline" to true) }
+        desk.reply = { FakeServer.status(503, "Esta máquina está fora do ar.", "offline" to true) }
         runBlocking { model.refresh() }
         assertNull(model.state.value.ask())
     }

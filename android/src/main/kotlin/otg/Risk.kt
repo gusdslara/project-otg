@@ -1,5 +1,8 @@
 package otg
 
+import androidx.annotation.StringRes
+import otg.project.R
+
 /**
  * Decide o que pode ser aprovado de fora da conversa. Na dúvida, exige abrir para ler: o texto da notificação e o do
  * relógio são cortados, e aprovar sem ver o comando inteiro é o erro caro. Negar é sempre permitido.
@@ -20,16 +23,26 @@ object Risk {
         "\\.env\\b", "\\bsecrets?\\b", "\\bkeystore\\b", "\\bid_(rsa|ed25519)\\b", "[>]\\s*/(etc|usr|bin|boot|dev/sd)",
     ).map { Regex(it, RegexOption.IGNORE_CASE) }
 
+    /** Por que ler antes. `text` serve ao aviso; no relógio, `here` quando o pedido inteiro está na tela e `phone` quando só o celular mostra tudo. */
+    enum class Cause(@param:StringRes val text: Int, @param:StringRes val here: Int, @param:StringRes val phone: Int) {
+        UNSEEN(R.string.risk_unseen, R.string.risk_unseen, R.string.risk_unseen_phone),
+        BLANK(R.string.risk_blank, R.string.risk_blank, R.string.risk_blank_phone),
+        LONG(R.string.risk_long, R.string.risk_long_here, R.string.risk_long_phone),
+        DANGER(R.string.risk_danger, R.string.risk_danger_here, R.string.risk_danger_phone),
+    }
+
     /** Motivo para exigir a leitura na conversa, ou null quando dá para aprovar daqui. */
-    fun reason(pending: Pending): String? {
+    fun reason(pending: Pending): String? = cause(pending)?.let { tr(it.text) }
+
+    fun cause(pending: Pending): Cause? {
         if (!pending.permission) return null
-        if (pending.allowOnce == null) return "Este pedido precisa ser visto na conversa."
-        if (pending.summary.isBlank()) return "Abra para ver o que será feito."
+        if (pending.allowOnce == null) return Cause.UNSEEN
+        if (pending.summary.isBlank()) return Cause.BLANK
         if (pending.summary.length > LONG || pending.summary.lineSequence().count() > 3 || pending.detail.length > DETAIL_LIMIT) {
-            return "Comando longo: abra para ler antes de permitir."
+            return Cause.LONG
         }
         return if (isDangerous(pending.title + "\n" + pending.tool + "\n" + pending.summary + "\n" + pending.detail)) {
-            "Ação de risco: abra para ler antes de permitir."
+            Cause.DANGER
         } else {
             null
         }

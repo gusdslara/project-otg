@@ -81,7 +81,7 @@ class VoiceTest {
         voice.start("m-1")
         allow!!(true)
         recognizer().triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
-        assertEquals("m-1 unavailable O português não está instalado no reconhecimento de voz deste aparelho.", log.last())
+        assertEquals("m-1 unavailable O seu idioma não está instalado no reconhecimento de voz deste aparelho.", log.last())
         voice.close()
         assertEquals("nada mais é dito a quem já recebeu a resposta", 2, log.size)
     }

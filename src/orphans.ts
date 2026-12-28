@@ -1,30 +1,31 @@
-import { readdirSync, readFileSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
+import { carrying, living, signalTo, type Identity } from './processes.ts'
 
 /** Every agent process started by a host carries the mark of that host in its environment. */
 export const HOST_MARK = 'OTG_HOST_OF'
+/** What a test command of a card started, with everything that came from it. */
+export const TEST_MARK = 'OTG_TEST_OF'
 
 /** The agents themselves, not what they started: a server left in background by a command keeps the same environment. */
 const AGENT = /(?:^|\0)(?:acp|app-server|stream-json)(?:\0|$)/
 
-function agentsOf(mark: string): number[] {
-  let entries: string[]
-  // Only where the system shows processes as files (Linux and Termux); elsewhere there is no safe way to tell whose they are.
-  try { entries = readdirSync('/proc') } catch { return [] }
-  return entries.filter(name => /^\d+$/.test(name) && Number(name) !== process.pid).map(Number).filter(pid => {
-    try {
-      return AGENT.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8')) && readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(HOST_MARK + '=' + mark)
-    } catch { return false }
-  })
+/** Ends the ones found now, and only them: by the number and by when each one started. */
+async function end(found: Identity[], patience: number): Promise<number> {
+  for (const who of found) signalTo(who, 'SIGTERM')
+  for (const until = Date.now() + patience; found.some(living) && Date.now() < until;) await wait(50)
+  const left = found.filter(who => signalTo(who, 'SIGKILL'))
+  if (left.length) await wait(50)
+  return found.length
 }
 
 /** Ends the agents of a host that died without closing them: nobody reads what they write, and they would go on changing the files. */
-export async function endOrphans(mark: string, patience = 3000): Promise<number> {
-  const found = agentsOf(mark)
-  const send = (pids: number[], signal: NodeJS.Signals) => { for (const pid of pids) try { process.kill(pid, signal) } catch { /* Already gone. */ } }
-  send(found, 'SIGTERM')
-  for (const end = Date.now() + patience; Date.now() < end; await wait(50)) if (!found.length || !agentsOf(mark).length) return found.length
-  send(agentsOf(mark), 'SIGKILL')
-  await wait(50)
-  return found.length
+export const endOrphans = (mark: string, patience = 3000) => end(carrying(HOST_MARK, mark, AGENT), patience)
+
+/** Ends the tests that a host left running. They have no effect outside their folder and run again from the beginning. "known" are the ones in the diary, which may have cleaned their environment. */
+export async function endTests(mark: string | undefined, known: Identity[], patience = 3000): Promise<number> {
+  const marked = mark ? carrying(TEST_MARK, mark) : [], led = known.filter(living)
+  for (const who of led) signalTo(who, 'SIGTERM', true)
+  const count = await end([...marked, ...led.filter(who => !marked.some(item => item.pid === who.pid))], patience)
+  for (const who of led) signalTo(who, 'SIGKILL', true)
+  return count
 }

@@ -1,74 +1,107 @@
-import { ChevronDown, Ellipsis, Monitor, Plus, Search, WifiOff } from 'lucide-react'
+import { ChevronDown, Code, Laptop, MoonStar, PanelLeftClose, PanelLeftOpen, Pin, Plus, PowerOff, Rocket, Search, Smartphone, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { Badge, Dot, Mono, Skeletons, type Tone } from '@/components/ui/basics'
-import { Button } from '@/components/ui/button'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router'
+import { Brand } from '@/components/Brand'
+import { whereText } from '@/components/Origin'
+import { SituationIcon } from '@/components/Situation'
+import { Badge, Dot, Mono, PageTools, Skeletons, type Tone } from '@/components/ui/basics'
+import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
-import { sessionSituation } from '@/lib/situations'
-import { tell } from '@/lib/native'
-import { useStore } from '@/lib/store'
-import { useNow } from '@/lib/time'
-import { cn } from '@/lib/utils'
-import { pcFilter, useFleet, usePcStatus, type Fleet } from '@/live/hooks'
-import { SessionRow } from '@/features/sessions/SessionRow'
-import { newSession, NewSessionHost } from '@/features/sessions/NewSession'
-import { cardCount } from '@/features/inbox/model'
+import { syncDevices } from '@/features/auth/access'
+import { WaitingApproval } from '@/features/auth/WaitingApproval'
+import { awayLabel, isAsleep } from '@/features/cloud/moment'
 import { useInbox } from '@/features/inbox/useInbox'
-import { pendingBySession, sessionView } from '@/features/sessions/view'
 import { useBoard } from '@/features/kanban/api'
 import { StopAll } from '@/features/kanban/StopAll'
+import { Strip } from '@/features/power/Strip'
+import { newSession, NewSessionHost } from '@/features/sessions/NewSession'
+import { pendingBySession, sessionView } from '@/features/sessions/view'
+import { isDark, setTheme, themeStore } from '@/features/settings/theme'
+import { heard } from '@/lib/heard'
+import { isLanguage, language, setLanguage, useT } from '@/lib/i18n'
+import { known, reading, worstLevel } from '@/lib/measures'
+import { tell } from '@/lib/native'
+import { usePrefs } from '@/lib/prefs'
+import { sessionSituation } from '@/lib/situations'
+import { saved, useStore } from '@/lib/store'
+import { useNow } from '@/lib/time'
+import { cn } from '@/lib/utils'
+import { pcFilter, useFleet, usePcStatus, type Fleet, type Row } from '@/live/hooks'
+import { useMachine, useMachines, useMetrics, type MachineView } from '@/live/machines'
+import { AccountMenu, Avatar, useAccount } from './AccountMenu'
 import { CommandHost } from './CommandDialog'
-import { navItems } from './nav'
+import { useFinanceAccess } from '@/features/finance/api'
+import { chatPath, financeItem, isFocus, machinePath, navItems, sectionOf, sessionsHome, type Section } from './nav'
+import { useCardNotices, usePush, useSessionNotices } from './notices'
 import { Palette, paletteOpen } from './Palette'
 import { useScrollMemory } from './scroll'
-import { useCardNotices, usePush, useSessionNotices } from './notices'
+import { openSheet } from './sheets'
+import { SideSheet } from './SideSheet'
+import { useShortcuts } from './shortcuts'
+import './request-access'
 
 export function Page({ children, width = 'max-w-6xl', className }: { children: ReactNode; width?: string; className?: string }) {
   const { pathname } = useLocation()
   const ref = useScrollMemory<HTMLDivElement>(pathname)
-  return <div ref={ref} className="h-full overflow-y-auto overscroll-contain"><div className={cn('mx-auto grid content-start gap-7 px-4 pb-10 pt-5 sm:px-6 lg:px-8 lg:pt-7', width, className)}>{children}</div></div>
+  return <div ref={ref} className="@container/page h-full overflow-y-auto overscroll-contain"><div className={cn('mx-auto grid grid-cols-[minmax(0,1fr)] content-start gap-7 px-4 pb-10 pt-5 sm:px-6 lg:px-8 lg:pt-7', width, className)}>{children}</div></div>
 }
 
-export function PcFilter({ fleet }: { fleet: Fleet }) {
-  const navigate = useNavigate()
+const roleIcon = { dev: Code, deploy: Rocket, other: Laptop, phone: Smartphone }
+/** Uma máquina que caiu ou ficou crítica. Um notebook ou um celular desligado é normal, não é alarme; a que o provedor parou, também. */
+export const alarmed = (machine: MachineView) => (machine.state === 'offline' && !isAsleep(machine) && (machine.role === 'dev' || machine.role === 'deploy'))
+  || (machine.state === 'online' && ((machine.alerts ?? []).some(alert => alert.level === 'danger') || worstLevel(machine.metrics, machine.limits) === 'danger'))
+
+/** O filtro de máquina, que vale em todas as telas: estado, carga e endereço em cada opção. */
+export function PcFilter({ fleet, bare }: { fleet: Fleet; /** Só o ícone, na barra recolhida. */ bare?: boolean }) {
+  const t = useT()
   const chosen = useStore(pcFilter)
-  const name = (id: string) => fleet.inventories.get(id)?.machine.name ?? fleet.devices.find(d => d.id === id)?.name ?? id
-  const online = fleet.devices.length - fleet.offline.size
-  const tone: Tone = chosen ? (fleet.offline.has(chosen) ? 'error' : 'live') : online ? 'live' : 'error'
+  const { machines } = useMachines()
+  const current = machines.find(item => item.id === chosen)
+  const online = machines.filter(item => item.state === 'online').length
+  // Parada pelo provedor não é problema: o ponto só fica vermelho pela que caiu.
+  const tone: Tone = current ? current.state === 'online' ? 'live' : isAsleep(current) ? 'idle' : 'error' : online ? 'live' : machines.length && machines.every(isAsleep) ? 'idle' : 'error'
+  const only = machines.length === 1 ? machines[0]! : undefined
+  const said = current?.name ?? only?.name ?? t('Todas as máquinas')
   return (
-    <Menu align="start" label="Filtrar por PC" trigger={
-      <Button variant="ghost" size="sm" className="min-w-0 max-w-full justify-start text-ink" aria-label={'PC: ' + (chosen ? name(chosen) : 'todos')}>
-        <Dot tone={tone} /><span className="truncate">{chosen ? name(chosen) : fleet.devices.length === 1 ? name(fleet.devices[0]!.id) : 'Todos os PCs'}</span>
-        {!chosen && fleet.devices.length > 1 ? <Mono className="text-xs">{online}/{fleet.devices.length}</Mono> : null}<ChevronDown className="text-muted" />
+    <Menu align="start" label={t('Filtrar por máquina')} trigger={
+      <Button variant="ghost" size="sm" className={cn('min-w-0 max-w-full text-ink', bare ? 'px-0' : 'justify-start')} title={bare ? said : undefined} aria-label={t('Máquina: {{machine}}', { machine: current?.name ?? only?.name ?? t('todas') })}>
+        <Dot tone={tone} />{bare ? null : <><span className="truncate">{said}</span>{!current && machines.length > 1 ? <Mono className="text-xs">{online}/{machines.length}</Mono> : null}<ChevronDown className="text-muted" /></>}
       </Button>}>
-      {fleet.devices.length > 1 ? <><MenuItem checked={!chosen} onSelect={() => pcFilter.set('')}>Todos os PCs</MenuItem><MenuSeparator /></> : null}
-      {fleet.devices.map(device => {
-        const inventory = fleet.inventories.get(device.id)
-        const offline = fleet.offline.has(device.id)
-        const running = inventory?.sessions.filter(session => sessionSituation(session) === 'working').length ?? 0
-        return offline
-          ? <MenuItem key={device.id} icon={WifiOff} hint="Offline · ver como conectar" onSelect={() => void navigate('/pcs/' + encodeURIComponent(device.id))}>{name(device.id)}</MenuItem>
-          : <MenuItem key={device.id} icon={Monitor} checked={chosen === device.id} onSelect={() => pcFilter.set(chosen === device.id ? '' : device.id)}
-              hint={[inventory?.pending.length ? inventory.pending.length + ' precisam de você' : '', running ? running + ' em andamento' : ''].filter(Boolean).join(' · ') || 'Online'}>{name(device.id)}</MenuItem>
-      })}
+      {machines.length > 1 ? <><MenuItem checked={!chosen} onSelect={() => pcFilter.set('')}>{t('Todas as máquinas')}</MenuItem><MenuSeparator /></> : null}
+      {machines.map(machine => <FilterItem key={machine.id} machine={machine} chosen={chosen === machine.id} pending={fleet.inventories.get(machine.id)?.pending.length ?? 0} running={fleet.inventories.get(machine.id)?.sessions.filter(session => sessionSituation(session) === 'working').length ?? 0} />)}
     </Menu>
   )
 }
+function FilterItem({ machine, chosen, pending, running }: { machine: MachineView; chosen: boolean; pending: number; running: number }) {
+  const t = useT()
+  const { hideAddresses } = usePrefs()
+  const metrics = useMetrics(machine)
+  const load = known(metrics?.load) ? reading('load', metrics, machine.limits) : undefined
+  const where = whereText(machine, hideAddresses)
+  // Parada ela não precisa ser conectada: na página dela está o botão de ligar.
+  if (machine.state !== 'online' && isAsleep(machine)) return <MenuItem icon={PowerOff} hint={[where, t(awayLabel(machine))].filter(Boolean).join(' · ')} onSelect={() => { location.hash = '#' + machinePath(machine.id) }}>{machine.name}</MenuItem>
+  if (machine.state !== 'online') return <MenuItem icon={Unplug} hint={[where, machine.state === 'waiting' ? t('ainda sem o OTG') : t('sem conexão'), t('ver como conectar')].filter(Boolean).join(' · ')} onSelect={() => openSheet('conectar', machine.id)}>{machine.name}</MenuItem>
+  return <MenuItem icon={roleIcon[machine.role] ?? Laptop} checked={chosen} onSelect={() => pcFilter.set(chosen ? '' : machine.id)}
+    hint={[where, load ? t('carga {{value}}', { value: load.value }) : '', pending ? t('{{count}} pedidos', { count: pending }) : '', running ? t('{{count}} rodando', { count: running }) : ''].filter(Boolean).join(' · ') || t('conectada')}>{machine.name}</MenuItem>
+}
 
-/** Diz se a tela está ao vivo, atualizando por consulta, reconectando ou sem rede. */
+/** Diz se a tela está ao vivo, atualizando por consulta, reconectando ou sem rede. Ao vivo não ocupa lugar: só o leitor de tela sabe. */
 function SyncLine({ fleet }: { fleet: Fleet }) {
+  const t = useT()
   const chosen = useStore(pcFilter)
   const pc = chosen || fleet.devices.find(d => !fleet.offline.has(d.id))?.id || fleet.devices[0]?.id
-  const status = usePcStatus(pc)
+  const status = usePcStatus(pc), machine = useMachine(pc ?? '')
   const now = useNow(5)
   const online = useOnline()
   const seconds = Math.max(0, Math.round((now - status.lastSync) / 1000))
-  const [tone, text]: [Tone, string] = !online ? ['error', 'Sem internet']
-    : status.error ? ['error', status.error + ' · tentando de novo']
-    : status.link === 'live' ? ['live', 'Ao vivo']
-    : status.link === 'reconnecting' ? ['warn', 'Reconectando…']
-    : status.link === 'unsupported' ? [seconds > 20 ? 'warn' : 'live', seconds < 8 ? 'Atualizado agora' : 'Atualizado há ' + seconds + ' s'] : ['idle', 'Conectando…']
-  return <span role="status" className="flex min-w-0 items-center gap-2 text-xs text-muted"><Dot tone={tone} className="ring-0" /><span className="truncate">{text}</span></span>
+  const [tone, text]: [Tone, string] = !online ? ['error', t('Sem internet')]
+    : isAsleep(machine) ? ['idle', machine.name + ' · ' + t(awayLabel(machine))]
+    : status.error ? ['error', t('{{error}} · tentando de novo', { error: heard(status.error) })]
+    : status.link === 'live' ? ['live', t('Ao vivo')]
+    : status.link === 'reconnecting' ? ['warn', t('Reconectando…')]
+    : status.link === 'unsupported' ? [seconds > 20 ? 'warn' : 'live', seconds < 8 ? t('Atualizado agora') : t('Atualizado há {{seconds}} s', { seconds })] : ['idle', t('Conectando…')]
+  const quiet = tone === 'live'
+  return <span role="status" className={quiet ? 'sr-only' : 'flex min-w-0 items-center gap-2 px-3 pb-2 text-xs text-muted'}>{quiet ? null : <Dot tone={tone} className="ring-0" />}<span className="truncate">{text}</span></span>
 }
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -81,77 +114,177 @@ function useOnline() {
 }
 
 function Banner() {
-  const online = useOnline()
-  if (online) return null
-  return <p role="status" className="flex items-center justify-center gap-2 bg-warn-soft px-4 py-1.5 text-center text-sm"><WifiOff className="size-4 text-warn" aria-hidden />Sem internet. O que você vê é a última atualização.</p>
+  const t = useT()
+  if (useOnline()) return null
+  return <p role="status" className="flex items-center justify-center gap-2 bg-warn-soft px-4 py-1.5 text-center text-sm"><WifiOff className="size-4 shrink-0 text-warn" aria-hidden />{t('Sem internet. O que você vê é a última atualização.')}</p>
+}
+
+/** Uma linha de "Em andamento": o que espera, roda ou está fixado. Só o nome da máquina: a barra é estreita. */
+function RunningRow({ row, view, here }: { row: Row; view: ReturnType<typeof sessionView>; here: boolean }) {
+  const t = useT()
+  return (
+    <Link to={chatPath(row.pc, row.id)} aria-current={here ? 'page' : undefined} data-situation={view.situation} className="flex min-h-11 items-start gap-2.5 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-2 aria-[current=page]:bg-surface-2">
+      <Brand id={row.agent} title="" className="mt-0.5" />
+      <span className="grid min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-1">{row.pinned ? <Pin className="size-3 shrink-0 text-muted" role="img" aria-label={t('Fixada')} /> : null}<span className="truncate text-sm">{row.title}</span></span>
+        <span data-origin={row.pcName} className="flex min-w-0 items-center gap-1.5 text-xs text-muted"><SituationIcon value={view.situation} info={view.info} className="size-3.5" /><span className="truncate">{row.pcName}</span></span>
+      </span>
+    </Link>
+  )
+}
+
+const SIDEBAR = 'otg-sidebar'
+function Sidebar({ fleet, counts, running, canStart, focus }: { fleet: Fleet; counts: Counts; running: { row: Row; view: ReturnType<typeof sessionView> }[]; canStart: boolean; focus: boolean }) {
+  const t = useT()
+  const { pathname } = useLocation()
+  const { person, name, role } = useAccount()
+  const board = useBoard()
+  const finance = useFinanceAccess()
+  useStore(themeStore)
+  // No terminal e na área de trabalho ela começa recolhida; abrir ali vale até sair, sem mudar a escolha das outras telas.
+  const [closed, setClosed] = useState(() => saved.get(SIDEBAR) === 'recolhida')
+  const [openHere, setOpenHere] = useState(false)
+  const [was, setWas] = useState(focus)
+  if (was !== focus) { setWas(focus); setOpenHere(false) }
+  const narrow = focus ? !openHere : closed
+  const toggle = () => { if (focus) setOpenHere(value => !value); else { saved.set(SIDEBAR, closed ? 'aberta' : 'recolhida'); setClosed(!closed) } }
+  const section = sectionOf(pathname)
+  const dark = isDark()
+  const themeLabel = dark ? t('Usar o tema claro') : t('Usar o tema escuro')
+  const fold = <IconButton icon={narrow ? PanelLeftOpen : PanelLeftClose} label={narrow ? t('Abrir a barra lateral') : t('Recolher a barra lateral')} aria-expanded={!narrow} onClick={toggle} />
+  return (
+    <aside className={cn('hidden shrink-0 flex-col border-r bg-side lg:flex', narrow ? 'w-16 items-center' : 'w-68')} aria-label={t('Navegação')} data-narrow={narrow || undefined}>
+      <div className={cn('flex items-center gap-2 pt-3', narrow ? 'flex-col' : 'px-3')}>
+        <img src="/favicon.svg" alt="" width={28} height={28} className="rounded-lg" />{narrow ? null : <strong className="min-w-0 flex-1 truncate font-semibold">Project OTG</strong>}{fold}
+      </div>
+      <div className={cn('grid gap-1.5 pt-2.5', narrow ? 'justify-items-center' : 'px-2')}>
+        <PcFilter fleet={fleet} bare={narrow} />
+        {narrow ? <><IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} />{canStart ? <IconButton icon={Plus} variant="primary" label={t('Nova')} onClick={() => newSession()} /> : null}</> : (
+          <div className="flex gap-1.5 px-1">
+            <Button size="sm" className="min-w-0 flex-1 justify-start font-normal text-muted" icon={Search} onClick={() => paletteOpen.set(true)}><span className="flex h-5 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 overflow-hidden leading-5"><span>{t('Buscar')}</span><kbd className="font-mono text-[0.7rem] leading-5">Ctrl K</kbd></span></Button>
+            {canStart ? <Button size="sm" variant="primary" icon={Plus} onClick={() => newSession()}>{t('Nova')}</Button> : null}
+          </div>
+        )}
+      </div>
+      <nav className={cn('grid gap-px pt-3', narrow ? 'justify-items-center' : 'px-2')} aria-label={t('Seções')}>
+        {[...navItems.filter(item => !('needs' in item) || person.may(item.needs)), ...(finance.view ? [financeItem] : [])].map(({ to, label, icon: Icon }) => {
+          const extra = counts[to]
+          return (
+            <Link key={to} to={to} aria-current={section === to ? 'page' : undefined} title={narrow ? [t(label), extra?.said].filter(Boolean).join(' · ') : undefined}
+              className={cn('relative flex min-h-9 items-center gap-2.5 rounded-lg text-sm font-medium text-muted pointer-coarse:min-h-11 transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink', narrow ? 'w-11 justify-center' : 'px-2.5')}>
+              <Icon className="size-4 shrink-0" aria-hidden /><span className={narrow ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{t(label)}</span>
+              {!extra ? null : extra.tone === 'plain' ? <span className={narrow ? 'sr-only' : 'shrink-0 text-xs font-normal text-muted'}>{extra.said}</span>
+                : extra.tone === 'alarm' ? <TriangleAlert role="img" aria-label={extra.said} className={cn('size-4 shrink-0 text-danger', narrow && 'absolute right-0.5 top-0.5 size-3.5')} />
+                : <Badge tone="warn" aria-label={extra.said} role="img" className={narrow ? 'absolute -right-0.5 -top-0.5 h-4 min-w-4 px-1' : undefined}>{extra.count}</Badge>}
+            </Link>
+          )
+        })}
+      </nav>
+      {narrow ? <div className="flex-1" /> : <nav className="mt-3 min-h-0 flex-1 overflow-y-auto border-t px-2 py-2" aria-label={t('Em andamento')}>
+        <h2 className="px-2.5 pb-1 pt-1 text-xs font-medium text-muted">{t('Em andamento')}</h2>
+        {running.map(({ row, view }) => <RunningRow key={row.pc + row.id} row={row} view={view} here={pathname === chatPath(row.pc, row.id)} />)}
+        {running.length ? null : fleet.loading ? <Skeletons count={4} className="h-11" /> : <p className="px-2.5 py-1 text-xs text-muted">{t('Nada rodando agora.')}</p>}
+      </nav>}
+      <div className={cn('flex min-h-14 items-center gap-1 border-t py-2', narrow ? 'w-full flex-col' : 'px-2')}>
+        <AccountMenu align="start" trigger={<button type="button" aria-label={t('Conta: {{name}}', { name })} title={narrow ? name + ' · ' + role : undefined} className={cn('tap flex items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-surface-2', narrow ? 'justify-center' : 'min-w-0 flex-1')}><Avatar name={name} />{narrow ? null : <span className="grid min-w-0"><span className="truncate text-sm font-medium leading-tight">{name}</span><span className="truncate text-xs text-muted">{role}</span></span>}</button>} />
+        <IconButton icon={dark ? Sun : MoonStar} label={themeLabel} onClick={() => setTheme(dark ? 'light' : 'dark')} />
+        {board.data && person.may('cards.manage') ? <StopAll controls={board.data.controls} bare /> : null}
+      </div>
+      {narrow ? null : <SyncLine fleet={fleet} />}
+    </aside>
+  )
+}
+
+interface Count { said: string; count?: number; tone: 'warn' | 'plain' | 'alarm' }
+type Counts = Partial<Record<Section, Count>>
+
+function BottomBar({ counts, canStart }: { counts: Counts; canStart: boolean }) {
+  const t = useT()
+  const { pathname } = useLocation()
+  const { person } = useAccount()
+  const section = sectionOf(pathname, true)
+  const tab = 'relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5'
+  const allowed = navItems.filter(item => !('needs' in item) || person.may(item.needs))
+  // O Kanban é o Quadro dentro de Sessões; quem não tem Sessões (Vendas) recebe o Kanban no lugar dela.
+  const items = allowed.filter(item => item.to !== '/kanban' || !allowed.some(other => other.to === '/sessoes'))
+  const link = ({ to, label, icon: Icon }: (typeof navItems)[number]) => {
+    const extra = counts[to]
+    const here = section === to || (to === '/kanban' && section === '/sessoes')
+    return (
+      <Link key={to} to={to === '/sessoes' ? sessionsHome() : to} aria-current={here ? 'page' : undefined} className={tab}>
+        <Icon aria-hidden /><span className="max-w-full truncate">{t(label)}</span>
+        {!extra || extra.tone === 'plain' ? null : extra.tone === 'alarm' ? <span role="img" aria-label={extra.said} className="absolute left-1/2 top-2 ml-2 size-2.5 rounded-full border-2 border-side bg-danger" /> : <Badge tone="warn" role="img" aria-label={extra.said} className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{extra.count}</Badge>}
+      </Link>
+    )
+  }
+  const half = canStart ? Math.ceil(items.length / 2) : items.length
+  return (
+    <nav aria-label={t('Seções')} className="grid shrink-0 auto-cols-fr grid-flow-col border-t bg-side pb-[env(safe-area-inset-bottom)] lg:hidden">
+      {items.slice(0, half).map(link)}
+      {canStart ? <button type="button" className={tab} onClick={() => newSession()}><span className="grid h-7 w-11 place-items-center rounded-full bg-accent text-accent-ink"><Plus aria-hidden /></span><span className="max-w-full truncate text-ink">{t('Nova')}</span></button> : null}
+      {items.slice(half).map(link)}
+    </nav>
+  )
+}
+
+/** Buscar e a conta, no topo de toda página do celular. */
+function TopTools() {
+  const t = useT()
+  const { name } = useAccount()
+  return <><IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} /><AccountMenu finance trigger={<button type="button" aria-label={t('Conta: {{name}}', { name })} className="grid size-11 place-items-center rounded-full"><Avatar name={name} /></button>} /></>
 }
 
 export function Shell() {
+  const t = useT()
   const fleet = useFleet()
+  const all = useFleet(true)
   const board = useBoard()
   const { pathname } = useLocation()
-  const inChat = pathname.startsWith('/s/')
+  const navigate = useNavigate()
+  const { machines, listed } = useMachines()
+  const { person } = useAccount()
+  const focus = isFocus(pathname)
+  const canStart = person.may('sessions.write')
+  useShortcuts(canStart)
   useSessionNotices(fleet.inventories)
   usePush()
   useCardNotices(board.data?.cards)
-  // O selo da Entrada e o do ícone do app contam todos os PCs, mesmo com o filtro em um só: um pedido nunca fica sem aviso.
-  const inbox = useInbox(useFleet(true))
+  useEffect(() => { if (listed) syncDevices(listed) }, [listed])
+  // O idioma é da conta: entrar em outro navegador traz o mesmo.
+  const wanted = person.me?.user.language
+  useEffect(() => { if (isLanguage(wanted) && wanted !== language()) void setLanguage(wanted).catch(() => {}) }, [wanted])
+  // O selo do Painel e o do ícone do app contam todas as máquinas, mesmo com o filtro em uma só: um pedido nunca fica sem aviso.
+  const inbox = useInbox(all)
   const attention = inbox.needs.length
   useEffect(() => { tell('setBadge', attention ? String(attention) : '') }, [attention])
-  const counts: Record<string, number> = { '/': attention, '/kanban': cardCount(inbox.needs) }
   const asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending])
-  const recent = useMemo(() => {
-    const rank = (row: Fleet['sessions'][number]) => {
-      const { situation, info } = sessionView(row, { pending: asked.get(row.pc + '/' + row.id), offline: fleet.offline.has(row.pc) })
-      return info.needsYou ? 3 : situation === 'working' ? 2 : row.pinned ? 1 : 0
-    }
-    return fleet.sessions.filter(row => !row.archived).map(row => ({ row, rank: rank(row) })).sort((a, b) => b.rank - a.rank).slice(0, 40).map(item => item.row)
-  }, [fleet.sessions, fleet.offline, asked])
-  const tab = 'relative grid min-h-14 content-center justify-items-center gap-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5'
-
+  const asleep = useMemo(() => new Set(machines.filter(isAsleep).map(item => item.id)), [machines])
+  const running = useMemo(() => fleet.sessions.filter(row => !row.archived).map(row => {
+    const view = sessionView(row, { pending: asked.get(row.pc + '/' + row.id), offline: fleet.offline.has(row.pc), asleep: asleep.has(row.pc) })
+    return { row, view, rank: view.info.needsYou && view.situation !== 'error' && view.situation !== 'blocked' ? 3 : view.situation === 'working' ? 2 : row.pinned ? 1 : 0 }
+  }).filter(item => item.rank).sort((a, b) => b.rank - a.rank).slice(0, 12), [fleet.sessions, fleet.offline, asleep, asked])
+  const working = useMemo(() => all.sessions.filter(row => !all.offline.has(row.pc) && sessionSituation(row) === 'working').length, [all])
+  const alarms = machines.filter(alarmed)
+  const counts: Counts = {
+    '/': attention ? { tone: 'warn', count: attention, said: t('{{count}} precisam de você', { count: attention }) } : undefined,
+    '/sessoes': working ? { tone: 'plain', said: t('{{count}} rodando', { count: working }) } : undefined,
+    '/maquinas': alarms.length ? { tone: 'alarm', said: t('Atenção em {{machines}}', { machines: alarms.map(item => item.name).join(', ') }) } : undefined,
+  }
   return (
     <div className="flex h-full flex-col">
-      <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:z-70 focus:rounded-lg focus:bg-surface focus:p-3" onClick={event => { event.preventDefault(); document.getElementById('conteudo')?.focus() }}>Ir para o conteúdo</a>
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:z-70 focus:rounded-lg focus:bg-surface focus:p-3" onClick={event => { event.preventDefault(); document.getElementById('conteudo')?.focus() }}>{t('Ir para o conteúdo')}</a>
       <Banner />
+      <WaitingApproval />
+      <Strip />
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-68 shrink-0 flex-col border-r bg-side lg:flex" aria-label="Navegação">
-          <div className="flex items-center gap-2 px-3 pt-3">
-            <img src="/favicon.svg" alt="" width={28} height={28} className="rounded-lg" /><strong className="min-w-0 flex-1 truncate font-semibold">Project OTG</strong>
-          </div>
-          <div className="grid gap-1.5 px-2 pt-2.5">
-            <PcFilter fleet={fleet} />
-            <div className="flex gap-1.5 px-1">
-              <Button size="sm" className="flex-1 justify-start font-normal text-muted" icon={Search} onClick={() => paletteOpen.set(true)}>Buscar<kbd className="ml-auto font-mono text-[0.7rem]">Ctrl K</kbd></Button>
-              <Button size="sm" variant="primary" icon={Plus} onClick={() => newSession()}>Nova</Button>
-            </div>
-          </div>
-          <nav className="grid gap-px px-2 pt-3" aria-label="Seções">
-            {navItems.map(({ to, label, icon: Icon }) => (
-              <NavLink key={to} to={to} end={to === '/'} className="flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium text-muted pointer-coarse:min-h-11 transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink">
-                <Icon className="size-4" aria-hidden /><span className="flex-1">{label}</span>{counts[to] ? <Badge tone="warn" aria-label={counts[to] + ' precisam de você'}>{counts[to]}</Badge> : null}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="mt-3 min-h-0 flex-1 overflow-y-auto border-t px-2 py-2" role="navigation" aria-label="Sessões recentes">
-            {recent.map(row => <SessionRow key={row.pc + row.id} row={row} asked={asked.get(row.pc + '/' + row.id)} offline={fleet.offline.has(row.pc)} compact />)}
-            {fleet.loading && !recent.length ? <Skeletons count={5} className="h-11" /> : null}
-          </div>
-          <div className="flex min-h-12 items-center justify-between gap-2 border-t px-3"><SyncLine fleet={fleet} />{board.data ? <StopAll controls={board.data.controls} compact /> : null}</div>
-        </aside>
-        <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none"><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></main>
+        <Sidebar fleet={fleet} counts={counts} running={running} canStart={canStart} focus={focus} />
+        <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none"><PageTools value={<TopTools />}><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></PageTools></main>
+        <SideSheet />
       </div>
-      {inChat ? null : (
-        <nav aria-label="Seções" className="grid shrink-0 grid-cols-5 border-t bg-side pb-[env(safe-area-inset-bottom)] lg:hidden">
-          {navItems.slice(0, 2).map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === '/'} className={tab}><Icon aria-hidden />{label}{counts[to] ? <Badge tone="warn" className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{counts[to]}</Badge> : null}</NavLink>)}
-          <button type="button" className={tab} onClick={() => newSession()}><span className="grid h-7 w-11 place-items-center rounded-full bg-accent text-accent-ink"><Plus aria-hidden /></span><span className="text-ink">Nova</span></button>
-          <NavLink to="/kanban" className={tab}><navIcon.Kanban aria-hidden />Kanban{counts['/kanban'] ? <Badge tone="warn" className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{counts['/kanban']}</Badge> : null}</NavLink>
-          <NavLink to="/mais" className={tab}><Ellipsis aria-hidden />Mais</NavLink>
-        </nav>
-      )}
-      <Palette />
+      {pathname.startsWith('/s/') || focus ? null : <BottomBar counts={counts} canStart={canStart} />}
+      <Palette go={path => void navigate(path)} />
       <NewSessionHost />
       <CommandHost />
     </div>
   )
 }
-const navIcon = { Kanban: navItems[2]!.icon }

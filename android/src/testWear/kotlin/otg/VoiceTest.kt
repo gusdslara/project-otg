@@ -30,7 +30,7 @@ import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Falar no relógio: o reconhecedor dele primeiro e, quando ele não resolve, a gravação que o PC transcreve. */
+/** Falar no relógio: o reconhecedor dele primeiro e, quando ele não resolve, a gravação que a máquina transcreve. */
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [VoiceTest.Microphone::class])
 class VoiceTest {
@@ -125,7 +125,7 @@ class VoiceTest {
         stage.tap("Enviar")
         stage.until("a mensagem chegar") { server.posts("/v1/message").isNotEmpty() }
         assertEquals("rode o lint", server.posts("/v1/message").single().body.getString("text"))
-        stage.until("a gravação sair do PC") { server.posts("/v1/uploads/u1/cancel").isNotEmpty() }
+        stage.until("a gravação sair da máquina") { server.posts("/v1/uploads/u1/cancel").isNotEmpty() }
         assertTrue("e do relógio", context.cacheDir.listFiles().orEmpty().none { it.name.startsWith("fala.") })
         // Da próxima vez já grava direto: a tela do sistema não ajudou.
         stage.idle()
@@ -212,8 +212,8 @@ class VoiceTest {
         shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
         stage.comeBack()
         assertEquals(null, Microphone.last)
-        stage.see("O português não está instalado")
-        // Quem toca de novo já vai para a gravação que o PC transcreve.
+        stage.see("O seu idioma não está instalado")
+        // Quem toca de novo já vai para a gravação que a máquina transcreve.
         stage.tap("Falar", exact = true)
         stage.until("gravar aqui") { stage.texts().any { "de 1:00" in it } }
     }
@@ -236,7 +236,7 @@ class VoiceTest {
         val asked = CountDownLatch(1)
         val gone = CountDownLatch(1)
         desk.reply = { call ->
-            // O PC já abriu o anexo, mas o relógio ainda não sabe o nome dele.
+            // A máquina já abriu o anexo, mas o relógio ainda não sabe o nome dele.
             if (call.path.endsWith("/v1/uploads")) {
                 asked.countDown()
                 gone.await(8, TimeUnit.SECONDS)
@@ -252,7 +252,7 @@ class VoiceTest {
         } finally {
             gone.countDown()
         }
-        stage.until("a gravação sair do PC") { server.posts("/v1/uploads/u1/cancel").isNotEmpty() }
+        stage.until("a gravação sair da máquina") { server.posts("/v1/uploads/u1/cancel").isNotEmpty() }
         assertTrue(server.posts("/v1/message").isEmpty())
     }
 

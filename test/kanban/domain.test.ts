@@ -163,7 +163,7 @@ test('DNS só cria endereço livre e recua de 60 para 300', async () => {
   const port = namesFromDns(async data => {
     if (data.action === 'list-records') return { records: zone }
     ttls.push(data.ttl)
-    if (data.ttl < 300) throw new HttpError(502, 'TTL recusado')
+    if (data.ttl < 300) throw new HttpError(422, 'TTL recusado')
     zone.push({ name: data.name, type: data.type, values: [data.value] })
     return { ok: true }
   }, '203.0.113.5')

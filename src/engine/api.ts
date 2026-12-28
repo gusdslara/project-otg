@@ -1,7 +1,7 @@
 import { publicUrl, type Reply, type Request } from '../common.ts'
 import type { Api } from './ports.ts'
 
-/** Calls POST /host/<pc>/kanban/<action> with the credential the PC already uses to connect to the relay. */
+/** Calls POST /host/<pc>/kanban/<action> with the credential the machine already uses to connect to the relay. */
 export function relayApi(relay: string, host: string, token: string, request: typeof fetch = fetch): Api {
   const base = publicUrl(relay) + '/host/' + encodeURIComponent(host) + '/kanban/'
   return {

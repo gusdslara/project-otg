@@ -1,0 +1,14 @@
+{
+  "A IA trabalha em {{count}} cards._one": "A IA trabalha em {{count}} card.",
+  "A IA trabalha em {{count}} cards._other": "A IA trabalha em {{count}} cards.",
+  "Mostrando {{shown}} de {{count}} cards._one": "Mostrando {{shown}} de {{count}} card.",
+  "Mostrando {{shown}} de {{count}} cards._other": "Mostrando {{shown}} de {{count}} cards.",
+  "{{count}} cards em A fazer esperam você liberar. “Pegar cards sozinha” está desligado._one": "{{count}} card em A fazer espera você liberar. “Pegar cards sozinha” está desligado.",
+  "{{count}} cards em A fazer esperam você liberar. “Pegar cards sozinha” está desligado._other": "{{count}} cards em A fazer esperam você liberar. “Pegar cards sozinha” está desligado.",
+  "{{count}} cards esperam a sua resposta._one": "{{count}} card espera a sua resposta.",
+  "{{count}} cards esperam a sua resposta._other": "{{count}} cards esperam a sua resposta.",
+  "{{count}} cards na fila: a IA pega o próximo sozinha._one": "{{count}} card na fila: a IA pega sozinha.",
+  "{{count}} cards na fila: a IA pega o próximo sozinha._other": "{{count}} cards na fila: a IA pega o próximo sozinha.",
+  "{{count}} prints guardados no card._one": "{{count}} print guardado no card.",
+  "{{count}} prints guardados no card._other": "{{count}} prints guardados no card."
+}

@@ -1,0 +1,1 @@
+{ "kind": "compute#serialPortOutput", "contents": "[    0.000000] Linux version 6.8.0\r\n[  OK  ] Started otg-host.service.\r\n", "start": "0", "next": "72" }

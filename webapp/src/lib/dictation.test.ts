@@ -43,8 +43,8 @@ describe('qual caminho de ditado o aparelho oferece', () => {
   it('sem caminho possível, explica o motivo', () => {
     expect(dictationVia({ device })).toEqual({ via: null, reason: 'Este navegador não tem ditado nem grava áudio.' })
     media()
-    expect(dictationVia()).toEqual({ via: null, reason: 'Nenhum PC ligado para transcrever o áudio.' })
-    expect(dictationVia({ device, transcription: { ready: false, reason: 'Sem chave do Gemini neste PC.' } })).toEqual({ via: null, reason: 'Sem chave do Gemini neste PC.' })
+    expect(dictationVia()).toEqual({ via: null, reason: 'Nenhuma máquina conectada para transcrever o áudio.' })
+    expect(dictationVia({ device, transcription: { ready: false, reason: 'Sem chave do Gemini nesta máquina.' } })).toEqual({ via: null, reason: 'Sem chave do Gemini nesta máquina.' })
   })
 })
 
@@ -86,7 +86,7 @@ describe('reconhecimento do navegador', () => {
   })
   it('sem rede para o ditado do navegador, a mesma escuta passa a gravar e o PC transcreve', async () => {
     media()
-    const fetcher = vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pelo PC' }) : json({ id: 'up1', received: [0] })))
+    const fetcher = vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pela máquina' }) : json({ id: 'up1', received: [0] })))
     vi.stubGlobal('fetch', fetcher)
     stopRecording.mockResolvedValue(new File(['som'], 'gravacao.webm', { type: 'audio/webm' }))
     expect(recordReady({ device, transcription: { ready: true } })).toBe(true)
@@ -99,7 +99,7 @@ describe('reconhecimento do navegador', () => {
     expect(FakeRecognition.last.abort).toHaveBeenCalled()
     await vi.waitFor(() => expect(h.log).toEqual(['listening', 'listening']))
     dictation.stop()
-    await vi.waitFor(() => expect(h.log).toEqual(['listening', 'listening', 'transcribing', 'final texto pelo PC', 'idle']))
+    await vi.waitFor(() => expect(h.log).toEqual(['listening', 'listening', 'transcribing', 'final texto pela máquina', 'idle']))
   })
   it('sem PC que transcreva, a falta de rede continua sendo um erro claro', () => {
     const h = handlers()
@@ -122,7 +122,7 @@ describe('reconhecimento do navegador', () => {
       Object.assign(window, { webkitSpeechRecognition: Mute })
       media()
       stopRecording.mockResolvedValue(new File(['som'], 'gravacao.webm', { type: 'audio/webm' }))
-      vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pelo PC' }) : json({ id: 'up1', received: [0] }))))
+      vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pela máquina' }) : json({ id: 'up1', received: [0] }))))
       let state = 'prompt'
       Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: () => Promise.resolve({ state }) } })
       const fresh = await import('./dictation'), options = { device, transcription: { ready: true, reason: null } }
@@ -140,9 +140,9 @@ describe('reconhecimento do navegador', () => {
       expect(FakeRecognition.last.abort).toHaveBeenCalled()
       expect(h.log).toEqual(['starting', 'listening'])
       dictation.stop()
-      await vi.waitFor(() => expect(h.log).toEqual(['starting', 'listening', 'transcribing', 'final texto pelo PC', 'idle']))
+      await vi.waitFor(() => expect(h.log).toEqual(['starting', 'listening', 'transcribing', 'final texto pela máquina', 'idle']))
       expect(fresh.dictationVia(options)).toEqual({ via: 'record' })
-      // Sem PC que transcreva não há troca.
+      // Sem máquina que transcreva não há troca.
       expect(fresh.dictationVia({ device, transcription: { ready: false, reason: 'Sem motor.' } })).toEqual({ via: 'speech' })
     })
     it('sem PC que assuma, diz o que fazer; com a permissão ainda aberta na tela, espera', async () => {
@@ -217,7 +217,7 @@ describe('ditado do app Android', () => {
     beforeEach(() => { media(); vi.spyOn(Date, 'now').mockReturnValue(1000); Object.assign(window, { OtgNative: { dictate, stopDictation } }) })
     afterEach(() => { vi.restoreAllMocks() })
     it('a mesma escuta passa a gravar, o PC transcreve, e o próximo ditado já começa gravando', async () => {
-      vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pelo PC' }) : json({ id: 'up1', received: [0] }))))
+      vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201) : url.endsWith('/transcribe') ? json({ text: 'texto pela máquina' }) : json({ id: 'up1', received: [0] }))))
       stopRecording.mockResolvedValue(new File(['som'], 'gravacao.webm', { type: 'audio/webm' }))
       const h = handlers()
       const dictation = startDictation('native', h, device, { fallback: device })
@@ -225,10 +225,10 @@ describe('ditado do app Android', () => {
       window.otgDictation!({ id: ask(), state: 'unavailable', text: 'Sem português.' })
       await vi.waitFor(() => expect(h.log).toEqual(['listening', 'listening Gravando: fale agora']))
       dictation.stop()
-      await vi.waitFor(() => expect(h.log.slice(2)).toEqual(['transcribing', 'final texto pelo PC', 'idle']))
+      await vi.waitFor(() => expect(h.log.slice(2)).toEqual(['transcribing', 'final texto pela máquina', 'idle']))
       expect(stopDictation).not.toHaveBeenCalled()
       expect(dictationVia({ device, transcription: { ready: true } })).toEqual({ via: 'record' })
-      // Sem PC que transcreva, o aparelho continua sendo a única tentativa; depois de um tempo ele volta a valer.
+      // Sem máquina que transcreva, o aparelho continua sendo a única tentativa; depois de um tempo ele volta a valer.
       expect(dictationVia({ device, transcription: { ready: false } })).toEqual({ via: 'native' })
       vi.mocked(Date.now).mockReturnValue(1000 + 11 * 60_000)
       expect(dictationVia({ device, transcription: { ready: true } })).toEqual({ via: 'native' })
@@ -237,7 +237,7 @@ describe('ditado do app Android', () => {
       const h = handlers()
       startDictation('native', h, device, { fallback: device }).stop()
       window.otgDictation!({ id: ask(), state: 'unavailable', text: 'O reconhecimento não respondeu.' })
-      expect(h.log).toEqual(['error O ditado do aparelho falhou. Toque de novo: o PC transcreve.'])
+      expect(h.log).toEqual(['error O ditado do aparelho falhou. Toque de novo: a máquina transcreve.'])
     })
     it('sem PC que transcreva, mostra o motivo que o app deu', () => {
       const h = handlers()
@@ -282,7 +282,7 @@ describe('gravar e transcrever no PC', () => {
   it('fala longa: o relay desiste antes do PC (504), e o mesmo pedido é repetido até a resposta', async () => {
     let asked = 0
     fetcher.mockImplementation(url => Promise.resolve(url.endsWith('/uploads') ? json({ id: 'up1', chunkSize: 1048576, parts: 1, received: [] }, 201)
-      : url.endsWith('/transcribe') ? ++asked < 4 ? json({ error: 'O PC não confirmou a operação.' }, 504) : json({ text: 'texto demorado' }) : json({ id: 'up1', received: [0] })))
+      : url.endsWith('/transcribe') ? ++asked < 4 ? json({ error: 'A máquina não confirmou a operação.' }, 504) : json({ text: 'texto demorado' }) : json({ id: 'up1', received: [0] })))
     const h = handlers()
     const dictation = startDictation('record', h, device)
     await vi.waitFor(() => expect(h.log).toContain('listening'))
@@ -294,7 +294,7 @@ describe('gravar e transcrever no PC', () => {
   it('sem PC, diz que não há quem transcreva', () => {
     const h = handlers()
     startDictation('record', h)
-    expect(h.log).toEqual(['error Nenhum PC ligado para transcrever o áudio.'])
+    expect(h.log).toEqual(['error Nenhuma máquina conectada para transcrever o áudio.'])
   })
 })
 

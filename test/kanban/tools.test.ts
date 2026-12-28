@@ -29,7 +29,7 @@ test('MCP: token abre só o próprio card, e só enquanto a execução dura', as
   try {
     assert.equal((await post(a, rpc('initialize', { protocolVersion: '2025-06-18' }))).body.result.protocolVersion, '2025-06-18')
     assert.equal((await post(a, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202)
-    assert.deepEqual((await post(a, rpc('tools/list'))).body.result.tools.map((tool: Data) => tool.name), ['card_get', 'card_add_evidence', 'card_comment', 'card_request_input', 'card_report_url', 'card_check_criterion'])
+    assert.deepEqual((await post(a, rpc('tools/list'))).body.result.tools.map((tool: Data) => tool.name), ['card_get', 'card_add_evidence', 'card_comment', 'card_request_input', 'card_report_url', 'card_check_criterion', 'dev_server', 'card_request_address'])
     assert.equal((await post(a, rpc('tools/call', { name: 'card_get', arguments: { card: 'b' } }))).body.result.content[0].text, 'a')
     assert.equal((await post(b, rpc('tools/call', { name: 'card_get' }))).body.result.content[0].text, 'b')
     assert.ok((await post(a, rpc('tools/call', { name: 'card_submit_review' }))).body.error)
@@ -102,8 +102,9 @@ test('processo: sem shell, com limite de tempo, cancelamento e morte dos filhos'
 test('publicação recebe o commit e mascara a saída', async () => {
   const cwd = temporary('deploy')
   writeFileSync(join(cwd, 'publicar.sh'), 'echo "$OTG_SHA TOKEN=abcdef123"\nexit 2\n')
-  const deployer = commandDeployer({ parse: parseCommand, fetch: (async (url: string) => new Response('', { status: url.endsWith('ok') ? 200 : 502 })) as typeof fetch })
-  const result = await deployer.publish({ cwd, command: 'sh publicar.sh', sha: 'abc', signal: new AbortController().signal })
+  const deployer = commandDeployer({ parse: parseCommand, folder: join(cwd, 'publicacoes'), pollMs: 20, fetch: (async (url: string) => new Response('', { status: url.endsWith('ok') ? 200 : 502 })) as typeof fetch })
+  const result = await deployer.publish({ cwd, command: 'sh publicar.sh', sha: 'abc', signal: new AbortController().signal, started() {} })
+  assert.ok(typeof result === 'object')
   assert.equal(result.ok, false)
   assert.equal(result.output.trim(), 'abc TOKEN=[segredo]')
   assert.equal(await deployer.healthy('https://a/ok', new AbortController().signal), true)

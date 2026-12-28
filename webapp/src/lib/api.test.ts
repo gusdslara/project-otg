@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { json, settle } from '@/test/helpers'
-import { ApiError, deadline, onUnauthorized, request } from './api'
+import { ApiError, deadline, errorText, onUnauthorized, problemOf, request, type Problem } from './api'
 
 const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const device = { prefix: '/pc/casa', token: 'tk' }
@@ -65,4 +65,25 @@ it('401 encerra a sessão, menos quando é só a senha de confirmação', async 
   expect(expired).not.toHaveBeenCalled()
   await request(device, 'inventory').catch(() => {})
   expect(expired).toHaveBeenCalledTimes(1)
+})
+describe('o que uma recusa quer dizer', () => {
+  it.each<[number, object, Problem, string]>([
+    [403, { error: 'Confirme a senha do console para continuar.', elevate: true }, 'password', 'Confirme a senha do console para continuar.'],
+    [403, { error: 'Seu acesso não permite isto. Peça a um administrador.', capability: 'terminal.open' }, 'capability', 'Seu acesso não permite isto. Peça a um administrador.'],
+    [403, { error: 'O terminal desta máquina está travado.', lock: 'terminal', capability: 'terminal.open' }, 'lock', 'Travado nesta máquina. Só se libera no terminal dela.'],
+    [501, { error: 'x', outdated: true }, 'outdated', 'O OTG desta máquina ainda não faz isto. Atualize o OTG dela.'],
+    // Do que a versão mais nova ainda não tem não se oferece atualização.
+    [501, { error: 'Esta versão do OTG ainda não tem isto.' }, 'other', 'Esta versão do OTG ainda não tem isto.'],
+    [503, { error: 'Máquina sem conexão.', offline: true, since: 1 }, 'offline', 'Máquina sem conexão.'],
+    [404, { error: 'Não encontrado.' }, 'missing', 'Não encontrado.'],
+    [500, { error: 'Falhou.' }, 'other', 'Falhou.'],
+  ])('%i %j é %s', async (status, body, problem, text) => {
+    fetcher.mockResolvedValueOnce(json(body, status))
+    const error = await request(device, 'machine').catch((e: unknown) => e) as ApiError
+    expect([problemOf(error), errorText(error), error.machine]).toEqual([problem, text, 'casa'])
+  })
+  it('a 0.3.1 recusa o terminal sem dizer que falta a senha: conta como senha', async () => {
+    fetcher.mockResolvedValueOnce(json({ error: 'O terminal não está liberado para este aparelho.' }, 403))
+    expect(problemOf(await request(device, 'terminal').catch((e: unknown) => e))).toBe('password')
+  })
 })

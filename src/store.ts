@@ -1,6 +1,7 @@
-import { chmodSync } from 'node:fs'
+import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomUUID } from 'node:crypto'
+import type { QueueRun } from '../shared/contract.ts'
 import { digest, HttpError, secret, type Data, type Reply } from './common.ts'
 import { needsYou, type CardRef, type Outcome, type Situation } from './contract.ts'
 
@@ -83,11 +84,92 @@ const migrations: ((db: DatabaseSync) => void)[] = [
         WHEN 'pronta' THEN CASE WHEN EXISTS (SELECT 1 FROM messages WHERE session = sessions.id) THEN 'done' ELSE 'idle' END
         ELSE 'working' END;
   `),
+  // Version 3. Everything the machine screens keep is here at once, since a step already applied never changes.
+  db => db.exec(`
+    ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'project';
+    ALTER TABLE sessions ADD COLUMN owner TEXT;
+    ALTER TABLE devices ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE uploads ADD COLUMN owner TEXT;
+    CREATE TABLE panel_projects (path TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL) STRICT;
+    CREATE TABLE terminals (id TEXT PRIMARY KEY, owner TEXT, name TEXT, target TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
+    CREATE TABLE terminal_layouts (owner TEXT PRIMARY KEY, layout TEXT NOT NULL, version INTEGER NOT NULL, updated INTEGER NOT NULL) STRICT;
+    CREATE TABLE tasks (
+      id TEXT PRIMARY KEY, op TEXT NOT NULL, title TEXT NOT NULL, state TEXT NOT NULL, steps TEXT NOT NULL,
+      params TEXT NOT NULL, commands TEXT NOT NULL, output TEXT NOT NULL DEFAULT '', error TEXT,
+      owner TEXT, ownerName TEXT, ip TEXT, started INTEGER NOT NULL, ended INTEGER
+    ) STRICT;
+    CREATE INDEX tasks_recent ON tasks(started DESC);
+    CREATE TABLE ssh_targets (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, user TEXT NOT NULL, address TEXT NOT NULL, port INTEGER NOT NULL, fingerprint TEXT, machine TEXT
+    ) STRICT;
+    CREATE TABLE project_facts (project TEXT NOT NULL, what TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (project, what)) STRICT;
+    CREATE TABLE snoozed_alerts (id TEXT PRIMARY KEY, until INTEGER NOT NULL) STRICT;
+  `),
+  // Each message of the queue keeps the model and the effort it was sent with, as JSON. Null: the ones the conversation has.
+  db => db.exec('ALTER TABLE queue ADD COLUMN run TEXT'),
+  // What has to be there again after the machine restarts, and what the panel says about it. `wanted` and `stopped*` are what a person asked for,
+  // apart from what is running: nothing brings back what somebody stopped.
+  db => db.exec(`
+    CREATE TABLE dev_servers (
+      id TEXT PRIMARY KEY, project TEXT NOT NULL, card TEXT, session TEXT,
+      name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, cwd TEXT NOT NULL, command TEXT NOT NULL,
+      port INTEGER NOT NULL UNIQUE, prefix TEXT, local INTEGER NOT NULL DEFAULT 0,
+      policy TEXT NOT NULL CHECK (policy IN ('manual','session','always')),
+      wanted INTEGER NOT NULL DEFAULT 0, access TEXT NOT NULL DEFAULT 'team' CHECK (access IN ('team','link','public')), access_until INTEGER,
+      used INTEGER, started INTEGER, boot TEXT, failures INTEGER NOT NULL DEFAULT 0, error TEXT
+    ) STRICT;
+    CREATE INDEX dev_servers_by_project ON dev_servers(project);
+    CREATE TABLE tunnels (
+      id TEXT PRIMARY KEY, machine TEXT, project TEXT, port INTEGER NOT NULL, remotePort INTEGER, bind TEXT,
+      owner TEXT, ownerName TEXT, created INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE always_units (
+      unit TEXT PRIMARY KEY, name TEXT NOT NULL, project TEXT, onBy TEXT, onAt INTEGER NOT NULL, stoppedBy TEXT, stoppedAt INTEGER
+    ) STRICT;
+    CREATE TABLE boots (boot TEXT PRIMARY KEY, machineAt INTEGER NOT NULL, otgAt INTEGER NOT NULL, report TEXT) STRICT;
+    CREATE INDEX boots_recent ON boots(otgAt DESC);
+    CREATE TABLE open_asks (
+      id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), kind TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, expiry INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX open_asks_by_session ON open_asks(session);
+    CREATE TABLE turn_retries (session TEXT PRIMARY KEY REFERENCES sessions(id), attempts INTEGER NOT NULL DEFAULT 0, next INTEGER, reason TEXT, updated INTEGER NOT NULL) STRICT;
+  `),
+  // A device whose token was made in the relay opens other machines too. The relay calls it here by a name worth in this machine only, and this is the hash of that name.
+  db => db.exec('ALTER TABLE devices ADD COLUMN alias TEXT'),
 ]
 
-function migrate(db: DatabaseSync) {
-  const version = () => Number(db.prepare('PRAGMA user_version').get()?.user_version)
+const MAX_DEVICES = 512
+const versionOf = (db: DatabaseSync) => Number(db.prepare('PRAGMA user_version').get()?.user_version)
+/** An older version refuses a database at one of these steps, so what it can still open is kept beside it: 0.3.1 stops at the first, the first v3 at the second. */
+const COPIED_BEFORE = [5, 7]
+
+/** A consistent copy, written under another name and renamed at the end. Without it the database is not touched. */
+function keepCopy(db: DatabaseSync, file: string, step: number) {
+  const kept = file + '.antes-do-passo-' + step, temporary = kept + '.tmp.' + process.pid
+  try {
+    rmSync(temporary, { force: true })
+    // VACUUM accepts an empty file, and this one is already closed to other users.
+    writeFileSync(temporary, '', { mode: 0o600, flag: 'wx' })
+    db.prepare('VACUUM INTO ?').run(temporary)
+    const copy = new DatabaseSync(temporary, { readOnly: true })
+    let old: boolean
+    try { old = versionOf(copy) < step } finally { copy.close() }
+    // The Claude hook opens the same file: if another process migrated it meanwhile, the good copy is the one it made.
+    if (old) renameSync(temporary, kept)
+    else rmSync(temporary)
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    throw new Error('O banco local não foi atualizado porque a cópia de segurança falhou (' + kept + '): ' + (error instanceof Error ? error.message : 'falha desconhecida'))
+  }
+}
+
+function migrate(db: DatabaseSync, file: string) {
+  const version = () => versionOf(db)
   if (version() > migrations.length) throw new Error('O banco local foi criado por uma versão mais nova do OTG.')
+  // VACUUM does not run inside a transaction, so the copy comes first. A new database has nothing to copy. One copy is enough: the steps
+  // that come after the first of these are applied in the same start.
+  const step = COPIED_BEFORE.find(step => version() < step)
+  if (step && file !== ':memory:' && db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) keepCopy(db, file, step)
   while (version() < migrations.length) {
     // The Claude hook opens the same file, so take the write lock and look again.
     db.exec('BEGIN IMMEDIATE')
@@ -106,7 +188,7 @@ function migrate(db: DatabaseSync) {
 }
 
 export class Store {
-  private db: DatabaseSync
+  readonly db: DatabaseSync
   /** The host listens here to turn writes into live events. */
   onSession: (id: string) => void = () => {}
   onMessage: (session: string, message: Data, updated: boolean) => void = () => {}
@@ -115,7 +197,28 @@ export class Store {
     this.db = new DatabaseSync(file)
     if (file !== ':memory:') chmodSync(file, 0o600)
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;')
-    migrate(this.db)
+    migrate(this.db, file)
+  }
+
+  private held: (() => void)[] | undefined
+  /** What is told about a message waits for the end of the transaction: nobody hears of a write that was undone. */
+  private tell(work: () => void) { if (this.held) this.held.push(work); else work() }
+
+  /** Everything or nothing. */
+  atomic<T>(work: () => T): T {
+    if (this.held) return work()
+    const told: (() => void)[] = this.held = []
+    let result: T
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      result = work()
+      this.db.exec('COMMIT')
+    } catch (error) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      throw error
+    } finally { this.held = undefined }
+    for (const say of told) say()
+    return result
   }
 
   setApproval(id: string, approval: string) {
@@ -128,6 +231,25 @@ export class Store {
     this.onSession(id)
   }
 
+  private lastAsked(session: string): number | null {
+    return this.db.prepare("SELECT MAX(sequence) AS at FROM messages WHERE session = ? AND role = 'user'").get(session)?.at as number | null
+  }
+  /** What the AI is writing, kept now and then: a service that is killed has no time to do it. It goes with the request that it answers. */
+  keepDraft(session: string, text: string | null) { this.configure('draft:' + session, text ? JSON.stringify({ asked: this.lastAsked(session), text }) : '') }
+
+  /** On start each one becomes a message that was cut, unless the whole of it had already arrived or it answered an earlier request. */
+  recoverDrafts() {
+    this.atomic(() => {
+      for (const { name, value } of this.db.prepare("SELECT name, value FROM settings WHERE name LIKE 'draft:%'").all()) {
+        const session = String(name).slice(6), kept = parsed<Data>(value, {}), text = String(kept.text ?? '').trim(), rows = this.page(session, undefined, 50)
+        this.configure(String(name), '')
+        if (kept.asked !== this.lastAsked(session)) continue
+        const whole = rows.slice(rows.findLastIndex(row => row.role === 'user') + 1).some(row => row.role === 'assistant' && String(row.text).includes(text))
+        if (text && !whole && this.db.prepare('SELECT 1 FROM sessions WHERE id = ?').get(session)) this.append(session, 'assistant', String(kept.text), Date.now(), { interrupted: true })
+      }
+    })
+  }
+
   setting(name: string): string | undefined {
     return this.db.prepare('SELECT value FROM settings WHERE name = ?').get(name)?.value as string | undefined
   }
@@ -137,15 +259,74 @@ export class Store {
     else this.db.prepare('DELETE FROM settings WHERE name = ?').run(name)
   }
 
-  /** Marks turns cut by a restart and returns their sessions; "asked" is the request that was open and is lost now. */
-  recover(): Data[] {
-    const cut = this.db.prepare("SELECT id, status, situationText FROM sessions WHERE status IN ('em execução', 'aguardando')").all()
-    return cut.map(({ id, status, situationText }) => {
-      this.closeTools(String(id), 'interrupted')
-      this.settle(String(id), 'interrompida', { situation: 'interrupted', by: 'restart', reason: 'O serviço do OTG reiniciou no meio do trabalho.' }, null)
-      return { ...this.get(String(id)), asked: status === 'aguardando' ? situationText ?? 'pedido da IA' : null }
+  /** Conversations whose turn had ended well and whose next message was still in the queue when the service stopped. They are ready for it. */
+  between(): Data[] {
+    return this.db.prepare("SELECT id FROM sessions WHERE status = 'entre turnos'").all().map(({ id }) => {
+      this.closeTools(String(id), 'done')
+      return this.get(String(id))
     })
   }
+
+  /** Conversations that ended well and still have a message to send: the service may have stopped more than once before it went. */
+  unsent(): string[] {
+    return this.db.prepare("SELECT id FROM sessions WHERE status = 'pronta' AND card IS NULL AND EXISTS (SELECT 1 FROM queue WHERE session = sessions.id)").all().map(({ id }) => String(id))
+  }
+
+  /** Conversations with something still to send, and the ones stopped between two messages of the queue. */
+  waitingToSend(): Data[] {
+    return this.db.prepare("SELECT * FROM sessions WHERE status = 'entre turnos' OR EXISTS (SELECT 1 FROM queue WHERE session = sessions.id)").all()
+  }
+
+  /** Requests of the AI that wait for a person. They are here to be told after a fall; the answer only reaches the turn that asked. */
+  openAsk(id: string, session: string, data: Data, expiry: number) {
+    this.db.prepare('INSERT OR REPLACE INTO open_asks (id, session, kind, data, created, expiry) VALUES (?, ?, ?, ?, ?, ?)').run(id, session, String(data.kind), JSON.stringify(data), Date.now(), expiry)
+  }
+  closeAsk(id: string) { this.db.prepare('DELETE FROM open_asks WHERE id = ?').run(id) }
+  asks(): { id: string; session: string; data: Data; expiry: number }[] {
+    return this.db.prepare('SELECT id, session, data, expiry FROM open_asks ORDER BY created').all().map(row => ({ id: String(row.id), session: String(row.session), data: parsed<Data>(row.data, {}), expiry: Number(row.expiry) }))
+  }
+
+  /** Conversations that go on by themselves: how many times in a row, when the next one is (null while it runs) and why. */
+  retries(): { session: string; attempts: number; next: number | null; reason: string }[] {
+    return this.db.prepare('SELECT session, attempts, next, reason FROM turn_retries').all().map(row => ({ session: String(row.session), attempts: Number(row.attempts), next: row.next === null ? null : Number(row.next), reason: String(row.reason ?? '') }))
+  }
+  keepRetry(session: string, attempts: number, next: number | null, reason: string) {
+    this.db.prepare('INSERT OR REPLACE INTO turn_retries (session, attempts, next, reason, updated) VALUES (?, ?, ?, ?, ?)').run(session, attempts, next, reason, Date.now())
+  }
+  dropRetry(session: string) { this.db.prepare('DELETE FROM turn_retries WHERE session = ?').run(session) }
+
+  /** A person stopped the turn, or wants the next message in its place. The turn takes a while to end, and a fall meanwhile must not bring it back. */
+  noteStop(session: string, how: 'stop' | 'next' | null) { this.configure('stop:' + session, how ?? '') }
+
+  /**
+   * Marks turns cut by a restart and returns their sessions; "asked" is the request that was open and is lost now. A session comes back in
+   * each start until "planned" says that it is known how it goes on: the service may fall again before that. With "stoppedBy" of the
+   * person there is nothing to go on with.
+   */
+  recover(): Data[] {
+    return this.atomic(() => {
+      for (const { id, status, situationText, card } of this.db.prepare("SELECT id, status, situationText, card FROM sessions WHERE status IN ('em execução', 'aguardando')").all()) {
+        const session = String(id), stop = this.setting('stop:' + session)
+        this.noteStop(session, null)
+        this.closeTools(session, 'interrupted')
+        const byPerson: Outcome = { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }
+        // The engine gives the next message to the sessions of its own cards.
+        if (stop === 'next' && !card && this.queue(session).length) this.settle(session, 'pronta', byPerson, null)
+        else if (stop === 'stop') this.settle(session, 'interrompida', byPerson, null)
+        else {
+          this.settle(session, 'interrompida', { situation: 'interrupted', by: 'restart', reason: 'O serviço do OTG reiniciou no meio do trabalho.' }, null)
+          this.configure('cut:' + session, JSON.stringify({ asked: status === 'aguardando' ? situationText ?? 'pedido da IA' : null }))
+        }
+      }
+      return this.db.prepare("SELECT name, value FROM settings WHERE name LIKE 'cut:%'").all().flatMap(({ name, value }) => {
+        const session = String(name).slice(4), row = this.db.prepare("SELECT 1 FROM sessions WHERE id = ? AND status = 'interrompida' AND stoppedBy = 'restart'").get(session)
+        if (row) return [{ ...this.get(session), asked: parsed<Data>(value, {}).asked ?? null }]
+        this.planned(session)
+        return []
+      })
+    })
+  }
+  planned(session: string) { this.configure('cut:' + session, '') }
 
   /** The state shown to the owner. Its time only moves when the state itself changes; another question is another state. */
   situate(id: string, situation: Situation, text: string | null) {
@@ -188,7 +369,7 @@ export class Store {
   }
 
   /** Changes descriptive fields without moving the session in the list. */
-  patch(id: string, fields: Partial<Record<'title' | 'titleBy' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'tests' | 'card' | 'cwd', string | number | null>>) {
+  patch(id: string, fields: Partial<Record<'title' | 'titleBy' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'tests' | 'card' | 'cwd' | 'project' | 'providerId', string | number | null>>) {
     const names = Object.keys(fields) as (keyof typeof fields)[]
     if (!names.length) return
     this.db.prepare(`UPDATE sessions SET ${names.map(name => name + ' = ?').join(', ')} WHERE id = ?`).run(...names.map(name => fields[name] ?? null), id)
@@ -196,16 +377,16 @@ export class Store {
   }
 
   queue(session: string): Data[] {
-    return this.db.prepare('SELECT id, text, attachments, created, position FROM queue WHERE session = ? ORDER BY position').all(session)
-      .map(row => ({ ...row, attachments: parsed<Data[]>(row.attachments, []) }))
+    return this.db.prepare('SELECT id, text, attachments, created, position, run FROM queue WHERE session = ? ORDER BY position').all(session)
+      .map(({ run, ...row }) => { const chosen = parsed<QueueRun | null>(run, null); return { ...row, attachments: parsed<Data[]>(row.attachments, []), ...(chosen ? { run: chosen } : {}) } })
   }
 
-  enqueue(session: string, text: string, attachments: unknown[], first = false): string {
+  enqueue(session: string, text: string, attachments: unknown[], first = false, run?: QueueRun): string {
     const rows = this.queue(session)
     if (rows.length >= 20) throw new HttpError(429, 'A fila desta conversa já tem 20 mensagens.')
     const position = !rows.length ? 0 : first ? Number(rows[0].position) - 1 : Number(rows.at(-1)!.position) + 1
     const id = randomUUID()
-    this.db.prepare('INSERT INTO queue VALUES (?, ?, ?, ?, ?, ?)').run(id, session, position, text, JSON.stringify(attachments), Date.now())
+    this.db.prepare('INSERT INTO queue(id, session, position, text, attachments, created, run) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, session, position, text, JSON.stringify(attachments), Date.now(), run ? JSON.stringify(run) : null)
     return id
   }
 
@@ -230,31 +411,51 @@ export class Store {
   uploads(): Data[] { return this.db.prepare('SELECT * FROM uploads').all() }
   removeUpload(id: string) { this.db.prepare('DELETE FROM uploads WHERE id = ?').run(id) }
   saveUpload(row: Data) {
-    this.db.prepare('INSERT OR REPLACE INTO uploads(id,name,mime,size,kind,state,received,sha256,file,updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(row.id, row.name, row.mime, row.size, row.kind, row.state, row.received, row.sha256, row.file, row.updated)
+    this.db.prepare('INSERT OR REPLACE INTO uploads(id,name,mime,size,kind,state,received,sha256,file,updated,owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(row.id, row.name, row.mime, row.size, row.kind, row.state, row.received, row.sha256, row.file, row.updated, row.owner ?? null)
+  }
+  /** Conversations that show this attachment. */
+  uploadSessions(id: string): string[] {
+    return this.db.prepare(`SELECT DISTINCT session FROM messages WHERE data IS NOT NULL AND instr(data, ?) UNION SELECT DISTINCT session FROM queue WHERE instr(attachments, ?)`).all(id, id).map(row => String(row.session))
   }
 
   search(term: string, limit = 50): Data[] {
     const like = '%' + term.replace(/[\\%_]/g, sign => '\\' + sign) + '%'
-    return this.db.prepare(`SELECT s.id AS session, s.title, s.project, s.agent, s.updated AS at,
+    return this.db.prepare(`SELECT s.id AS session, s.title, s.project, s.agent, s.updated AS at, s.kind, s.owner, s.cwd,
         (SELECT text FROM messages WHERE session = s.id AND role != 'tool' AND text LIKE ? ESCAPE '\\' ORDER BY sequence DESC LIMIT 1) AS text
       FROM sessions s WHERE s.title LIKE ? ESCAPE '\\'
         OR EXISTS (SELECT 1 FROM messages WHERE session = s.id AND role != 'tool' AND text LIKE ? ESCAPE '\\')
       ORDER BY s.updated DESC LIMIT ?`).all(like, like, like, limit)
   }
 
-  devices(): Data[] { return this.db.prepare('SELECT hash, name, terminal FROM devices').all() }
+  /** Projects added or taken out on the screens: "hidden" ones do not come back from host.json or from the search for repositories. */
+  panelProjects(): Data[] { return this.db.prepare('SELECT path, id, name, hidden FROM panel_projects ORDER BY at').all() }
+  savePanelProject({ path, id, name, hidden }: { path: string; id: string; name: string; hidden: boolean }) {
+    this.db.prepare('DELETE FROM panel_projects WHERE path = ? OR id = ?').run(path, id)
+    this.db.prepare('INSERT INTO panel_projects(path, id, name, hidden, at) VALUES (?, ?, ?, ?, ?)').run(path, id, name, hidden ? 1 : 0, Date.now())
+  }
+
+  devices(): Data[] { return this.db.prepare('SELECT hash, name, terminal, pending FROM devices').all() }
+  /** Paired with a code while there was more than one account: it opens nothing until an administrator approves it. */
+  pendingHashes(): string[] { return this.db.prepare('SELECT hash FROM devices WHERE pending = 1').all().map(row => String(row.hash)) }
+  isPending(token: string) { return this.knows(token, 'pending = 1') }
+  /** By its own token or by the name the relay gives it here. */
+  private knows(token: string, more: string) { return Boolean(token && this.db.prepare(`SELECT 1 FROM devices WHERE (hash = ?1 OR alias = ?1) AND ${more}`).get(digest(token))) }
+  /** Whether the relay calls a device of this machine by this name. */
+  isAlias(name: string) { return Boolean(this.db.prepare('SELECT 1 FROM devices WHERE alias = ?').get(digest(name))) }
+  approve(hash: string) { return this.db.prepare('UPDATE devices SET pending = 0 WHERE hash = ? AND pending = 1').run(hash).changes > 0 }
   allowTerminal(hash: string, allowed: boolean) { return this.db.prepare('UPDATE devices SET terminal = ? WHERE hash = ?').run(allowed ? 1 : 0, hash).changes > 0 }
-  terminalAllowed(token: string) { return Boolean(this.db.prepare('SELECT 1 FROM devices WHERE hash = ? AND terminal = 1').get(digest(token))) }
+  terminalAllowed(token: string) { return this.knows(token, 'terminal = 1 AND pending = 0') }
 
   close() {
     this.db.close()
   }
 
-  create(project: string, agent: string, title: string, providerId: string | null = null, cwd: string | null = null) {
-    const session = { id: randomUUID(), project, agent, title, providerId, cwd, status: 'pronta', updated: Date.now() }
-    this.db.prepare("INSERT INTO sessions(id,project,agent,title,providerId,status,updated,cwd,situation,situationAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?)").run(
-      session.id, project, agent, title, providerId, session.status, session.updated, cwd, session.updated,
+  /** `owner` is the account that opened it; null without an account. A general conversation belongs only to its owner. */
+  create(project: string, agent: string, title: string, providerId: string | null = null, cwd: string | null = null, { owner = null, kind = 'project' }: { owner?: string | null; kind?: 'project' | 'general' } = {}) {
+    const session = { id: randomUUID(), project, agent, title, providerId, cwd, status: 'pronta', updated: Date.now(), kind, owner }
+    this.db.prepare("INSERT INTO sessions(id,project,agent,title,providerId,status,updated,cwd,situation,situationAt,kind,owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'idle', ?, ?, ?)").run(
+      session.id, project, agent, title, providerId, session.status, session.updated, cwd, session.updated, kind, owner,
     )
     return session
   }
@@ -265,7 +466,7 @@ export class Store {
       FROM sessions ORDER BY updated DESC`).all()
   }
 
-  /** Conversations of the OTG that exist in an agent, for matching with what runs on the PC. */
+  /** Conversations of the OTG that exist in an agent, for matching with what runs on the machine. */
   owned(): Data[] {
     return this.db.prepare('SELECT id, agent, providerId, finished FROM sessions WHERE providerId IS NOT NULL').all()
   }
@@ -293,7 +494,7 @@ export class Store {
     if (!text.trim()) return undefined
     const info = this.db.prepare('INSERT INTO messages (session, role, text, at, data) VALUES (?, ?, ?, ?, ?)').run(session, role, text, at, data ? JSON.stringify(data) : null)
     const sequence = Number(info.lastInsertRowid)
-    this.onMessage(session, { sequence, role, text, at, ...data }, false)
+    this.tell(() => this.onMessage(session, { sequence, role, text, at, ...data }, false))
     return sequence
   }
 
@@ -303,7 +504,7 @@ export class Store {
     if (!row) return
     const { data: saved, ...message } = row, data = { ...parsed<Data>(saved, {}), ...change }
     this.db.prepare('UPDATE messages SET data = ? WHERE sequence = ?').run(JSON.stringify(data), sequence)
-    this.onMessage(session, { sequence, ...message, ...data }, true)
+    this.tell(() => this.onMessage(session, { sequence, ...message, ...data }, true))
   }
 
   hasMessages(session: string): boolean {
@@ -320,7 +521,7 @@ export class Store {
   }
 
   revokeHash(hash: string) { return this.db.prepare('DELETE FROM devices WHERE hash = ?').run(hash).changes > 0 }
-  terminalHashes(): string[] { return this.db.prepare('SELECT hash FROM devices WHERE terminal = 1').all().map(row => String(row.hash)) }
+  terminalHashes(): string[] { return this.db.prepare('SELECT hash FROM devices WHERE terminal = 1 AND pending = 0').all().map(row => String(row.hash)) }
 
   /** Whole messages, newest page first on disk and oldest first in the result. */
   page(session: string, before?: number, limit = 60): Data[] {
@@ -350,7 +551,7 @@ export class Store {
     return code
   }
 
-  pair(code: string, name: string) {
+  pair(code: string, name: string, pending = false) {
     const token = secret()
     const minute = Math.floor(Date.now() / 60_000)
     this.db.prepare('DELETE FROM pairing_limits WHERE stamp < ?').run(minute - 1)
@@ -360,10 +561,10 @@ export class Store {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const count = this.db.prepare('SELECT COUNT(*) AS count FROM devices').get()?.count
-      if (Number(count) >= 512) throw new HttpError(429, 'Limite de dispositivos pareados atingido.')
+      if (Number(count) >= MAX_DEVICES) throw new HttpError(429, 'Limite de dispositivos pareados atingido.')
       const { changes } = this.db.prepare('DELETE FROM pairing WHERE hash = ? AND expiry > ?').run(digest(code.toUpperCase()), Date.now())
       if (!changes) throw new HttpError(401, 'Código inválido, expirado ou já utilizado.')
-      this.db.prepare('INSERT INTO devices(hash, name) VALUES (?, ?)').run(digest(token), name)
+      this.db.prepare('INSERT INTO devices(hash, name, pending) VALUES (?, ?, ?)').run(digest(token), name, pending ? 1 : 0)
       this.db.exec('COMMIT')
       return token
     } catch (error) {
@@ -372,16 +573,20 @@ export class Store {
     }
   }
 
-  authorized(token: string) {
-    return Boolean(token && this.db.prepare('SELECT 1 FROM devices WHERE hash = ?').get(digest(token)))
+  authorized(token: string) { return this.knows(token, 'pending = 0') }
+
+  /** A device made in the relay, which says only by what it is recognized. */
+  addDevice({ hash, alias, name }: { hash: string; alias: string; name: string }) {
+    if (Number(this.db.prepare('SELECT COUNT(*) AS count FROM devices').get()?.count) >= MAX_DEVICES) throw new HttpError(429, 'Limite de dispositivos pareados atingido.')
+    this.db.prepare('INSERT INTO devices(hash, alias, name) VALUES (?, ?, ?)').run(hash, alias, name)
   }
 
   deviceHashes(): string[] {
-    return this.db.prepare('SELECT hash FROM devices').all().map(row => String(row.hash))
+    return this.db.prepare('SELECT hash FROM devices WHERE pending = 0').all().map(row => String(row.hash))
   }
 
   revoke(token: string) {
-    this.db.prepare('DELETE FROM devices WHERE hash = ?').run(digest(token))
+    this.db.prepare('DELETE FROM devices WHERE hash = ?1 OR alias = ?1').run(digest(token))
   }
 
   revokeAll() {

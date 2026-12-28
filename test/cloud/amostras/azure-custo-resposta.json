@@ -1,0 +1,2 @@
+{ "properties": { "nextLink": null, "columns": [{ "name": "PreTaxCost", "type": "Number" }, { "name": "ResourceId", "type": "String" }, { "name": "Currency", "type": "String" }],
+  "rows": [[37.218604, "/subscriptions/00000000-0000-4000-8000-000000000000/resourcegroups/rg-otg/providers/microsoft.compute/virtualmachines/vps-dev", "BRL"], [6.01, "/subscriptions/00000000-0000-4000-8000-000000000000/resourcegroups/rg-otg/providers/microsoft.compute/disks/vps-dev_os", "BRL"]] } }

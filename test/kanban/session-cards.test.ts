@@ -17,9 +17,9 @@ await startPostgres()
 after(async () => { await stopCluster(); assert.deepEqual(errors, []) })
 
 /** A real host with a pretend agent, a real board and the bridge between them. */
-async function bridge(title: Parameters<typeof startSessionCards>[0]['title'] = async () => null) {
+async function bridge(title: Parameters<typeof startSessionCards>[0]['title'] = async () => null, options: Parameters<typeof hostApp>[0] = {}) {
   const w = await kanban()
-  const app = hostApp({ config: { claudeHooks: undefined } })
+  const app = hostApp({ config: { claudeHooks: undefined }, ...options })
   const problems: string[] = []
   const line = { up: true }
   const local = localApi('casa', w.service.handleHost)
@@ -104,6 +104,23 @@ test('interrupção, pergunta e título do dono aparecem no card', { skip }, asy
   } finally { await s.close() }
 })
 
+test('conversa que espera a internet para continuar segue como trabalho no card, sem chamar a pessoa', { skip }, async () => {
+  let online = false
+  const s = await bridge(undefined, { timing: { online: async () => online } })
+  try {
+    writeFileSync(join(s.app.path, 'semrede'), '')
+    const session = await s.app.start('faça')
+    const card = await s.found(item => item.situationText === 'Esperando a internet para continuar.')
+    assert.deepEqual([card.situation, card.column], ['working', 'coding'])
+    assert.ok(!(await s.events(card.id)).some(item => item.kind === 'blocker'), 'ninguém é chamado')
+    rmSync(join(s.app.path, 'semrede'))
+    online = true
+    await s.app.line(session.id, 'done')
+    assert.equal((await s.found(item => item.situation === 'done')).id, card.id)
+    assert.ok(!s.problems.length, s.problems.join('\n'))
+  } finally { await s.close() }
+})
+
 test('sem rede nada se perde: o card nasce quando ela volta, mesmo depois de reiniciar', { skip }, async () => {
   const s = await bridge()
   try {
@@ -181,7 +198,7 @@ test('conversa do terminal: acompanha, ganha nome e recusa mensagem com o motivo
     assert.equal(events.filter(item => item.author === 'user' && item.text === 'Arrume o relatório de vendas do mês').length, 1)
     const refused = await s.comment(card.id, 'oi')
     assert.equal(refused.status, 409)
-    assert.match(refused.body.error, /terminal do PC/)
+    assert.match(refused.body.error, /terminal da máquina/)
   } finally { await s.close() }
 })
 

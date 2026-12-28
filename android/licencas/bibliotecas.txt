@@ -1,0 +1,14 @@
+# Licença de cada biblioteca que entra nos apps: começo do nome dela no Maven, licença e de quem é.
+# Vale a linha mais específica. O build para quando entra uma que não está aqui.
+androidx.	Apache-2.0	The Android Open Source Project
+com.google.android.gms:	Android SDK License, https://developer.android.com/studio/terms	Google LLC
+com.google.guava:	Apache-2.0	The Guava Authors
+com.google.code.findbugs:jsr305	Apache-2.0	FindBugs
+com.google.errorprone:	Apache-2.0	The Error Prone Authors
+com.google.j2objc:	Apache-2.0	Google Inc.
+com.squareup.okhttp3:	Apache-2.0; dentro vai a Public Suffix List, da Mozilla e de quem contribui, sob a MPL 2.0 (https://mozilla.org/MPL/2.0/)	Square, Inc.
+com.squareup.okio:	Apache-2.0	Square, Inc.
+org.jetbrains:	Apache-2.0	JetBrains s.r.o.
+org.jetbrains.kotlin:	Apache-2.0	JetBrains s.r.o.
+org.jetbrains.kotlinx:	Apache-2.0	JetBrains s.r.o.
+org.jspecify:	Apache-2.0	The JSpecify Authors

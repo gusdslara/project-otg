@@ -1,3 +1,4 @@
+import { tr } from '@/lib/i18n'
 import { saved } from '@/lib/store'
 import type { Device } from '@/lib/types'
 import { base64ToBytes, bytesToBase64 } from '@/lib/utils'
@@ -26,11 +27,11 @@ export async function unlockVault(password: string): Promise<Omit<Device, 'id'>[
     const { key, salt, value } = await open(password)
     unlocked = { key, salt }
     return (Array.isArray(value) ? value : [value]) as Omit<Device, 'id'>[]
-  } catch { throw new Error('Senha incorreta ou pareamento local indisponível.') }
+  } catch { throw new Error(tr('Senha incorreta ou pareamento local indisponível.')) }
 }
 export async function saveVault(devices: Device[], password?: string) {
   if (!unlocked) {
-    if (!password) throw new Error('Desbloqueie o navegador antes de salvar.')
+    if (!password) throw new Error(tr('Desbloqueie o navegador antes de salvar.'))
     const salt = crypto.getRandomValues(new Uint8Array(16))
     unlocked = { salt, key: await vaultKey(password, salt) }
   }

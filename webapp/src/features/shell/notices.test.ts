@@ -95,6 +95,17 @@ describe('um aviso só: o da tela em primeiro plano ou o do sistema', () => {
     open('s3').becomes('done')
     expect(toast).toHaveBeenCalledTimes(1)
   })
+  it('a parada por falta de uso já está na faixa: o aviso do sistema só sai se ela não estiver à vista', async () => {
+    const seen = async () => { const postMessage = vi.fn<(answer: boolean) => void>(); worker.dispatchEvent(Object.assign(new Event('message'), { data: { type: 'notice', tag: 'power-idle:casa', title: 'vps-dev para em 10 min' }, ports: [{ postMessage }] })); await vi.waitFor(() => expect(postMessage).toHaveBeenCalled()); return postMessage.mock.calls[0]![0] }
+    screen({ focus: true })
+    open('s5')
+    expect(await seen()).toBe(false)
+    const strip = document.body.appendChild(document.createElement('div')); strip.dataset.strip = 'casa'
+    expect(await seen()).toBe(true)
+    screen({ focus: false })
+    expect(await seen()).toBe(false)
+    strip.remove()
+  })
   it('conversa que já tinha terminado quando a tela abriu: a tela não contou, então o aviso do sistema sai', () => {
     screen({ focus: true })
     const { becomes } = open('s4')

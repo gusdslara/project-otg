@@ -1,11 +1,12 @@
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import type { Card, TestReport } from '@/lib/types'
 import { card } from '@/test/helpers'
+import { mount } from '@/test/render'
 import { CardTile } from './CardTile'
 
 const tests = (change: Partial<TestReport>): TestReport => ({ state: 'failed', total: 131, passed: 127, failed: 4, skipped: 0, failures: [], summary: '', command: 'bun test', startedAt: 1, at: 2, durationMs: 1000, source: 'engine', ...change })
-const tile = (change: Partial<Card>) => { render(<CardTile card={card({ number: 12, title: 'Fila editável', column: 'coding', stage: 'coding', ...change })} onOpen={() => {}} onMove={() => {}} />); return screen.getByRole('article', { name: '#12 Fila editável' }) }
+const tile = (change: Partial<Card>) => { mount(<CardTile card={card({ number: 12, title: 'Fila editável', column: 'coding', stage: 'coding', ...change })} onOpen={() => {}} onMove={() => {}} />); return screen.getByRole('article', { name: '#12 Fila editável' }) }
 
 it('mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente', () => {
   const article = tile({ situation: 'working', situationText: 'Executando bun test', now: 'Executando bun test', progress: { percent: 60, done: 2, total: 4, label: 'Rodando os testes' }, tests: tests({}), coder: { agent: 'antigravity' } })
@@ -33,7 +34,7 @@ it('sem estimativa não inventa número; ideia e fila não mostram barra', () =>
   const working = tile({ situation: 'working', progress: { percent: null, done: 0, total: 0, label: '' } })
   expect(within(working).getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
   expect(working).not.toHaveTextContent('%')
-  render(<CardTile card={card({ number: 3, title: 'Ideia', column: 'todo', situation: 'queued', progress: { percent: 0, done: 0, total: 0, label: '' } })} onOpen={() => {}} onMove={() => {}} />)
+  mount(<CardTile card={card({ number: 3, title: 'Ideia', column: 'todo', situation: 'queued', progress: { percent: 0, done: 0, total: 0, label: '' } })} onOpen={() => {}} onMove={() => {}} />)
   expect(within(screen.getByRole('article', { name: '#3 Ideia' })).queryByRole('progressbar')).toBeNull()
 })
 it('card de conversa leva o selo; o endereço só aparece quando é do card', () => {
@@ -41,7 +42,7 @@ it('card de conversa leva o selo; o endereço só aparece quando é do card', ()
   expect(direct).toHaveTextContent('Conversa')
   expect(direct).toHaveTextContent('dev')
   expect(within(direct).queryByRole('link')).toBeNull()
-  render(<CardTile card={card({ number: 9, title: 'Instalador', column: 'delivered', stage: 'done', situation: 'delivered', url: 'https://projeto.exemplo.com/', deployment: { state: 'published', url: 'https://no-ar.exemplo.com/' }, pr: { number: 38, url: 'https://github.com/x/y/pull/38', state: 'merged' } })} onOpen={() => {}} onMove={() => {}} />)
+  mount(<CardTile card={card({ number: 9, title: 'Instalador', column: 'delivered', stage: 'done', situation: 'delivered', url: 'https://projeto.exemplo.com/', deployment: { state: 'published', url: 'https://no-ar.exemplo.com/' }, pr: { number: 38, url: 'https://github.com/x/y/pull/38', state: 'merged' } })} onOpen={() => {}} onMove={() => {}} />)
   const delivered = screen.getByRole('article', { name: '#9 Instalador' })
   expect(within(delivered).getByRole('link', { name: 'no-ar.exemplo.com' })).toHaveAttribute('href', 'https://no-ar.exemplo.com/')
   expect(within(delivered).getByRole('link', { name: 'PR 38' })).toHaveAttribute('rel', 'noopener noreferrer')

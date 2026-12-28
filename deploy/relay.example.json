@@ -1,12 +1,9 @@
 {
-  "bind": "127.0.0.1",
+  "bind": "0.0.0.0",
   "port": 8787,
-  "hosts": {
-    "casa": "SUBSTITUA_PELO_HASH_DA_CASA",
-    "trabalho": "SUBSTITUA_PELO_HASH_DO_TRABALHO"
-  },
+  "behindProxy": true,
+  "hosts": {},
   "wearphone": {
-    "enabled": true,
-    "maxRooms": 64
+    "enabled": false
   }
 }

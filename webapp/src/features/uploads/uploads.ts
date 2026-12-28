@@ -1,4 +1,7 @@
 import { request, ApiError, errorText } from '@/lib/api'
+import { fileSize } from '@/lib/format'
+import { tr } from '@/lib/i18n'
+import { drafts } from '@/lib/store'
 import type { Attachment, AttachmentKind, Device } from '@/lib/types'
 import { bytesToBase64, uuid } from '@/lib/utils'
 
@@ -10,15 +13,16 @@ export const kindOf = (mime: string): AttachmentKind =>
   mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : mime === 'application/pdf' ? 'pdf' : 'file'
 
 export interface UploadItem {
-  key: string; file: File; name: string; size: number; mime: string; kind: AttachmentKind
-  state: 'sending' | 'paused' | 'ready' | 'error'; sent: number; error?: string; id?: string; preview?: string
+  key: string; /** Falta no que voltou depois de recarregar a página: ele só existe na máquina para onde já tinha ido. */ file?: File; name: string; size: number; mime: string; kind: AttachmentKind
+  /** waiting: a máquina não está ligada; ele sobe sozinho quando ela voltar. */
+  state: 'sending' | 'waiting' | 'paused' | 'ready' | 'error'; sent: number; error?: string; id?: string; preview?: string
 }
 type Send = <T>(path: string, body?: object, options?: { signal?: AbortSignal; timeout?: number }) => Promise<T>
 interface Created { id: string; chunkSize: number; parts: number; received?: number[] }
 
 /**
  * Envia um arquivo em partes, até 4 por vez. Para retomar, chame de novo com o mesmo id:
- * só as partes que o PC ainda não confirmou são enviadas.
+ * só as partes que a máquina ainda não confirmou são enviadas.
  */
 export async function sendFile(send: Send, file: Blob & { name: string }, options: { id?: string; signal: AbortSignal; onCreated?(id: string): void; onProgress?(sent: number): void; wait?(ms: number): Promise<void> }): Promise<Attachment> {
   const wait = options.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)))
@@ -60,39 +64,95 @@ export async function sendFile(send: Send, file: Blob & { name: string }, option
   return { id: info.id, name: ready.name ?? file.name, size: ready.size ?? file.size, mime: ready.mime ?? mime, kind: ready.kind ?? kindOf(mime) }
 }
 
-/** Fila de anexos de um composer. Um erro fica no próprio arquivo e não atrapalha os outros. */
+/** Os anexos de uma mensagem que saiu do campo e ainda não foi aceita. */
+export interface Batch { items: UploadItem[]; home?: string; attachments: Attachment[] }
+const lost = () => tr('Este arquivo não está nesta máquina. Anexe de novo.')
+
+/**
+ * Fila de anexos de um composer. Um erro fica no próprio arquivo e não atrapalha os outros.
+ * Com key, ela acompanha o rascunho do texto: o que já chegou à máquina volta depois de recarregar a página, conferido de novo.
+ */
 export class UploadList {
   items: UploadItem[] = []
   private listeners = new Set<() => void>()
   private aborts = new Map<string, AbortController>()
   private device: Device | undefined
+  /** A máquina dos ids. */
+  private home: string | undefined
+  private unchecked = false
+  private held = false
+  private written = ''
+  private readonly key: string | undefined
+
+  constructor(key?: string) {
+    this.key = key && key + '/anexos'
+    if (!this.key) return
+    this.written = drafts.get(this.key)
+    try {
+      const { home, items } = JSON.parse(this.written || '{}') as { home?: string; items?: Pick<UploadItem, 'name' | 'size' | 'mime' | 'kind' | 'id'>[] }
+      this.items = (items ?? []).map(({ name, size, mime, kind, id }) => ({ key: uuid(), name, size, mime, kind, id, sent: id ? size : 0, ...(id ? { state: 'ready' } : { state: 'error', error: tr('O envio parou quando a página foi recarregada. Anexe de novo.') }) }))
+      this.home = home
+      this.unchecked = true
+    } catch { /* rascunho estragado: começa vazio */ }
+  }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   snapshot = () => this.items
-  private set(items: UploadItem[]) { this.items = items; for (const listener of this.listeners) listener() }
+  private set(items: UploadItem[]) {
+    this.items = items
+    for (const listener of this.listeners) listener()
+    if (!this.key) return
+    const next = items.length ? JSON.stringify({ home: this.home, items: items.map(({ name, size, mime, kind, state, id }) => ({ name, size, mime, kind, ...(state === 'ready' ? { id } : {}) })) }) : ''
+    if (next !== this.written) drafts.set(this.key, this.written = next)
+  }
   private patch(key: string, change: Partial<UploadItem>) { this.set(this.items.map(item => item.key === key ? { ...item, ...change } : item)) }
 
-  /** Trocar de PC invalida os ids: os arquivos são enviados de novo para o PC novo. */
+  /** Trocar de máquina invalida os ids: os arquivos são enviados de novo para a nova. Sem máquina por um instante, nada muda. */
   use(device: Device | undefined) {
-    if (this.device?.id === device?.id) { this.device = device; return }
-    const had = this.device !== undefined
+    if (!device) return
+    const before = this.home
     this.device = device
-    if (!had || !this.items.length) return
-    for (const abort of this.aborts.values()) abort.abort()
-    this.set(this.items.map(item => ({ ...item, id: undefined, sent: 0, state: 'paused' as const })))
-    for (const item of this.items) void this.start(item.key)
+    this.home = device.id
+    const unchecked = this.unchecked
+    this.unchecked = false
+    if (before !== undefined && before !== device.id) this.resend(this.items)
+    else if (unchecked) for (const item of this.items) void this.check(item)
+    // O que entrou antes de haver uma máquina.
+    else if (before === undefined) for (const item of this.items) void this.start(item.key)
+  }
+  /** Com a máquina parada os arquivos esperam aqui, em vez de falharem um a um. */
+  hold(on: boolean) {
+    if (this.held === on) return
+    this.held = on
+    const [from, to] = on ? ['sending', 'waiting'] as const : ['waiting', 'sending'] as const, keys = this.items.filter(item => item.state === from).map(item => item.key)
+    if (!keys.length) return
+    if (on) for (const key of keys) this.aborts.get(key)?.abort()
+    this.set(this.items.map(item => keys.includes(item.key) ? { ...item, state: to } : item))
+    if (!on) for (const key of keys) void this.start(key)
+  }
+  private resend(items: UploadItem[]) {
+    const keys = new Set(items.map(item => item.key))
+    for (const key of keys) this.aborts.get(key)?.abort()
+    this.set(this.items.map(item => keys.has(item.key) ? { ...item, id: undefined, sent: 0, state: 'paused' as const } : item))
+    for (const key of keys) void this.start(key)
+  }
+  /** O arquivo que voltou com a página ainda está na máquina? Sem resposta, vale o que se sabia: o envio confere de novo. */
+  private async check({ key, id }: UploadItem) {
+    if (!id || !this.device || this.held) return
+    try { await request(this.device, 'uploads/' + id) }
+    catch (error) { if (error instanceof ApiError && (error.status === 404 || error.status === 410)) this.patch(key, { state: 'error', id: undefined, sent: 0, error: lost() }) }
   }
 
   /** Devolve os motivos dos arquivos recusados. */
   add(files: Iterable<File>): string[] {
     const refused: string[] = []
     for (const file of files) {
-      if (this.items.length >= MAX_FILES) { refused.push('O limite é de ' + MAX_FILES + ' arquivos por mensagem.'); break }
-      if (file.size > MAX_SIZE) { refused.push(file.name + ' passa de 200 MB.'); continue }
-      if (!file.size) { refused.push(file.name + ' está vazio.'); continue }
+      if (this.items.length >= MAX_FILES) { refused.push(tr('O limite é de {{max}} arquivos por mensagem.', { max: MAX_FILES })); break }
+      if (file.size > MAX_SIZE) { refused.push(tr('{{name}} passa de {{size}}.', { name: file.name, size: fileSize(MAX_SIZE) })); continue }
+      if (!file.size) { refused.push(tr('{{name}} está vazio.', { name: file.name })); continue }
       const mime = file.type || 'application/octet-stream'
       const kind = kindOf(mime)
-      const item: UploadItem = { key: uuid(), file, name: file.name || 'arquivo', size: file.size, mime, kind, state: 'sending', sent: 0, preview: ['image', 'audio', 'video'].includes(kind) ? URL.createObjectURL(file) : undefined }
+      const item: UploadItem = { key: uuid(), file, name: file.name || tr('arquivo'), size: file.size, mime, kind, state: 'sending', sent: 0, preview: ['image', 'audio', 'video'].includes(kind) ? URL.createObjectURL(file) : undefined }
       this.set([...this.items, item])
       void this.start(item.key)
     }
@@ -103,12 +163,13 @@ export class UploadList {
     const item = this.items.find(i => i.key === key)
     const device = this.device
     if (!item || !device || item.state === 'ready') return
+    if (!item.file) { this.patch(key, { state: 'error', error: item.error ?? lost() }); return }
+    if (this.held) { this.patch(key, { state: 'waiting', error: undefined }); return }
     const abort = new AbortController()
     this.aborts.set(key, abort)
     this.patch(key, { state: 'sending', error: undefined })
     try {
-      const file = Object.assign(item.file, {})
-      const attachment = await sendFile((path, body, options) => request(device, path, body, options), file, {
+      const attachment = await sendFile((path, body, options) => request(device, path, body, options), item.file, {
         id: item.id, signal: abort.signal, onCreated: id => this.patch(key, { id }), onProgress: sent => this.patch(key, { sent }),
       })
       if (!abort.signal.aborted) this.patch(key, { state: 'ready', sent: item.size, id: attachment.id, kind: attachment.kind })
@@ -126,13 +187,32 @@ export class UploadList {
     if (item?.id && this.device) void request(this.device, 'uploads/' + item.id + '/cancel', {}).catch(() => {})
     this.set(this.items.filter(i => i.key !== key))
   }
-  /** Depois de enviar a mensagem: os arquivos já pertencem a ela, então nada é cancelado no PC. */
-  clear() { for (const item of this.items) if (item.preview) URL.revokeObjectURL(item.preview); this.set([]) }
-  get ready() { return this.items.every(item => item.state === 'ready') }
+  /** Ao enviar a mensagem os arquivos saem do campo junto com o texto. Se ela não for aceita, giveBack os devolve. */
+  take(): Batch {
+    const batch: Batch = { items: this.items, home: this.home, attachments: this.attachments }
+    this.set([])
+    return batch
+  }
+  giveBack({ items, home }: Batch) {
+    this.set([...items, ...this.items])
+    if (home !== this.home) this.resend(items)
+  }
   get attachments(): Attachment[] { return this.items.flatMap(({ id, name, mime, size, kind, state }) => state === 'ready' && id ? [{ id, name, mime, size, kind }] : []) }
 }
+/** Mensagem aceita: os arquivos já pertencem a ela, então nada é cancelado na máquina. */
+export const delivered = ({ items }: Batch) => { for (const item of items) if (item.preview) URL.revokeObjectURL(item.preview) }
 
-/** Baixa um anexo guardado no PC, parte por parte, e devolve um endereço blob: para a tela. */
+const lists = new Map<string, UploadList>()
+/** Os anexos de um rascunho. Ficam fora da tela, como o texto: ir a outro lugar e voltar não os perde nem para o envio. */
+export function uploadsFor(draftKey: string): UploadList {
+  const found = lists.get(draftKey) ?? new UploadList(draftKey)
+  lists.set(draftKey, found)
+  return found
+}
+/** Como ao recarregar a página: sobra só o que estava guardado. */
+export const forgetUploads = () => lists.clear()
+
+/** Baixa um anexo guardado na máquina, parte por parte, e devolve um endereço blob: para a tela. */
 export async function downloadAttachment(device: Device, attachment: Pick<Attachment, 'id' | 'mime'>, signal?: AbortSignal): Promise<string> {
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let parts = 1

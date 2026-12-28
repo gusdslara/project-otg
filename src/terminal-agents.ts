@@ -8,7 +8,7 @@ import type { Outcome, TestReport } from './contract.ts'
 import { claudeTool, finishTool, isTaskTool, TodoTracker, type Todo, type Tool } from './messages.ts'
 import { parseTests } from './tests-report.ts'
 
-/** What can be seen from outside of an agent the owner opened in a terminal of the PC. */
+/** What can be seen from outside of an agent the owner opened in a terminal of the machine. */
 export type Seen = {
   id: string; title: string; cwd: string; updatedAt: number; approval?: string
   live: 'busy' | 'waiting' | 'idle'
@@ -77,7 +77,7 @@ const MAX_BACK = 8 * 1024 * 1024
 const MAX_STEP = 16 * 1024 * 1024
 const claudeProjects = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
 
-function transcriptOf(cwd: string, id: string): string | undefined {
+export function transcriptOf(cwd: string, id: string): string | undefined {
   if (!/^[a-z0-9-]{1,80}$/i.test(id)) return undefined
   const root = claudeProjects(), usual = join(root, cwd.replace(/[^a-z0-9]/gi, '-'), id + '.jsonl')
   if (existsSync(usual)) return usual
