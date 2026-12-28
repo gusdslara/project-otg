@@ -330,6 +330,8 @@ test('só fica comprovado depois de uma partida em que o OTG subiu', async t => 
   a.installed()
   // The start in which it was installed, even right after the machine came up.
   a.app.host.context.db.exec('UPDATE boots SET machineAt = otgAt - 30000')
+  // Told here, so the time since the real machine came up does not count.
+  a.put('proc/stat', 'cpu 1\nbtime ' + Math.floor((Date.now() - 30_000) / 1000) + '\n')
   a.restart()
   assert.equal((await a.report()).boot, null)
   // The next one: here it came back by itself, with nobody in the machine.
