@@ -664,7 +664,7 @@
       "test": "test/install/atualizar.test.ts",
       "name": "a versão nova que não se conecta volta sozinha, com o banco de antes",
       "file": "scripts/atualizar-pc.sh",
-      "remove": "if log | grep -q 'PC conectado ao intermediador'; then return 0; fi; sleep 2; done",
+      "remove": "if log | grep 'PC conectado ao intermediador' >/dev/null; then return 0; fi; sleep 2; done",
       "put": "return 0; done"
     },
     {
