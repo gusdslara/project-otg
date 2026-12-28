@@ -75,7 +75,7 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
       if (!project) throw new Error('O repositório do card não está entre os projetos desta máquina.')
       const session = await automation.start({
         project: project.id, cwd: input.cwd, agent: input.agent, title: input.title, card: input.card, text: input.text,
-        model: input.model ?? undefined, effort: input.effort ?? undefined, mode: input.mode === 'auto' ? 'auto' : undefined, extras: extras(input),
+        model: input.model ?? undefined, effort: input.effort ?? undefined, extras: extras(input),
       }, created => { mark(input.key, created); own(created, input.text) })
       return { id: String(session.id) }
     },

@@ -11,7 +11,7 @@ import {
 import { addTokens, type AgentUsage, type SessionUsage, type SessionUsageDetail, type UsageReport, type UsageRow } from '../shared/usage.ts'
 import {
   activeClaude, agentEnv, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn,
-  detectAgents, extractSubagents, knownModels, usableTitle, type AgentCapability, type Grants, type Project, type SubagentInfo,
+  detectAgents, extractSubagents, knownModels, SKIP, usableTitle, type AgentCapability, type Grants, type Project, type SubagentInfo,
 } from './agents.ts'
 import { bootId } from './always/boot.ts'
 import { antigravityTurn } from './antigravity.ts'
@@ -57,7 +57,7 @@ const INVENTORY_LIMIT = 500
 const DETAIL_LIMIT = 120_000
 
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
-const MODES = new Set(['default', 'acceptEdits', 'plan', 'auto'])
+const MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', SKIP])
 const AUTO_CARDS = ['all', 'otg', 'off']
 /** "resume" is the first wait before a conversation goes on by itself, and "retries" the ones of each new fall in a row, at most "most" of them.
  * "steady" is how long a turn has to go forward for the count to start over, "look" the time between two looks at the service of the AI and
@@ -1273,7 +1273,12 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const draft = (text: string | null) => setDraft(session.id, text)
     const env = { ...(extra.env ?? agentEnv()), ...(mark ? { [HOST_MARK]: mark } : {}) }
     // Antigravity has no automatic mode; for cards the policy answers what is left to ask.
-    const chosenMode = extra.policy && session.agent === 'antigravity' ? (extra.policy === 'build' ? 'acceptEdits' : 'plan') : typeof session.mode === 'string' ? session.mode : undefined
+    // Skipping belongs to the conversations of a person: in a card the reviewer only reads, and the coder keeps the isolation of each agent.
+    const picked = typeof session.mode === 'string' ? session.mode : undefined
+    const chosenMode = !extra.policy ? picked ?? usualMode(session.agent) : session.agent === 'antigravity' ? (extra.policy === 'build' ? 'acceptEdits' : 'plan')
+      : picked && picked !== SKIP ? picked : extra.policy === 'build' ? 'auto' : undefined
+    // Claude Code skips by itself, and still asks before the few commands it takes for a disaster.
+    const approves = extra.policy ? extra.policy === 'build' && skipsPermissions() : chosenMode === SKIP && session.agent !== 'claude'
     // The agents report the total of the whole conversation, so the newest value replaces the previous one.
     const usage = (next: Data) => {
       fresh.set(session.id, { ...fresh.get(session.id), ...next })
@@ -1283,6 +1288,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const prompt: Parameters<typeof claudeTurn>[4] = async ({ toolUse, ...data }) => {
       const decided = extra.policy && decide(extra.policy, data, extra.mcp?.name, cwd)
       if (decided) return decided
+      const allowed = approves && data.kind === 'permission' && data.options?.find((option: Data) => option.kind === 'once')
+      if (allowed) return { option: allowed.id }
       if (typeof toolUse !== 'string') return ask(session.id, signal, data)
       const started = testing?.id === toolUse ? testing.tool : undefined
       held.set(toolUse, started)
@@ -1307,7 +1314,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     }
     const common = {
       draft, activity: working, grants, env, alive,
-      mode: chosenMode,
+      mode: chosenMode, usualMode: extra.policy ? undefined : usualMode(session.agent),
       model: typeof session.model === 'string' && session.model ? session.model : undefined,
       effort: typeof session.effort === 'string' && session.effort ? session.effort : undefined,
       policy: extra.policy,
@@ -1334,10 +1341,10 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
         const heard = input && files.length ? await hear(files, transcriber()) : undefined
         // Without a text there is no turn: the conversation is only opened.
         if (session.agent === 'codex') {
-          store.setApproval(session.id, store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
+          store.setApproval(session.id, chosenMode === SKIP ? 'never' : store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
           if (input) await codexTurn(cwd, words, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { ...common, content: codexContent(words, files, heard) })
         } else if (session.agent === 'claude') {
-          store.setApproval(session.id, 'default')
+          store.setApproval(session.id, chosenMode === SKIP ? SKIP : 'default')
           if (input) await claudeTurn(cwd, words, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
             ...common,
             content: claudeContent(words, files, heard),
@@ -1708,6 +1715,10 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (!busy(sessionId) && store.get(sessionId).status === 'pronta') await pump(sessionId)
   }
 
+  const skipsPermissions = () => store.setting('permissions') !== 'ask'
+  /** The mode of a conversation in which nobody chose one. Who asked to review every command of Codex keeps being asked. */
+  const usualMode = (agent: unknown) => skipsPermissions() && !(agent === 'codex' && store.setting('codexPolicy') === 'review') ? SKIP : 'default'
+
   function parseMode(data: Data): string | undefined {
     if (data.mode === undefined || data.mode === null) return undefined
     if (!MODES.has(data.mode)) throw new HttpError(400, 'Modo inválido.')
@@ -1739,11 +1750,12 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const data = object(request.body), who = request.principal
     if (request.path === '/v1/settings') {
       const key = String(data.key)
-      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','transcription','autoResume','autoCards'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
+      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','permissions','transcription','autoResume','autoCards'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
       if (key === 'voiceKind' && !['gemini','openai','claude'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
       if (key === 'transcription' && !['', 'off', 'local', 'gemini', 'openai'].includes(data.value)) throw new HttpError(400, 'Transcrição inválida.')
       if (key === 'autoCards' && !AUTO_CARDS.includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'autoResume' && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
+      if (key === 'permissions' && !['skip', 'ask'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'codexPolicy' && !['review','default'].includes(data.value)) throw new HttpError(400,'Política inválida.')
       store.configure(key, data.value.trim())
       return reply({ ok: true })
@@ -1963,7 +1975,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       session: isExternal ? externalView(row) : decorate(row, true),
       messages, before: older ? messages[0].sequence : null, running: busy(row.id), draft: drafts.get(row.id) ?? null, now: Date.now(),
       epoch: hub.epoch, seq: hub.seq, activity: activity.get(row.id) ?? null, queue: isExternal ? [] : queueView(row.id),
-      usage: usageOf(row).usage, todos: isExternal ? talks.get(watchKey(row))?.todos ?? [] : list(row.todos), mode: row.mode ?? 'default',
+      usage: usageOf(row).usage, todos: isExternal ? talks.get(watchKey(row))?.todos ?? [] : list(row.todos), mode: row.mode ?? usualMode(row.agent),
       cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null, ...(problem ? { folderProblem: problem } : {}),
       pending: [...allPending().map(item => item.data), ...(lost.get(row.id) ?? [])].filter(data => data.session === row.id).map(data => pendingView(data, false)),
     }
@@ -1995,9 +2007,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       .map(row => row.external ? row : line(row))
     return reply({
       sessionsTotal: known.length,
-      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
+      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
         configured: who.can.includes('settings.manage') ? ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) : [] }, discovering: Boolean(discovery), now: Date.now(),
-      agents: who.can.includes('sessions.write') ? agents.map(withWindows) : [], capabilities: abilities(),
+      agents: who.can.includes('sessions.write') ? agents.map(withWindows).map(agent => ({ ...agent, capabilities: { ...agent.capabilities, usualMode: usualMode(agent.id) } })) : [], capabilities: abilities(),
       projects: [...[...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null, ...ownOf(id) })),
         ...(sessions.some(row => row.project === HOME.id) ? [{ id: HOME.id, name: HOME.name, repos: [], available: false, reason: HOME_ONLY }] : []),
         ...(sessions.some(row => row.kind === 'general') ? [{ ...GENERAL, repos: [], available: true, reason: null }] : []), ...(wholeMachine(who) ? rejected : [])],

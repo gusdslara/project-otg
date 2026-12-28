@@ -63,6 +63,16 @@ test('modelo, esforço, modo e política vão nos pedidos do Codex', async () =>
   } finally { codex.close() }
 })
 
+test('sem pedir permissão o Codex sai do isolamento, mas nunca em um card', async () => {
+  const codex = fakeCodex(onTurn('end()'))
+  try {
+    await codex.turn({ mode: 'bypassPermissions' })
+    await codex.turn({ mode: 'bypassPermissions', policy: 'review' })
+    await codex.turn({ mode: 'bypassPermissions', policy: 'build' })
+    assert.deepEqual(codex.sent('thread/start').map(item => [item.approvalPolicy, item.sandbox]), [['never', 'danger-full-access'], ['on-request', 'read-only'], ['on-request', 'workspace-write']])
+  } finally { codex.close() }
+})
+
 test('em card o revisor só lê, o MCP do card entra e os pessoais ficam de fora', async () => {
   const codex = fakeCodex(onTurn('end()'))
   const mcpServers = { otg: { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer x' } } }
@@ -197,7 +207,7 @@ test('o Codex só pode cuidar de cards depois que o isolamento é provado', asyn
     assert.equal((await probeCodex(broken.env, true)).sandbox, false)
     process.env.PATH = broken.env.PATH
     const codex = (await detectAgents(true)).find(item => item.id === 'codex')!
-    assert.deepEqual([codex.capabilities.ready, codex.capabilities.cards.coder, codex.capabilities.modes, codex.models.map(item => item.id)], [true, false, ['default', 'plan'], ['default', 'gpt-x']])
+    assert.deepEqual([codex.capabilities.ready, codex.capabilities.cards.coder, codex.capabilities.modes, codex.models.map(item => item.id)], [true, false, ['default', 'plan', 'bypassPermissions'], ['default', 'gpt-x']])
     assert.match(codex.capabilities.cards.reason!, /isolamento/)
   } finally { process.env.PATH = path; clearAgentCache(); for (const item of [works, leaks, broken]) item.close() }
 })

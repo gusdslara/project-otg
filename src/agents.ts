@@ -25,6 +25,9 @@ export type Draft = (text: string | null) => void
 export type Activity = (phase: 'thinking' | 'tool' | 'writing' | 'starting', label?: string) => void
 // Approvals remembered for one OTG conversation. Each agent turn starts a new process, so the host keeps them.
 export type Grants = { has: (key: string) => boolean; add: (key: string) => void; list: () => string[] }
+/** Goes ahead without asking for any permission. A question of the agent still comes to the person. */
+export const SKIP = 'bypassPermissions'
+
 export type Extra = {
   /** Any sign of the agent's program, also the ones that change nothing on the screen. */
   alive?: () => void
@@ -40,6 +43,8 @@ export type Extra = {
   content?: string | Data[]
   mode?: string
   onMode?: (mode: string) => void
+  /** The mode a conversation goes to after its plan is approved. */
+  usualMode?: string
   onToolUpdate?: (sequence: number, tool: Tool) => void
   todos?: (todos: Todo[]) => void
   /** Always the total of the whole conversation, never what one turn added. */
@@ -294,8 +299,8 @@ function abilities(spec: (typeof AGENT_SPECS)[number], available: boolean, signe
   const blocked = reason ?? (spec.id === 'codex' && !codex?.sandbox ? 'O isolamento do Codex não funciona nesta máquina, então ele não pode trabalhar sozinho em cards.' : null)
   return {
     ready: !reason, reason,
-    modes: spec.id === 'claude' ? ['default', 'acceptEdits', 'plan', 'auto'] : spec.id === 'antigravity' ? ['default', 'acceptEdits', 'plan']
-      : ['default', 'plan', ...(codex?.sandbox ? ['auto'] : [])],
+    modes: spec.id === 'claude' ? ['default', 'acceptEdits', 'plan', 'auto', SKIP] : spec.id === 'antigravity' ? ['default', 'acceptEdits', 'plan', SKIP]
+      : ['default', 'plan', ...(codex?.sandbox ? ['auto'] : []), SKIP],
     attachments: spec.id === 'codex' ? ['image', 'file'] : MEDIA, questions: true, plan: true,
     cards: { coder: !blocked, reviewer: !blocked, reason: blocked },
   }
@@ -593,6 +598,9 @@ export async function claudeTurn(
   const startedAt = Date.now()
   extra.activity?.('starting')
   const refused = new Set<string>()
+  // Claude Code refuses to skip its permissions as root; there the OTG answers them.
+  const root = process.getuid?.() === 0, usual = extra.usualMode ?? 'default'
+  let skips = extra.mode === SKIP
   const query = sdk.query({
     prompt: messages(),
     options: {
@@ -606,7 +614,10 @@ export async function claudeTurn(
       ...(extra.mcpServers ? { mcpServers: extra.mcpServers } : {}),
       ...(extra.disallowedTools ? { disallowedTools: extra.disallowedTools } : {}),
       env: { ...(extra.env ?? agentEnv()), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
-      permissionMode: extra.mode || 'default', settingSources: extra.isolated ? ['project'] : ['user', 'project', 'local'],
+      permissionMode: skips && root ? 'acceptEdits' : extra.mode || 'default',
+      // Only allows the mode, which may also begin in the middle of the turn, when a plan is approved.
+      ...(!root && (skips || usual === SKIP) ? { allowDangerouslySkipPermissions: true } : {}),
+      settingSources: extra.isolated ? ['project'] : ['user', 'project', 'local'],
       ...(extra.isolated ? { strictMcpConfig: true } : {}),
       canUseTool: async (name: string, args: Data, context: Data = {}) => {
         // Approving one plan says nothing about the next one.
@@ -616,6 +627,8 @@ export async function claudeTurn(
           if (result.cancelled) return { behavior: 'deny', message: 'Pergunta cancelada.' }
           return { behavior: 'allow', updatedInput: { ...args, answers: result.answers } }
         }
+        const skipping = [{ type: 'setMode', mode: SKIP, destination: 'session' }]
+        if (skips && (root || name === 'ExitPlanMode')) return { behavior: 'allow', updatedInput: args, ...(root ? {} : { updatedPermissions: skipping }) }
         const decision = await ask({
           kind: 'permission', title: 'Claude quer usar ' + name, toolUse: context.toolUseID,
           tool: name, summary: toolSummary(name, args, cwd), detail: JSON.stringify(args, null, 2),
@@ -625,8 +638,8 @@ export async function claudeTurn(
           refused.add(String(context.toolUseID))
           return { behavior: 'deny', message: decision.message ?? 'Permissão negada pelo usuário.' }
         }
-        const updatedPermissions = persistent ? claudeUpdates(name, args, context.suggestions, decision.option) : []
-        if (name === 'ExitPlanMode') extra.onMode?.('default')
+        if (name === 'ExitPlanMode') { extra.onMode?.(usual); skips = usual === SKIP }
+        const updatedPermissions = name === 'ExitPlanMode' ? skips && !root ? skipping : [] : persistent ? claudeUpdates(name, args, context.suggestions, decision.option) : []
         if (decision.option === 'allow_session') remember(extra.grants, updatedPermissions)
         return { behavior: 'allow', updatedInput: args, ...(updatedPermissions.length ? { updatedPermissions } : {}) }
       },
@@ -1075,9 +1088,11 @@ export async function configureAcpSession(
 /** Picks the agent's own mode that matches the one chosen in OTG. */
 export async function configureAcpMode(acp: Acp, sessionId: string, info: Data | undefined, mode: string | undefined, signal: AbortSignal) {
   const modes: Data[] = Array.isArray(info?.modes?.availableModes) ? info.modes.availableModes : []
-  const pattern = mode === 'plan' ? /plan/i : mode === 'acceptEdits' ? /accept.*edit|auto.*edit|edits/i : mode === 'auto' ? /^auto$|automatic/i : undefined
+  const pattern = mode === 'plan' ? /plan/i : mode === 'acceptEdits' || mode === SKIP ? /accept.*edit|auto.*edit|edits/i : mode === 'auto' ? /^auto$|automatic/i : undefined
   if (!pattern) return
   const found = modes.find(item => pattern.test(String(item.id)) || pattern.test(String(item.name)))
+  // The OTG answers what is still asked, so without a mode of its own the agent only asks more.
+  if (!found && mode === SKIP) return
   if (!found) throw new HttpError(409, 'Este agente não oferece o modo escolhido.')
   await acp.call('session/set_mode', { sessionId, modeId: String(found.id) }, AbortSignal.any([signal, AbortSignal.timeout(2500)]))
 }

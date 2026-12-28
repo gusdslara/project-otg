@@ -109,6 +109,8 @@ export function hostApp({ config: more = {}, timing: times = {}, before }: Optio
   // Counting reads histories and opens the agents to ask for their models: only the tests of it do.
   const config = { id: 'casa', name: 'Casa', usage: false, database: file, projects: [{ id: 'otg', name: 'OTG', cwd: project }], ...more }
   let store = new Store(file), host = createHost(config, store, timing)
+  // The pretend agent asks for permissions because these tests look at what a request does. The usual, not asking, has a test of its own.
+  store.configure('permissions', 'ask')
   const token = store.pair(store.issuePairing(), 'Web')
   const items: Data[] = []
   const listen = () => host.hub.subscribe(item => { if (item) items.push(item) })

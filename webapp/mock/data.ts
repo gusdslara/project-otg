@@ -71,7 +71,7 @@ function longChat(now: number): Row[] {
 }
 const ALL_FILES = ['image', 'pdf', 'video', 'audio', 'file']
 const able = (modes: string[], attachments: string[], cards: Row = { coder: true, reviewer: true, reason: null }, reason: string | null = null) =>
-  ({ ready: !reason, reason, modes, attachments, questions: true, plan: true, cards: reason ? { coder: false, reviewer: false, reason } : cards })
+  ({ ready: !reason, reason, modes: [...modes, 'bypassPermissions'], usualMode: 'bypassPermissions', attachments, questions: true, plan: true, cards: reason ? { coder: false, reviewer: false, reason } : cards })
 const when = (reason: string | null = null) => ({ ready: !reason, reason })
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -90,7 +90,7 @@ export function machineData(id: string, now = Date.now()): Row {
       models: [{ id: 'default', label: 'Padrão' }, ...(notebook ? [] : [{ id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', default: true, contextWindow: 272_000 }])],
       capabilities: able(['default', 'plan'], ['image', 'file'], { coder: false, reviewer: false, reason: 'O isolamento do Codex não funciona nesta máquina, então ele não pode trabalhar sozinho em cards.' }, notebook ? 'Instale o Codex nesta máquina.' : null) },
   ]
-  const settings = { codexPolicy: 'default', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }
+  const settings = { codexPolicy: 'default', permissions: 'skip', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }
   const S = (row: Row) => sessionRow(now, row)
   const ref = (n: number, title: string) => ({ id: uid(n), number: n, title })
   if (id === 'vps' || id === 'vazia') return {

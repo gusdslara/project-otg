@@ -131,6 +131,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
 });
 `, { mode: 0o700 })
     process.env.PATH = app.path + ':' + previousPath
+    app.store.configure('permissions', 'ask')
     const token = app.store.pair(app.store.issuePairing(), 'Android')
     const start = post('/v1/start', { project: 'otg', agent: 'antigravity', text: 'Teste autorizado' }, token)
     const session = (await app.host.handle(start)).body.session

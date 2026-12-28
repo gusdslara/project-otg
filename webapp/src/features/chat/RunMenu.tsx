@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Download, Hand, ListChecks, LogIn, PencilLine, Zap } from 'lucide-react'
+import { Check, ChevronDown, Download, Hand, ListChecks, LogIn, PencilLine, ShieldOff, Zap } from 'lucide-react'
 import { DropdownMenu as Radix } from 'radix-ui'
 import { useState } from 'react'
 import { Brand } from '@/components/Brand'
@@ -30,7 +30,7 @@ export function AgentMenu({ agents, value, onChange, onFix, small }: { agents: A
   )
 }
 
-const modeIcon = { default: Hand, acceptEdits: PencilLine, plan: ListChecks, auto: Zap }
+const modeIcon = { default: Hand, acceptEdits: PencilLine, plan: ListChecks, auto: Zap, bypassPermissions: ShieldOff }
 /** Só os modos que o agente aceita nesta máquina (capabilities.modes). */
 const ModeItems = ({ agent, value, onChange }: { agent: AgentInfo; value: Mode; onChange(mode: Mode): void }) => {
   const t = useT()

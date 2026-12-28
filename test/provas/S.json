@@ -216,8 +216,8 @@
       "test": "test/agents/codex.test.ts",
       "name": "em card o revisor só lê, o MCP do card entra e os pessoais ficam de fora",
       "file": "src/codex.ts",
-      "remove": "sandbox: extra.policy === 'review' ? 'read-only' : 'workspace-write'",
-      "put": "sandbox: 'workspace-write'"
+      "remove": "sandbox: extra.policy === 'review' ? 'read-only' : !extra.policy",
+      "put": "sandbox: !extra.policy"
     },
     {
       "req": "R23",

@@ -2,6 +2,17 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## Ainda sem versão
+
+### Antes de atualizar
+
+- **Os agentes deixam de pedir permissão por padrão.** Vale para as conversas em que ninguém escolheu um modo, também as que já existem, e para a IA que programa os cards. Para continuar sendo perguntado, mude **Ajustes** da máquina, **Permissões dos agentes**, para **Pedir permissão**. [O que muda em cada agente](docs/uso.md#permissões-que-o-agente-pede).
+
+### Novo
+
+- Modo **Sem pedir permissão** no Claude Code, no Codex e no Antigravity. Perguntas do agente continuam chegando, e quem revisa um card continua só lendo.
+- Depois de aprovado um plano, a conversa segue no modo padrão da máquina.
+
 ## 0.4.0
 
 A primeira versão feita para mais de uma pessoa e mais de uma máquina: contas com papel, painel de cada máquina, projetos, ferramentas, nuvem e um instalador. Uma instalação da 0.3.1 continua funcionando depois de atualizada, com os mesmos cards, conversas e logins.

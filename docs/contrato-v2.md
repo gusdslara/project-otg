@@ -41,7 +41,7 @@ Com `full=1`, a resposta ganha `queue`, `usage`, `mode`, `todos`, `cwd`, `branch
 `usage`: `{contextTokens, contextWindow, inputTokens, outputTokens, costUsd}` (campos ausentes quando o agente não informa).
 
 ## Sessões
-- `POST /v1/start` e `/v1/message` aceitam `attachments: [id]`, `mode: default|acceptEdits|plan|auto`, `model`, `effort`.
+- `POST /v1/start` e `/v1/message` aceitam `attachments: [id]`, `mode: default|acceptEdits|plan|auto|bypassPermissions` (sem `mode`, vale o `usualMode` das capacidades do agente), `model`, `effort`.
 - `POST /v1/message` com o agente ocupado entra na fila (202, `queued: true`). `now: true` interrompe e envia antes da fila.
 - `POST /v1/queue {session, action: remove|move|edit, id, text?, before?}`
 - `POST /v1/session {session, action: rename|archive|unarchive|pin|unpin, title?}`

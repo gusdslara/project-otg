@@ -165,6 +165,33 @@ test('"Permitir nesta conversa" libera só a regra pedida', async () => {
   assert.equal(kept.size, 3)
 })
 
+test('sem pedir permissão o Claude Code decide sozinho, também depois de um plano aprovado, e a pergunta continua chegando', async () => {
+  const SKIP = 'bypassPermissions', asked: string[] = [], modes: string[] = []
+  const ask = async (data: Data) => { asked.push(data.kind); return data.kind === 'question' ? { answers: { a: 'b' } } : { option: 'allow' } }
+  let given: Data = {}, plan: Data = {}
+  const run = async function* (options: Data) {
+    given = options
+    await options.canUseTool('AskUserQuestion', { questions: [] }, {})
+    plan = await options.canUseTool('ExitPlanMode', { plan: 'x' }, {})
+    yield success
+  }
+  await turn(run, { mode: SKIP, usualMode: SKIP }, null, undefined, ask)
+  assert.deepEqual([given.permissionMode, given.allowDangerouslySkipPermissions, asked], [SKIP, true, ['question']])
+  await turn(run, { mode: 'plan', usualMode: SKIP, onMode: mode => modes.push(mode) }, null, undefined, ask)
+  assert.deepEqual([given.permissionMode, asked.at(-1), modes], ['plan', 'permission', [SKIP]], 'o plano ainda espera a pessoa')
+  assert.deepEqual(plan.updatedPermissions, [{ type: 'setMode', mode: SKIP, destination: 'session' }])
+  await turn(run, { mode: 'plan', onMode: mode => modes.push(mode) }, null, undefined, ask)
+  assert.deepEqual([given.allowDangerouslySkipPermissions, plan.updatedPermissions, modes.at(-1)], [undefined, undefined, 'default'])
+  const { getuid } = process
+  process.getuid = () => 0
+  try {
+    let root: Data = {}
+    asked.length = 0
+    await turn(async function* (options) { given = options; root = await options.canUseTool('Bash', { command: 'ls' }, {}); yield success }, { mode: SKIP, usualMode: SKIP }, null, undefined, ask)
+    assert.deepEqual([given.permissionMode, given.allowDangerouslySkipPermissions, root.behavior, asked], ['acceptEdits', undefined, 'allow', []], 'como root quem responde é o OTG')
+  } finally { process.getuid = getuid }
+})
+
 test('resposta cortada no meio fica na conversa; a final é marcada quando o Claude Code diz que acabou', async () => {
   const delta = (text: string): Data => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } })
   const stop: Data = { type: 'stream_event', event: { type: 'message_delta', delta: { stop_reason: 'end_turn' } } }

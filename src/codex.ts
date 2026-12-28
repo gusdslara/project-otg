@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { agentEnv, conclude, formQuestions, limitText, toolSummary, usableTitle, type AgentModelOption, type Ask, type Draft, type Event, type Extra } from './agents.ts'
+import { agentEnv, conclude, formQuestions, limitText, SKIP, toolSummary, usableTitle, type AgentModelOption, type Ask, type Draft, type Event, type Extra } from './agents.ts'
 import type { Data } from './common.ts'
 import type { Outcome } from './contract.ts'
 import { CODEX_TOOLS, closeTool, codexImages, codexTool, plainCommand, todosFrom, type Tool } from './messages.ts'
@@ -344,8 +344,8 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     const options = {
       cwd, ...(extra.model ? { model: extra.model } : {}),
       // In a card the policy of the card answers each request.
-      approvalPolicy: extra.policy ? 'on-request' : extra.mode === 'auto' ? 'never' : policy === 'review' ? 'untrusted' : 'on-request',
-      sandbox: extra.policy === 'review' ? 'read-only' : 'workspace-write',
+      approvalPolicy: extra.policy ? 'on-request' : extra.mode === 'auto' || extra.mode === SKIP ? 'never' : policy === 'review' ? 'untrusted' : 'on-request',
+      sandbox: extra.policy === 'review' ? 'read-only' : !extra.policy && extra.mode === SKIP ? 'danger-full-access' : 'workspace-write',
       config: { ...(extra.effort ? { model_reasoning_effort: extra.effort } : {}), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) },
     }
     const opened = thread ? await server.call('thread/resume', { ...options, threadId: thread }) : await server.call('thread/start', options)

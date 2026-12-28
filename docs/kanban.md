@@ -202,7 +202,7 @@ repositórios do próprio dono.
 - O custo depende de o agente informar. O Antigravity e o Codex não informam em dólares: o card mostra custo desconhecido (`costUsd: null`), nunca zero, e com eles só
   valem os limites de tempo e de tentativas.
 - O Antigravity guarda os esquemas das ferramentas do card numa pasta dele, fora da pasta do card. A orientação da IA já traz os argumentos e manda não ir lá. O OTG não
-  libera essa pasta: se o agy pedir permissão, o pedido vai para o dono (programador) ou é negado (revisor). Um arquivo de lá o próprio agy abre sem perguntar.
+  libera essa pasta: se o agy pedir permissão, o pedido é aceito (programador; com **Permissões dos agentes** em **Pedir permissão**, vai para o dono) ou negado (revisor). Um arquivo de lá o próprio agy abre sem perguntar.
 
 ## Configuração
 

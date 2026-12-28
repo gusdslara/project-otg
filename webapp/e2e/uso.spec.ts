@@ -73,7 +73,7 @@ test('modelo e uso cabem na linha do campo em 360 e 390 px, com o aviso acima e 
     await page.goto('/#/s/casa/' + session)
     for (const width of [360, 390]) {
       await page.setViewportSize({ width, height: 800 })
-      const model = form(page).getByRole('button', { name: 'Modelo: ' + name + ', esforço Medium, modo Pedir permissão' })
+      const model = form(page).getByRole('button', { name: 'Modelo: ' + name + ', esforço Medium, modo Sem pedir permissão' })
       await expect(model).toBeVisible()
       expect(await model.locator('.truncate').evaluateAll(list => list.map(item => [(item as HTMLElement).innerText, item.clientWidth, item.scrollWidth <= item.clientWidth])), name + ' em ' + width).toEqual([[width === 360 ? name.replace(/^(GPT-|Gemini )/, '') : name, expect.any(Number), true], ['Medium', expect.any(Number), true]])
     }

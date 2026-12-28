@@ -14,7 +14,7 @@ import { askWake, turnOn, useAsleep, useWaiting, waysOf, type Way } from '@/feat
 import { terminalPath } from '@/features/shell/nav'
 import { openSheet } from '@/features/shell/sheets'
 import { request } from '@/lib/api'
-import { agentChoice as choiceOf, initialAgent, resolveAgents, modesFor } from '@/lib/agents'
+import { agentChoice as choiceOf, initialAgent, resolveAgents, modesFor, usualMode } from '@/lib/agents'
 import { heard } from '@/lib/heard'
 import { msg, useT } from '@/lib/i18n'
 import { saved } from '@/lib/store'
@@ -56,7 +56,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   const [agentChoice, setAgent] = useState(wantedAgent)
   const [model, setModel] = useState<string>()
   const [effort, setEffort] = useState<string>()
-  const [chosenMode, setMode] = useState<Mode>('default')
+  const [chosenMode, setMode] = useState<Mode>()
   const [suggested, setSuggested] = useState(false)
   // Há algo escrito, anexado ou em gravação: daqui em diante o destino só muda pela mão da pessoa.
   const [filled, setFilled] = useState(false)
@@ -102,7 +102,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   const found = agents.find(a => a.id === initialAgent(agents, agentChoice ?? saved.get('otg-agent') ?? 'claude'))
   const agent = found && agentIn(found, inventory?.projects.find(p => p.id === project?.id))
   const run = agent && newRun(agent, { model: model ?? saved.get('otg-model/' + agent.id) ?? undefined, effort: effort ?? saved.get('otg-effort/' + agent.id) ?? undefined })
-  const mode = modesFor(agent).some(m => m.id === chosenMode) ? chosenMode : 'default'
+  const pickedMode = modesFor(agent).find(m => m.id === chosenMode)?.id, mode = pickedMode ?? usualMode(agent)
   const ready = agent ? choiceOf(agent) : undefined
 
   const groups: TargetGroup[] = machines.filter(item => item.role !== 'phone' && item.can.includes('sessions.write')).flatMap((item): TargetGroup[] => {
@@ -139,7 +139,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   const begun = job?.state === 'done' ? job.session : undefined, started = useRef(onStarted)
   useEffect(() => { started.current = onStarted })
   useEffect(() => { if (asking && begun) started.current(asking.pc, begun) }, [asking, begun])
-  const body = (prompt: string) => ({ ...(general !== undefined ? { kind: 'general' } : { project: project!.id }), agent: agent!.id, text: prompt, model: run?.model?.id, effort: run?.effort || undefined, ...(mode === 'default' ? {} : { mode }) })
+  const body = (prompt: string) => ({ ...(general !== undefined ? { kind: 'general' } : { project: project!.id }), agent: agent!.id, text: prompt, model: run?.model?.id, effort: run?.effort || undefined, ...(pickedMode ? { mode: pickedMode } : {}) })
   const keepPlace = () => { if (project) saved.set(LAST_PROJECT, project.pc + '|' + project.id); else saved.set(LAST_GENERAL, place!) }
   // Ligando ou guardado: as etapas ficam no lugar do campo, e quem fechar as encontra no bloco da máquina.
   if (target && job) return <div className="grid gap-3"><JobCard machine={target} job={job} onText={put} /><div className="flex flex-wrap justify-end gap-2"><Button variant="ghost" onClick={() => setAsking(undefined)}>{t('Escrever outro')}</Button>{onLeave ? <Button onClick={onLeave}>{t('Fechar')}</Button> : null}</div></div>

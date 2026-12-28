@@ -11,6 +11,7 @@ export const modes = [
   { id: 'acceptEdits', label: msg('Aceitar edições'), hint: msg('Edita sem perguntar; comandos ainda pedem') },
   { id: 'plan', label: msg('Planejar'), hint: msg('Só lê e propõe um plano') },
   { id: 'auto', label: msg('Automático'), hint: msg('Segue sem perguntar o que for seguro') },
+  { id: 'bypassPermissions', label: msg('Sem pedir permissão'), hint: msg('Edita e executa tudo sem perguntar') },
 ] as const
 /**
  * Modos que o agente aceita. Passe o AgentInfo de resolveAgents(): com capabilities da máquina a lista é a dele.
@@ -20,8 +21,10 @@ export function modesFor(agent: AgentInfo | string | undefined) {
   const capabilities = typeof agent === 'object' ? agent.capabilities : undefined
   if (capabilities) return modes.filter(m => capabilities.modes.includes(m.id))
   const id = typeof agent === 'object' ? agent.id : agent
-  return modes.filter(m => m.id !== 'auto' || id !== 'antigravity')
+  return modes.filter(m => m.id !== 'bypassPermissions' && (m.id !== 'auto' || id !== 'antigravity'))
 }
+/** O modo que vale quando ninguém escolheu um: quem diz é a máquina. */
+export const usualMode = (agent: AgentInfo | undefined): Mode => agent?.capabilities?.usualMode ?? 'default'
 /** Reserva para relay e máquina antigas, que não informam capabilities. Telas novas usam cardAgents(). */
 export const kanbanAgents = ['claude', 'antigravity']
 
@@ -93,6 +96,7 @@ function capabilitiesOf(value: unknown): AgentCapabilities | undefined {
   const cards = (raw.cards && typeof raw.cards === 'object' ? raw.cards : {}) as Raw
   return {
     ready: raw.ready === true, reason: reasonOf(raw.reason), modes: list(raw.modes, MODES) as Mode[], attachments: list(raw.attachments, KINDS) as AttachmentKind[],
+    ...(MODES.includes(String(raw.usualMode)) ? { usualMode: raw.usualMode as Mode } : {}),
     questions: raw.questions === true, plan: raw.plan === true, cards: { coder: cards.coder === true, reviewer: cards.reviewer === true, reason: reasonOf(cards.reason) },
   }
 }

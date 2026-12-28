@@ -4,7 +4,7 @@ import type { HostEventV3, LiveEvent, MachineInfo, QueueRun } from './contract'
 
 export type Json = Record<string, unknown>
 export type AgentId = 'claude' | 'codex' | 'antigravity' | (string & {})
-export type Mode = 'default' | 'acceptEdits' | 'plan' | 'auto'
+export type Mode = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions'
 
 // ---------- contrato v2.1: um só vocabulário de estado para sessões e cards ----------
 /** Os valores vêm de shared/situations.json; rótulo, cor e ícone ficam em lib/situations. */
@@ -26,6 +26,8 @@ export interface CardRef { id: string; number: number; title: string }
 /** Uma opção que a máquina ou o agente oferece; desligada, a tela mostra o motivo. */
 export interface Capability { ready: boolean; reason?: string | null }
 export interface AgentCapabilities extends Capability {
+  /** O modo de uma conversa em que ninguém escolheu outro; uma máquina antiga não diz, e pergunta. */
+  usualMode?: Mode
   modes: Mode[]; attachments: AttachmentKind[]; questions: boolean; plan: boolean
   cards: { coder: boolean; reviewer: boolean; reason?: string | null }
 }
@@ -96,7 +98,7 @@ export interface Inventory {
   /** 3 a partir da v3; ausente em máquina antiga. */
   protocol?: number
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
-  settings?: { codexPolicy?: string; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
+  settings?: { codexPolicy?: string; permissions?: 'skip' | 'ask'; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
     /** As escolhas de voz como valem de verdade, depois do que falta na máquina; null é ninguém. Uma máquina antiga não manda. */
     effective?: { /** O motor de voz da própria máquina está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null } }
   capabilities?: PcCapabilities

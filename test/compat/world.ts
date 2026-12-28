@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { digest, type Data } from '../../src/common.ts'
+import { Store } from '../../src/store.ts'
 import { pretendAgy, until } from '../host-app.ts'
 import { REPO } from '../install/world.ts'
 import { database, skip as withoutPostgres } from '../kanban/support.ts'
@@ -62,6 +63,8 @@ export async function world({ agents = false } = {}) {
     async host(version: Version) {
       const local = await freePort()
       writeFileSync(machine, JSON.stringify({ id: 'notebook', name: 'notebook', bind: '127.0.0.1', port: local, web: false, usage: false, versions: false, database: join(base, 'host.sqlite'), projects: agents ? [{ id: 'otg', name: 'OTG', cwd: project }] : [], relay: { url: address, token: 'maquina' } }), { mode: 0o600 })
+      // The app of before knows how to answer a request, and that is what is compared.
+      if (version === 'nova') { const store = new Store(join(base, 'host.sqlite')); store.configure('permissions', 'ask'); store.close() }
       await start('host', version, machine, { PATH: tools + ':' + process.env.PATH }, 'PC conectado ao intermediador.')
       return 'http://127.0.0.1:' + local
     },

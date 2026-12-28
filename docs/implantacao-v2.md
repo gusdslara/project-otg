@@ -113,7 +113,7 @@ Os cards usam `~/dev/worktrees/otg-cards` (ou `kanban.worktrees` no `host.json`)
 ### Codex
 
 `npm i -g @openai/codex` e `bash scripts/codex-ubuntu.sh`. O script libera o isolamento do Codex no AppArmor do Ubuntu 24.04 (só para o `bwrap`, com o perfil da Canonical) e faz o login.
-Sem o isolamento, o Codex conversa e pede permissão, mas não trabalha sozinho em cards: a tela mostra o motivo. O OTG nunca liga o acesso total no lugar dele.
+Sem o isolamento, o Codex conversa e pede permissão, mas não trabalha sozinho em cards: a tela mostra o motivo. Nos cards o OTG nunca liga o acesso total no lugar dele; nas conversas, é o que o modo **Sem pedir permissão** faz.
 
 Só depois publique os apps Android e Wear OS novos. Os antigos leem os campos antigos, que continuam na resposta.
 

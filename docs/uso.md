@@ -4,7 +4,21 @@ Como o painel se comporta por dentro das telas. A instalação está em [instala
 
 ## Permissões que o agente pede
 
-Os três agentes oferecem **Permitir desta vez**, **Permitir nesta conversa**, **Permitir sempre** e **Negar**:
+**Por padrão, os agentes não pedem permissão.** Uma conversa em que ninguém escolheu um modo começa em **Sem pedir permissão**: o agente edita e executa tudo com o usuário da máquina. Isso vale também para a IA que programa os cards. O que continua chegando a você:
+
+- as perguntas do agente, e o plano de uma conversa no modo **Planejar**;
+- no Claude Code, os poucos comandos que ele mesmo trata como desastre, e o que uma regra `ask` sua mandar perguntar;
+- quem revisa um card continua só lendo: o que ele não pode fazer é negado, sem esperar ninguém.
+
+Para voltar a ser perguntado, escolha outro modo na conversa ou mude **Ajustes** da máquina, **Permissões dos agentes**, para **Pedir permissão**. Com a **Aprovação do Codex** em **Revisar cada comando**, o Codex continua pedindo.
+
+| Agente | Como ele segue sem pedir |
+| --- | --- |
+| Claude Code | `bypassPermissions`. Como root o Claude Code não aceita esse modo, e o OTG responde aos pedidos. |
+| Codex | `approvalPolicy: never` com acesso total, fora do isolamento. Em um card ele continua isolado, e o OTG responde aos pedidos. |
+| Antigravity | Aceita edições, e o OTG responde aos outros pedidos. Uma regra `deny` sua continua valendo. |
+
+Quando pedem, os três agentes oferecem **Permitir desta vez**, **Permitir nesta conversa**, **Permitir sempre** e **Negar**:
 
 | Agente | Nesta conversa | Sempre |
 | --- | --- | --- |

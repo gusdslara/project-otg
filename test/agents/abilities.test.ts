@@ -25,8 +25,8 @@ test('capacidades dizem quem pode trabalhar e por que não', () => withPrograms(
   const first = await detectAgents(true)
   const of = (list: Data[], id: string) => list.find(item => item.id === id)!.capabilities
   assert.deepEqual([of(first, 'claude').ready, of(first, 'claude').reason], [false, 'Entre no Claude Code nesta máquina para usar.'])
-  assert.deepEqual(of(first, 'codex'), { ready: false, reason: 'Instale o Codex nesta máquina.', modes: ['default', 'plan'], attachments: ['image', 'file'], questions: true, plan: true, cards: { coder: false, reviewer: false, reason: 'Instale o Codex nesta máquina.' } })
-  assert.deepEqual(of(first, 'antigravity').modes, ['default', 'acceptEdits', 'plan'], 'o Antigravity não tem modo automático')
+  assert.deepEqual(of(first, 'codex'), { ready: false, reason: 'Instale o Codex nesta máquina.', modes: ['default', 'plan', 'bypassPermissions'], attachments: ['image', 'file'], questions: true, plan: true, cards: { coder: false, reviewer: false, reason: 'Instale o Codex nesta máquina.' } })
+  assert.deepEqual(of(first, 'antigravity').modes, ['default', 'acceptEdits', 'plan', 'bypassPermissions'], 'o Antigravity não tem modo automático')
   // The answer of agy arrives in the background and shows up without waiting for the cache to end.
   for (let i = 0; i < 100 && of(await detectAgents(), 'antigravity').ready; i++) await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(of(await detectAgents(), 'antigravity').reason, 'Entre no Antigravity (AGY) nesta máquina para usar.')
