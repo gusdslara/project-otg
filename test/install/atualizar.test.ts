@@ -280,3 +280,13 @@ test('instalado por pacote: atualiza por versão, recusa a soma errada sem parar
     assert.deepEqual(notes(host), ['antes'])
   } finally { made.remove(); await host.close(); await relay.close() }
 })
+
+// A pipe into "grep -q" ends the writer early, and with pipefail what was found counts as not found, now and then.
+// The way back between two v3 took the older copy of the database because of that.
+test('os roteiros com pipefail nunca ligam uma saída em "grep -q"', () => {
+  for (const name of readdirSync(join(REPO, 'scripts')).filter(name => name.endsWith('.sh'))) {
+    const text = readFileSync(join(REPO, 'scripts', name), 'utf8')
+    if (!/^set -\S*o pipefail/m.test(text)) continue
+    assert.deepEqual(text.split('\n').filter(line => !/^\s*#/.test(line) && /\|\s*grep -\w*q/.test(line)), [], name)
+  }
+})
