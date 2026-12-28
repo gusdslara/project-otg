@@ -404,7 +404,7 @@ do_package() {
   install_packages "$1"
 }
 
-swap_on() { grep -q "^$SWAP[[:space:]]" "$ROOT/proc/swaps" 2>/dev/null; }
+swap_on() { grep -q "^${SWAP}[[:space:]]" "$ROOT/proc/swaps" 2>/dev/null; }
 do_swap() {
   number "$1" 256 65536 || bad 'tamanho do swap, em MB, de 256 a 65536.'
   file="$ROOT$SWAP"
@@ -417,7 +417,7 @@ do_swap() {
     zfs|overlayfs|tmpfs) unsupported 'este sistema de arquivos não aceita arquivo de swap.' ;;
     *) (umask 077; long dd if=/dev/zero of="$file" bs=1048576 count="$1") && chmod 0600 "$file" && mkswap "$file" ;;
   esac && swapon "$file" || { rm -f "$file"; fail 'não consegui criar o swap. Nada ficou no disco.'; }
-  if ! grep -q "^$SWAP[[:space:]]" "$ROOT/etc/fstab" 2>/dev/null; then
+  if ! grep -q "^${SWAP}[[:space:]]" "$ROOT/etc/fstab" 2>/dev/null; then
     [ -z "$(tail -c 1 "$ROOT/etc/fstab" 2>/dev/null)" ] || say >>"$ROOT/etc/fstab"
     say "$SWAP none swap sw 0 0" >>"$ROOT/etc/fstab"
   fi
@@ -432,8 +432,8 @@ do_swap_off() {
     [ "${used:-0}" -lt "${free:-0}" ] || fail 'o que está no swap não cabe na memória livre. Feche algo antes.'
     swapoff "$file" || fail 'o sistema não soltou o swap.'
   fi
-  if grep -q "^$SWAP[[:space:]]" "$ROOT/etc/fstab"; then
-    rest=$(grep -v "^$SWAP[[:space:]]" "$ROOT/etc/fstab")
+  if grep -q "^${SWAP}[[:space:]]" "$ROOT/etc/fstab"; then
+    rest=$(grep -v "^${SWAP}[[:space:]]" "$ROOT/etc/fstab")
     if [ -n "$rest" ]; then say "$rest" >"$ROOT/etc/fstab"; else : >"$ROOT/etc/fstab"; fi
   fi
   rm -f "$file"

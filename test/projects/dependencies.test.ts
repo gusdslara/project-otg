@@ -156,15 +156,16 @@ const closed: Record<string, { files: Files; home?: Files; open: string[]; alone
   '.NET: fonte a mais no próprio projeto': { files: { 'App.csproj': '<Project><PropertyGroup><RestoreAdditionalProjectSources>../pacotes</RestoreAdditionalProjectSources></PropertyGroup><ItemGroup><PackageReference Include="Segredo" Version="1.0.0" /></ItemGroup></Project>' }, open: [] },
 }
 for (const [name, { files, home = {}, open }] of Object.entries(closed)) test('pacote privado fica na máquina: ' + name, t => {
-  const root = folder(t, files), house = folder(t, home), { HOME: saved, GRADLE_USER_HOME: gradle } = process.env
+  const root = folder(t, files), house = folder(t, home), { HOME: saved, GRADLE_USER_HOME: gradle, XDG_CONFIG_HOME: config } = process.env
   process.env.HOME = house
   delete process.env.GRADLE_USER_HOME
+  delete process.env.XDG_CONFIG_HOME
   try {
     const { packages } = packagesOf(readProject(root))
     assert.deepEqual(packages.filter(item => item.open).map(item => item.name).sort(), [...open].sort())
     assert.ok(packages.some(item => !item.open), 'o privado precisa ter sido lido')
     assert.ok(!packages.some(item => item.open && /segredo/i.test(item.name)))
-  } finally { process.env.HOME = saved; if (gradle) process.env.GRADLE_USER_HOME = gradle }
+  } finally { process.env.HOME = saved; if (gradle) process.env.GRADLE_USER_HOME = gradle; if (config) process.env.XDG_CONFIG_HOME = config }
 })
 
 test('pacote privado não aparece em consulta nenhuma: nem no verificador, nem no deps.dev, nem no curl', async t => {

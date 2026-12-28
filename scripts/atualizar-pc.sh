@@ -5,6 +5,7 @@
 #   bash atualizar-pc.sh --voltar [cópia]   desfaz a última atualização; o que foi escrito depois dela fica guardado à parte
 #   bash atualizar-pc.sh --voltar --version 0.3.1   volta para uma versão certa, com a cópia do banco que serve para ela
 #   bash atualizar-pc.sh --onde             diz como o OTG roda aqui e em que pasta está, sem mudar nada
+# Com pipefail, "| grep -q" sai antes de quem escreve, e o que foi achado conta como falha: aqui o grep lê até o fim.
 set -euo pipefail
 
 fail() { echo "Erro: $*" >&2; exit 1; }
@@ -43,7 +44,7 @@ main() {
     code="$(value REPO_DIR)"; config="$(value CONFIG_PATH)"; logfile="$(value LOG_FILE)"
     if [ -d "${PREFIX:-/usr}/var/service/otg-host" ] && command -v sv >/dev/null; then
       service() { if [ "$1" = stop ]; then sv down otg-host; else sv up otg-host; fi; }
-      log() { sv status otg-host 2>/dev/null | grep -q '^run' && echo 'PC conectado ao intermediador (não conferido aqui; veja na tela)'; }
+      log() { sv status otg-host 2>/dev/null | grep '^run' >/dev/null && echo 'PC conectado ao intermediador (não conferido aqui; veja na tela)'; }
     else
       service() { otg-host "$1"; }
       log() { tail -c "+$((logsize + 1))" "$logfile" 2>/dev/null || true; }
@@ -108,7 +109,7 @@ main() {
     if [ -f "$1/config/$(basename "$config")" ]; then cp -a "$1/config/$(basename "$config")" "$config"; fi
   }
   online() {
-    for _ in $(seq 1 "${OTG_UPDATE_TRIES:-45}"); do if log | grep -q 'PC conectado ao intermediador'; then return 0; fi; sleep 2; done
+    for _ in $(seq 1 "${OTG_UPDATE_TRIES:-45}"); do if log | grep 'PC conectado ao intermediador' >/dev/null; then return 0; fi; sleep 2; done
     return 1
   }
   begin() { since="$(date +%s)"; logsize="$(stat -c %s "$logfile" 2>/dev/null || echo 0)"; service start; }
@@ -122,7 +123,7 @@ main() {
         git -C "$code" fetch --quiet origin "refs/tags/v$wanted:refs/tags/v$wanted" 2>/dev/null || true
         target="$(git -C "$code" rev-parse -q --verify "v$wanted^{commit}")" || fail "não achei a versão $wanted neste git. Nada foi alterado."
       else target="versoes/$wanted"; fi
-      if [ -f "$later" ] && { [ ! -f "$own" ] || store | grep -q antes-do-passo; }; then own="$later"; fi
+      if [ -f "$later" ] && { [ ! -f "$own" ] || store | grep antes-do-passo >/dev/null; }; then own="$later"; fi
     elif [ ! -f "$own" ]; then own="$later"; fi
     if [ -z "$from" ]; then for copy in "$HOME"/otg-antes-*; do if usable "$copy" && { [ -z "$target" ] || [ "$(cat "$copy/versao")" = "$target" ]; }; then from="$copy"; fi; done; fi
     if [ -n "$from" ]; then

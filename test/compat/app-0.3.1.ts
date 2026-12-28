@@ -82,7 +82,7 @@ export async function day({ machine, board, token }: Credential): Promise<Round>
     id = (await post('start', 'start', { project: 'otg', agent: 'antigravity', text: 'peça permissão' })).body.session.id
   })
   // The other kinds are thrown away unread (NOISE), or come and go with the clock.
-  round.events = { status: 200, body: { hello: heard.find(item => item.type === 'hello'), session: heard.findLast(item => item.type === 'session') } }
+  round.events = { status: 200, body: { hello: heard.find(item => item.type === 'hello'), session: heard.find(item => item.type === 'session' && item.session?.id === id && item.session.situation === 'permission') } }
   const last = heard.findLast(item => item.seq)!.seq, hello = heard.find(item => item.type === 'hello')!
   // EventStream: it comes back asking only for what it missed. With an epoch that is not the one of the machine it is told to read all again.
   const missed = await listen(machine + '/v1/events?after=' + (last - 1) + '&epoch=' + hello.epoch, token, item => item.seq === last)

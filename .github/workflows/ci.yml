@@ -30,6 +30,10 @@ jobs:
           for file in scripts/instalar.sh scripts/install-host.sh scripts/otg-admin scripts/pacote.sh; do sh -n "$file"; done
           for file in scripts/*.sh; do bash -n "$file"; done
           shellcheck --severity=error scripts/instalar.sh scripts/pacote.sh scripts/atualizar-pc.sh
+      # A voz e as miniaturas usam o ffmpeg, e um teste abre o console compilado.
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: webapp
       - run: bun run check
         env: { OTG_TEST_LOOPBACK: '1' }
       - run: bun audit --audit-level=high
@@ -51,6 +55,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run test
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       - run: bun run test:contract
       - run: bun run build
       - run: bun audit --audit-level=high
