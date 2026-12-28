@@ -30,7 +30,8 @@ function workspace() {
     close: () => {
       host.close()
       store.close()
-      rmSync(dir, { recursive: true, force: true })
+      // An agent being ended may still be writing its log in here.
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 })
     },
   }
 }
