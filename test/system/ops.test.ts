@@ -450,3 +450,17 @@ test('o código de ativação não aparece em prévia, tarefa, banco, evento, sa
   for (const place of [JSON.stringify(made), JSON.stringify(ended), rows, JSON.stringify(a.app.items), JSON.stringify(a.calls())]) assert.ok(!place.includes(code))
   assert.ok(!readFileSync(join(a.app.path, 'db.sqlite')).includes(code))
 })
+
+test('serviço que sobe e morre em seguida não vira tarefa feita, e o erro traz o motivo que ele deu', async t => {
+  const unit = { ...service('user:agente.service'), state: 'stopped' as 'stopped' | 'failed' | 'running' }
+  const a = world(t, { units: [unit] })
+  a.tool('systemctl', ''); a.tool('journalctl', 'echo "cannot bind to path agent.sock: Address already in use"')
+  const made = await a.plan('unit.start', { unit: unit.id })
+  unit.state = 'failed'
+  const { body } = await a.start(made), ended = await a.ended(body.id)
+  assert.equal(ended.state, 'failed')
+  assert.match(JSON.stringify(ended.error), /subiu e caiu em seguida.*Address already in use/)
+  assert.ok(a.calls('journalctl').some(({ args }) => args.includes('_SYSTEMD_USER_UNIT=agente.service')))
+  unit.state = 'running'
+  assert.equal((await a.go('unit.restart', { unit: unit.id })).state, 'done')
+})

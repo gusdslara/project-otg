@@ -18,7 +18,7 @@ import { consumersFor, marksFor, reachOf, spaceFor, unitFor, type Mark } from '.
 
 /** How often: with somebody at the screen, and with nobody. */
 const BEAT_MS = 5000, IDLE_MS = 30_000, SCAN_MS = 30_000, SCAN_IDLE_MS = 60_000
-const SPACE_MS = 6 * 3_600_000, UPDATES_MS = 12 * 3_600_000, CALM_MS = 10 * 60_000
+const SPACE_MS = 6 * 3_600_000, UPDATES_MS = 12 * 3_600_000, /** While corrections wait: they may be installed outside of the OTG. */ WAITING_MS = 10 * 60_000, CALM_MS = 10 * 60_000
 /** The list is made again for who asks, but not at each request when that means running programs as root. */
 const FRESH_MS = 1000, FRESH_ROOT_MS = 15_000
 
@@ -30,7 +30,7 @@ export function createMachine(context: HostContext, sys: System = createSystem()
   const space = createSpace(sys, context, units), alerts = createAlerts(sys, context.db), identity = createIdentity(sys, context.db, context.config)
   const pathOf = (project: string) => context.projects().find(item => item.id === project)?.path
   const reach = (call: Call) => reachOf(call.principal, pathOf)
-  let ended = false, security: number | undefined, sampledAt = -Infinity, spaceAt = sys.now() + CALM_MS, updatesAt = sys.now() + CALM_MS, heard: string | undefined, listening = false, told = '', unsaved = false
+  let ended = false, security: number | undefined, sampledAt = -Infinity, spaceAt = sys.now() + CALM_MS, updatesAt = sys.now() + CALM_MS, heard: string | undefined, listening = false, told = '', unsaved = false, settledAt = sys.now()
 
   /** A part that fails is tried again at the next turn, and the others go on. */
   const quietly = (work: Promise<unknown>) => { void work.catch(error => { if (!ended) console.error('Medidas da máquina: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida')) }) }
@@ -111,12 +111,24 @@ export function createMachine(context: HostContext, sys: System = createSystem()
     return space.measure((project, { total }) => { if (!ended) history.add(project, 'disk', total, sys.now()) }).then(() => { if (!ended) { weigh(); check(); context.publish('projects', {}) } })
   }
 
+  /** What the OTG has just done may have ended an alert, or started one: it is looked at now, and not at the next turn of each measure. */
+  function settle() {
+    const rows = context.db.prepare('SELECT op, ended FROM tasks WHERE ended > ?').all(settledAt)
+    if (!rows.length) return
+    settledAt = Math.max(...rows.map(({ ended }) => Number(ended)))
+    const ops = rows.map(({ op }) => String(op))
+    if (ops.some(op => op.startsWith('updates.') || op === 'package.install')) updatesAt = 0
+    if (ops.includes('space.free')) spaceAt = 0
+    quietly(sample().then(scan))
+  }
+
   function beat() {
+    settle()
     const now = sys.now(), watched = context.watched()
     if (now - sampledAt >= (watched ? BEAT_MS : IDLE_MS) - 100) quietly(sample())
     if (now - units.scannedAt() >= (watched ? SCAN_MS : SCAN_IDLE_MS)) quietly(scan())
     if (now >= spaceAt) quietly(measureSpace())
-    if (now >= updatesAt) { updatesAt = now + UPDATES_MS; quietly(securityUpdates(sys).then(found => { if (!ended) { security = found; check() } })) }
+    if (now >= updatesAt) { updatesAt = now + UPDATES_MS; quietly(securityUpdates(sys).then(found => { if (!ended) { security = found; if (found) updatesAt = Math.min(updatesAt, sys.now() + WAITING_MS); check() } })) }
   }
 
   /** The first person to ask does not wait for the next turn. */
@@ -163,7 +175,7 @@ export function createMachine(context: HostContext, sys: System = createSystem()
   const later: NodeJS.Timeout[] = []
   return {
     routes: {
-      'GET machine': async call => { await ready(); return reply({ machine: context.machine(), metrics: meter.full(), alerts: alertsFor(call.principal, alerts.list(), pathOf) }) },
+      'GET machine': async call => { await fresh(); if (sys.now() - sampledAt >= BEAT_MS) await sample(); return reply({ machine: context.machine(), metrics: meter.full(), alerts: alertsFor(call.principal, alerts.list(), pathOf) }) },
       'GET machine/history': call => {
         const { series, range, project } = call.query ?? {}, allowed = HISTORY[project ? 'project' : 'machine']
         if (!(allowed.series as readonly string[]).includes(series) || !(allowed.ranges as readonly string[]).includes(range)) throw new HttpError(400, 'Série ou janela desconhecida.')

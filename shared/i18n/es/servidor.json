@@ -415,6 +415,8 @@
   "{{name}} não está instalado.": "{{name}} no está instalado.",
   "{{name}} não voltou depois do reinício.": "{{name}} no volvió después del reinicio.",
   "{{name}} pediu para a máquina ficar ligada": "{{name}} pidió que la máquina siga encendida",
+  "{{name}} subiu e caiu em seguida. Os registros dele dizem o motivo.": "{{name}} arrancó y se cayó enseguida. Sus registros dicen el motivo.",
+  "{{name}} subiu e caiu em seguida: {{line}}": "{{name}} arrancó y se cayó enseguida: {{line}}",
   "{{name}} terminou com erro {{code}}.": "{{name}} terminó con el error {{code}}.",
   "{{name}}, em {{address}}": "{{name}}, en {{address}}",
   "{{n}} dos {{total}} consertos não deram certo. O motivo de cada um está na saída.": "{{n}} de los {{total}} arreglos no funcionaron. El motivo de cada uno está en la salida.",

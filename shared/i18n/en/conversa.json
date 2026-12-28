@@ -132,6 +132,7 @@
   "Não foi possível ler o git": "Could not read git",
   "Não foi possível listar": "Could not list",
   "Não há nada para colar.": "There is nothing to paste.",
+  "O aparelho não deixou ler este arquivo. Escolha-o de novo.": "The device did not allow this file to be read. Choose it again.",
   "O envio parou quando a página foi recarregada. Anexe de novo.": "The upload stopped when the page was reloaded. Attach it again.",
   "O OTG foi reiniciado na máquina e a IA parou no meio.": "OTG restarted on the machine and the AI stopped halfway.",
   "O arquivo mudou na máquina depois que você abriu. Copie o seu texto e abra de novo.": "The file changed on the machine after you opened it. Copy your text and open it again.",

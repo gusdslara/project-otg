@@ -325,3 +325,21 @@ test('chave privada com o nome do programa em cada linha não vaza, nem com a p�
   const sum = 'a'.repeat(32) + '0123456789abcdef'.repeat(2)
   assert.deepEqual(clean([{ text: 'imagem ' + sum }, { text: 'normal' }]).map(line => line.text), ['imagem ' + sum, 'normal'])
 })
+
+test('os avisos acompanham a máquina: o que foi resolvido some logo depois da tarefa, e o valor que mudou é contado', async t => {
+  const time = clock(t), a = await world()
+  const listed = () => a.told.filter(item => item.type === 'machine.alerts').at(-1)?.alerts as { id: string; value?: string }[] | undefined
+  const disk = () => listed()?.find(({ id }) => id === 'disk:/')?.value
+  try {
+    a.state.disk = { used: 88, total: 100 }
+    a.module.start!(); time.turn()
+    await breathe(() => disk() === '88%'); await settled()
+    a.state.disk = { used: 84, total: 100 }; a.state.now += 40_000; time.turn()
+    await breathe(() => disk() === '84%'); await settled()
+    // Nobody is looking, so the next measure would take half a minute: the end of a task does not wait for it.
+    a.flags.watched = false; a.state.disk = { used: 40, total: 100 }; a.state.now += 5000
+    a.store.db.prepare("INSERT INTO tasks (id, op, title, state, steps, params, commands, started, ended) VALUES ('t1', 'space.free', '{}', 'done', '[]', '{}', '[]', ?, ?)").run(a.state.now - 1000, a.state.now)
+    time.turn()
+    await breathe(() => listed() && !disk()); await settled()
+  } finally { await a.close() }
+})

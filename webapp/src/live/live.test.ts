@@ -158,3 +158,16 @@ describe('o que muda entre a leitura e o fluxo de eventos', () => {
     stop(); live.close()
   })
 })
+
+it('aviso resolvido sai da leitura guardada na hora, mesmo que a releitura falhe', async () => {
+  const stream = feed(), queries = new QueryClient()
+  fetcher.mockImplementation(async url => url.includes('/events') ? stream.response : new Response(null, { status: 500 }))
+  const live = new HostLive(device, queries)
+  await settle()
+  queries.setQueryData(keys.machine('casa', 'alerts'), { machine: {}, metrics: {}, alerts: [{ id: 'reboot', level: 'warn', what: { text: 'Falta reiniciar para terminar uma atualização.' } }] })
+  stream.send({ type: 'hello', epoch: 'E1', seq: 0 })
+  stream.send({ type: 'machine.alerts', seq: 1, alerts: [] })
+  await settle(50)
+  expect(queries.getQueryData(keys.machine('casa', 'alerts'))).toMatchObject({ alerts: [] })
+  live.close()
+})

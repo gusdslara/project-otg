@@ -415,6 +415,8 @@
   "{{name}} não está instalado.": "{{name}} is not installed.",
   "{{name}} não voltou depois do reinício.": "{{name}} did not come back after the restart.",
   "{{name}} pediu para a máquina ficar ligada": "{{name}} asked the machine to stay on",
+  "{{name}} subiu e caiu em seguida. Os registros dele dizem o motivo.": "{{name}} started and went down right away. Its logs tell why.",
+  "{{name}} subiu e caiu em seguida: {{line}}": "{{name}} started and went down right away: {{line}}",
   "{{name}} terminou com erro {{code}}.": "{{name}} ended with error {{code}}.",
   "{{name}}, em {{address}}": "{{name}}, at {{address}}",
   "{{n}} dos {{total}} consertos não deram certo. O motivo de cada um está na saída.": "{{n}} of the {{total}} fixes did not work. The reason for each one is in the output.",

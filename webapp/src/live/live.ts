@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { request, rootRequest, sessionExpired } from '@/lib/api'
 import { msg } from '@/lib/i18n'
 import { createStore } from '@/lib/store'
-import type { Machine, MachineAlert, TaskDetail } from '@/lib/contract'
+import type { HostReply, Machine, MachineAlert, TaskDetail } from '@/lib/contract'
 import type { Board, Card, CardEvent, Device, HostEvent, Inventory, SessionDetail } from '@/lib/types'
 import type { LiveMetrics } from './machines'
 import { EventLink, type LinkState } from './link'
@@ -137,7 +137,9 @@ export class HostLive {
       case 'machine.live': this.live.set({ metrics: event.metrics, projects: event.projects }); break
       // O nome e o papel são os do cadastro no relay: o resto é da máquina.
       case 'machine': listed(machine => ({ ...machine, ...event.machine, id: machine.id, name: machine.name, role: machine.role })); break
-      case 'machine.alerts': listed(machine => ({ ...machine, alerts: event.alerts satisfies MachineAlert[] })); again('alerts'); break
+      case 'machine.alerts': listed(machine => ({ ...machine, alerts: event.alerts satisfies MachineAlert[] }))
+        // A leitura guardada também muda: se a releitura falhar, um aviso resolvido não fica na tela.
+        this.queries.setQueryData<HostReply['GET machine']>(keys.machine(pc, 'alerts'), current => current && { ...current, alerts: event.alerts }); again('alerts'); break
       // Quem sabe da parada sozinha é o relay, e cada pessoa lê a parte dela.
       case 'machine.power': relist(this.queries); break
       case 'machine.units': again('units'); break
