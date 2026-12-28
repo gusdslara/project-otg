@@ -2,7 +2,7 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
-## Ainda sem versão
+## 0.4.1
 
 ### Antes de atualizar
 
@@ -12,6 +12,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 
 - Modo **Sem pedir permissão** no Claude Code, no Codex e no Antigravity. Perguntas do agente continuam chegando, e quem revisa um card continua só lendo.
 - Depois de aprovado um plano, a conversa segue no modo padrão da máquina.
+- O app Android deixa tirar print da tela também com **Pedir desbloqueio ao abrir** ligado. No Android 13 ou mais novo, o bloqueio continua escondendo o app em Recentes.
 
 ## 0.4.0
 

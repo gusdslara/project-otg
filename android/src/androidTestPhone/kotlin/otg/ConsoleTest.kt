@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
+import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -225,6 +226,7 @@ class ConsoleTest {
             shell("input keyevent ENTER")
             until("desbloquear") { !app.read { it.locked } }
             app.ready()
+            assertEquals("com o bloqueio ligado a captura de tela continua livre", 0, app.read { it.window.attributes.flags } and WindowManager.LayoutParams.FLAG_SECURE)
             shell("input keyevent HOME")
             until("sair da frente") { app.read { it.lifecycle.currentState } == Lifecycle.State.CREATED }
             context.startActivity(Intent(context, OtgActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

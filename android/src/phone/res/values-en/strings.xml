@@ -80,7 +80,7 @@
     <string name="lock_hide">Hide on the lock screen</string>
     <string name="battery_tip">Alerts arriving late? Battery optimization</string>
     <string name="security">Security</string>
-    <string name="lock_about">Biometrics or device lock, after 5 minutes away from the app. It also hides the app in screenshots.</string>
+    <string name="lock_about">Biometrics or device lock, after 5 minutes away from the app. On Android 13 or later, it also hides the app in Recents.</string>
     <string name="lock_missing">Set a PIN, password or biometrics in Android to use it.</string>
     <string name="lock_on_open">Ask to unlock when opening</string>
     <string name="watch">Watch</string>

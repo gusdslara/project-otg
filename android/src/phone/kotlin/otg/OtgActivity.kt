@@ -17,7 +17,6 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.view.WindowManager
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -242,7 +241,10 @@ class OtgActivity : ComponentActivity() {
 
     private fun recentlyUnlocked() = lastSeen != 0L && SystemClock.elapsedRealtime() - lastSeen < TOLERANCE
 
-    private fun protect() = if (lockEnabled) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    /** O bloqueio esconde a miniatura em Recentes (Android 13+). A captura de tela fica sempre livre: é com ela que se mostra a tela à IA. */
+    private fun protect() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(!lockEnabled)
+    }
 
     private var prompting = false
     private var dismissed = 0L

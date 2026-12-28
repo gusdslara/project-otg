@@ -80,7 +80,7 @@
     <string name="lock_hide">Esconder na tela de bloqueio</string>
     <string name="battery_tip">Avisos atrasando? Otimização de bateria</string>
     <string name="security">Segurança</string>
-    <string name="lock_about">Biometria ou bloqueio do aparelho, depois de 5 minutos fora do app. Também esconde o app nas capturas de tela.</string>
+    <string name="lock_about">Biometria ou bloqueio do aparelho, depois de 5 minutos fora do app. No Android 13 ou mais novo, também esconde o app em Recentes.</string>
     <string name="lock_missing">Configure um PIN, senha ou biometria no Android para usar.</string>
     <string name="lock_on_open">Pedir desbloqueio ao abrir</string>
     <string name="watch">Relógio</string>

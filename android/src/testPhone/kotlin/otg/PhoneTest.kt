@@ -12,6 +12,7 @@ import android.os.Looper
 import android.text.SpannableString
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -59,6 +60,19 @@ class PhoneTest {
     private fun secure(on: Boolean) = shadowOf(context.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(on)
 
     private fun open(intent: Intent = Intent(context, OtgActivity::class.java), look: (OtgActivity) -> Unit) = ActivityScenario.launch<OtgActivity>(intent).use { it.onActivity(look) }
+
+    @Test
+    fun `o print da tela e livre tambem com o bloqueio ligado`() {
+        secure(true)
+        open { app ->
+            assertTrue("o bloqueio vem ligado", app.lockEnabled)
+            fun blocked() = app.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+            assertFalse(blocked())
+            app.lockEnabled = false
+            app.lockEnabled = true
+            assertFalse(blocked())
+        }
+    }
 
     @Test
     fun `o manifesto declara o que o desbloqueio e o ditado exigem`() {
