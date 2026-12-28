@@ -600,6 +600,7 @@
   "Programação iniciada em {{agent}}.": "Programación iniciada con {{agent}}.",
   "Projeto não cadastrado.": "Proyecto no registrado.",
   "Projeto {{name}}": "Proyecto {{name}}",
+  "Projeto “{{name}}” fora do painel: {{reason}}": "Proyecto “{{name}}” fuera del panel: {{reason}}",
   "Projeto “{{name}}” fora de uso: {{reason}}": "Proyecto “{{name}}” fuera de uso: {{reason}}",
   "Pronto para sua review.": "Lista para tu revisión.",
   "Provedor DNS inválido.": "Proveedor de DNS no válido.",

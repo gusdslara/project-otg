@@ -37,7 +37,7 @@ import type { Todo, Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
 import { createUsage, type SessionSummary } from './usage/index.ts'
 import { claudeKnown, defaultModel, ownDefaults, planOf } from './usage/plan.ts'
-import { branchOf, files, gitAction } from './workspace.ts'
+import { branchOf, files, gitAction, HIDDEN, ignored } from './workspace.ts'
 import { interpret, localVoice, transcribe, transcribeHere } from './voice.ts'
 import { decide, type Policy } from './policy.ts'
 import { findRepositories, isWorkFolder, mainFolder } from './repos.ts'
@@ -209,10 +209,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       continue
     }
     if (hidden.has(realOf(entry.cwd))) continue
+    if (ignored(realOf(entry.cwd))) { note(`Projeto “${name}” fora do painel: ${HIDDEN}`); continue }
     configured.set(projectId!, entry.cwd)
     projects.set(projectId!, { id: projectId!, name: panel.find(row => !row.hidden && row.path === realOf(entry.cwd))?.name ?? name, cwd: entry.cwd })
   }
-  for (const row of panel) if (!row.hidden && !projects.has(row.id) && ![...configured.values()].some(cwd => realOf(cwd) === row.path)) {
+  for (const row of panel) if (!row.hidden && !ignored(String(row.path)) && !projects.has(row.id) && ![...configured.values()].some(cwd => realOf(cwd) === row.path)) {
     configured.set(row.id, row.path)
     projects.set(row.id, { id: row.id, name: row.name, cwd: row.path })
   }
@@ -488,10 +489,21 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return real
   }
 
+  const left = new Map<string, { at: number; out: boolean }>()
+  /** Whether an .otgignore leaves out the repository of this folder, or the folder when there is none. A project around it does not show it either. */
+  function leftOut(real: string): boolean {
+    const main = mainOf(real), kept = left.get(main)
+    if (kept && Date.now() - kept.at < 60_000) return kept.out
+    if (left.size > 2000) left.clear()
+    const out = ignored(main)
+    left.set(main, { at: Date.now(), out })
+    return out
+  }
+
   // A session belongs to the deepest registered project that contains its folder.
   function projectAt(cwd: unknown): Project | undefined {
     const real = realDirectory(cwd)
-    if (!real) return
+    if (!real || leftOut(real)) return
     let best: Project | undefined
     for (const project of projects.values()) {
       if (project.cwd !== real && !real.startsWith(project.cwd === '/' ? '/' : project.cwd + sep)) continue
@@ -560,7 +572,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const real = realDirectory(cwd), folder = real && mainOf(real)
     // A repository inside a folder with several of them is the project, not the folder around it.
     if (known && !(folder && known !== HOME && folder.startsWith(known.cwd + sep) && existsSync(join(folder, '.git')))) return known
-    if (!folder || isGeneral(real) || !isWorkFolder(folder, HOME.cwd, [stateDir, tmpdir()].map(realOf))) return known
+    if (!folder || leftOut(real) || isGeneral(real) || !isWorkFolder(folder, HOME.cwd, [stateDir, tmpdir()].map(realOf))) return known
     if ([...hidden].some(path => folder === path || folder.startsWith(path + sep))) return known
     try { return projects.get(addProject({ path: folder }, false).id) } catch { return known }
   }
@@ -953,7 +965,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       // The same conversation may already be in the list, under the project that contains its folder.
       const own = store.byProvider('claude', row.providerId)
       const known = own ?? [...external.values()].find(item => watchKey(item) === key)
-      const project = known?.project ?? placeOf(cwd)?.id ?? (isGeneral(cwd) ? undefined : row.project)
+      const project = known?.project ?? placeOf(cwd)?.id ?? (isGeneral(cwd) || leftOut(realDirectory(cwd) ?? String(cwd)) ? undefined : row.project)
       if (!listed(project) && own?.kind !== 'general') continue
       const session = known?.id ?? externalId(project, 'claude', row.providerId)
       if (!own) sessions.set(session, { ...known, id: session, project, agent: 'claude', providerId: row.providerId,
@@ -2268,6 +2280,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (reason) throw new HttpError(409, reason)
     const cwd = realpathSync(path)
     if (cwd === '/') throw new HttpError(400, 'A raiz do sistema não pode ser um projeto.')
+    if (ignored(cwd)) throw new HttpError(409, HIDDEN)
     const known = [...projects.values()].find(project => project.cwd === cwd)
     if (known) return { id: known.id, name: known.name, path: cwd }
     // A folder that was already a project comes back as the same one, with its conversations, its links and who may see it: first by the id

@@ -40,7 +40,9 @@ Uma conversa do Claude Code, do Codex ou do Antigravity é uma só, com o mesmo 
 | Abrir a CLI com mensagens na fila | O turno em andamento termina, a fila para e diz por quê, e anda sozinha uns segundos depois de a CLI fechar. Quando o Claude Code não responde se está aberto, a fila também espera, e segue quando ele responder. Se o OTG reiniciar nesse meio tempo, ela espera a próxima mensagem da pessoa. |
 | Abrir na CLI uma conversa em que a IA trabalha pelo OTG | O comando copiado avisa e espera um Enter. |
 
-**O que não vira projeto:** a pasta pessoal em si, pastas de sistema e temporárias, as que começam com ponto, as dos cards e as que alguém tirou do painel. Com `"autoProjects": false` no `host.json`, nenhuma vira. Há um teto de 200 projetos.
+**O que não vira projeto:** a pasta pessoal em si, pastas de sistema e temporárias, as que começam com ponto, as dos cards, as que alguém tirou do painel e as que um `.otgignore` deixa de fora. Com `"autoProjects": false` no `host.json`, nenhuma vira. Há um teto de 200 projetos.
+
+**Deixar uma pasta inteira de fora.** Crie um `.otgignore`, no formato do `.gitignore`, em uma pasta acima dela e reinicie o OTG. Com `/jobs/` em `~/dev/.otgignore`, nada de `~/dev/jobs` aparece: nem os repositórios, nem as conversas abertas neles, nem os arquivos, mesmo que `~/dev` seja um projeto. Tirar um projeto pela tela é diferente: só ele sai, e os repositórios dentro dele continuam.
 
 **Como ele sabe que a conversa está aberta.** O Claude Code responde por `claude agents --json`. Do Codex e do Antigravity, o OTG lê em `/proc` os processos do mesmo usuário: o id no comando ou o arquivo da conversa que o programa mantém aberto. A conferência é feita na hora de enviar; o aviso da tela pode levar até 12 segundos para mudar.
 

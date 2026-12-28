@@ -33,7 +33,7 @@ function ignoreRule(line: string): { refuse: boolean; test: RegExp } | undefined
 }
 
 /** Every .otgignore from the file up to the top counts, so a session opened in a subfolder does not go around the one of the project. */
-function ignored(path: string): boolean {
+export function ignored(path: string): boolean {
   const folders: string[] = []
   for (let folder = dirname(path); ; folder = dirname(folder)) { folders.unshift(folder); if (dirname(folder) === folder) break }
   let refused = false
@@ -45,7 +45,7 @@ function ignored(path: string): boolean {
   }
   return refused
 }
-const HIDDEN = 'O .otgignore deste projeto deixa este caminho fora do OTG.'
+export const HIDDEN = 'O .otgignore deste projeto deixa este caminho fora do OTG.'
 
 /** The refusals a person meets on a phone, in plain words and with the next step; git's own hints are about the command line. */
 const REFUSALS: [RegExp, string][] = [

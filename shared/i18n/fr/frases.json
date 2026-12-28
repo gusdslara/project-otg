@@ -600,6 +600,7 @@
   "Programação iniciada em {{agent}}.": "Codage lancé avec {{agent}}.",
   "Projeto não cadastrado.": "Projet non enregistré.",
   "Projeto {{name}}": "Projet {{name}}",
+  "Projeto “{{name}}” fora do painel: {{reason}}": "Projet “{{name}}” hors du tableau de bord : {{reason}}",
   "Projeto “{{name}}” fora de uso: {{reason}}": "Projet « {{name}} » hors service : {{reason}}",
   "Pronto para sua review.": "Prête pour votre revue.",
   "Provedor DNS inválido.": "Fournisseur DNS non valide.",

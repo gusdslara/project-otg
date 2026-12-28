@@ -9,6 +9,8 @@ import type { Outcome, Situation } from './contract.ts'
 import { claudeFailure, claudeOptions, claudeUpdates, toolSummary } from './agents.ts'
 import { askState, doneText } from './situation.ts'
 import { Store } from './store.ts'
+import { mainFolder } from './repos.ts'
+import { ignored } from './workspace.ts'
 
 const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 const HOUR = 3_600_000
@@ -129,7 +131,8 @@ function follow(path: unknown, name: string, args: Data): () => boolean {
 function projectOf(config: Data, cwd: string): Data | undefined {
   const real = (path: string) => { try { return realpathSync(path) } catch { return undefined } }
   const folder = real(cwd)
-  if (!folder) return undefined
+  // What an .otgignore leaves out asks only in its own terminal.
+  if (!folder || ignored(mainFolder(folder))) return undefined
   const contains = (directory: unknown) => {
     // A project whose folder is gone, or a drive that is not mounted, must not turn the others off.
     const base = typeof directory === 'string' ? real(directory) : undefined
