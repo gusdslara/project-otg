@@ -119,7 +119,8 @@ export function hostApp({ config: more = {}, timing: times = {}, before }: Optio
     host.handle({ method, path: '/v1/' + route, token, ...(method === 'POST' ? { body, requestId: randomUUID() } : {}), ...extra })
   return {
     path, project, call, items, get host() { return host }, get store() { return store },
-    prompts: (): string[] => existsSync(join(path, 'prompts')) ? readFileSync(join(path, 'prompts'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
+    /** Only whole lines: the pretend agent may still be writing the last one. */
+    prompts: (): string[] => existsSync(join(path, 'prompts')) ? readFileSync(join(path, 'prompts'), 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line)) : [],
     async start(text: string, agent = 'antigravity') { return (await call('POST', 'start', { project: 'otg', agent, text })).body.session as Data },
     /** The line of a session as the screens get it, once it is in the wanted state. */
     line: (id: string, situation?: string): Promise<Data> => until(async () => {
