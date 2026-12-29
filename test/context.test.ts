@@ -94,7 +94,7 @@ test('compactar agora leva o que guardar, diz de quanto para quanto, e o medidor
     assert.equal((await w.a.line(w.id, 'error')).reason, 'O contexto não foi compactado: Not enough messages to compact.')
     // The next one does not take it for something the AI did not hear.
     await w.send('segue')
-    await until(() => fake.programs.at(-1)!.heard.length)
+    await until(() => fake.programs.at(-1)!.heard.includes('segue'))
     assert.deepEqual(fake.programs.at(-1)!.heard, ['segue'])
     await w.a.line(w.id, 'done')
     // And what a fall kept from the AI is not lost under a summary.
