@@ -40,6 +40,8 @@ test('depois de Parar, a mensagem seguinte diz à IA qual pedido parou, sem mand
   try {
     const { id } = await a.start('espera primeiro pedido')
     await until(() => a.prompts().length === 1)
+    // It has begun once something it said got here: stopped before that, there is nothing left half done.
+    await until(async () => JSON.stringify((await a.call('GET', 'sessions/' + id)).body).includes('Feito: '))
     await a.call('POST', 'message', { session: id, text: 'da fila' })
     await a.call('POST', 'interrupt', { session: id })
     await idle(a, id)
