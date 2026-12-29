@@ -7,6 +7,8 @@ export type Service = {
   pid: number; cgroup: string; folder?: string; enabled: boolean; oneshot: boolean
   /** Written by who takes care of the machine, and not brought by the system. */
   own: boolean
+  /** One command that systemd-run named by itself, like a run of tests. */
+  passing?: boolean
 }
 const FIELDS = 'Id,ActiveState,SubState,Type,MainPID,ControlGroup,FragmentPath,WorkingDirectory,UnitFileState,ActiveEnterTimestamp,InactiveEnterTimestamp'
 
@@ -21,6 +23,7 @@ export function parseServices(text: string, scope: Service['scope']): Service[] 
       id: scope + ':' + row.Id, scope, name: row.Id.slice(0, -8), state, ...(since ? { since } : {}), pid: Number(row.MainPID) || 0, cgroup: row.ControlGroup ?? '',
       ...(folder?.startsWith('/') && folder !== '/' ? { folder } : {}), enabled: row.UnitFileState === 'enabled', oneshot: row.Type === 'oneshot',
       own: Boolean(row.FragmentPath) && !/^(\/usr)?\/lib\/|^\/run\/systemd\/generator/.test(row.FragmentPath),
+      ...(/^run-(u\d+|r[0-9a-f]+|p\d+-i\d+)\.service$/.test(row.Id) && /^\/run\/(user\/\d+\/)?systemd\/transient\//.test(row.FragmentPath ?? '') ? { passing: true } : {}),
     }
   })
 }
