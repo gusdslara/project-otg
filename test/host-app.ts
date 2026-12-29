@@ -40,7 +40,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   }
   if (m.method !== 'session/prompt') return;
   turn = m.id;
-  const text = m.params.prompt.at(-1).text, has = word => text.includes(word);
+  const text = m.params.prompt.at(-1).text, asked = text.replace(/<otg-afiar>[^]*?<\\/otg-afiar>/g, ''), has = word => asked.includes(word);
   fs.appendFileSync(${JSON.stringify(join(path, 'prompts'))}, JSON.stringify(text) + '\\n');
   const end = (stopReason = 'end_turn') => send({id:m.id,result:{stopReason}});
   if (fs.existsSync(${JSON.stringify(join(path, 'semrede'))})) {
@@ -72,6 +72,12 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   }
   if (has('aberta')) update({sessionUpdate:'tool_call',toolCallId:'a',title:'Run sleep',kind:'execute',status:'pending',rawInput:{CommandLine:'sleep 999'}});
   if (has('aviso')) { say('⚠ A tabela de preços está sem índice.'); return end(); }
+  if (has('entrega')) {
+    // Like an agent that edits a file and stops there. Asked to finish, it commits and sends, unless the person said "teimosa".
+    const cp = require('node:child_process'), file = require('node:path').join(process.cwd(), 'loja.ts'), git = (...args) => cp.execFileSync('git', ['-c','user.name=T','-c','user.email=t@exemplo.com',...args]);
+    if (!has('Aviso do OTG')) { fs.writeFileSync(file, text); update({sessionUpdate:'tool_call',toolCallId:'x' + m.id,title:'Editar loja.ts',kind:'edit',status:'completed',content:[{type:'diff',path:file,oldText:null,newText:text}]}); }
+    else if (!fs.existsSync(${JSON.stringify(join(path, 'teimosa'))})) { git('add','.'); git('commit','-qm','loja'); git('push','-q','origin','HEAD'); }
+  }
   if (has('imagem')) {
     update({sessionUpdate:'tool_call',toolCallId:'i',title:'Captura',kind:'other',status:'pending'});
     update({sessionUpdate:'tool_call_update',toolCallId:'i',status:'completed',content:[{type:'content',content:{type:'image',mimeType:'image/png',data:fs.readFileSync(${JSON.stringify(join(path, 'tela.png'))}).toString('base64')}}]});

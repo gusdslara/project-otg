@@ -8,6 +8,7 @@ import { distro } from './distro.ts'
 import { OpError } from './exec.ts'
 import { createHelper } from './helper.ts'
 import { timing } from './places.ts'
+import { createMender } from './mender.ts'
 import { createPlans } from './plans.ts'
 import { createSecurity } from './security.ts'
 import { createSsh } from './ssh.ts'
@@ -17,6 +18,8 @@ import { createTasks } from './tasks.ts'
 export const systemModule: ModuleFactory = (context): HostModule => {
   const helper = createHelper(), tasks = createTasks(context), security = createSecurity(context), ssh = createSsh(context), plans = createPlans(context, tasks, catalog)
   context.services.helper = helper
+  const mender = createMender(context, plans)
+  context.services.care = mender
   context.services.tasks = { start: tasks.start, list: () => tasks.list() }
   const body = (data: Data | undefined) => data ?? {}
   return {
@@ -42,6 +45,7 @@ export const systemModule: ModuleFactory = (context): HostModule => {
       },
     },
     start() {
+      mender.start()
       helper.seen()
       tasks.recover(task => {
         const outside = detachedTask(context.stateDir, task.id)
@@ -55,7 +59,7 @@ export const systemModule: ModuleFactory = (context): HostModule => {
         }
       })
     },
-    close: () => tasks.close(),
+    close() { mender.close(); tasks.close() },
     operation: plans.operation,
     features() {
       const level = helper.seen(), system = distro()

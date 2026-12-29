@@ -52,6 +52,7 @@ import { otgAccess } from './otg-tools.ts'
 import type { Access } from './engine/mcp.ts'
 import { isPriority, type Hold, type HoldWhy, type Priority, type Readings, type ResourcesReport, type WorkItem } from '../shared/resources.ts'
 import { sharpen, type How } from './sharpen.ts'
+import { unfinishedNote, type Cut } from './unfinished.ts'
 import { isSharpen } from '../shared/sharpen.ts'
 import { interpret, localSpeech, localVoice, transcribe, transcribeHere } from './voice.ts'
 import { decide, type Policy } from './policy.ts'
@@ -1147,7 +1148,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return uploads.complete(id)
   }
 
-  type Delivery = { /** Said to the person in the place of a new message: the turn that stopped goes on. An empty one says nothing. */ note?: string; /** Between two items of the queue the conversation never left the OTG. */ chained?: boolean; /** Item of the queue that becomes this message. */ from?: string; /** What was asked before and the AI may not have heard. */ along?: Unheard; /** Spoken, or not written by a person. */ how?: How }
+  type Delivery = { /** Said to the person in the place of a new message: the turn that stopped goes on. An empty one says nothing. */ note?: string; /** Between two items of the queue the conversation never left the OTG. */ chained?: boolean; /** Item of the queue that becomes this message. */ from?: string; /** What was asked before and the AI may not have heard. */ along?: Unheard; /** Spoken, or not written by a person. */ how?: How; /** This message stopped the turn before it. */ cut?: Cut }
   type Unheard = { how?: How; text: string; since: number; files: LocalAttachment[] }
   /** Why a conversation cannot work where it began. */
   function lostFolder(row: Data): string | undefined {
@@ -1241,7 +1242,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const { along } = delivery
     const asked = along && !isCompact(input) ? 'Antes desta mensagem a pessoa pediu o que segue, e uma queda pode ter impedido que chegasse a você. Se já chegou, não repita o que já fez.\n\n' + along.text + '\n\nMensagem de agora:\n\n' + input : input
     const words = input && !session.providerId && mode !== 'fork' && !isCompact(input) ? saidBefore(session.id) + asked : asked
-    const files = along ? [...along.files, ...attachments] : attachments
+    // A request that another message or the person stopped half way goes along with the new one, or the AI would never go back to it.
+    const left = delivery.note === undefined && input && mode !== 'fork' && !/^\s*\//.test(input) ? leftOpen(session, delivery.cut) : undefined
+    const files = [...along?.files ?? [], ...left?.files ?? [], ...attachments]
     // A new conversation of the program begins empty. One that is there and was never followed is followed from this message on.
     const kept = parts.get(session.id), part = !kept && !session.providerId ? { base: 0, sent: [] } : partOf(session)
     // One write: at any moment the message is in the queue or in the conversation, and once there the turn is known to be running.
@@ -1251,7 +1254,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       else {
         // What waited to go on gave its place to this message, in the same write.
         store.dropRetry(session.id)
-        if (input) store.append(session.id, 'user', input, Date.now(), attachments.length || along || delivery.how ? { ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...item }) => item) } : {}), ...(along ? { since: along.since } : {}), ...(delivery.how ? { how: delivery.how } : {}) } : undefined)
+        if (input) store.append(session.id, 'user', input, Date.now(), attachments.length || along || left || delivery.how ? { ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...item }) => item) } : {}), ...(along ? { since: along.since } : {}), ...(left?.cut === 'next' ? { over: left.over } : {}), ...(delivery.how ? { how: delivery.how } : {}) } : undefined)
       }
       // Whatever the turn before left on record is not of this one.
       store.keepDraft(session.id, null)
@@ -1396,7 +1399,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       try {
         const heard = input && files.length ? await hear(files, transcriber()) : undefined
         // The person's words are on record as they were written; only the AI gets the rest. What the OTG says to make it go on has nothing to sharpen.
-        const sharp = delivery.note ? words : sharpened(session, words, along?.how === 'voice' ? 'voice' : delivery.how, files, cwd, input)
+        const sharp = delivery.note ? words : sharpened(session, words, along?.how === 'voice' ? 'voice' : delivery.how, files, cwd, input) + (left ? unfinishedNote(left.requests, left.cut) : '')
         // Without a text there is no turn: the conversation is only opened.
         if (session.agent === 'codex') {
           store.setApproval(session.id, chosenMode === SKIP ? 'never' : store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
@@ -1500,6 +1503,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     setDraft(sessionId, null)
     setActivity(sessionId, null)
     completedTools.delete(sessionId)
+    // One that had answered, and only waited for what it left in background, has nothing half done.
+    const answered = active.rest?.done === true
     const forced = sendNext.delete(sessionId), paused = active.cancel.signal.aborted && active.stoppedBy === 'agent' && !forced ? active.paused : undefined
     // After an error or a stop the queue waits for the person, unless they asked to send the next one now.
     let next = false
@@ -1521,7 +1526,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     signs.delete(sessionId)
     fresh.delete(sessionId)
     // A message may have come in after the queue was looked at, and before the turn left.
-    if (next || (outcome.situation === 'done' && store.queue(sessionId).length)) await pump(sessionId, next ? outcome : undefined)
+    if (next || (outcome.situation === 'done' && store.queue(sessionId).length)) await pump(sessionId, next ? outcome : undefined, undefined, forced && turn && !answered ? 'next' : undefined)
     const row = store.get(sessionId)
     if (row.providerId) void counting?.touch(row.agent, row.providerId)
     if (!busy(sessionId)) noteStamp(sessionId)
@@ -1530,7 +1535,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
 
   /** Sends the first message of the queue. It only leaves the queue when it becomes a message, after everything was checked. "ended" is how the turn before it went. */
-  async function pump(sessionId: string, ended?: Outcome, along?: Unheard) {
+  async function pump(sessionId: string, ended?: Outcome, along?: Unheard, cut?: Cut) {
     const next = store.queue(sessionId)[0]
     // One that waits for its turn goes when the machine has room.
     if (busy(sessionId) || governor.holdOf(sessionId)) return
@@ -1540,10 +1545,10 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (stopping()) return
     try {
       if (next.run) store.setExecutionOptions(sessionId, next.run.model, next.run.effort)
-      await run(store.get(sessionId), next.text, 'normal', uploads.use(next.attachments.map((item: Data) => item.id)), { chained: Boolean(ended), from: next.id, along, how: next.how })
+      await run(store.get(sessionId), next.text, 'normal', uploads.use(next.attachments.map((item: Data) => item.id)), { chained: Boolean(ended), from: next.id, along, how: next.how, cut })
     } catch (error) {
       if (closed) return
-      if (!store.queue(sessionId).some(item => item.id === next.id)) return pump(sessionId, ended, along)
+      if (!store.queue(sessionId).some(item => item.id === next.id)) return pump(sessionId, ended, along, cut)
       const reason = error instanceof Error ? error.message.slice(0, 300).replace(/\.$/, '') : 'falha desconhecida'
       if (error instanceof Held) heldQueues.add(sessionId)
       store.append(sessionId, 'system', 'A mensagem da fila não foi enviada: ' + reason + '. Ela continua na fila.')
@@ -1765,7 +1770,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
 
   /** What the person asked last, with what went along with it, and whether the AI had begun to work on it. "since" is the first of those messages. */
-  function lastRequest(sessionId: string): { how?: How; text: string; attachments: string[]; begun: boolean; since: number } | undefined {
+  function lastRequest(sessionId: string): { how?: How; text: string; attachments: string[]; begun: boolean; since: number; /** The first request it left half done, when it stopped one. */ over?: number } | undefined {
     let begun = false
     for (let rows = store.page(sessionId, undefined, 100); rows.length; rows = store.page(sessionId, rows[0]!.sequence, 100)) {
       const at = rows.findLastIndex(row => row.role === 'user')
@@ -1773,8 +1778,18 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (at < 0) continue
       const since = Number(rows[at]!.since ?? rows[at]!.sequence)
       const all = rows[at]!.since === undefined ? [rows[at]!] : store.page(sessionId, Number(rows[at]!.sequence) + 1, 400).filter(row => row.role === 'user' && Number(row.sequence) >= since)
-      return { text: all.map(row => String(row.text)).join('\n\n'), attachments: all.flatMap(row => row.attachments ?? []).map((item: Data) => String(item.id)), begun, since, how: all.some(row => row.how === 'voice') ? 'voice' : rows[at]!.how }
+      return { text: all.map(row => String(row.text)).join('\n\n'), attachments: all.flatMap(row => row.attachments ?? []).map((item: Data) => String(item.id)), begun, since, how: all.some(row => row.how === 'voice') ? 'voice' : rows[at]!.how, ...(rows[at]!.over === undefined ? {} : { over: Number(rows[at]!.over) }) }
     }
+  }
+  const leftBefore = (sessionId: string, from: number, to = Infinity) => store.page(sessionId, undefined, 400).filter(row => row.role === 'user' && Number(row.sequence) >= from && Number(row.sequence) < to && !isCompact(String(row.text))).map(row => String(row.text)).filter(text => text.trim())
+  /** The requests that were stopped half way, from the first one that no turn finished. The engine writes the requests of its own cards and knows where each stopped. */
+  function leftOpen(session: Data, cut: Cut | undefined = session.situation === 'interrupted' && session.stoppedBy === 'user' ? 'stop' : undefined) {
+    const last = cut && !extras.get(session.id)?.policy ? lastRequest(session.id) : undefined
+    // What was stopped before the AI touched it was called off, not left half done.
+    if (!cut || !last || (cut === 'stop' && !last.begun)) return undefined
+    const over = last.over ?? last.since
+    const requests = leftBefore(session.id, over)
+    return requests.length ? { cut, over, requests, files: last.begun ? [] : filesOf(last.attachments) } : undefined
   }
   /** The files that came with a request may have expired; its words still go. */
   const filesOf = (ids: string[]) => { try { return uploads.use(ids) } catch { return [] } }
@@ -1819,7 +1834,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       return run(row, asked.text, 'normal', filesOf(asked.attachments), { note: '', how: asked.how })
     }
     const text = [GO_ON[cause], open ? 'O pedido que estava aberto se perdeu; faça de novo se ainda precisar da resposta.' : '',
-      asked && !asked.begun ? 'O pedido que estava começando, se ainda não chegou a você, era este:\n\n' + asked.text : ''].filter(Boolean).join('\n\n')
+      asked && !asked.begun ? 'O pedido que estava começando, se ainda não chegou a você, era este:\n\n' + asked.text + (asked.over === undefined ? '' : unfinishedNote(leftBefore(sessionId, asked.over, asked.since), 'next')) : ''].filter(Boolean).join('\n\n')
     await run(row, text, 'normal', asked && !asked.begun ? filesOf(asked.attachments) : [], { note: WENT_ON[cause] })
   }
 
@@ -2108,11 +2123,12 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const data = object(request.body), who = request.principal
     if (request.path === '/v1/settings') {
       const key = String(data.key)
-      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','permissions','transcription','autoResume','autoCards','sharpen'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
+      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','permissions','transcription','autoResume','autoCards','sharpen','delivery','mend'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
       if (key === 'voiceKind' && !['gemini','openai','claude'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
       if (key === 'transcription' && !['', 'off', 'local', 'gemini', 'openai'].includes(data.value)) throw new HttpError(400, 'Transcrição inválida.')
       if (key === 'autoCards' && !AUTO_CARDS.includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'sharpen' && !isSharpen(data.value)) throw new HttpError(400, 'Opção inválida.')
+      if (['delivery', 'mend'].includes(key) && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'autoResume' && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'permissions' && !['skip', 'ask'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'codexPolicy' && !['review','default'].includes(data.value)) throw new HttpError(400,'Política inválida.')
@@ -2440,7 +2456,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       .map(row => row.external ? row : line(row))
     return reply({
       sessionsTotal: known.length, resources: governor.brief(),
-      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', sharpen: store.setting('sharpen') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
+      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', sharpen: store.setting('sharpen') || 'all', delivery: store.setting('delivery') || 'off', mend: store.setting('mend') || 'off', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
         configured: who.can.includes('settings.manage') ? ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) : [] }, discovering: Boolean(discovery), now: Date.now(),
       agents: who.can.includes('sessions.write') ? agents.map(withWindows).map(agent => ({ ...agent, capabilities: { ...agent.capabilities, usualMode: usualMode(agent.id) } })) : [], capabilities: abilities(),
       projects: [...[...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null, ...ownOf(id) })),
@@ -2785,7 +2801,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     sessions: () => store.list().map(row => ({ id: String(row.id), title: String(row.title), project: String(row.project), running: busy(String(row.id)), owner: row.owner ?? null, ...(row.kind === 'general' ? { general: true } : {}) })),
     activity: activityOf,
     save() { if (!closed) for (const [session, timer] of keeping) { clearTimeout(timer); keeping.delete(session); store.keepDraft(session, drafts.get(session) ?? null) } },
-    services: {},
+    services: {
+      board: { async card(project, draft) { const at = projects.get(project); return at && cardsMaker ? (await cardsMaker('', at, [draft], 'ai'))[0]?.number : undefined } },
+    },
   }
   const modules = [core, ...moduleFactories.map(create => create(context))]
   const dispatch = createDispatch(modules, { locks, released: token => store.terminalAllowed(token), refuse: (route, body) => refuseLeaving(route, body, context.services) })
@@ -3007,6 +3025,14 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     },
     pendingTitle: (sessionId: string): string | undefined => { const data = [...pending.values()].find(item => item.data.session === sessionId)?.data; return data && String(data.summary ?? data.title ?? data.questions?.[0]?.question ?? 'Pergunta') },
     queued: (sessionId: string) => store.queue(sessionId).length,
+    /** Makes the AI go back to a request it ended before the delivery, or only says what is left of it. False when the conversation has moved on meanwhile. */
+    finishDelivery(sessionId: string, request: number, text: string | null, told: string): boolean {
+      const row = store.get(sessionId)
+      if (closed || stopping() || busy(sessionId) || row.situation !== 'done' || store.queue(sessionId).length || governor.holdOf(sessionId) || retries.of(sessionId) || store.lastRequestOf(sessionId)?.sequence !== request) return false
+      if (text === null) store.append(sessionId, 'system', told, Date.now(), { resumed: true })
+      else void run(row, text, 'normal', [], { note: told }).catch(error => note('Entrega: ' + (error instanceof Error ? error.message.slice(0, 200) : String(error))))
+      return true
+    },
     onFinish(listener: (session: Data) => void) { finished.add(listener); return () => { finished.delete(listener) } },
     /** Called after every change of a conversation, also of the ones open in a terminal. It starts with the ones that may have changed while nobody listened. */
     onSession(listener: (change: SessionChange) => void) {

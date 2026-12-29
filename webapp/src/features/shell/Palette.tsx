@@ -1,8 +1,9 @@
 import { Command } from 'cmdk'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, FolderGit2, Mic, Plus, Server, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { Ban, FolderGit2, Mic, Plus, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { Dialog as Radix } from 'radix-ui'
 import { useDeferredValue, useState, type ReactNode } from 'react'
+import { iconOf } from '@/components/Origin'
 import { Brand } from '@/components/Brand'
 import { Mono } from '@/components/ui/basics'
 import { useReturnFocus, useTopLayer } from '@/components/ui/dialog'
@@ -94,7 +95,7 @@ function PaletteBody({ go }: { go(path: string): void }) {
           <Item icon={Settings} value={'ir para ' + t('Ajustes')} onSelect={() => go('/ajustes')}>{t('Ajustes')}</Item>
         </Command.Group>
         {term && person.may('machines.view') ? <Command.Group heading={t('Máquinas')} className={group}>
-          {machines.map(machine => <Item key={machine.id} icon={Server} value={'máquina ' + machine.name + ' ' + machine.id} onSelect={() => go(machinePath(machine.id))}>{machine.name}</Item>)}
+          {machines.map(machine => <Item key={machine.id} icon={iconOf(machine)} value={'máquina ' + machine.name + ' ' + machine.id} onSelect={() => go(machinePath(machine.id))}>{machine.name}</Item>)}
           {machines.filter(machine => machine.state === 'online' && !machine.outdated && machine.can.includes('terminal.open')).map(machine => <Item key={'t' + machine.id} icon={SquareTerminal} value={'terminal ' + machine.name + ' ' + machine.id} onSelect={() => go(terminalPath(machine.id))}>{t('Terminal em {{machine}}', { machine: machine.name })}</Item>)}
         </Command.Group> : null}
         {term && write ? <Command.Group heading={t('Projetos')} className={group}>
@@ -105,11 +106,11 @@ function PaletteBody({ go }: { go(path: string): void }) {
         </Command.Group> : null}
         <Command.Group heading={t('Sessões')} className={group}>
           {fleet.sessions.slice(0, term ? 300 : 12).map(s => (
-            <Item key={s.pc + s.id} brand={s.agent} value={'sessão ' + s.title + ' ' + projectName(s.pc, s.project) + ' ' + (agentNames[s.agent] ?? s.agent) + ' ' + s.id} onSelect={() => go(chatPath(s.pc, s.id))} extra={<Mono className="max-w-32 truncate">{s.kind === 'general' ? s.pcName : projectName(s.pc, s.project)}</Mono>}>{s.title}</Item>
+            <Item key={s.pc + s.id} brand={s.agent} value={'sessão ' + s.title + ' ' + projectName(s.pc, s.project) + ' ' + (agentNames[s.agent] ?? s.agent) + ' ' + s.id} onSelect={() => go(chatPath(s.pc, s.id))} extra={<Mono className="max-w-32 truncate">{s.kind === 'general' ? t('Conversa geral') : projectName(s.pc, s.project)}</Mono>}>{s.title}</Item>
           ))}
         </Command.Group>
         {deep.length ? <Command.Group heading={t('No texto das conversas')} className={group}>
-          {deep.map(hit => <Item key={'hit' + hit.pc + hit.session} brand={hit.agent} value={term + ' trecho ' + hit.title + ' ' + hit.session} onSelect={() => go(chatPath(hit.pc, hit.session))}>{hit.title}{hit.snippet ? <span className="text-muted"> · {hit.snippet}</span> : null}</Item>)}
+          {deep.map(hit => <Item key={'hit' + hit.pc + hit.session} brand={hit.agent} value={term + ' trecho ' + hit.title + ' ' + hit.session} onSelect={() => go(chatPath(hit.pc, hit.session))} extra={<Mono className="max-w-32 truncate">{projectName(hit.pc, hit.project)}</Mono>}>{hit.title}{hit.snippet ? <span className="text-muted"> · {hit.snippet}</span> : null}</Item>)}
         </Command.Group> : null}
       </Command.List>
     </Command>

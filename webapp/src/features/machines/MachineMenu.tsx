@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, ExternalLink, Power, RotateCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
+import { Copy, Ellipsis, ExternalLink, Pencil, Power, RotateCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
@@ -11,6 +11,7 @@ import { machinePath } from '@/features/shell/nav'
 import { openSheet } from '@/features/shell/sheets'
 import { useT } from '@/lib/i18n'
 import type { MachineView } from '@/live/machines'
+import { lookDialog } from './look'
 import { opsLock } from './UnitRow'
 
 /** O menu de uma máquina, igual no Painel e na página dela. Quem só vê o nome não tem o que fazer aqui. */
@@ -25,6 +26,7 @@ export function MachineMenu({ machine }: { machine: MachineView }) {
   return (
     <Menu label={label} trigger={<IconButton icon={Ellipsis} label={label} className="-mr-1.5 -mt-1" />}>
       <MenuItem icon={ExternalLink} onSelect={() => void navigate(machinePath(machine.id))}>{t('Abrir a máquina')}</MenuItem>
+      {machine.can.includes('machines.manage') ? <MenuItem icon={Pencil} onSelect={() => void lookDialog(machine)}>{t('Nome e ícone')}</MenuItem> : null}
       {machine.address || mayCommand(machine) ? <MenuSeparator /> : null}
       {machine.address ? <MenuItem icon={Copy} onSelect={() => void copy(machine.address!)}>{t('Copiar só o IP')}</MenuItem> : null}
       {mayCommand(machine) ? 'why' in ssh ? <MenuItem icon={SquareTerminal} onSelect={() => openCommands(machine.id)}>{t('Entrar por ssh')}</MenuItem>

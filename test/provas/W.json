@@ -1586,6 +1586,70 @@
       "file": "webapp/src/features/sessions/StartComposer.tsx",
       "remove": "const project = moved ?? wanted",
       "put": "const project = wanted"
+    },
+    {
+      "req": "R98",
+      "test": "webapp/src/features/chat/Continuity.test.tsx",
+      "name": "a mensagem que interrompeu um pedido diz que a IA volta a ele, e a entrega cobrada é um registro no idioma da tela",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{message.over !== undefined ? <span",
+      "put": "{false ? <span"
+    },
+    {
+      "req": "R99",
+      "test": "webapp/e2e/afiar.spec.ts",
+      "name": "terminar a entrega vem desligado e se liga em cada máquina",
+      "file": "webapp/src/features/settings/PcSettings.tsx",
+      "remove": "save('delivery', event.target.value)",
+      "put": "save('sharpen', event.target.value)"
+    },
+    {
+      "req": "R100",
+      "test": "webapp/src/features/shell/Lanes.test.tsx",
+      "name": "cada conversa diz o projeto antes da máquina, e a sub-sessão vem logo abaixo da conversa de onde saiu",
+      "file": "webapp/src/features/shell/Lanes.tsx",
+      "remove": "for (const id of Object.keys(groups) as LaneId[]) groups[id] = together(groups[id])",
+      "put": ""
+    },
+    {
+      "req": "R100",
+      "test": "webapp/src/features/shell/Lanes.test.tsx",
+      "name": "um parentesco em círculo não esconde nenhuma conversa",
+      "file": "webapp/src/features/shell/Lanes.tsx",
+      "remove": "for (const item of items) add(item)",
+      "put": ""
+    },
+    {
+      "req": "R100",
+      "test": "webapp/e2e/parentesco.spec.ts",
+      "name": "a conversa diz o projeto antes da máquina e de qual conversa ela saiu, na lista e aberta",
+      "file": "webapp/src/features/sessions/SessionCard.tsx",
+      "remove": "parent ? t('Sub-sessão de {{title}}', { title: parent }) : ",
+      "put": ""
+    },
+    {
+      "req": "R101",
+      "test": "webapp/src/features/machines/tabs/adjust.test.tsx",
+      "name": "nome e ícone mudam pelo menu da máquina, e voltar ao ícone do papel apaga o escolhido",
+      "file": "webapp/src/features/machines/look.tsx",
+      "remove": "{ icon: icon ?? null } : {}) }\n  const save",
+      "put": "{ icon } : {}) }\n  const save"
+    },
+    {
+      "req": "R102",
+      "test": "webapp/src/features/machines/machines.test.tsx",
+      "name": "a correção automática diz em cada aviso o que faz e por quê; com a máquina fora ela não promete nada",
+      "file": "webapp/src/features/machines/AlertItem.tsx",
+      "remove": "!care || machine.state !== 'online'",
+      "put": "!care"
+    },
+    {
+      "req": "R102",
+      "test": "webapp/e2e/correcao.spec.ts",
+      "name": "a correção automática se liga na lista de avisos, e cada aviso diz o que ela faz",
+      "file": "webapp/src/features/machines/sheets/AlertsSheet.tsx",
+      "remove": "<MendOffer machine={machine} />",
+      "put": ""
     }
   ]
 }

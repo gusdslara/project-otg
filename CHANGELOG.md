@@ -2,6 +2,22 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.6.0
+
+### Novo
+
+- **Corrigir avisos sozinho:** ligado na máquina, um agente cuida dos avisos dela. Uma IA escolhe a correção, uma segunda, de outro modelo, lê os comandos exatos e pode recusar, e só rodam operações de uma lista curta: religar serviço que caiu, limpar caches, criar swap e instalar correções de segurança, estas de madrugada. O aviso diz o que está sendo feito ou por que precisa de você. Vem desligado. [Como funciona](docs/uso.md#corrigir-avisos-sozinho).
+- **Terminar a entrega:** ligado na máquina, a IA que para antes do commit, do push, da branch principal, do deploy ou da versão nova do aplicativo volta sozinha para terminar, uma vez por pedido. A conversa diz o que faltava. Vem desligado, porque ligar autoriza tudo isso sem perguntar. [Como funciona](docs/uso.md#terminar-a-entrega).
+
+- **Fica claro quando uma conversa saiu de outra.** A sub-sessão diz **Sub-sessão de…** na barra lateral, nos cartões, na Sala e em **Vez e recursos**, e na barra lateral vem logo abaixo da conversa de onde saiu.
+- **O projeto vem antes da máquina** em todo lugar que mostra uma conversa: barra lateral, topo da conversa, pedidos da IA, busca e notificações.
+- **Nome e ícone da máquina** no menu dela, em dois toques, com 16 ícones. O ícone aparece em todo lugar que mostra a máquina. [Como funciona](docs/uso.md#nome-e-ícone-da-máquina).
+
+### Corrigido
+
+- **Um pedido interrompido não se perde mais.** Com **Enviar agora**, a IA parava o que fazia, atendia a mensagem nova e nunca voltava à anterior. Agora ela recebe as duas, atende a nova e depois termina a que ficou pela metade. A mensagem mostra **Depois volta ao pedido anterior**.
+- Depois de **Parar**, a IA sabe qual pedido ficou parado, e só o retoma se você pedir.
+
 ## 0.5.0
 
 ### Antes de atualizar

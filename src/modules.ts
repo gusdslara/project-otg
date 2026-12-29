@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AlwaysReport } from '../shared/always.ts'
 import {
-  HOST_ROUTES, LOCAL_OWNER, type Consumer, type Feature, type Helper, type LiveEvent, type Lock, type MachineAlert, type MachineInfo, type Metrics, type OpId, type Place,
+  HOST_ROUTES, LOCAL_OWNER, type AlertCare, type Consumer, type Feature, type Helper, type LiveEvent, type Lock, type MachineAlert, type MachineInfo, type Metrics, type OpId, type Place,
   type Principal, type ProjectUsage, type Ready, type Rule, type Task, type TerminalInfo, type TerminalTarget, type Text, type Unit,
 } from '../shared/contract.ts'
 import type { DevServer } from '../shared/dev.ts'
+import type { CardDraft } from '../shared/slash.ts'
 import type { PrepareStop, StopReply, WorkInfo } from '../shared/work.ts'
 import { HttpError, type Data, type Reply, type Request } from './common.ts'
 import { CONFIRM_LIMIT_MS, confirmedWithin, FRESH_MS, HOUR_MS, matchRoute, needsPassword, operationRule, pairedOnly, requireCapability, ruleFor, unknownRoute } from './routes.ts'
@@ -97,6 +98,10 @@ export interface AlwaysService {
   /** Something that this report tells was changed. */
   changed(): void
 }
+/** What the machine does by itself about each of its alerts. */
+export interface CareService { of(alert: string): AlertCare | undefined }
+/** The board of a project. The number of the card, or undefined when this machine has no Kanban. */
+export interface BoardService { card(project: string, draft: CardDraft): Promise<number | undefined> }
 /** The dev servers of the machine, whole, like the units. */
 export interface DevService { list(): DevServer[] }
 
@@ -122,7 +127,7 @@ export interface HostContext {
   /** Writes now what is still only in memory, such as the answer that the AI is giving. */
   save(): void
   /** What one module offers to the others. It starts empty: whoever uses it handles the absence. */
-  services: { units?: UnitService; metrics?: MetricService; tasks?: TaskService; terminals?: TerminalService; helper?: HelperService; work?: WorkService; cards?: CardService; always?: AlwaysService; dev?: DevService; employees?: EmployeeService }
+  services: { units?: UnitService; metrics?: MetricService; tasks?: TaskService; terminals?: TerminalService; helper?: HelperService; work?: WorkService; cards?: CardService; always?: AlwaysService; dev?: DevService; employees?: EmployeeService; care?: CareService; board?: BoardService }
 }
 export type ModuleFactory = (context: HostContext) => HostModule
 

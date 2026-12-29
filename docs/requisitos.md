@@ -129,6 +129,14 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R96 (S W) Com a máquina cheia, um pedido novo vai sozinho para outra que tenha o mesmo projeto, folga e o mesmo agente pronto, e começa com o projeto atualizado. A tela diz para onde vai e o que não vai junto, e a pessoa pode ficar.
   - Situação: provado com máquinas simuladas. Vale para conversa nova, começada no console. Cards, conversas em andamento e o aplicativo Android continuam na máquina escolhida.
 - [x] R97 (S) Uma conversa aberta no terminal direto na pasta pessoal continua pelo OTG, com fila, para quem administra a máquina, sem abrir os arquivos da pasta para os aparelhos.
+- [x] R98 (S W) Nenhum pedido se perde: o que foi interrompido por **Enviar agora** ou por Parar vai junto da mensagem seguinte, e a IA sabe se deve voltar a ele. A conversa guarda só o que a pessoa escreveu, e mostra quando uma mensagem passou na frente.
+  - Situação: provado com o Claude (Haiku) e o Antigravity de verdade. No Codex, que recebe o mesmo texto pela mesma via, ainda não foi provado.
+- [x] R99 (S W) Terminar a entrega: ligado na máquina, a IA que para antes do commit, do push, da branch principal, do deploy ou da versão nova do aplicativo volta uma vez por pedido para terminar, e a conversa diz o que faltava. Quem pede para não entregar é obedecido.
+  - Situação: provado com o Claude (Haiku) e o Antigravity de verdade até o push na main. Deploy e versão de aplicativo, com repositórios de teste. Vem desligado.
+- [x] R100 (S W) Toda conversa, em toda lista e nas notificações, diz o projeto antes da máquina; a que saiu de outra diz de qual, e na barra lateral vem logo abaixo dela.
+- [x] R101 (S W) Renomear a máquina e dar um ícone a ela pelo menu, de qualquer tela que a mostre.
+- [x] R102 (S W) Avisos da máquina corrigidos sozinhos: ligado, uma IA escolhe entre poucas operações do catálogo, outra lê os comandos exatos e aprova ou não, e o aviso diz o que está sendo feito ou por que precisa da pessoa. Nada roda fora da lista, no máximo duas vezes por dia, e o que religar não resolve vira card no projeto.
+  - Situação: provado com sistema simulado e IAs simuladas. Vem desligado.
 
 ## Versão 3: atualizar e publicar
 - [x] R78 (S) Painel, máquinas e apps podem ser atualizados em qualquer ordem: a 0.3.1 e a versão 3 se entendem nos dois sentidos.
@@ -146,4 +154,4 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 597 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 625 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

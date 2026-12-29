@@ -17,7 +17,7 @@ export const instalar: Part = {
       const now = pc ? { name: pc.data.machine.name, role: pc.data.info?.role } : waiting!
       if (now.role === 'deploy' && body.role && body.role !== 'deploy' && body.confirm !== now.name) throw new Fail(400, 'O nome digitado não é o do alvo. Nada foi feito.')
       if (waiting) Object.assign(waiting, { ...body, confirm: undefined })
-      if (pc) { if (body.name) pc.data.machine.name = body.name; if (body.role) (pc.data.info ??= {}).role = body.role }
+      if (pc) { if (body.name) pc.data.machine.name = body.name; if (body.role) (pc.data.info ??= {}).role = body.role; if (body.icon !== undefined) (pc.data.info ??= {}).icon = body.icon ?? undefined }
       return { ok: true }
     },
     'DELETE machines/:id': ({ id }) => { world.waiting = world.waiting.filter(item => item.id !== id); world.pcs.get(id)?.hub.drop(); world.pcs.delete(id); return { ok: true } },

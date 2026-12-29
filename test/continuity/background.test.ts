@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { test } from 'node:test'
 import type { Data } from '../../src/common.ts'
+import { unsharpened } from '../../src/messages.ts'
 import { hostApp, until } from '../host-app.ts'
 
 // Claude Code answers and leaves a command running: its program stays open until that ends, and takes other messages meanwhile. Measured with the real one.
@@ -19,10 +20,12 @@ const fake: { programs: Program[]; query: (call: { prompt: AsyncIterable<Data>; 
   const file = join(options.cwd, 'acabou')
   void (async () => {
     for await (const { message } of prompt) {
-      program.heard.push(message.content)
-      if (/fundo/.test(message.content)) { background = true; inBackground([{ task_id: 't1', task_type: 'local_bash', description: 'Rodar as suítes' }]) }
-      if (/demora/.test(message.content)) continue
-      answer('Ouvi: ' + message.content)
+      // The notice about what was interrupted has a test of its own.
+      const text = unsharpened(message.content)
+      program.heard.push(text)
+      if (/fundo/.test(text)) { background = true; inBackground([{ task_id: 't1', task_type: 'local_bash', description: 'Rodar as suítes' }]) }
+      if (/demora/.test(text)) continue
+      answer('Ouvi: ' + text)
     }
     open = false; wake()
   })()

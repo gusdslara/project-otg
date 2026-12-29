@@ -1314,6 +1314,166 @@
       "file": "src/host.ts",
       "remove": "project = general || home ? undefined",
       "put": "project = general ? undefined"
+    },
+    {
+      "req": "R98",
+      "test": "test/unfinished.test.ts",
+      "name": "o pedido que outra mensagem interrompeu vai junto dela, também quando várias interrompem em seguida, e some quando um turno termina",
+      "file": "src/host.ts",
+      "remove": "forced && turn && !answered ? 'next' : undefined",
+      "put": "undefined"
+    },
+    {
+      "req": "R98",
+      "test": "test/unfinished.test.ts",
+      "name": "o pedido que outra mensagem interrompeu vai junto dela, também quando várias interrompem em seguida, e some quando um turno termina",
+      "file": "src/host.ts",
+      "remove": "const over = last.over ?? last.since",
+      "put": "const over = last.since"
+    },
+    {
+      "req": "R98",
+      "test": "test/unfinished.test.ts",
+      "name": "depois de Parar, a mensagem seguinte diz à IA qual pedido parou, sem mandar retomá-lo; a fila espera em ordem",
+      "file": "src/host.ts",
+      "remove": "session.situation === 'interrupted' && session.stoppedBy === 'user' ? 'stop' : undefined",
+      "put": "undefined"
+    },
+    {
+      "req": "R98",
+      "test": "test/unfinished.test.ts",
+      "name": "o serviço que cai com um pedido na frente do outro não esquece nenhum dos dois",
+      "file": "src/host.ts",
+      "remove": "unfinishedNote(leftBefore(sessionId, asked.over, asked.since), 'next')",
+      "put": "''"
+    },
+    {
+      "req": "R99",
+      "test": "test/delivery.test.ts",
+      "name": "a entrega vai do commit à branch principal: cada passo que falta é dito, e juntar tudo num commit só conta como feito",
+      "file": "src/delivery.ts",
+      "remove": "merged.trim() === tree.trim() ? undefined : ",
+      "put": ""
+    },
+    {
+      "req": "R99",
+      "test": "test/delivery.test.ts",
+      "name": "mudança feita por comando conta pelo nome; a de outra conversa na mesma pasta, conversa sem trabalho e pasta só visitada, não",
+      "file": "src/delivery.ts",
+      "remove": "others.filter(file => commands.some(command => command.includes(basename(file))))",
+      "put": "others"
+    },
+    {
+      "req": "R99",
+      "test": "test/delivery.test.ts",
+      "name": "deploy de projeto da VPS e versão nova de aplicativo são cobrados depois da última mudança; documento e teste, não",
+      "file": "src/delivery.ts",
+      "remove": "if (native && !work.released)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R99",
+      "test": "test/delivery.test.ts",
+      "name": "quem pediu para não entregar é obedecido; reclamar do que não foi feito não é pedir para não fazer",
+      "file": "src/delivery.ts",
+      "remove": " || work.requests.some(forbids)",
+      "put": ""
+    },
+    {
+      "req": "R99",
+      "test": "test/delivery.test.ts",
+      "name": "uma vez por pedido: se ainda faltar, a conversa diz o que falta e espera a pessoa; o pedido seguinte tem a vez dele",
+      "file": "src/delivery.ts",
+      "remove": "if (known === String(last.sequence)) {",
+      "put": "if (false) {"
+    },
+    {
+      "req": "R99",
+      "test": "test/delivery.test.ts",
+      "name": "desligado, que é o padrão, nada é cobrado; com a fila cheia a cobrança espera o último pedido",
+      "file": "src/delivery.ts",
+      "remove": "store.setting('delivery') !== 'on' || ",
+      "put": ""
+    },
+    {
+      "req": "R101",
+      "test": "test/access/machines.test.ts",
+      "name": "o ícone escolhido fica no cadastro, volta ao do papel quando é tirado e só aceita os da lista",
+      "file": "src/access/machines.ts",
+      "remove": "{ icon: icon ?? undefined }",
+      "put": "{}"
+    },
+    {
+      "req": "R100",
+      "test": "test/push.test.ts",
+      "name": "a notificação diz o projeto antes da conversa e da máquina, também quando a conversa ainda não tem nome",
+      "file": "src/relay.ts",
+      "remove": "project ? title ? '{{project}}: {{title}}, em {{machine}}' : '{{project}}, em {{machine}}' : ",
+      "put": ""
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "um serviço que caiu: espera passar sozinho, uma IA escolhe, outra lê o comando exato, e ele sobe",
+      "file": "src/system/mender.ts",
+      "remove": "if (now - note.first < mending.waitMs)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "sem a aprovação da segunda IA nada roda, e o aviso diz o motivo dela",
+      "file": "src/system/mender.ts",
+      "remove": "if (!verdict.approved)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "duas vezes por dia, no máximo; depois a causa vira card no projeto, com os registros",
+      "file": "src/system/mender.ts",
+      "remove": "tries: 2,",
+      "put": "tries: 9,"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "a lista é fechada: nada reinicia a máquina, apaga imagem, instala tudo ou para serviço",
+      "file": "src/system/mender.ts",
+      "remove": ".filter(item => item === 'docker-cache' || item === 'package-cache')",
+      "put": ""
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "desligado, que é o padrão, nada é olhado; e só liga e desliga com valor conhecido",
+      "file": "src/system/mender.ts",
+      "remove": "setting('mend') === 'on'",
+      "put": "true"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "o que derruba outro, o que a máquina não deixa e o que só a pessoa resolve ficam com ela; a carga já é segurada",
+      "file": "src/system/mender.ts",
+      "remove": "plan.op.startsWith('unit.') && others",
+      "put": "false"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "correções de segurança esperam a madrugada, porque serviços podem reiniciar",
+      "file": "src/system/mender.ts",
+      "remove": "(hour < from || hour >= to)",
+      "put": "false"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "IA que não responde não conta como tentativa: nada roda e ela é chamada de novo depois",
+      "file": "src/system/mender.ts",
+      "remove": "note.next = Date.now() + mending.againMs * 2",
+      "put": "note.next = 0"
     }
   ]
 }

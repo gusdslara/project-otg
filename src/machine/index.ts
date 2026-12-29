@@ -28,6 +28,7 @@ export interface MachineMeasures extends MetricService { measureDisk(project: st
 export function createMachine(context: HostContext, sys: System = createSystem()): HostModule {
   const meter = createMeter(sys), units = createUnits(sys, context, () => context.watched()), history = createHistory(context.stateDir === ':memory:' ? ':memory:' : join(context.stateDir, 'metrics.db'))
   const space = createSpace(sys, context, units), alerts = createAlerts(sys, context.db), identity = createIdentity(sys, context.db, context.config)
+  const cared = () => alerts.list().map(alert => { const care = context.services.care?.of(alert.id); return care ? { ...alert, care } : alert })
   const pathOf = (project: string) => context.projects().find(item => item.id === project)?.path
   const reach = (call: Call) => reachOf(call.principal, pathOf)
   let ended = false, security: number | undefined, sampledAt = -Infinity, spaceAt = sys.now() + CALM_MS, updatesAt = sys.now() + CALM_MS, heard: string | undefined, listening = false, told = '', unsaved = false, settledAt = sys.now()
@@ -65,7 +66,7 @@ export function createMachine(context: HostContext, sys: System = createSystem()
   /** What the button of a full disk can clean, from the last time the space was measured. */
   const weigh = () => { freeable = [...new Set(space.read().items.flatMap(item => item.freeable > 100 * 1024 * 1024 && item.fix && 'op' in item.fix && item.fix.op === 'space.free' ? item.fix.params?.what as string[] : []))] }
   function check() {
-    if (alerts.update({ metrics: meter.now(), limits: identity.limits(), pieces: units.pieces(), security, freeable, always: [...context.services.always?.alerts() ?? [], ...devOf(context.services)?.servers.alerts() ?? []] })) context.publish('machine.alerts', { alerts: alerts.list() })
+    if (alerts.update({ metrics: meter.now(), limits: identity.limits(), pieces: units.pieces(), security, freeable, always: [...context.services.always?.alerts() ?? [], ...devOf(context.services)?.servers.alerts() ?? []] })) context.publish('machine.alerts', { alerts: cared() })
   }
   /** Tells the screens when the machine changed, and not at each measure. */
   function announce() {
@@ -163,7 +164,7 @@ export function createMachine(context: HostContext, sys: System = createSystem()
   }
 
   const service: MachineMeasures = {
-    now: () => meter.now(), alerts: () => alerts.list(), usage: units.usage,
+    now: () => meter.now(), alerts: cared, usage: units.usage,
     consumers: async of => { await ready(); return consumersFor(units.rows(), of, () => true) },
     async measureDisk(project) { const path = pathOf(project), folder = path === undefined ? undefined : await space.project(project, path); if (folder && !ended) history.add(project, 'disk', folder.total, sys.now()); return folder },
     disk: space.disk,
@@ -175,7 +176,7 @@ export function createMachine(context: HostContext, sys: System = createSystem()
   const later: NodeJS.Timeout[] = []
   return {
     routes: {
-      'GET machine': async call => { await fresh(); if (sys.now() - sampledAt >= BEAT_MS) await sample(); return reply({ machine: context.machine(), metrics: meter.full(), alerts: alertsFor(call.principal, alerts.list(), pathOf) }) },
+      'GET machine': async call => { await fresh(); if (sys.now() - sampledAt >= BEAT_MS) await sample(); return reply({ machine: context.machine(), metrics: meter.full(), alerts: alertsFor(call.principal, cared(), pathOf) }) },
       'GET machine/history': call => {
         const { series, range, project } = call.query ?? {}, allowed = HISTORY[project ? 'project' : 'machine']
         if (!(allowed.series as readonly string[]).includes(series) || !(allowed.ranges as readonly string[]).includes(range)) throw new HttpError(400, 'Série ou janela desconhecida.')
@@ -219,7 +220,7 @@ export function createMachine(context: HostContext, sys: System = createSystem()
           if (until !== undefined && (!Number.isSafeInteger(until) || until <= sys.now())) throw new HttpError(400, 'Escolha uma hora que ainda não passou.')
           if (!alert || alert.id === OTHERS.id || (alert.project !== undefined && !reach(call)(alert.project))) throw new HttpError(404, 'Este aviso não existe mais.')
           alerts.dismiss(alert, until)
-          context.publish('machine.alerts', { alerts: alerts.list() })
+          context.publish('machine.alerts', { alerts: cared() })
         } else quietly(measureSpace())
         return reply({ machine: context.machine() })
       },

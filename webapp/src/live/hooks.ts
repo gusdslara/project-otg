@@ -130,6 +130,11 @@ export function useSpokenPcs(preferred: string): { ears?: Device; mouth?: Device
   return { ears, mouth: able.find(device => of(device.id)?.settings?.effective?.speech === 'local'), reason: ears ? '' : able.length ? pcCapability(of(able[0]!.id), 'transcription').reason ?? '' : tr('Atualize o OTG nesta máquina para conversar por voz.') }
 }
 
+/** De qual conversa esta saiu, para as listas dizerem o parentesco. Nada quando a mãe não está mais entre as conversas da máquina. */
+export function useParentTitle(pc: string, parent: string | null | undefined): string | undefined {
+  const { data } = useInventory(pc)
+  return parent ? data?.sessions.find(item => item.id === parent)?.title : undefined
+}
 export function useProjectName(pc: string) {
   const { data } = useInventory(pc)
   const projects = data?.projects

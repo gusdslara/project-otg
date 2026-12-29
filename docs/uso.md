@@ -61,9 +61,42 @@ Na Sala, as pessoas chegam quando um pedido começa e vão para **Terminaram há
 
 Uma mensagem enviada com a IA trabalhando entra na fila, e a próxima sai sozinha quando a IA responde.
 
-- **Enviar agora**, em cada mensagem da fila, passa essa na frente: a IA para o que faz, lê a escolhida, e o resto da fila segue depois.
+- **Enviar agora**, em cada mensagem da fila, passa essa na frente: a IA para o que faz, lê a escolhida, e o resto da fila segue depois. O pedido interrompido não se perde: ele vai junto, e a IA volta a ele depois, a não ser que a mensagem nova o cancele. A mensagem mostra **Depois volta ao pedido anterior**.
+- Depois de **Parar**, a sua mensagem seguinte lembra à IA o que ficou parado. Ela só retoma se você pedir; senão, diz no fim o que faltou.
 - **Parar**, ou um erro, segura a fila sem perder nada. Ela mostra **Fila parada** e segue com **Continuar a fila**, ou depois da próxima mensagem que você enviar.
 - No Claude Code, um comando deixado em segundo plano não segura a fila: as mensagens seguem enquanto ele roda, e ele não é encerrado. A conversa só aparece como concluída quando ele termina. **Parar** encerra também o que roda em segundo plano.
+
+### Terminar a entrega
+
+Em **Ajustes** da máquina, **Terminar a entrega** vem em **Só quando eu pedir**. Em **Sempre**, o OTG olha o que ficou ao fim de cada pedido que mudou arquivos: mudança sem commit, commit sem push, commit fora da branch principal, projeto com `vps-deploy.json` (ou com deploy pedido) sem deploy depois da última mudança, e aplicativo Android, iOS, Wear ou Tauri mudado sem versão nova publicada.
+
+- Faltando algo, a IA volta para terminar, e a conversa diz o que faltava. É **uma vez por pedido**: se ainda faltar, a conversa mostra o que é e espera você.
+- Pedidos com “sem commit”, “não faça o deploy” e parecidos são respeitados. Conversa em modo de plano, card do Kanban e sub-sessão não entram: os dois últimos têm quem os entregue.
+- Ligar autoriza commit, push, merge e publicação sem perguntar, em todos os projetos da máquina. Apagar dados, `push --force` e segredos continuam pedindo você.
+- Vale para conversas do OTG. Uma aberta no terminal só passa a valer quando continua por ele.
+
+### Corrigir avisos sozinho
+
+Em **Avisos** da máquina, ou nos **Ajustes** dela, **Corrigir avisos sozinho** vem em **Só avisar**. Em **Sempre**:
+
+1. O OTG espera três minutos, porque muita coisa volta sem ajuda.
+2. Uma IA (Haiku) lê o aviso e os últimos registros, sem credenciais, e escolhe uma das correções possíveis, ou nenhuma.
+3. O OTG monta a mesma prévia que você veria, e uma segunda IA (Sonnet) lê os comandos e os efeitos. Se ela não aprova, nada roda.
+4. A operação vai para o histórico de tarefas, em nome do OTG, e ele confere se o aviso sumiu.
+
+| Aviso | O que ele pode fazer |
+|---|---|
+| Serviço ou contêiner caiu, ou não responde | Religar, se nada mais cair junto |
+| Deixou de voltar sozinho | Devolver a marca |
+| Disco cheio | Limpar o cache de construção do Docker e o de pacotes. Imagens, volumes e arquivos nunca |
+| Sem swap | Criar |
+| Correções de segurança | Instalar entre 3h e 6h, no horário da máquina |
+| Carga, RAM e swap altos | Nada a fazer: o OTG já segura trabalho novo |
+
+- São no máximo **duas tentativas por dia** para cada aviso. Depois, o aviso diz **Precisa de você** e o motivo; se é um serviço de um projeto, a causa vira um card em Ideias, com os registros.
+- Reiniciar a máquina, mexer no firewall ou no ssh, parar serviço e apagar dados são sempre seus.
+- Vale o que a máquina permite: o que pede root precisa do [ajudante](instalacao.md), e com `ops` travado no `host.json` nada roda.
+- Usa o Claude desta máquina ou a chave dele, só quando há algo a corrigir.
 
 ### Contexto: ver, compactar e escolher quando
 
@@ -114,9 +147,15 @@ A lateral **Subagentes** mostra quem trabalha, há quanto tempo e o que faz agor
 
 ### Sub-sessões
 
+Em toda lista, uma sub-sessão diz **Sub-sessão de…** com o nome da conversa de onde saiu. Duas conversas do mesmo projeto sem essa linha são independentes.
+
 Quando um pedido é do mesmo projeto mas de outra frente, a IA pode abrir uma sub-sessão: outra conversa, com a própria IA, ligada à primeira. A conversa de origem mostra as que saíram dela e avisa quando cada uma termina ou para. Na fila, o ícone **Abrir em uma sub-sessão** faz o mesmo com um pedido que está esperando.
 
 As duas trabalham na mesma pasta. Para partes do mesmo trabalho, peça subagentes.
+
+### Nome e ícone da máquina
+
+No menu **⋯** de qualquer máquina, **Nome e ícone** muda como ela aparece no console e nas notificações. O mesmo está em **Ajustes** da máquina, junto do papel e do endereço. Sem escolha, o ícone é o do papel dela. Pede a permissão de administrar máquinas e a senha, como as outras mudanças de cadastro.
 
 ## Vez e recursos
 

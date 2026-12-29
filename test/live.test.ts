@@ -10,7 +10,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { digest, secret, serve, type Data, type Request } from '../src/common.ts'
 import { EventHub } from '../src/events.ts'
 import { createHost } from '../src/host.ts'
-import { acpTool, claudeTool, finishTool, TodoTracker, unifiedDiff } from '../src/messages.ts'
+import { acpTool, claudeTool, finishTool, TodoTracker, unifiedDiff, unsharpened } from '../src/messages.ts'
 import { connectRelay, createRelay } from '../src/relay.ts'
 import { Store } from '../src/store.ts'
 import { unescapeOutput } from '../src/terminal/tmux.ts'
@@ -134,7 +134,7 @@ test('enviar agora interrompe o turno e passa na frente da fila; interromper soz
     await a.call('POST', 'message', { session: session.id, text: 'depois' })
     await a.call('POST', 'message', { session: session.id, text: 'devagar urgente', now: true })
     await until(() => a.prompts().length === 2)
-    assert.equal(a.prompts()[1].at(-1).text, 'devagar urgente')
+    assert.equal(unsharpened(a.prompts()[1].at(-1).text), 'devagar urgente')
     await until(() => a.store.get(session.id).status === 'em execução')
     await a.call('POST', 'interrupt', { session: session.id })
     await until(() => a.store.get(session.id).status === 'interrompida')

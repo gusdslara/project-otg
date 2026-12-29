@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Data } from '../../src/common.ts'
+import { unsharpened } from '../../src/messages.ts'
 import { Store } from '../../src/store.ts'
 import { hostApp, until } from '../host-app.ts'
 
@@ -187,6 +188,6 @@ test('enviar agora vale mesmo que o serviço caia antes de o turno fechar', asyn
     a.restart()
     await until(() => a.prompts().length === 2)
     await a.line(id, 'done')
-    assert.deepEqual([a.prompts()[1], a.store.queue(id).length], ['esta no lugar', 0])
+    assert.deepEqual([unsharpened(a.prompts()[1]!), a.store.queue(id).length], ['esta no lugar', 0])
   } finally { a.close() }
 })

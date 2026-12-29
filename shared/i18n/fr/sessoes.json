@@ -259,5 +259,10 @@
   "As mudanças de {{from}} que ainda não foram enviadas ao repositório não vão junto.": "Les modifications de {{from}} pas encore envoyées au dépôt ne suivent pas.",
   "Ficar em {{machine}}": "Rester sur {{machine}}",
   "Mandar pedidos novos para outra máquina": "Envoyer les nouvelles demandes vers une autre machine",
-  "Quando esta estiver cheia, se outra tiver o mesmo projeto, folga e o mesmo agente. Sem nenhuma, o pedido espera aqui.": "Quand celle-ci est saturée, si une autre a le même projet, de la marge et le même agent. Sinon, la demande attend ici."
+  "Quando esta estiver cheia, se outra tiver o mesmo projeto, folga e o mesmo agente. Sem nenhuma, o pedido espera aqui.": "Quand celle-ci est saturée, si une autre a le même projet, de la marge et le même agent. Sinon, la demande attend ici.",
+  "Terminar a entrega": "Terminer la livraison",
+  "Só quando eu pedir": "Seulement quand je le demande",
+  "Se a IA parar antes do commit, do push, da branch principal, do deploy ou da versão nova do aplicativo, ela volta uma vez para terminar. Ligar autoriza tudo isso nos projetos desta máquina.": "Si l’IA s’arrête avant le commit, le push, la branche principale, le déploiement ou la nouvelle version de l’application, elle revient une fois pour terminer. L’activer autorise tout cela dans les projets de cette machine.",
+  "Depois volta ao pedido anterior": "Puis retour à la demande précédente",
+  "A IA foi avisada de que o pedido anterior ficou pela metade, e volta a ele depois deste.": "L’IA a été prévenue que la demande précédente est restée inachevée, et y revient après celle-ci."
 }

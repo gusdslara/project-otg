@@ -45,6 +45,20 @@ test('máquina incluída no painel continua depois de reiniciar, sem mexer no re
   } finally { place.remove() }
 })
 
+test('o ícone escolhido fica no cadastro, volta ao do papel quando é tirado e só aceita os da lista', async () => {
+  const place = folder(), file = place.file('hosts.json'), configured = { casa: digest('pc-casa') }
+  try {
+    const a = createMachines(configured, { file })
+    a.update('casa', { icon: 'star' })
+    assert.deepEqual([createMachines(configured, { file }).get('casa')!.icon, a.get('casa')!.hash], ['star', configured.casa])
+    assert.throws(() => a.update('casa', { icon: '<svg>' as never }), (error: Data) => error.status === 400)
+    a.update('casa', { name: 'Escritório' })
+    assert.equal(a.get('casa')!.icon, 'star')
+    a.update('casa', { icon: null })
+    assert.deepEqual([createMachines(configured, { file }).get('casa')!.icon, a.get('casa')!.name], [undefined, 'Escritório'])
+  } finally { place.remove() }
+})
+
 test('a marca de produção atravessa a 0.3.1, também quando ela troca a credencial da máquina, e sai com a máquina', async () => {
   const place = folder(), file = place.file('hosts.json'), configured = { casa: digest('pc-casa'), fora: digest('pc-fora') }
   try {

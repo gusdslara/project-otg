@@ -563,6 +563,10 @@ export class Store {
   terminalHashes(): string[] { return this.db.prepare('SELECT hash FROM devices WHERE terminal = 1 AND pending = 0').all().map(row => String(row.hash)) }
 
   /** Whole messages, newest page first on disk and oldest first in the result. */
+  lastRequestOf(session: string): Data | undefined {
+    const row = this.db.prepare("SELECT sequence, data FROM messages WHERE session = ? AND role = 'user' ORDER BY sequence DESC LIMIT 1").get(session)
+    return row && { ...parsed<Data>(row.data, {}), sequence: Number(row.sequence) }
+  }
   page(session: string, before?: number, limit = 60): Data[] {
     return this.db.prepare('SELECT sequence, role, text, at, data FROM messages WHERE session = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?')
       .all(session, before ?? Number.MAX_SAFE_INTEGER, limit).reverse()

@@ -58,7 +58,7 @@ export function machineView(id: string, sources: { /** A lista inteira do relay;
   const state = listed?.state === 'waiting' && !alive ? 'waiting' : alive ? 'online' : down ? 'offline' : listed?.state ?? (device?.online === false ? 'offline' : 'online')
   const seen = can.includes('machines.view')
   return {
-    ...listed, id, can, state, name: listed?.name ?? own?.name ?? device?.name ?? id, role: listed?.role ?? own?.role ?? 'other', seenAt: listed?.seenAt ?? null,
+    ...listed, id, can, state, name: listed?.name ?? own?.name ?? device?.name ?? id, role: listed?.role ?? own?.role ?? 'other', icon: listed?.icon ?? own?.icon, seenAt: listed?.seenAt ?? null,
     user: seen ? listed?.user ?? own?.user : undefined, address: seen ? listed?.address ?? own?.address : undefined,
     os: listed?.os ?? own?.os, limits: listed?.limits ?? own?.limits, features: own?.features ?? listed?.features, otg: listed?.otg ?? own?.otg, cores: listed?.cores ?? own?.cores, bootedAt: listed?.bootedAt ?? own?.bootedAt,
     outdated: Boolean(inventory) && (inventory!.protocol ?? 0) < 3,

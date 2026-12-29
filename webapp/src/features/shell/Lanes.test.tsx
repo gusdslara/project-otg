@@ -1,10 +1,12 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { STUCK_WINDOW } from '@/features/inbox/model'
 import { sessionView } from '@/features/sessions/view'
 import { SITUATIONS } from '@/lib/situations'
 import type { Session, Situation } from '@/lib/types'
+import { keys } from '@/live/live'
+import { enter, leave, pc } from '@/test/app'
 import { session } from '@/test/helpers'
 import { mount } from '@/test/render'
 import { Lanes, lanes, type Seen } from './Lanes'
@@ -16,6 +18,7 @@ const talk = (id: string, situation: Situation | NonNullable<Session['situation'
 }
 const ids = (items: Seen[]) => items.map(item => item.row.id)
 beforeEach(() => localStorage.clear())
+afterEach(() => leave())
 
 it('toda conversa fica em um grupo, em qualquer estado: a que terminou não some', () => {
   const every = (Object.keys(SITUATIONS) as Situation[]).map(id => talk(id, id))
@@ -44,4 +47,21 @@ it('mostra as 8 mais recentes, com as fixadas antes, e o resto a pedido; fechar 
   mount(<Lanes items={items} loading={false} />)
   expect(done().getByRole('button', { name: /^Concluído/ })).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getByRole('button', { name: /^Espera você/ })).toHaveAttribute('aria-expanded', 'true')
+})
+
+it('cada conversa diz o projeto antes da máquina, e a sub-sessão vem logo abaixo da conversa de onde saiu', () => {
+  const items = [talk('mae', 'working', 50_000), talk('outra', 'working', 20_000), talk('filha', 'working', 10_000, { parent: 'mae' }), talk('orfa', 'working', 5_000, { parent: 'sumiu' })]
+  expect(ids(lanes(items, NOW).andamento)).toEqual(['orfa', 'outra', 'mae', 'filha'])
+  enter(pc())
+  mount(<Lanes items={items} loading={false} />, '/', queries => {
+    queries.setQueryData(keys.inventory('casa'), { machine: { id: 'casa', name: 'Casa' }, projects: [{ id: 'p1', name: 'Loja' }], pending: [], sessions: items.map(item => item.row) })
+  })
+  const line = (id: string) => screen.getAllByRole('link').find(item => item.getAttribute('href')!.endsWith('/' + id))!
+  expect(line('filha')).toHaveTextContent('Sub-sessão de mae')
+  expect(line('orfa')).toHaveTextContent('Sub-sessão')
+  expect(line('mae')).not.toHaveTextContent('Sub-sessão')
+  expect(line('mae').textContent).toMatch(/Loja.*Casa/)
+})
+it('um parentesco em círculo não esconde nenhuma conversa', () => {
+  expect(ids(lanes([talk('a', 'done', 1, { parent: 'b' }), talk('b', 'done', 2, { parent: 'a' })], NOW).concluido).sort()).toEqual(['a', 'b'])
 })

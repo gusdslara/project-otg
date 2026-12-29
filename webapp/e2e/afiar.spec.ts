@@ -33,3 +33,12 @@ test('afiar os pedidos se escolhe em cada máquina', async ({ page }) => {
   await confirmPassword(page)
   await expect.poll(async () => (await mock(page, 'log')).items!.filter(item => item.path.endsWith('/settings')).map(item => item.body)).toContainEqual({ key: 'sharpen', value: 'voice' })
 })
+
+test('terminar a entrega vem desligado e se liga em cada máquina', async ({ page }) => {
+  await login(page, '#/ajustes/maquinas')
+  const choice = page.getByLabel('Terminar a entrega')
+  await expect(choice).toHaveValue('off')
+  await choice.selectOption('on')
+  await confirmPassword(page)
+  await expect.poll(async () => (await mock(page, 'log')).items!.filter(item => item.path.endsWith('/settings')).map(item => item.body)).toContainEqual({ key: 'delivery', value: 'on' })
+})

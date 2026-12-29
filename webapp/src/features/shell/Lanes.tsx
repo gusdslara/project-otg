@@ -1,7 +1,8 @@
-import { ChevronRight, Pin } from 'lucide-react'
+import { ChevronRight, CornerDownRight, Pin } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Brand } from '@/components/Brand'
+import { MachineGlyph } from '@/components/Origin'
 import { SituationIcon } from '@/components/Situation'
 import { Skeletons } from '@/components/ui/basics'
 import { STUCK_WINDOW } from '@/features/inbox/model'
@@ -10,7 +11,8 @@ import { msg, useT } from '@/lib/i18n'
 import { saved } from '@/lib/store'
 import { ago, useNow } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import type { Row } from '@/live/hooks'
+import { useParentTitle, useProjectName, type Row } from '@/live/hooks'
+import { useMachine } from '@/live/machines'
 import { chatPath } from './nav'
 
 export type LaneId = 'espera' | 'andamento' | 'concluido'
@@ -33,7 +35,20 @@ export function lanes(items: Seen[], now: number): Record<LaneId, Seen[]> {
   const recent = (a: Seen, b: Seen) => Number(b.row.pinned ?? false) - Number(a.row.pinned ?? false) || last(b) - last(a)
   groups.espera.sort((a, b) => a.view.info.rank - b.view.info.rank || last(b) - last(a))
   groups.andamento.sort(recent); groups.concluido.sort(recent)
+  for (const id of Object.keys(groups) as LaneId[]) groups[id] = together(groups[id])
   return groups
+}
+const keyOf = ({ row }: Seen, id = row.id) => row.pc + '/' + id
+/** A sub-sessão vem logo abaixo da conversa de onde saiu, quando as duas estão no mesmo grupo. */
+function together(items: Seen[]): Seen[] {
+  const here = new Set(items.map(item => keyOf(item))), children = new Map<string, Seen[]>(), out: Seen[] = [], put = new Set<Seen>()
+  const under = (item: Seen) => item.row.parent && here.has(keyOf(item, item.row.parent)) ? keyOf(item, item.row.parent) : undefined
+  for (const item of items) { const parent = under(item); if (parent) children.set(parent, [...children.get(parent) ?? [], item]) }
+  const add = (item: Seen) => { if (put.has(item)) return; put.add(item); out.push(item); for (const child of children.get(keyOf(item)) ?? []) add(child) }
+  for (const item of items) if (!under(item)) add(item)
+  // Nada some, mesmo com um parentesco que não faz sentido.
+  for (const item of items) add(item)
+  return out
 }
 
 const look: Record<LaneId, { label: string; empty: string; all: string; tone?: string }> = {
@@ -59,7 +74,7 @@ export function Lanes({ items, loading }: { items: Seen[]; loading: boolean }) {
 function Lane({ id, items, open, now, onToggle }: { id: LaneId; items: Seen[]; open: boolean; now: number; onToggle(): void }) {
   const t = useT(), body = useId(), { pathname } = useLocation()
   const [limit, setLimit] = useState(PAGE)
-  const { label, empty, all, tone } = look[id], rest = items.length - limit
+  const { label, empty, all, tone } = look[id], rest = items.length - limit, here = new Set(items.map(item => keyOf(item)))
   return (
     <div role="group" aria-label={t(label)} className="pb-1">
       <h2><button type="button" aria-expanded={open} aria-controls={body} onClick={onToggle} className="flex min-h-8 w-full items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-ink pointer-coarse:min-h-11">
@@ -67,7 +82,7 @@ function Lane({ id, items, open, now, onToggle }: { id: LaneId; items: Seen[]; o
         <span data-tone={tone} className={cn('font-mono', tone && items.length > 0 && 'font-semibold text-tone-ink')}>{items.length}</span>
       </button></h2>
       <div id={body} hidden={!open}>
-        {items.slice(0, limit).map(item => <LaneRow key={item.row.pc + item.row.id} item={item} here={pathname === chatPath(item.row.pc, item.row.id)} when={id === 'concluido' && last(item) ? ago(last(item), now) : undefined} />)}
+        {items.slice(0, limit).map(item => <LaneRow key={item.row.pc + item.row.id} item={item} nested={Boolean(item.row.parent && here.has(keyOf(item, item.row.parent)))} here={pathname === chatPath(item.row.pc, item.row.id)} when={id === 'concluido' && last(item) ? ago(last(item), now) : undefined} />)}
         {items.length ? null : <p className="px-2.5 py-1 text-xs text-muted">{t(empty)}</p>}
         {rest > 0 ? <div className="flex items-center justify-between gap-2 px-2.5 text-xs">
           <button type="button" className="min-h-8 text-accent hover:underline pointer-coarse:min-h-11" onClick={() => setLimit(limit + 10)}>{t('Mostrar mais {{count}}', { count: Math.min(10, rest) })}</button>
@@ -77,15 +92,19 @@ function Lane({ id, items, open, now, onToggle }: { id: LaneId; items: Seen[]; o
     </div>
   )
 }
-/** Só o nome da máquina: a barra é estreita. when: há quanto tempo terminou. */
-function LaneRow({ item: { row, view }, here, when }: { item: Seen; here: boolean; when?: string }) {
-  const t = useT()
+/** O projeto primeiro, e a máquina depois, só o nome: a barra é estreita. nested: logo abaixo da conversa de onde saiu. when: há quanto tempo terminou. */
+function LaneRow({ item: { row, view }, here, when, nested }: { item: Seen; here: boolean; when?: string; nested: boolean }) {
+  const t = useT(), projectName = useProjectName(row.pc), parent = useParentTitle(row.pc, row.parent), machine = useMachine(row.pc)
+  const project = row.kind === 'general' ? t('Conversa geral') : row.project ? projectName(row.project) : undefined
   return (
-    <Link to={chatPath(row.pc, row.id)} aria-current={here ? 'page' : undefined} data-situation={view.situation} className="flex min-h-11 items-start gap-2.5 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-2 aria-[current=page]:bg-surface-2">
+    <Link to={chatPath(row.pc, row.id)} aria-current={here ? 'page' : undefined} data-situation={view.situation} className={cn('flex min-h-11 items-start gap-2.5 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-2 aria-[current=page]:bg-surface-2', nested && 'ml-4 rounded-l-none border-l')}>
       <Brand id={row.agent} title="" className="mt-0.5" />
       <span className="grid min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1">{row.pinned ? <Pin className="size-3 shrink-0 text-muted" role="img" aria-label={t('Fixada')} /> : null}<span className="truncate text-sm">{row.title}</span></span>
-        <span data-origin={row.pcName} className="flex min-w-0 items-center gap-1.5 text-xs text-muted"><SituationIcon value={view.situation} info={view.info} className="size-3.5" /><span className="min-w-0 truncate">{row.pcName}</span>{when ? <span className="ml-auto shrink-0">{when}</span> : null}</span>
+        {row.parent ? <span className="flex min-w-0 items-center gap-1 text-xs text-muted"><CornerDownRight className="size-3 shrink-0" aria-hidden /><span className="truncate">{parent ? t('Sub-sessão de {{title}}', { title: parent }) : t('Sub-sessão')}</span></span> : null}
+        <span data-origin={row.pcName} className="flex min-w-0 items-center gap-1.5 text-xs text-muted"><SituationIcon value={view.situation} info={view.info} className="size-3.5" />
+          {project ? <span data-project="" className="min-w-0 truncate font-medium text-ink" title={project}>{project}</span> : null}
+          <span className="inline-flex min-w-9 shrink-[40] items-center gap-1 overflow-hidden" title={row.pcName}><MachineGlyph machine={machine} className="size-3 shrink-0" aria-hidden /><span className="truncate">{row.pcName}</span></span>{when ? <span className="ml-auto shrink-0">{when}</span> : null}</span>
       </span>
     </Link>
   )

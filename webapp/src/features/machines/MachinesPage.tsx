@@ -1,7 +1,7 @@
 import { ChevronDown, Plus, PowerOff, Server, Unplug } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
-import { machineRoles } from '@/components/Origin'
+import { iconOf, machineRoles } from '@/components/Origin'
 import { Empty, Skeletons, Tabs, Tools } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
@@ -65,7 +65,7 @@ function Picker({ machine, machines, add, tab }: { machine: MachineView; machine
   const navigate = useNavigate()
   return (
     <Menu align="start" label={t('Escolher máquina')} trigger={<button type="button" aria-label={t('{{machine}}, trocar de máquina', { machine: machine.name })} className="tap inline-flex max-w-full items-center gap-1.5 rounded-lg px-1.5 text-left hover:bg-surface-2"><span className="line-clamp-2 [overflow-wrap:anywhere]">{machine.name}</span><ChevronDown className="size-4 shrink-0 text-muted" aria-hidden /></button>}>
-      {machines.map(item => <MenuItem key={item.id} icon={item.state === 'online' ? machineRoles[item.role]?.icon ?? machineRoles.other.icon : isAsleep(item) ? PowerOff : Unplug} checked={item.id === machine.id} hint={item.state === 'online' ? t(machineRoles[item.role]?.label ?? machineRoles.other.label) : t(awayLabel(item))} onSelect={() => void navigate(machinePath(item.id, tab))}>{item.name}</MenuItem>)}
+      {machines.map(item => <MenuItem key={item.id} icon={item.state === 'online' ? iconOf(item) : isAsleep(item) ? PowerOff : Unplug} checked={item.id === machine.id} hint={item.state === 'online' ? t(machineRoles[item.role]?.label ?? machineRoles.other.label) : t(awayLabel(item))} onSelect={() => void navigate(machinePath(item.id, tab))}>{item.name}</MenuItem>)}
       {add ? <><MenuSeparator /><MenuItem icon={Plus} onSelect={() => openSheet('nova-maquina')}>{t('Adicionar máquina')}</MenuItem></> : null}
     </Menu>
   )
