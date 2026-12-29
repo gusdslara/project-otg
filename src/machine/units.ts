@@ -167,6 +167,8 @@ export function createUnits(sys: System, context: Pick<HostContext, 'projects' |
       const ports = joinPorts(ofService.get(service.id) ?? []), folder = service.folder && service.folder !== sys.home ? service.folder : byPid.get(service.pid)?.folder, project = projectIn(projects, folder), brand = brandOf(service.name)
       const noise = /^(systemd-|user@|user-runtime-dir@|getty@|serial-getty@|snapd|cloud-|containerd$|dbus)/.test(service.name)
       const matters = Boolean(project) || (!noise && (service.own || Boolean(brand) || ports.length > 0 || /^sshd?$/.test(service.name) || (service.state === 'failed' && service.scope === 'system' && service.enabled)))
+      // A command that ended with an error, like tests that did not pass, is an answer to who ran it, and not a service that fell.
+      if (service.passing && service.state === 'failed') continue
       // A task that runs and ends is not something that is on, unless it went wrong.
       if (!matters || (service.oneshot && service.state !== 'failed') || (service.state === 'stopped' && !service.enabled && !project)) continue
       next.push({ service, fell: service.state === 'failed', unit: {
