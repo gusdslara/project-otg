@@ -49,7 +49,7 @@ it('mostra as 8 mais recentes, com as fixadas antes, e o resto a pedido; fechar 
   expect(screen.getByRole('button', { name: /^Espera você/ })).toHaveAttribute('aria-expanded', 'true')
 })
 
-it('cada conversa diz o projeto antes da máquina, e a sub-sessão vem logo abaixo da conversa de onde saiu', () => {
+it('cada conversa diz o projeto antes da máquina; a subagente vem logo abaixo da líder, leva até ela, e a líder lista a equipe', async () => {
   const items = [talk('mae', 'working', 50_000), talk('outra', 'working', 20_000), talk('filha', 'working', 10_000, { parent: 'mae' }), talk('orfa', 'working', 5_000, { parent: 'sumiu' })]
   expect(ids(lanes(items, NOW).andamento)).toEqual(['orfa', 'outra', 'mae', 'filha'])
   enter(pc())
@@ -57,10 +57,18 @@ it('cada conversa diz o projeto antes da máquina, e a sub-sessão vem logo abai
     queries.setQueryData(keys.inventory('casa'), { machine: { id: 'casa', name: 'Casa' }, projects: [{ id: 'p1', name: 'Loja' }], pending: [], sessions: items.map(item => item.row) })
   })
   const line = (id: string) => screen.getAllByRole('link').find(item => item.getAttribute('href')!.endsWith('/' + id))!
-  expect(line('filha')).toHaveTextContent('Sub-sessão de mae')
-  expect(line('orfa')).toHaveTextContent('Sub-sessão')
-  expect(line('mae')).not.toHaveTextContent('Sub-sessão')
+  const rowOf = (id: string) => within(document.querySelector<HTMLElement>(`[data-row="${id}"]`)!)
+  expect(rowOf('filha').getByRole('link', { name: 'Subagente de mae' })).toHaveAttribute('href', expect.stringMatching(/\/mae$/))
+  expect(rowOf('orfa').getByText('Subagente')).toBeVisible()
+  expect(rowOf('orfa').queryByRole('link', { name: /Subagente/ })).toBeNull()
+  expect(rowOf('outra').queryByText(/Subagente/)).toBeNull()
   expect(line('mae').textContent).toMatch(/Loja.*Casa/)
+  // A líder diz quantos são; um toque lista cada um, a um toque de abrir.
+  expect(rowOf('outra').queryByRole('button', { name: /Subagentes de/ })).toBeNull()
+  const team = rowOf('mae').getByRole('button', { name: 'Subagentes de mae: 1' })
+  expect(team).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(team)
+  expect(within(rowOf('mae').getByRole('list', { name: 'Subagentes de mae' })).getByRole('link', { name: /filha/ })).toHaveAttribute('href', expect.stringMatching(/\/filha$/))
 })
 it('um parentesco em círculo não esconde nenhuma conversa', () => {
   expect(ids(lanes([talk('a', 'done', 1, { parent: 'b' }), talk('b', 'done', 2, { parent: 'a' })], NOW).concluido).sort()).toEqual(['a', 'b'])

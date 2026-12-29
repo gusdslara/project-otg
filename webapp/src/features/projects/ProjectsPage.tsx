@@ -11,7 +11,7 @@ import { useBoard } from '@/features/kanban/api'
 import { tally } from '@/features/kanban/model'
 import { Trouble } from '@/features/machines/state'
 import { newSession } from '@/features/sessions/NewSession'
-import { useAddressParams } from '@/features/shell/nav'
+import { NewSessionIcon, useAddressParams } from '@/features/shell/nav'
 import { sheetLink } from '@/features/shell/sheets'
 import { Page, PcFilter } from '@/features/shell/Shell'
 import type { ProjectUsage } from '@/lib/contract'
@@ -171,7 +171,7 @@ function Row({ entry, notes, open, toggle }: { entry: Entry; notes: Notes; open:
         <td className={cn(WIDE, 'min-w-40 px-2 py-3 align-top')}><Warnings notes={notes} /></td>
         <td className="w-px py-2 pl-1 align-top"><div className="flex items-center justify-end">
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('Abrir {{name}}', { name: entry.name })} title={t('Abrir {{name}}', { name: entry.name })} className={cn('size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink pointer-coarse:size-11', 'hidden @min-[56rem]:grid')}><ExternalLink className="size-4" aria-hidden /></a> : null}
-          {talk ? <span className="hidden @min-[34rem]:inline-flex"><IconButton icon={Plus} label={t('Nova sessão em {{name}}', { name: entry.name })} onClick={() => newSession({ pc: talk.machine, project: talk.id })} /></span> : null}
+          {talk ? <span className="hidden @min-[34rem]:inline-flex"><IconButton icon={NewSessionIcon} label={t('Nova sessão em {{name}}', { name: entry.name })} onClick={() => newSession({ pc: talk.machine, project: talk.id })} /></span> : null}
           <ProjectMenu project={shown} />
           {more ? <IconButton icon={ChevronDown} label={open ? t('Recolher {{name}}', { name: entry.name }) : t('Ver medidas e serviços de {{name}}', { name: entry.name })} aria-expanded={open} aria-controls={panel} className={cn('[&_svg]:transition-transform', open && '[&_svg]:rotate-180')} onClick={toggle} /> : null}
         </div></td>

@@ -43,7 +43,7 @@
   --part-3: light-dark(#00b894, #00a888);
   --part-4: light-dark(#f2a600, #d28e05);
   --part-5: light-dark(#ee7fac, #e24d8b);
-  /* A sala (features/room): pessoas e móveis. São cores de desenho, nunca de estado. */
+  /* O escritório (features/room): pessoas e móveis. São cores de desenho, nunca de estado. */
   --skin-1: #f6d3b8; --skin-2: #e8b48f; --skin-3: #c98d62; --skin-4: #9a6440; --skin-5: #6b432c;
   --hair-1: #2b2422; --hair-2: #5b3a26; --hair-3: #a36a35; --hair-4: #d9b06c; --hair-5: #8d929a;
   --shirt-1: light-dark(#5b86c4, #6f97cf); --shirt-2: light-dark(#3f9a83, #4fae95); --shirt-3: light-dark(#cf7a56, #d88a67); --shirt-4: light-dark(#8a76b8, #9a88c6); --shirt-5: light-dark(#c9a043, #d3ad58);
@@ -205,6 +205,8 @@
   mask-image: linear-gradient(black, transparent 85%);
 }
 .room-lounge { --room-floor: var(--room-rug); --room-line: transparent; }
+/* O cubículo de uma equipe: divisórias baixas da cor da parede, com o chão um tom acima para se destacar da sala. */
+.room-cubicle { border: 2px solid var(--border-strong); border-top-width: 0.45rem; background: color-mix(in oklab, var(--room-wall) 55%, var(--room-floor)); }
 @media (prefers-reduced-motion: no-preference) {
   .room-type { animation: room-type 0.34s ease-in-out infinite alternate; }
   .room-nod { animation: room-type 1.9s ease-in-out infinite alternate; }

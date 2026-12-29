@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert, CircleDot, CirclePause, CircleX, ExternalLink, FolderGit2, History as HistoryIcon, Plus, ScrollText, Server, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { ChevronDown, CircleAlert, CircleDot, CirclePause, CircleX, ExternalLink, FolderGit2, History as HistoryIcon, ScrollText, Server, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { createContext, use, useId, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { Brand, BrandName, Plate } from '@/components/Brand'
@@ -12,7 +12,7 @@ import { measureItem } from '@/features/machines/history/window'
 import { whyUnknown } from '@/features/machines/state'
 import { useUnitsNow } from '@/features/machines/trail'
 import { newSession } from '@/features/sessions/NewSession'
-import { projectPath, terminalPath } from '@/features/shell/nav'
+import { NewSessionIcon, projectPath, terminalPath } from '@/features/shell/nav'
 import { openSheet, sheetLink } from '@/features/shell/sheets'
 import type { Known, ProjectInfo, Severity } from '@/lib/contract'
 import { bytes, percent, traffic } from '@/lib/format'
@@ -85,7 +85,7 @@ export function ProjectRow({ project, className }: { project: ProjectView; class
       <ItemCard to={sheetLink(location, 'projeto', key)} title={project.name} plate={<Plate id={project.stack?.[0]?.id ?? 'folder'} name={project.stack?.[0]?.name ?? t('Projeto')} />} className={cn('border-0 bg-transparent', !online && '[&_a]:text-muted')}
         state={<span className="relative z-1 -my-1 flex shrink-0 items-center gap-1">{project.state && online ? <span className="inline-flex @max-[24rem]:hidden"><ProjectState state={project.state} /></span> : null}
           {url ? <LinkButton size="sm" variant="ghost" icon={ExternalLink} href={url} target="_blank" rel="noopener noreferrer" className="@max-[30rem]:hidden" aria-label={t('Abrir {{name}}', { name: project.name })}>{t('Abrir')}</LinkButton> : null}
-          {write ? <IconButton icon={Plus} label={t('Nova sessão em {{name}}', { name: project.name })} className="size-8" onClick={() => newSession({ pc: project.machine, project: project.id })} /> : null}
+          {write ? <IconButton icon={NewSessionIcon} label={t('Nova sessão em {{name}}', { name: project.name })} className="size-8" onClick={() => newSession({ pc: project.machine, project: project.id })} /> : null}
           {more ? <IconButton icon={ChevronDown} label={open ? t('Recolher {{name}}', { name: project.name }) : t('Ver medidas e serviços de {{name}}', { name: project.name })} aria-expanded={open} aria-controls={panel} className={cn('size-8 [&_svg]:transition-transform', open && '[&_svg]:rotate-180')} onClick={toggle} /> : null}</span>}>
         {url ? <span className="flex min-w-0 items-center gap-1.5 pointer-coarse:mt-1.5"><Copy value={url} className="font-mono text-[0.76rem] text-muted"><span className="min-w-0 truncate">{shown}</span></Copy></span> : project.repo ? <span className="truncate font-mono text-[0.76rem] text-muted">{project.repo}</span> : null}
         <Origin pc={project.machine} />
@@ -134,7 +134,7 @@ export function OpenProject({ id, project, menu = true, className }: { id?: stri
       {units.length ? <ul aria-label={t('Serviços de {{name}}', { name: project.name })} className="divide-y border-t">{units.map(unit => <UnitRow key={unit.id} unit={unit} pc={pc} origin={false} />)}</ul> : null}
       <DevLine project={project} />
       <div className="flex flex-wrap items-center gap-2">
-        {write ? <Button size="sm" variant="tonal" icon={Plus} onClick={() => newSession({ pc, project: project.id })}>{t('Sessão')}</Button> : null}
+        {write ? <Button size="sm" variant="tonal" icon={NewSessionIcon} onClick={() => newSession({ pc, project: project.id })}>{t('Sessão')}</Button> : null}
         {terminal ? <LinkButton size="sm" icon={SquareTerminal} href={'#' + terminalPath(pc) + '?projeto=' + encodeURIComponent(project.id)}>{t('Terminal aqui')}</LinkButton> : null}
         {logs && view ? <Button size="sm" icon={ScrollText} onClick={() => openSheet('logs', pc + '/' + logs.id)}>{t('Logs')}</Button> : null}
         {url ? <LinkButton size="sm" icon={ExternalLink} href={url} target="_blank" rel="noopener noreferrer" className="@min-[30rem]:hidden">{t('Abrir')}</LinkButton> : null}

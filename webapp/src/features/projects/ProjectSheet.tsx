@@ -1,4 +1,4 @@
-import { CircleAlert, ExternalLink, FlaskConical, Plus, RefreshCw } from 'lucide-react'
+import { CircleAlert, ExternalLink, FlaskConical, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { BrandName, Plate } from '@/components/Brand'
 import { Copy } from '@/components/Copy'
@@ -15,7 +15,7 @@ import { useUnitsNow } from '@/features/machines/trail'
 import { newSession } from '@/features/sessions/NewSession'
 import { SessionCard } from '@/features/sessions/SessionCard'
 import { attempt } from '@/features/shell/feedback'
-import { projectPath } from '@/features/shell/nav'
+import { NewSessionIcon, projectPath } from '@/features/shell/nav'
 import { Sheet } from '@/features/shell/Sheet'
 import type { SheetProps } from '@/features/shell/sheets'
 import { UsageBox } from '@/features/usage/UsagePanel'
@@ -67,7 +67,7 @@ function Body({ project, fleet }: { project: ProjectView; fleet: Fleet }) {
   ]
   const now = items.some(item => item.id === tab) ? tab : 'resumo'
   return (
-    <Sheet title={project.name} pc={pc} footer={<><ProjectMenu project={project} sheet={false} />{write ? <Button variant="primary" icon={Plus} onClick={() => newSession({ pc, project: project.id })}>{t('Nova sessão')}</Button> : null}</>}>
+    <Sheet title={project.name} pc={pc} footer={<><ProjectMenu project={project} sheet={false} />{write ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession({ pc, project: project.id })}>{t('Nova sessão')}</Button> : null}</>}>
       <GateVisit pc={pc} />
       <Tabs<Tab> label={t('Partes do projeto')} value={now} onChange={setTab} items={items} className="min-h-9 pointer-coarse:min-h-12" />
       <div role="tabpanel" aria-label={items.find(item => item.id === now)!.label} className="grid gap-5">

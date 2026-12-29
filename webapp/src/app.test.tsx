@@ -124,16 +124,16 @@ describe('endereços', () => {
 
 /** A barra lateral e a de baixo; o CSS mostra uma de cada vez, conforme a largura. */
 const side = () => screen.getAllByRole('complementary')[0]!.querySelector('nav')!
-const bar = () => screen.getAllByRole('navigation').find(nav => !nav.closest('aside'))!
+const bar = () => screen.getAllByRole('navigation').find(nav => !nav.closest('aside, main'))!
 const names = (nav: HTMLElement) => [...nav.children].map(item => item.textContent?.replace(/\d.*$/, ''))
 
 describe('menu', () => {
-  it('no computador são cinco itens, na ordem do desenho', () => {
+  it('no computador são seis itens, na ordem do desenho, com o Escritório depois do Kanban', () => {
     open('/')
-    expect(names(side())).toEqual(['Painel', 'Sessões', 'Kanban', 'Projetos', 'Máquinas'])
+    expect(names(side())).toEqual(['Painel', 'Sessões', 'Kanban', 'Escritório', 'Projetos', 'Máquinas'])
     expect(within(side()).getByRole('link', { name: /^Painel/ })).toHaveAttribute('aria-current', 'page')
   })
-  it('no celular o Kanban é o Quadro de Sessões, e Nova fica no meio', () => {
+  it('no celular o Kanban e o Escritório ficam dentro de Sessões, e Nova fica no meio', () => {
     open('/', { wide: false })
     expect(names(bar())).toEqual(['Painel', 'Sessões', 'Nova', 'Projetos', 'Máquinas'])
   })
@@ -150,7 +150,7 @@ describe('menu', () => {
   })
   it.each(LANGUAGES.map(item => item.id))('trocar para %s muda o menu na hora, sem recarregar', async id => {
     open('/')
-    const wanted = { 'pt-BR': ['Painel', 'Sessões', 'Kanban', 'Projetos', 'Máquinas'], es: ['Panel', 'Sesiones', 'Kanban', 'Proyectos', 'Máquinas'], en: ['Dashboard', 'Sessions', 'Kanban', 'Projects', 'Machines'], fr: ['Tableau', 'Sessions', 'Kanban', 'Projets', 'Machines'] }[id]
+    const wanted = { 'pt-BR': ['Painel', 'Sessões', 'Kanban', 'Escritório', 'Projetos', 'Máquinas'], es: ['Panel', 'Sesiones', 'Kanban', 'Oficina', 'Proyectos', 'Máquinas'], en: ['Dashboard', 'Sessions', 'Kanban', 'Office', 'Projects', 'Machines'], fr: ['Tableau', 'Sessions', 'Kanban', 'Bureau', 'Projets', 'Machines'] }[id]
     const nav = side()
     await act(() => setLanguage(id, false))
     expect(names(nav)).toEqual(wanted)

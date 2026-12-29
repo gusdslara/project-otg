@@ -9,7 +9,7 @@ const row = (id: string, change: Partial<Session>): Row => ({ ...session({ proje
 const room = (rows: Row[], window: Window = '2h', offline = false) => roomOf(rows, { pending: new Map(), offline: () => offline, window, now })
 const who = (rows: Row[], window?: Window) => { const { desks, resting } = room(rows, window); return { desks: desks.map(item => item.people.map(one => one.row.id)), resting: resting.map(one => one.row.id) } }
 
-describe('quem está na sala', () => {
+describe('quem está no escritório', () => {
   it('quem trabalha está sempre, há quanto tempo for; quem terminou, só no período escolhido', () => {
     const rows = [row('longa', { situation: 'working', situationAt: now - 30 * 3600_000 }), row('agora', { situation: 'done', situationAt: now - 10 * MIN }), row('antes', { situation: 'done', situationAt: now - 90 * MIN }), row('cedo', { situation: 'done', situationAt: now - 6 * 60 * MIN }), row('mes', { situation: 'done', situationAt: now - 30 * 24 * 60 * MIN })]
     expect(who(rows, '30min')).toEqual({ desks: [['longa']], resting: ['agora'] })
@@ -42,6 +42,29 @@ describe('quem está na sala', () => {
   it('a pose diz o estado', () => {
     const pose = (change: Partial<Session>) => { const { desks, resting } = room([row('1', { situationAt: now, ...change })]); return (desks[0]?.people[0] ?? resting[0])?.pose }
     expect([pose({ situation: 'working', activity: { phase: 'tool', since: now } }), pose({ situation: 'working', activity: { phase: 'thinking', since: now } }), pose({ situation: 'error' }), pose({ situation: 'queued' }), pose({ situation: 'done' })]).toEqual(['typing', 'thinking', 'hand', 'waiting', 'resting'])
+  })
+})
+
+describe('os cubículos', () => {
+  const working = { situation: 'working', situationAt: now - MIN } as const, done = { situation: 'done', situationAt: now - 10 * MIN } as const
+  const seen = (rows: Row[]) => room(rows).desks.map(item => ({ teams: item.teams.map(team => [team.lead?.row.id ?? null, team.leadId, team.subs.map(one => one.row.id)]), solo: item.solo.map(one => one.row.id), roles: Object.fromEntries(item.people.map(one => [one.row.id, one.role])) }))
+  it('a líder e quem ela abriu ficam no mesmo cubículo; quem só está no projeto fica fora dele', () => {
+    expect(seen([row('lider', working), row('sub1', { ...working, parent: 'lider' }), row('neta', { ...working, parent: 'sub1' }), row('avulsa', working)])).toEqual([
+      { teams: [['lider', 'lider', ['neta', 'sub1']]], solo: ['avulsa'], roles: { lider: 'lead', sub1: 'sub', neta: 'sub', avulsa: 'solo' } }])
+  })
+  it('a líder que terminou continua no cubículo enquanto alguém dela trabalha, e volta à poltrona quando todos terminam', () => {
+    const busy = room([row('lider', done), row('sub', { ...working, parent: 'lider' }), row('outra', done)])
+    expect(busy.desks[0]!.teams.map(team => [team.lead?.row.id, team.lead?.pose, team.subs.map(one => one.row.id)])).toEqual([['lider', 'resting', ['sub']]])
+    expect(busy.resting.map(one => one.row.id)).toEqual(['outra'])
+    const over = room([row('lider', done), row('sub', { ...done, parent: 'lider' })])
+    expect([over.desks, over.resting.map(one => one.row.id).sort()]).toEqual([[], ['lider', 'sub']])
+  })
+  it('sem a líder por perto (arquivada, antiga ou de outro projeto), o cubículo ainda diz de quem é', () => {
+    expect(seen([row('sub', { ...working, parent: 'sumiu' }), row('irma', { ...working, parent: 'sumiu' }), row('longe', { ...working, project: 'p2' }), row('de-longe', { ...working, parent: 'longe' })])[0]).toEqual(
+      { teams: [[null, 'longe', ['de-longe']], [null, 'sumiu', ['irma', 'sub']]], solo: [], roles: { sub: 'sub', irma: 'sub', 'de-longe': 'sub' } })
+  })
+  it('um parentesco em círculo não faz equipe, e ninguém some nem aparece duas vezes', () => {
+    expect(seen([row('a', { ...working, parent: 'b' }), row('b', { ...working, parent: 'a' })])).toEqual([{ teams: [], solo: ['a', 'b'], roles: { a: 'solo', b: 'solo' } }])
   })
 })
 

@@ -1,4 +1,4 @@
-import { CheckCheck, ChevronRight, MessagesSquare, Plus, Search } from 'lucide-react'
+import { CheckCheck, ChevronRight, MessagesSquare, Search } from 'lucide-react'
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Badge, Empty, Hint, Input, Mono, PageHead, Skeletons, Tabs } from '@/components/ui/basics'
@@ -13,7 +13,7 @@ import { InboxEntry, itemMachine } from '@/features/machines/MachineBlock'
 import { ResourcesButton, TightLine } from '@/features/resources/TightLine'
 import { ListBoard } from '@/features/shell/ListBoard'
 import { useMedia } from '@/features/shell/media'
-import { chatPath, useAddressParams, useAddressText } from '@/features/shell/nav'
+import { chatPath, NewSessionIcon, useAddressParams, useAddressText } from '@/features/shell/nav'
 import { useSessionSearch } from '@/features/shell/Palette'
 import { Page } from '@/features/shell/Shell'
 import { UsageBox } from '@/features/usage/UsagePanel'
@@ -170,7 +170,7 @@ export function SessionsPage() {
     <Page width="max-w-5xl" className="gap-5">
       <PageHead title={t('Sessões')} subtitle={fleet.loading && !total ? t('Carregando…') : [t('{{count}} conversas', { count: total }), place ? machineName(place) : t('{{count}} máquinas conectadas', { count: online })].join(' · ')}>
         <ListBoard value="lista" />
-        {canStart ? <Button variant="primary" icon={Plus} className="max-lg:hidden" onClick={() => newSession()}>{t('Nova sessão')}</Button> : null}
+        {canStart ? <Button variant="primary" icon={NewSessionIcon} className="max-lg:hidden" onClick={() => newSession()}>{t('Nova sessão')}</Button> : null}
       </PageHead>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 lg:basis-64"><span className="sr-only">{t('Buscar sessão ou projeto')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
@@ -201,8 +201,8 @@ export function SessionsPage() {
       ) : null}
       {empty && !fleet.loading && !elsewhere.length ? (
         <Empty icon={MessagesSquare} title={wanted ? (search.isFetching ? t('Procurando no histórico…') : t('Nada encontrado')) : kind === 'geral' && !place && !filtered && !agent && !situation && !archived ? t('Nenhuma conversa geral ainda') : narrowed ? t('Nada com esses filtros') : asleep.length ? t('Nenhuma conversa ao alcance agora') : t('Nenhuma conversa ainda')}
-          action={wanted || narrowed ? <div className="flex flex-wrap justify-center gap-2">{kind === 'geral' && canStart && !wanted ? <Button variant="primary" icon={Plus} onClick={() => newSession({ general: true, pc: place || undefined })}>{t('Nova conversa geral')}</Button> : null}<Button onClick={clear}>{t('Limpar filtros')}</Button></div>
-            : canStart ? <Button variant="primary" icon={Plus} onClick={() => newSession({ pc: place || undefined })}>{t('Nova sessão')}</Button> : null}>
+          action={wanted || narrowed ? <div className="flex flex-wrap justify-center gap-2">{kind === 'geral' && canStart && !wanted ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession({ general: true, pc: place || undefined })}>{t('Nova conversa geral')}</Button> : null}<Button onClick={clear}>{t('Limpar filtros')}</Button></div>
+            : canStart ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession({ pc: place || undefined })}>{t('Nova sessão')}</Button> : null}>
           {wanted ? t('Nenhuma conversa com “{{term}}”.', { term: term.trim() }) : kind === 'geral' ? t('Peça para instalar, verificar ou configurar algo direto numa máquina, sem escolher projeto.') : asleep.length ? sleeping : t('As conversas das suas máquinas aparecem aqui.')}
         </Empty>
       ) : null}

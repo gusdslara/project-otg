@@ -1,10 +1,10 @@
-import { MessagesSquare, Plus, Search } from 'lucide-react'
+import { MessagesSquare, Search } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Empty, Input, Skeletons } from '@/components/ui/basics'
 import { Origin } from '@/components/Origin'
 import { Button } from '@/components/ui/button'
-import { chatPath } from '@/features/shell/nav'
+import { chatPath, NewSessionIcon } from '@/features/shell/nav'
 import { useSessionSearch } from '@/features/shell/Palette'
 import { Sheet } from '@/features/shell/Sheet'
 import { useT } from '@/lib/i18n'
@@ -33,7 +33,7 @@ export default function GeneralSheet() {
   const hits = deferred.length >= 2 ? (search.data ?? []).filter(hit => hit.project === GENERAL_PROJECT && !listed.has(hit.pc + '/' + hit.session)) : []
   const start = person.may('sessions.general') && person.may('sessions.write')
   return (
-    <Sheet title={t('Conversas gerais')} footer={start ? <Button variant="primary" icon={Plus} onClick={() => newSession({ general: true })}>{t('Nova conversa geral')}</Button> : null}>
+    <Sheet title={t('Conversas gerais')} footer={start ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession({ general: true })}>{t('Nova conversa geral')}</Button> : null}>
       {every.length ? <label className="relative"><span className="sr-only">{t('Buscar nas conversas gerais')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
         <Input type="search" className="pl-9" placeholder={t('Buscar nas conversas gerais')} value={term} onChange={event => setTerm(event.target.value)} /></label> : null}
       {rows.length ? <div className="grid gap-2">{rows.map(row => <SessionCard key={row.pc + row.id} row={row} asked={asked.get(row.pc + '/' + row.id)} offline={fleet.offline.has(row.pc)} />)}</div> : null}

@@ -1,4 +1,4 @@
-import { Armchair, ArrowUpRight, Bot, Coffee, PanelRight, Plus } from 'lucide-react'
+import { Armchair, ArrowUpRight, Bot, Coffee, CornerDownRight, Crown, PanelRight } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
@@ -13,7 +13,7 @@ import { newSession } from '@/features/sessions/NewSession'
 import { SessionCard } from '@/features/sessions/SessionCard'
 import { pendingBySession } from '@/features/sessions/view'
 import { ListBoard } from '@/features/shell/ListBoard'
-import { chatPath } from '@/features/shell/nav'
+import { chatPath, NewSessionIcon } from '@/features/shell/nav'
 import { sheetLink } from '@/features/shell/sheets'
 import { Page } from '@/features/shell/Shell'
 import { agentNames } from '@/lib/agents'
@@ -26,11 +26,11 @@ import { cn } from '@/lib/utils'
 import { useDevice, useFleet, useParentTitle } from '@/live/hooks'
 import { useMachines, usePerson } from '@/live/machines'
 import { Helper, Person } from './Person'
-import { roomOf, WINDOWS, type Desks, type Someone, type Window } from './room'
+import { roomOf, WINDOWS, type Desks, type Someone, type Team, type Window } from './room'
 
 const KEY = 'otg-room-window'
 const windowNames: Record<Window, string> = { '30min': msg('30 min'), '2h': msg('2 horas'), hoje: msg('Hoje') }
-/** Mais que isto numa sala só vira multidão: o resto abre com um toque. */
+/** Mais que isto fora dos cubículos de uma sala vira multidão: o resto abre com um toque. */
 const CROWD = 12
 
 /** "trabalhou 12 min": sem os segundos quando já passou de um minuto. */
@@ -91,7 +91,7 @@ function Seat({ one, asked, offline, now }: { one: Someone; asked?: Pick<Pending
   const t = useT(), [open, setOpen] = useState(false), { row, view, pose } = one, { info } = view, Icon = info.icon
   const helpers = view.situation === 'working' ? Math.min(row.subagentsCount ?? 0, 99) : 0, parent = useParentTitle(row.pc, row.parent), resting = pose === 'resting'
   return (
-    <li data-person={one.key} className="relative min-w-0 max-w-[13rem] flex-[1_1_8.5rem] sm:flex-[1_1_9.5rem]">
+    <li data-person={one.key} data-role={one.role} className="relative min-w-0 max-w-[13rem] flex-[1_1_8.5rem] sm:flex-[1_1_9.5rem]">
       <Popover open={open} onOpenChange={setOpen} className="w-[min(22rem,calc(100vw-1rem))]" trigger={
         <button type="button" data-pose={pose} data-situation={view.situation} data-tone={info.tone} className="group flex w-full flex-col items-center rounded-xl px-1.5 pb-2 pt-1 text-center transition-colors hover:bg-surface/60 data-[state=open]:bg-surface/80">
           {/* O balão diz o que a pessoa faz ou por que chama. Quem terminou não tem balão: o recado dela é o tempo. */}
@@ -100,13 +100,31 @@ function Seat({ one, asked, offline, now }: { one: Someone; asked?: Pick<Pending
           <span className="relative block w-[6.5rem]"><Person id={row.id} agent={row.agent} pose={pose} away={view.situation === 'offline'} />
             {helpers ? <span className="absolute -right-5 bottom-0 flex items-end"><Helper id={row.id + 'a'} />{helpers > 1 ? <span className="-ml-1.5"><Helper id={row.id + 'b'} /></span> : null}{helpers > 2 ? <span className="mb-1 rounded-full border bg-surface px-1 text-[0.68rem] font-medium">+{helpers - 2}</span> : null}</span> : null}</span>
           <span className="mt-1.5 line-clamp-2 w-full text-[0.82rem] font-medium leading-snug [overflow-wrap:anywhere] group-hover:underline">{row.title}</span>
-          {row.parent ? <span className="line-clamp-2 w-full text-xs text-muted [overflow-wrap:anywhere]">{parent ? t('Sub-sessão de {{title}}', { title: parent }) : t('Sub-sessão')}</span> : null}
+          {one.role === 'lead' ? <span className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-accent bg-accent-soft px-1.5 text-xs font-medium"><Crown className="size-3 shrink-0" aria-hidden />{t('Líder')}</span> : null}
+          {row.parent ? <span className="flex w-full items-start justify-center gap-1 text-xs text-muted"><CornerDownRight className="mt-0.5 size-3 shrink-0" aria-hidden /><span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{parent ? t('Subagente de {{title}}', { title: parent }) : t('Subagente')}</span></span> : null}
+          {helpers ? <span className="inline-flex items-center gap-1 text-xs text-muted" aria-hidden><Bot className="size-3 shrink-0" />{t('{{count}} subagentes', { count: helpers })}</span> : null}
           <span className="sr-only">{agentNames[row.agent] ?? row.agent}, {t(info.label)}{helpers ? ', ' + t('{{count}} subagentes', { count: helpers }) : ''}</span>
           <span className="w-full text-balance text-xs text-muted">{view.since ? <Elapsed since={view.situation === 'working' ? row.situationAt ?? view.since : view.since} skew={liveFor(row.pc)?.skew} /> : endedText(one, now) || t(info.label)}</span>
         </button>}>
         <Details one={one} asked={asked} offline={offline} now={now} onClose={() => setOpen(false)} />
       </Popover>
     </li>
+  )
+}
+
+/** Um cubículo: a líder primeiro, com quem ela abriu ao lado. Quando a líder não está no escritório, a placa ainda diz quem é e leva até ela. */
+function Cubicle({ team, children }: { team: Team; children: React.ReactNode }) {
+  const t = useT(), [pc] = team.key.split('/'), known = useParentTitle(pc!, team.leadId), title = team.lead?.row.title ?? known
+  const label = title ? t('Equipe de {{title}}', { title }) : t('Equipe')
+  return (
+    <section aria-label={label} data-team={team.leadId} className="room-cubicle min-w-0 max-w-full rounded-xl">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 pt-1.5 text-xs">
+        <h3 className="flex min-w-0 items-center gap-1.5 text-xs font-semibold"><Crown className="size-3.5 shrink-0 text-accent" aria-hidden /><span className="truncate">{label}</span></h3>
+        <span className="shrink-0 text-muted">{t('{{count}} subagentes', { count: team.subs.length })}</span>
+        {team.lead ? null : known ? <Link to={chatPath(pc!, team.leadId)} className="hit ml-auto shrink-0 font-medium text-accent hover:underline">{t('Abrir a líder')}</Link> : <span className="ml-auto shrink-0 text-muted">{t('A líder não está mais na lista')}</span>}
+      </div>
+      {children}
+    </section>
   )
 }
 
@@ -125,28 +143,36 @@ export default function RoomPage() {
   const { machines } = useMachines(), asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending]), names = useMemo(() => new Map(fleet.projects.map(project => [project.pc + '/' + project.id, project.name])), [fleet.projects])
   const room = useMemo(() => roomOf(fleet.sessions, { pending: asked, offline: pc => fleet.offline.has(pc), asleep: pc => { const machine = machines.find(item => item.id === pc); return Boolean(machine && isAsleep(machine)) }, window, now }), [fleet.sessions, fleet.offline, asked, machines, window, now])
   const nameOf = (desks: Desks) => desks.project === null ? t('Conversas gerais') : names.get(desks.pc + '/' + desks.project) ?? desks.project
-  const seats = (key: string, people: Someone[]) => {
+  const seat = (one: Someone) => <Seat key={one.key} one={one} asked={asked.get(one.key)} offline={fleet.offline.has(one.row.pc)} now={now} />
+  const seats = (key: string, people: Someone[], className: string, label?: string) => {
     const shown = wide.has(key) ? people : people.slice(0, CROWD)
-    return <><ul className={cn('flex flex-wrap justify-center gap-x-1 gap-y-4 px-2 pb-4', key === '~' ? 'pt-2' : '-mt-7')}>{shown.map(one => <Seat key={one.key} one={one} asked={asked.get(one.key)} offline={fleet.offline.has(one.row.pc)} now={now} />)}</ul>
+    return <><ul aria-label={label} className={cn('flex flex-wrap justify-center gap-x-1 gap-y-4 px-2 pb-4', className)}>{shown.map(seat)}</ul>
       {people.length > shown.length ? <div className="flex justify-center pb-3"><Button size="sm" onClick={() => setWide(new Set([...wide, key]))}>{t('Mostrar mais {{count}}', { count: people.length - shown.length })}</Button></div> : null}</>
   }
+  // Sem equipe na sala, as mesas ficam como sempre, encostadas na parede. Com equipe, cada cubículo é uma divisória e quem não é de nenhuma fica na área aberta, com o nome dito.
+  const inside = (desks: Desks) => !desks.teams.length ? seats(desks.key, desks.people, '-mt-7') : (
+    <div className="grid min-w-0 gap-3 px-2 pb-3 pt-3">
+      <div className="flex min-w-0 flex-wrap items-stretch justify-center gap-3">{desks.teams.map(team => <Cubicle key={team.key} team={team}><ul className="flex flex-wrap justify-center gap-x-1 gap-y-4 px-1.5 pb-2.5 pt-2">{[...(team.lead ? [team.lead] : []), ...team.subs].map(seat)}</ul></Cubicle>)}</div>
+      {desks.solo.length ? <section aria-label={t('No mesmo projeto, sem equipe')} className="min-w-0"><h3 className="px-1 pb-1 text-center text-xs font-medium text-muted">{t('No mesmo projeto, sem equipe')}</h3>{seats(desks.key, desks.solo, 'px-0 pb-1')}</section> : null}
+    </div>
+  )
   useMoving(box, [...room.desks.map(desks => desks.key + ':' + desks.people.map(one => one.key).join()), room.resting.map(one => one.key).join(), [...wide].join()].join('|'))
   const said = [room.working ? t('{{count}} trabalhando', { count: room.working }) : '', room.calling ? t('{{count}} esperam você', { count: room.calling }) : '', room.stopped ? t('{{count}} paradas', { count: room.stopped }) : '', room.resting.length ? t('{{count}} terminaram', { count: room.resting.length }) : ''].filter(Boolean).join(' · ')
-  const start = person.may('sessions.write') ? <Button variant="primary" icon={Plus} onClick={() => newSession()}>{t('Nova sessão')}</Button> : null, loading = fleet.loading && !fleet.sessions.length, several = fleet.devices.length > 1
+  const start = person.may('sessions.write') ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession()}>{t('Novo agente')}</Button> : null, loading = fleet.loading && !fleet.sessions.length, several = fleet.devices.length > 1
   return (
     <Page width="max-w-[100rem]" className="gap-4">
-      <PageHead title={t('Sala')} subtitle={loading ? t('Carregando…') : said || t('Ninguém trabalhando agora')}><ListBoard value="sala" /><ResourcesButton fleet={fleet} /><span className="max-lg:hidden">{start}</span></PageHead>
+      <PageHead title={t('Escritório')} subtitle={loading ? t('Carregando…') : said || t('Ninguém trabalhando agora')}><ListBoard value="escritorio" /><ResourcesButton fleet={fleet} /><span className="max-lg:hidden">{start}</span></PageHead>
       {loading ? <Skeletons count={3} className="h-56" /> : (
         <div ref={box} className="grid min-w-0 gap-4">
           <TightLine fleet={fleet} />
           {room.desks.length ? <div className="flex min-w-0 flex-wrap items-stretch gap-3">{room.desks.map(desks => (
-            <Place key={desks.key} label={nameOf(desks)} detail={several ? desks.pcName : undefined} count={desks.people.length} badges={<>{desks.calling ? <Badge tone="warn">{t('{{count}} esperam você', { count: desks.calling })}</Badge> : null}{desks.working ? <Badge tone="busy">{t('{{count}} trabalhando', { count: desks.working })}</Badge> : null}</>}>{seats(desks.key, desks.people)}</Place>
+            <Place key={desks.key} label={nameOf(desks)} detail={several ? desks.pcName : undefined} count={desks.people.length} badges={<>{desks.calling ? <Badge tone="warn">{t('{{count}} esperam você', { count: desks.calling })}</Badge> : null}{desks.working ? <Badge tone="busy">{t('{{count}} trabalhando', { count: desks.working })}</Badge> : null}</>}>{inside(desks)}</Place>
           ))}</div> : (
             <section className="room relative isolate overflow-clip rounded-2xl border text-center"><div className="room-wall mb-6" /><div className="px-4 pb-10"><Armchair className="mx-auto mb-3 size-6 text-muted" aria-hidden /><h2 className="font-semibold">{t('As mesas estão vazias')}</h2>
-              <p className="mx-auto mb-4 mt-1 max-w-sm text-sm text-muted">{t('Quando uma IA começar a trabalhar, ela aparece aqui na mesa do projeto dela.')}</p>{start}</div></section>
+              <p className="mx-auto mb-4 mt-1 max-w-sm text-sm text-muted">{t('Quando um agente começar a trabalhar, ele aparece aqui na mesa do projeto dele.')}</p>{start}</div></section>
           )}
           <div className="flex min-w-0"><Place resting label={t('Terminaram há pouco')} count={5} badges={<Tabs<Window> label={t('Mostrar quem terminou')} value={window} items={WINDOWS.map(id => ({ id, label: t(windowNames[id]) }))} onChange={next => { saved.set(KEY, next); setWindow(next) }} />}>
-            {room.resting.length ? seats('~', room.resting) : <p className="flex items-center justify-center gap-2 px-4 pb-8 pt-4 text-sm text-muted"><Coffee className="size-4" aria-hidden />{t('Ninguém terminou neste período.')}</p>}</Place></div>
+            {room.resting.length ? seats('~', room.resting, 'pt-2') : <p className="flex items-center justify-center gap-2 px-4 pb-8 pt-4 text-sm text-muted"><Coffee className="size-4" aria-hidden />{t('Ninguém terminou neste período.')}</p>}</Place></div>
         </div>
       )}
     </Page>

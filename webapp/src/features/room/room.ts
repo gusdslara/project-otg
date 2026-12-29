@@ -2,7 +2,7 @@ import { sessionView, type SessionView } from '@/features/sessions/view'
 import type { Pending } from '@/lib/types'
 import type { Row } from '@/live/hooks'
 
-/** Quem já terminou fica na sala por este tempo. Não há "tudo": o que é antigo está na Lista. */
+/** Quem já terminou fica no escritório por este tempo. Não há "tudo": o que é antigo está na Lista. */
 export type Window = '30min' | '2h' | 'hoje'
 export const WINDOWS: readonly Window[] = ['30min', '2h', 'hoje']
 const HOUR = 3_600_000
@@ -12,8 +12,12 @@ export const since = (window: Window, now: number): number => window === '30min'
 
 /** typing e thinking: trabalhando. hand: chama a pessoa. waiting: parada na mesa. resting: terminou. */
 export type Pose = 'typing' | 'thinking' | 'hand' | 'waiting' | 'resting'
-export interface Someone { key: string; row: Row; view: SessionView; pose: Pose; /** Quando terminou ou parou. */ at?: number; /** Quanto trabalhou no último pedido, em ms. */ worked?: number }
-export interface Desks { key: string; /** Nulo: as conversas sem projeto. */ project: string | null; pc: string; pcName: string; people: Someone[]; working: number; calling: number }
+/** lead: abriu as outras do cubículo. sub: foi aberta por outra conversa. solo: está no projeto, sem equipe. */
+export type Role = 'lead' | 'sub' | 'solo'
+export interface Someone { key: string; row: Row; view: SessionView; pose: Pose; role: Role; /** Quando terminou ou parou. */ at?: number; /** Quanto trabalhou no último pedido, em ms. */ worked?: number }
+/** Um cubículo: quem lidera e quem ela abriu, direto ou por outra do mesmo cubículo. lead é nulo quando a líder não está nesta sala (arquivada, antiga ou de outro projeto). */
+export interface Team { key: string; leadId: string; lead: Someone | null; subs: Someone[] }
+export interface Desks { key: string; /** Nulo: as conversas sem projeto. */ project: string | null; pc: string; pcName: string; people: Someone[]; /** Os cubículos e, em solo, quem está no projeto sem ser de nenhum. */ teams: Team[]; solo: Someone[]; working: number; calling: number }
 export interface Room { desks: Desks[]; resting: Someone[]; working: number; calling: number; stopped: number }
 
 const poseOf = ({ situation, info }: SessionView, row: Row): Pose =>
@@ -26,33 +30,71 @@ export function workedOn(row: Pick<Row, 'askedAt'>, end: number | undefined): nu
   return time >= 1000 && time < PATIENCE ? time : undefined
 }
 
+const placeOf = (row: Row) => row.pc + '/' + (row.kind === 'general' ? '~' : row.project)
+
+/** Separa a sala em cubículos. Um parentesco em círculo não faz equipe: ninguém some nem aparece duas vezes. */
+function teamsOf(desks: Desks) {
+  const here = new Map(desks.people.map(one => [one.row.id, one])), teams = new Map<string, Team>()
+  const leadOf = (one: Someone): { id: string; lead: Someone | null } => {
+    const seen = new Set([one.row.id])
+    for (let at = one; ;) {
+      const id = at.row.parent
+      if (!id) return { id: at.row.id, lead: at }
+      const up = here.get(id)
+      if (!up) return { id, lead: null }
+      if (seen.has(id)) return { id: one.row.id, lead: one }
+      seen.add(id); at = up
+    }
+  }
+  for (const one of desks.people) {
+    const { id, lead } = leadOf(one)
+    if (lead === one) continue
+    const team = teams.get(id) ?? { key: desks.key + '/' + id, leadId: id, lead, subs: [] }
+    teams.set(id, team); team.subs.push(one); one.role = 'sub'
+  }
+  for (const team of teams.values()) if (team.lead) team.lead.role = 'lead'
+  desks.teams = [...teams.values()]
+  desks.solo = desks.people.filter(one => one.role === 'solo')
+}
+
 /**
- * Quem está na sala agora. Quem trabalha ou espera a vez está sempre; quem chama a pessoa, por um dia; quem parou ou terminou,
- * só pelo tempo escolhido. Arquivada, dispensada e conversa que nunca trabalhou ficam na Lista.
+ * Quem está no escritório agora. Quem trabalha ou espera a vez está sempre; quem chama a pessoa, por um dia; quem parou ou terminou,
+ * só pelo tempo escolhido. Arquivada, dispensada e conversa que nunca trabalhou ficam na Lista. Quem terminou e ainda tem uma
+ * conversa aberta por ela na mesa continua no cubículo, como líder: a equipe não se separa.
  */
 export function roomOf(rows: readonly Row[], { pending, offline, asleep, window, now }: {
   pending: ReadonlyMap<string, Pick<Pending, 'kind'>[]>; offline(pc: string): boolean; asleep?(pc: string): boolean; window: Window; now: number
 }): Room {
-  const from = since(window, now), groups = new Map<string, Desks>(), resting: Someone[] = []
+  const from = since(window, now), groups = new Map<string, Desks>(), ended = new Map<string, Someone>()
   let working = 0, calling = 0, stopped = 0
+  const sit = (one: Someone) => {
+    const { row } = one, place = placeOf(row)
+    const desks = groups.get(place) ?? { key: place, project: row.kind === 'general' ? null : row.project, pc: row.pc, pcName: row.pcName, people: [], teams: [], solo: [], working: 0, calling: 0 }
+    groups.set(place, desks)
+    desks.people.push(one)
+  }
   for (const row of rows) {
     if (row.archived || row.dismissed) continue
     const key = row.pc + '/' + row.id, view = sessionView(row, { pending: pending.get(key), offline: offline(row.pc), asleep: asleep?.(row.pc) })
     if (view.situation === 'idle') continue
     const pose = poseOf(view, row), live = view.situation === 'working' || view.situation === 'queued', at = live ? undefined : view.at
     if (!live && (at ?? 0) < (pose === 'hand' ? now - PATIENCE : from)) continue
-    const one: Someone = { key, row, view, pose, at, worked: workedOn(row, at) }
-    if (pose === 'resting') { resting.push(one); continue }
-    const project = row.kind === 'general' ? null : row.project, place = row.pc + '/' + (project ?? '~')
-    const desks = groups.get(place) ?? { key: place, project, pc: row.pc, pcName: row.pcName, people: [], working: 0, calling: 0 }
-    groups.set(place, desks)
-    desks.people.push(one)
+    const one: Someone = { key, row, view, pose, role: 'solo', at, worked: workedOn(row, at) }
+    if (pose === 'resting') { ended.set(key, one); continue }
+    sit(one)
+    const desks = groups.get(placeOf(row))!
     if (pose === 'hand') { calling++; desks.calling++ } else if (view.situation === 'working') { working++; desks.working++ } else stopped++
   }
+  // A líder que terminou fica com a equipe enquanto alguém dela está na mesa; a líder dela também, e assim por diante.
+  for (const desks of groups.values()) for (const one of desks.people) {
+    const lead = one.row.parent ? ended.get(one.row.pc + '/' + one.row.parent) : undefined
+    if (lead && placeOf(lead.row) === desks.key) { ended.delete(lead.key); desks.people.push(lead) }
+  }
+  const resting = [...ended.values()]
   // A ordem das mesas não depende do que muda a cada segundo: ninguém troca de lugar enquanto a pessoa olha.
   const rank = (one: Someone) => one.pose === 'hand' ? 0 : one.view.situation === 'working' ? 1 : 2
   const first = (one: Someone) => one.row.started ?? one.row.askedAt ?? 0
-  for (const desks of groups.values()) desks.people.sort((a, b) => rank(a) - rank(b) || first(a) - first(b) || a.key.localeCompare(b.key))
+  for (const desks of groups.values()) { desks.people.sort((a, b) => rank(a) - rank(b) || first(a) - first(b) || a.key.localeCompare(b.key)); teamsOf(desks) }
   return {
     desks: [...groups.values()].sort((a, b) => Number(b.calling > 0) - Number(a.calling > 0) || Number(b.working > 0) - Number(a.working > 0) || Number(a.project === null) - Number(b.project === null) || b.people.length - a.people.length || a.key.localeCompare(b.key)),
     resting: resting.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), working, calling, stopped,

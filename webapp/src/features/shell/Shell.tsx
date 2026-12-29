@@ -1,4 +1,4 @@
-import { ChevronDown, MoonStar, PanelLeftClose, PanelLeftOpen, Plus, PowerOff, Search, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
+import { ChevronDown, MoonStar, PanelLeftClose, PanelLeftOpen, PowerOff, Search, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { iconOf, whereText } from '@/components/Origin'
@@ -29,7 +29,7 @@ import { useMachine, useMachines, useMetrics, type MachineView } from '@/live/ma
 import { AccountMenu, Avatar, useAccount } from './AccountMenu'
 import { CommandHost } from './CommandDialog'
 import { useFinanceAccess } from '@/features/finance/api'
-import { financeItem, isFocus, machinePath, navItems, sectionOf, sessionsHome, type Section } from './nav'
+import { financeItem, isFocus, machinePath, navItems, NewSessionIcon, sectionOf, sessionsHome, type Section } from './nav'
 import { Lanes, type Seen } from './Lanes'
 import { useCardNotices, usePush, useSessionNotices } from './notices'
 import { Palette, paletteOpen } from './Palette'
@@ -143,10 +143,10 @@ function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; coun
       </div>
       <div className={cn('grid gap-1.5 pt-2.5', narrow ? 'justify-items-center' : 'px-2')}>
         <PcFilter fleet={fleet} bare={narrow} />
-        {narrow ? <><IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} />{canStart ? <IconButton icon={Plus} variant="primary" label={t('Nova')} onClick={() => newSession()} /> : null}</> : (
+        {narrow ? <><IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} />{canStart ? <IconButton icon={NewSessionIcon} variant="primary" label={t('Nova')} onClick={() => newSession()} /> : null}</> : (
           <div className="flex gap-1.5 px-1">
             <Button size="sm" className="min-w-0 flex-1 justify-start font-normal text-muted" icon={Search} onClick={() => paletteOpen.set(true)}><span className="flex h-5 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 overflow-hidden leading-5"><span>{t('Buscar')}</span><kbd className="font-mono text-[0.7rem] leading-5">Ctrl K</kbd></span></Button>
-            {canStart ? <Button size="sm" variant="primary" icon={Plus} onClick={() => newSession()}>{t('Nova')}</Button> : null}
+            {canStart ? <Button size="sm" variant="primary" icon={NewSessionIcon} onClick={() => newSession()}>{t('Nova')}</Button> : null}
           </div>
         )}
       </div>
@@ -185,8 +185,8 @@ function BottomBar({ counts, canStart }: { counts: Counts; canStart: boolean }) 
   const section = sectionOf(pathname, true)
   const tab = 'relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5'
   const allowed = navItems.filter(item => !('needs' in item) || person.may(item.needs))
-  // O Kanban é o Quadro dentro de Sessões; quem não tem Sessões (Vendas) recebe o Kanban no lugar dela.
-  const items = allowed.filter(item => item.to !== '/kanban' || !allowed.some(other => other.to === '/sessoes'))
+  // O Kanban é o Quadro dentro de Sessões, e o Escritório também mora lá; quem não tem Sessões (Vendas) recebe o Kanban no lugar dela.
+  const inSessions = new Set<string>(['/kanban', '/escritorio']), items = allowed.filter(item => !inSessions.has(item.to) || (item.to === '/kanban' && !allowed.some(other => other.to === '/sessoes')))
   const link = ({ to, label, icon: Icon }: (typeof navItems)[number]) => {
     const extra = counts[to]
     const here = section === to || (to === '/kanban' && section === '/sessoes')
@@ -201,7 +201,7 @@ function BottomBar({ counts, canStart }: { counts: Counts; canStart: boolean }) 
   return (
     <nav aria-label={t('Seções')} className="grid shrink-0 auto-cols-fr grid-flow-col border-t bg-side pb-[env(safe-area-inset-bottom)] lg:hidden">
       {items.slice(0, half).map(link)}
-      {canStart ? <button type="button" className={tab} onClick={() => newSession()}><span className="grid h-7 w-11 place-items-center rounded-full bg-accent text-accent-ink"><Plus aria-hidden /></span><span className="max-w-full truncate text-ink">{t('Nova')}</span></button> : null}
+      {canStart ? <button type="button" className={tab} onClick={() => newSession()}><span className="grid h-7 w-11 place-items-center rounded-full bg-accent text-accent-ink"><NewSessionIcon aria-hidden /></span><span className="max-w-full truncate text-ink">{t('Nova')}</span></button> : null}
       {items.slice(half).map(link)}
     </nav>
   )

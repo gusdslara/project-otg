@@ -1,4 +1,4 @@
-import { Boxes, Ellipsis, ExternalLink, Plus, RotateCw, ScrollText, Sparkles } from 'lucide-react'
+import { Boxes, Ellipsis, ExternalLink, RotateCw, ScrollText, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Brand } from '@/components/Brand'
@@ -8,6 +8,7 @@ import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem } from '@/components/ui/menu'
 import { runOp } from '@/features/ops/run'
 import { newSession } from '@/features/sessions/NewSession'
+import { NewSessionIcon } from '@/features/shell/nav'
 import { openSheet } from '@/features/shell/sheets'
 import { askAi, mayAsk } from '@/features/tasks/ask'
 import type { Consumer } from '@/lib/contract'
@@ -57,7 +58,7 @@ function RowMenu({ item, machine }: { item: Consumer; machine: MachineView }) {
   const ask = mayAsk(machine) ? <MenuItem icon={Sparkles} onSelect={() => askAi(pc, t('Por que {{name}} está usando tanto desta máquina agora? Explique e diga o que dá para fazer. Não mude nada sem perguntar.', { name: item.name }))}>{t('Perguntar a uma IA')}</MenuItem> : null
   const own = item.kind === 'project' ? <>
       <MenuItem icon={ExternalLink} onSelect={() => openSheet('projeto', pc + '/' + id)}>{t('Abrir o projeto')}</MenuItem>
-      {machine.can.includes('sessions.write') ? <MenuItem icon={Plus} onSelect={() => newSession({ pc, project: id })}>{t('Nova sessão')}</MenuItem> : null}
+      {machine.can.includes('sessions.write') ? <MenuItem icon={NewSessionIcon} onSelect={() => newSession({ pc, project: id })}>{t('Nova sessão')}</MenuItem> : null}
     </> : item.kind === 'agent' && machine.can.includes('sessions.view') ? <MenuItem icon={ExternalLink} onSelect={() => void navigate('/sessoes?maquina=' + encodeURIComponent(pc) + '&agente=' + encodeURIComponent(id))}>{t('Ver as sessões')}</MenuItem>
     : item.kind === 'unit' ? <>
       <MenuItem icon={ScrollText} onSelect={() => openSheet('logs', pc + '/' + id)}>{t('Logs')}</MenuItem>

@@ -1,6 +1,6 @@
 import { Command } from 'cmdk'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, FolderGit2, Mic, Plus, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { Ban, FolderGit2, Mic, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { Dialog as Radix } from 'radix-ui'
 import { useDeferredValue, useState, type ReactNode } from 'react'
 import { iconOf } from '@/components/Origin'
@@ -19,7 +19,7 @@ import { GENERAL_PROJECT } from '@/live/live'
 import { useMachines, usePerson } from '@/live/machines'
 import { openCommand } from './CommandDialog'
 import { useFinanceAccess } from '@/features/finance/api'
-import { chatPath, financeItem, machinePath, navItems, terminalPath } from './nav'
+import { chatPath, financeItem, machinePath, navItems, NewSessionIcon, terminalPath } from './nav'
 
 export const paletteOpen = createStore(false)
 export interface SearchHit { session: string; title: string; project: string; agent: string; at: number; snippet?: string; pc: string }
@@ -87,7 +87,7 @@ function PaletteBody({ go }: { go(path: string): void }) {
       <Command.List label={t('Resultados')} className="max-h-[min(60dvh,28rem)] overflow-y-auto overscroll-contain p-1.5">
         <Command.Empty className="px-3 py-8 text-center text-sm text-muted">{search.isFetching ? t('Procurando nas conversas…') : t('Nada encontrado.')}</Command.Empty>
         <Command.Group heading={t('Ações')} className={group}>
-          {write ? <Item icon={Plus} value={'nova sessão conversa iniciar ' + t('Nova sessão')} onSelect={() => newSession()}>{t('Nova sessão')}</Item> : null}
+          {write ? <Item icon={NewSessionIcon} value={'nova sessão conversa iniciar agente ' + t('Nova sessão')} onSelect={() => newSession()}>{t('Nova sessão')}</Item> : null}
           {person.may('cards.create') ? <Item icon={SquarePlus} value={'novo card kanban criar tarefa ' + t('Novo card')} onSelect={() => go('/kanban?novo=1')}>{t('Novo card')}</Item> : null}
           {write ? <Item icon={Mic} value={'comando rápido voz interpretar ' + t('Comando rápido')} onSelect={() => openCommand(t('Comando rápido').toLocaleLowerCase().startsWith(term.trim().toLocaleLowerCase()) ? '' : term)}>{t('Comando rápido')}</Item> : null}
           {person.may('cards.manage') ? <Item icon={Ban} value={'parada geral pausar automação kanban ' + t('Parada geral do Kanban')} onSelect={() => go('/kanban')}>{t('Parada geral do Kanban')}</Item> : null}

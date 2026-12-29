@@ -1,7 +1,7 @@
 import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, ScanSearch, CheckCheck, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
 import type { Aside } from '../../../../shared/slash'
 import { lazy, memo, Suspense, useCallback, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Brand } from '@/components/Brand'
 import { CardLink, cardPath } from '@/components/CardLink'
@@ -151,6 +151,10 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const skew = liveFor(pc)?.skew ?? 0
   const [panel, setPanel] = useState<PanelTab | null>(null), [helper, setHelper] = useState<AgentPick>(null)
   const openHelper = useCallback((tool: string) => { setHelper({ tool }); setPanel('agents') }, [])
+  // #/s/pc/id?agente=<id>: a conversa já abre no subagente pedido (ou na lista deles, com "1"); é como a barra lateral e o Escritório chegam a ele.
+  const wantedAgent = new URLSearchParams(useLocation().search).get('agente'), route = useParams()
+  const asked = wantedAgent && route.pc === pc && route.id === id ? wantedAgent : null, [answered, setAnswered] = useState<string | null>(null)
+  if (asked !== answered) { setAnswered(asked); if (asked) { setHelper(asked === '1' ? null : { id: asked }); setPanel('agents') } }
   // Fechar o painel devolve o foco ao botão que o abre: o painel some da tela e o foco não pode ficar no vazio.
   const panelToggle = useRef<HTMLButtonElement>(null)
   // No celular, quem desce lendo ganha espaço: o cabeçalho fica com o título, o estado e o nome da máquina.
@@ -372,7 +376,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         {several ? <IconButton icon={X} label={t('Fechar conversa')} onClick={onClose} /> : null}
       </header>
       <div className={cn('shrink-0', reading && 'max-lg:hidden')}><Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} onHelpers={() => { setHelper(null); setPanel('agents') }} /></div>
-      {bare ? null : <Branches pc={pc} id={id} parent={shown.parent} />}
+      {bare ? null : <Branches pc={pc} id={id} parent={shown.parent} inner={helpers.total} onAgent={agent => { setHelper(agent ? { id: agent } : null); setPanel('agents') }} />}
       <div className="relative flex min-h-0 flex-1">
         {/* Na tela estreita o painel cobre a conversa: o que ficou por baixo sai do teclado e do leitor de tela. */}
         <div className={cn('flex min-w-0 flex-1 flex-col', panel && '@max-3xl:invisible')}>

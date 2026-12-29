@@ -1,0 +1,85 @@
+import { expect, login, test } from './helpers'
+
+const seat = (page: import('@playwright/test').Page, id: string) => page.locator(`[data-person="casa/${id}"]`)
+
+test('o escritório: quem trabalha está na mesa do projeto, e um toque mostra os detalhes', async ({ page }) => {
+  await login(page, '#/sessoes')
+  await page.getByRole('tablist', { name: 'Ver sessões em' }).getByRole('tab', { name: 'Escritório' }).click()
+  await expect(page).toHaveURL(/#\/escritorio$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Escritório' })).toBeVisible()
+  const project = page.getByRole('region', { name: 'Project OTG', exact: true })
+  await expect(project.getByRole('button', { name: /Executando bun test.*Fila de mensagens editável/s })).toHaveAttribute('data-pose', 'typing')
+  await expect(seat(page, 's-perm').getByRole('button')).toHaveAttribute('data-pose', 'hand')
+  // Quem terminou há pouco descansa, com quando e quanto trabalhou; o que é de dias atrás não aparece.
+  const rest = page.getByRole('region', { name: 'Terminaram há pouco' })
+  await expect(rest.locator('[data-person="casa/s-direta"]')).toContainText(/há \d+ min/)
+  await expect(page.locator('[data-person*="s-antiga"]')).toHaveCount(0)
+  await seat(page, 's-fila').getByRole('button').click()
+  const detail = page.getByRole('dialog')
+  await expect(detail).toContainText('Testar a fila no celular')
+  await expect(detail).toContainText('Último pedido às')
+  await detail.getByRole('link', { name: 'Abrir conversa' }).click()
+  await expect(page).toHaveURL(/#\/s\/casa\/s-fila/)
+})
+
+test('o escritório é vivo: um pedido novo senta à mesa, e ao terminar vai para a poltrona', async ({ page }) => {
+  await login(page, '#/escritorio')
+  const rest = page.getByRole('region', { name: 'Terminaram há pouco' })
+  await expect(rest.locator('[data-person]')).not.toHaveCount(0)
+  await rest.locator('[data-person="casa/s-direta"]').getByRole('button').click()
+  await page.getByRole('dialog').getByRole('link', { name: 'Abrir conversa' }).click()
+  await page.getByRole('textbox', { name: /Mensagem/ }).fill('devagar, por favor')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await page.goto('/#/escritorio')
+  const desk = page.getByRole('region', { name: 'LojaModelo', exact: true }).locator('[data-person="casa/s-direta"]')
+  await expect(desk).toBeVisible()
+  await expect(rest.locator('[data-person="casa/s-direta"]')).toHaveCount(0)
+  await expect(rest.locator('[data-person="casa/s-direta"]')).toContainText('agora', { timeout: 20_000 })
+  await expect(desk).toHaveCount(0)
+})
+
+test('o período de quem terminou é escolha da pessoa e fica guardado', async ({ page }) => {
+  await login(page, '#/escritorio')
+  const rest = page.getByRole('region', { name: 'Terminaram há pouco' }), people = rest.locator('[data-person]')
+  await expect(people).not.toHaveCount(0)
+  await rest.getByRole('tab', { name: '30 min' }).click()
+  const few = await people.count()
+  await rest.getByRole('tab', { name: 'Hoje' }).click()
+  expect(await people.count()).toBeGreaterThanOrEqual(few)
+  await page.goto('/#/sessoes')
+  await expect(rest).toHaveCount(0)
+  await page.goto('/#/escritorio')
+  await expect(rest.getByRole('tab', { name: 'Hoje' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('o cubículo mostra a líder, quem é subagente dela e quem só está no mesmo projeto', async ({ page, isMobile }) => {
+  await login(page, '#/escritorio')
+  const project = page.getByRole('region', { name: 'Project OTG', exact: true }), team = project.getByRole('region', { name: 'Equipe de Corrigir a reconexão do relay' })
+  // A líder terminou o pedido dela, mas continua com a equipe enquanto a subagente trabalha.
+  await expect(team.locator('[data-person="casa/s-relay"]')).toHaveAttribute('data-role', 'lead')
+  await expect(team.locator('[data-person="casa/s-relay"]')).toContainText('Líder')
+  await expect(team.locator('[data-person="casa/s-fila"]')).toHaveAttribute('data-role', 'sub')
+  await expect(team.locator('[data-person="casa/s-fila"]')).toContainText('Subagente de Corrigir a reconexão do relay')
+  await expect(page.getByRole('region', { name: 'Terminaram há pouco' }).locator('[data-person="casa/s-relay"]')).toHaveCount(0)
+  // Uma conversa nova no mesmo projeto, que ninguém abriu, fica fora do cubículo, com o nome dito.
+  if (!isMobile) await expect(page.getByRole('button', { name: 'Novo agente' })).toBeVisible()
+  await page.goto('/#/nova?pc=casa&projeto=p-otg')
+  const start = page.getByRole('dialog', { name: 'Nova sessão' })
+  await start.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('Documentar o escritório')
+  await start.getByRole('button', { name: 'Iniciar conversa' }).click()
+  await expect(page).toHaveURL(/#\/s\/casa\//)
+  await page.goto('/#/escritorio')
+  const alone = project.getByRole('region', { name: 'No mesmo projeto, sem equipe' })
+  await expect(alone.locator('[data-role="solo"]')).toHaveCount(1)
+  await expect(team.locator('[data-person]')).toHaveCount(2)
+})
+
+test('o endereço antigo da sala leva ao escritório, e o menu da esquerda tem o Escritório', async ({ page, isMobile }) => {
+  await login(page, '#/sala')
+  await expect(page).toHaveURL(/#\/escritorio$/)
+  if (isMobile) return
+  await page.goto('/#/')
+  await page.getByRole('navigation', { name: 'Seções' }).getByRole('link', { name: 'Escritório' }).click()
+  await expect(page).toHaveURL(/#\/escritorio$/)
+  await expect(page.getByRole('navigation', { name: 'Seções' }).getByRole('link', { name: 'Escritório' })).toHaveAttribute('aria-current', 'page')
+})
