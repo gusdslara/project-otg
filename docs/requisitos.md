@@ -135,6 +135,8 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
   - Situação: provado com o Claude (Haiku) e o Antigravity de verdade até o push na main. Deploy e versão de aplicativo, com repositórios de teste. Vem desligado.
 - [x] R100 (S W) Toda conversa, em toda lista e nas notificações, diz o projeto antes da máquina; a que saiu de outra diz de qual, e na barra lateral vem logo abaixo dela.
 - [x] R101 (S W) Renomear a máquina e dar um ícone a ela pelo menu, de qualquer tela que a mostre.
+- [x] R102 (S W) Avisos da máquina corrigidos sozinhos: ligado, uma IA escolhe entre poucas operações do catálogo, outra lê os comandos exatos e aprova ou não, e o aviso diz o que está sendo feito ou por que precisa da pessoa. Nada roda fora da lista, no máximo duas vezes por dia, e o que religar não resolve vira card no projeto.
+  - Situação: provado com sistema simulado e IAs simuladas. Vem desligado.
 
 ## Versão 3: atualizar e publicar
 - [x] R78 (S) Painel, máquinas e apps podem ser atualizados em qualquer ordem: a 0.3.1 e a versão 3 se entendem nos dois sentidos.
@@ -152,4 +154,4 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 615 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 625 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

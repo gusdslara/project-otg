@@ -75,6 +75,29 @@ Em **Ajustes** da máquina, **Terminar a entrega** vem em **Só quando eu pedir*
 - Ligar autoriza commit, push, merge e publicação sem perguntar, em todos os projetos da máquina. Apagar dados, `push --force` e segredos continuam pedindo você.
 - Vale para conversas do OTG. Uma aberta no terminal só passa a valer quando continua por ele.
 
+### Corrigir avisos sozinho
+
+Em **Avisos** da máquina, ou nos **Ajustes** dela, **Corrigir avisos sozinho** vem em **Só avisar**. Em **Sempre**:
+
+1. O OTG espera três minutos, porque muita coisa volta sem ajuda.
+2. Uma IA (Haiku) lê o aviso e os últimos registros, sem credenciais, e escolhe uma das correções possíveis, ou nenhuma.
+3. O OTG monta a mesma prévia que você veria, e uma segunda IA (Sonnet) lê os comandos e os efeitos. Se ela não aprova, nada roda.
+4. A operação vai para o histórico de tarefas, em nome do OTG, e ele confere se o aviso sumiu.
+
+| Aviso | O que ele pode fazer |
+|---|---|
+| Serviço ou contêiner caiu, ou não responde | Religar, se nada mais cair junto |
+| Deixou de voltar sozinho | Devolver a marca |
+| Disco cheio | Limpar o cache de construção do Docker e o de pacotes. Imagens, volumes e arquivos nunca |
+| Sem swap | Criar |
+| Correções de segurança | Instalar entre 3h e 6h, no horário da máquina |
+| Carga, RAM e swap altos | Nada a fazer: o OTG já segura trabalho novo |
+
+- São no máximo **duas tentativas por dia** para cada aviso. Depois, o aviso diz **Precisa de você** e o motivo; se é um serviço de um projeto, a causa vira um card em Ideias, com os registros.
+- Reiniciar a máquina, mexer no firewall ou no ssh, parar serviço e apagar dados são sempre seus.
+- Vale o que a máquina permite: o que pede root precisa do [ajudante](instalacao.md), e com `ops` travado no `host.json` nada roda.
+- Usa o Claude desta máquina ou a chave dele, só quando há algo a corrigir.
+
 ### Contexto: ver, compactar e escolher quando
 
 Toque no medidor ao lado do modelo. No Claude Code ele mostra do que o contexto é feito (a conversa, as instruções, as ferramentas MCP, os arquivos de memória e as skills), quanto está livre e, com um risco na barra, onde ele se compacta sozinho.

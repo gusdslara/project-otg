@@ -1634,6 +1634,22 @@
       "file": "webapp/src/features/machines/look.tsx",
       "remove": "{ icon: icon ?? null } : {}) }\n  const save",
       "put": "{ icon } : {}) }\n  const save"
+    },
+    {
+      "req": "R102",
+      "test": "webapp/src/features/machines/machines.test.tsx",
+      "name": "a correção automática diz em cada aviso o que faz e por quê; com a máquina fora ela não promete nada",
+      "file": "webapp/src/features/machines/AlertItem.tsx",
+      "remove": "!care || machine.state !== 'online'",
+      "put": "!care"
+    },
+    {
+      "req": "R102",
+      "test": "webapp/e2e/correcao.spec.ts",
+      "name": "a correção automática se liga na lista de avisos, e cada aviso diz o que ela faz",
+      "file": "webapp/src/features/machines/sheets/AlertsSheet.tsx",
+      "remove": "<MendOffer machine={machine} />",
+      "put": ""
     }
   ]
 }

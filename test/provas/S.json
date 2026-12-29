@@ -1410,6 +1410,70 @@
       "file": "src/relay.ts",
       "remove": "project ? title ? '{{project}}: {{title}}, em {{machine}}' : '{{project}}, em {{machine}}' : ",
       "put": ""
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "um serviço que caiu: espera passar sozinho, uma IA escolhe, outra lê o comando exato, e ele sobe",
+      "file": "src/system/mender.ts",
+      "remove": "if (now - note.first < mending.waitMs)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "sem a aprovação da segunda IA nada roda, e o aviso diz o motivo dela",
+      "file": "src/system/mender.ts",
+      "remove": "if (!verdict.approved)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "duas vezes por dia, no máximo; depois a causa vira card no projeto, com os registros",
+      "file": "src/system/mender.ts",
+      "remove": "if (note.tries.length >= mending.tries) {",
+      "put": "if (false) {"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "a lista é fechada: nada reinicia a máquina, apaga imagem, instala tudo ou para serviço",
+      "file": "src/system/mender.ts",
+      "remove": ".filter(item => item === 'docker-cache' || item === 'package-cache')",
+      "put": ""
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "desligado, que é o padrão, nada é olhado; e só liga e desliga com valor conhecido",
+      "file": "src/system/mender.ts",
+      "remove": "setting('mend') === 'on'",
+      "put": "true"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "o que derruba outro, o que a máquina não deixa e o que só a pessoa resolve ficam com ela; a carga já é segurada",
+      "file": "src/system/mender.ts",
+      "remove": "plan.op.startsWith('unit.') && others",
+      "put": "false"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "correções de segurança esperam a madrugada, porque serviços podem reiniciar",
+      "file": "src/system/mender.ts",
+      "remove": "(hour < from || hour >= to)",
+      "put": "false"
+    },
+    {
+      "req": "R102",
+      "test": "test/mender.test.ts",
+      "name": "IA que não responde não conta como tentativa: nada roda e ela é chamada de novo depois",
+      "file": "src/system/mender.ts",
+      "remove": "note.next = Date.now() + mending.againMs * 2",
+      "put": "note.next = 0"
     }
   ]
 }
