@@ -1602,6 +1602,38 @@
       "file": "webapp/src/features/settings/PcSettings.tsx",
       "remove": "save('delivery', event.target.value)",
       "put": "save('sharpen', event.target.value)"
+    },
+    {
+      "req": "R100",
+      "test": "webapp/src/features/shell/Lanes.test.tsx",
+      "name": "cada conversa diz o projeto antes da máquina, e a sub-sessão vem logo abaixo da conversa de onde saiu",
+      "file": "webapp/src/features/shell/Lanes.tsx",
+      "remove": "for (const id of Object.keys(groups) as LaneId[]) groups[id] = together(groups[id])",
+      "put": ""
+    },
+    {
+      "req": "R100",
+      "test": "webapp/src/features/shell/Lanes.test.tsx",
+      "name": "um parentesco em círculo não esconde nenhuma conversa",
+      "file": "webapp/src/features/shell/Lanes.tsx",
+      "remove": "for (const item of items) add(item)",
+      "put": ""
+    },
+    {
+      "req": "R100",
+      "test": "webapp/e2e/parentesco.spec.ts",
+      "name": "a conversa diz o projeto antes da máquina e de qual conversa ela saiu, na lista e aberta",
+      "file": "webapp/src/features/sessions/SessionCard.tsx",
+      "remove": "parent ? t('Sub-sessão de {{title}}', { title: parent }) : ",
+      "put": ""
+    },
+    {
+      "req": "R101",
+      "test": "webapp/src/features/machines/tabs/adjust.test.tsx",
+      "name": "nome e ícone mudam pelo menu da máquina, e voltar ao ícone do papel apaga o escolhido",
+      "file": "webapp/src/features/machines/look.tsx",
+      "remove": "{ icon: icon ?? null } : {}) }\n  const save",
+      "put": "{ icon } : {}) }\n  const save"
     }
   ]
 }

@@ -1,10 +1,10 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import type { MachineRole } from '../../shared/contract.ts'
+import { MACHINE_ICONS, type MachineIcon, type MachineRole } from '../../shared/contract.ts'
 import { digest, HttpError, secret, type Data } from '../common.ts'
 
 /** `previous` still opens until the machine calls with the new credential. */
-export type MachineEntry = { id: string; hash: string; previous?: string; name?: string; role?: MachineRole; parent?: string }
-type Saved = { hash?: string; previous?: string; replaces?: string; name?: string; role?: MachineRole; parent?: string; at?: number; removed?: true }
+export type MachineEntry = { id: string; hash: string; previous?: string; name?: string; role?: MachineRole; icon?: MachineIcon; parent?: string }
+type Saved = { hash?: string; previous?: string; replaces?: string; name?: string; role?: MachineRole; icon?: MachineIcon; parent?: string; at?: number; removed?: true }
 type State = Record<string, Saved>
 
 const HASH = /^[a-f0-9]{64}$/
@@ -66,8 +66,8 @@ export function createMachines(configured: Data, { file, rewrite }: {
   function entryOf(id: string): MachineEntry | undefined {
     const original = base.get(id), saved = Object.hasOwn(state, id) ? state[id] : undefined
     if (!original && !saved) return
-    const { name, role, parent } = saved ?? {}
-    const facts = { id, ...(typeof name === 'string' && name ? { name } : {}), ...(ROLES.includes(role!) ? { role } : {}), ...(typeof parent === 'string' ? { parent } : {}) }
+    const { name, role, icon, parent } = saved ?? {}
+    const facts = { id, ...(typeof name === 'string' && name ? { name } : {}), ...(ROLES.includes(role!) ? { role } : {}), ...(MACHINE_ICONS.includes(icon!) ? { icon } : {}), ...(typeof parent === 'string' ? { parent } : {}) }
     // Somebody who edits the credential in relay.json by hand still wins over what was saved for the old one.
     const stands = original ? saved?.replaces === original : !saved?.replaces
     if (stands && saved?.removed) return
@@ -103,11 +103,12 @@ export function createMachines(configured: Data, { file, rewrite }: {
       save({ ...state, [id]: { ...(original ? { replaces: original } : {}), hash: nobody(), name: name.trim(), role, ...(parent ? { parent } : {}), at: Date.now() } })
       return known(id)
     },
-    update(id: string, { name, role }: { name?: string; role?: MachineRole }): MachineEntry {
+    update(id: string, { name, role, icon }: { name?: string; role?: MachineRole; icon?: MachineIcon | null }): MachineEntry {
       if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 60)) throw new HttpError(400, 'Nome da máquina inválido.')
       if (role !== undefined && !ROLES.includes(role)) throw new HttpError(400, 'Papel da máquina inválido.')
+      if (icon != null && !MACHINE_ICONS.includes(icon)) throw new HttpError(400, 'Ícone desconhecido.')
       if (!file) throw new HttpError(422, 'O intermediador não tem onde guardar esta mudança. Defina OTG_STATE_DIR no serviço dele e tente de novo.')
-      change(id, { ...(name === undefined ? {} : { name: name.trim() }), ...(role === undefined ? {} : { role }) })
+      change(id, { ...(name === undefined ? {} : { name: name.trim() }), ...(role === undefined ? {} : { role }), ...(icon === undefined ? {} : { icon: icon ?? undefined }) })
       return known(id)
     },
     /** The mark of production, for the machine without a role chosen here. It stands beside what the machine tells, which a relay that goes back to 0.3.1 forgets. */

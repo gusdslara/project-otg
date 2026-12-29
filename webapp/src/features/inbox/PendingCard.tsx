@@ -37,7 +37,7 @@ export function PendingCard({ item, pc, caption, card, offline, className }: { i
     <article aria-label={heading} aria-busy={sending} className={cn('grid content-start gap-3 rounded-xl border border-warn/45 bg-warn-soft p-3.5', className)}>
       <header className="flex items-start gap-2.5">
         <SituationIcon value={permission ? 'permission' : 'question'} decorative className="mt-0.5" />
-        <div className="min-w-0 flex-1"><h3>{heading}</h3>{caption ? <Link to={chatPath(pc, item.session)} className="hit block text-sm text-muted hover:text-ink hover:underline pointer-coarse:after:-translate-y-3"><span className="block truncate">{caption.title} · {caption.where}</span></Link> : null}{caption ? <Origin pc={pc} className="mt-1.5 pointer-coarse:mt-3.5" /> : null}</div>
+        <div className="min-w-0 flex-1"><h3>{heading}</h3>{caption ? <Link to={chatPath(pc, item.session)} className="hit block text-sm text-muted hover:text-ink hover:underline pointer-coarse:after:-translate-y-3">{caption.where ? <span className="block truncate font-medium text-ink">{caption.where}</span> : null}<span className="block truncate">{caption.title}</span></Link> : null}{caption ? <Origin pc={pc} className="mt-1.5 pointer-coarse:mt-3.5" /> : null}</div>
         <div className="grid shrink-0 justify-items-end gap-0.5">{item.expiry && !item.again ? <Expires until={item.expiry} skew={liveFor(pc)?.skew} /> : null}<CardLink card={card} compact className="-mr-2 min-h-7" /></div>
       </header>
       {offline ? <p role="status" className="text-sm font-medium">{asleep ? t('A máquina não está ligada agora. Dá para responder quando ela ligar.') : t('A máquina está sem conexão. Dá para responder quando ela voltar.')}</p> : null}

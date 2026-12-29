@@ -341,7 +341,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         <div className="@container min-w-0 flex-1 py-1 lg:py-2">
           {bare ? null : <div className="flex min-w-0 items-center gap-2"><Brand id={session.agent} title={agentName} className="size-4.5" /><h1 className="min-w-0 truncate text-[0.95rem] font-semibold tracking-normal">{session.title}</h1></div>}
           <p className="flex items-center gap-1.5 text-xs text-muted">
-            <SituationIcon value={view.situation} info={view.info} decorative className="size-3.5" /><span className="truncate"><span data-situation={view.situation} className={cn(view.info.needsYou && 'font-medium text-ink')}>{t(view.info.label)}{view.at ? ' ' + stamp(view.at) : ''}</span>{facts.map(part => ' · ' + part).join('')}{bare ? null : <span className={cn('hidden', reading && 'max-lg:inline', 'short:inline')}>{' · ' + machine.name}</span>}</span>
+            <span data-project="" className="min-w-0 max-w-[50%] shrink-0 truncate font-medium text-ink">{facts[0]}</span><SituationIcon value={view.situation} info={view.info} decorative className="size-3.5" /><span className="truncate"><span data-situation={view.situation} className={cn(view.info.needsYou && 'font-medium text-ink')}>{t(view.info.label)}{view.at ? ' ' + stamp(view.at) : ''}</span>{facts.slice(1).map(part => ' · ' + part).join('')}{bare ? null : <span className={cn('hidden', reading && 'max-lg:inline', 'short:inline')}>{' · ' + machine.name}</span>}</span>
             {view.since ? <Elapsed since={view.since} skew={skew} /> : null}
           </p>
           {bare ? null : <div className={cn('short:hidden', reading && 'max-lg:hidden')}><Whence pc={pc} pr={onBoard?.pr} /></div>}

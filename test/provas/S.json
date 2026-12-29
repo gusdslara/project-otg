@@ -1394,6 +1394,22 @@
       "file": "src/delivery.ts",
       "remove": "store.setting('delivery') !== 'on' || ",
       "put": ""
+    },
+    {
+      "req": "R101",
+      "test": "test/access/machines.test.ts",
+      "name": "o ícone escolhido fica no cadastro, volta ao do papel quando é tirado e só aceita os da lista",
+      "file": "src/access/machines.ts",
+      "remove": "{ icon: icon ?? undefined }",
+      "put": "{}"
+    },
+    {
+      "req": "R100",
+      "test": "test/push.test.ts",
+      "name": "a notificação diz o projeto antes da conversa e da máquina, também quando a conversa ainda não tem nome",
+      "file": "src/relay.ts",
+      "remove": "project ? title ? '{{project}}: {{title}}, em {{machine}}' : '{{project}}, em {{machine}}' : ",
+      "put": ""
     }
   ]
 }

@@ -136,6 +136,17 @@ test('avisa uma vez por estado, mesmo com lote reenviado, PC reiniciado ou inter
   } finally { rmSync(path, { recursive: true, force: true }) }
 })
 
+test('a notificação diz o projeto antes da conversa e da máquina, também quando a conversa ainda não tem nome', async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
+  try {
+    const s = station(join(path, 'push.json')), now = Date.now(), r = s.open()
+    void r.poll({ protocol: 3, projects: [{ id: 'loja', path: '/home/ana/dev/loja-modelo' }] })
+    await r.say('a', 1, { id: 's1', project: 'loja', situation: 'question', situationAt: now, title: 'Corrige o login', titleBy: 'ai' }, { id: 's2', project: 'loja', situation: 'question', situationAt: now, title: 'segredo', titleBy: 'auto' })
+    await settled(join(path, 'push.json'))
+    assert.deepEqual(s.sent.map(item => item.body).sort(), ['loja-modelo, em casa', 'loja-modelo: Corrige o login, em casa'])
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
 test('conversa de card toca só pelo pedido; o resto quem conta é o card', async () => {
   const path = mkdtempSync(join(tmpdir(), 'otg-push-'))
   try {

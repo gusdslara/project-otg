@@ -170,8 +170,11 @@ export type AlertLimits = Record<'load' | 'ram' | 'swap' | 'disk', [warn: number
 /** O ponto de partida; cada máquina devolve os seus em MachineInfo.limits. Sem swap é sempre aviso, em qualquer tamanho de RAM. */
 export const ALERT_LIMITS: AlertLimits = { load: [1, 2], ram: [80, 90], swap: [50, 80], disk: [80, 90] }
 /** O que o host diz de si, no inventário e a cada poll. Quem não tem machines.view recebe só id, name e role. */
+/** Os ícones que uma pessoa pode dar a uma máquina. Sem escolha, vale o do papel dela. */
+export const MACHINE_ICONS = ['server', 'desktop', 'laptop', 'phone', 'tablet', 'watch', 'cloud', 'rocket', 'code', 'database', 'home', 'building', 'gamepad', 'bot', 'flask', 'star'] as const
+export type MachineIcon = typeof MACHINE_ICONS[number]
 export interface MachineInfo {
-  id: string; name: string; role: MachineRole
+  id: string; name: string; role: MachineRole; icon?: MachineIcon
   user?: string; address?: string; addresses?: string[]
   /** A porta em que o ssh dela atende: a escolhida aqui ou a que ela achou sozinha. Ausente: ninguém sabe ainda. */
   sshPort?: number
@@ -643,7 +646,7 @@ export interface HostInput {
   'GET machine/logs': { unit: string; lines?: number; cursor?: string }
   'POST machine':
     /** confirm: o nome da máquina, digitado, para ela deixar de ser produção. */
-    | { action: 'configure'; name?: string; role?: Exclude<MachineRole, 'phone'>; address?: string | null; sshPort?: number | null; limits?: Partial<AlertLimits>; confirm?: string }
+    | { action: 'configure'; name?: string; role?: Exclude<MachineRole, 'phone'>; icon?: MachineIcon | null; address?: string | null; sshPort?: number | null; limits?: Partial<AlertLimits>; confirm?: string }
     | { action: 'dismiss-alert'; id: string; until?: number } | { action: 'measure-space' } | PrepareStop | CancelStop
   'POST projects':
     /** Só pasta dentro do alcance de quem pede; fora dele, só o administrador. */
@@ -715,7 +718,7 @@ export interface RelayInput {
   'POST me/request-access': { machine: string; capability: Capability; note?: string }
   'POST machines': NewMachine
   /** confirm: o nome da máquina, digitado, para ela deixar de ser produção. */
-  'PATCH machines/:id': { name?: string; role?: MachineRole; confirm?: string }
+  'PATCH machines/:id': { name?: string; role?: MachineRole; /** null: volta ao do papel. */ icon?: MachineIcon | null; confirm?: string }
   'POST users': UserInput
   'PATCH users/:id': Partial<UserInput> & { state?: 'active' | 'disabled' }
   'POST groups': Omit<Group, 'id'>

@@ -1,25 +1,19 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { BellRing, Server } from 'lucide-react'
 import { useState } from 'react'
 import { machineRoles } from '@/components/Origin'
 import { Field, Input, Section, Select } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { attempt, toast } from '@/features/shell/feedback'
-import { ApiError, request, rootRequest } from '@/lib/api'
+import { request } from '@/lib/api'
 import { ALERT_LIMITS, type AlertLimits, type MachineRole } from '@/lib/contract'
 import { tr, useT } from '@/lib/i18n'
 import { measureLabel } from '@/lib/measures'
 import { useDevice, useDevices } from '@/live/hooks'
-import { keys } from '@/live/live'
-import { machinesKey, type MachineView } from '@/live/machines'
+import type { MachineView } from '@/live/machines'
 import { useMachineNow } from '@/live/reads'
+import { IconPicker, saveIdentity, useReread } from '../look'
 import { confirmName } from './confirm-name'
 
-/** Reler o que mostra a máquina: a lista do relay, o inventário e a página dela. */
-function useReread(pc: string) {
-  const queries = useQueryClient()
-  return () => Promise.all([machinesKey, keys.inventory(pc), keys.machine(pc, 'alerts')].map(queryKey => queries.invalidateQueries({ queryKey })))
-}
 const roles: Exclude<MachineRole, 'phone'>[] = ['dev', 'deploy', 'other']
 
 /** Nome e papel são do cadastro, no relay; o endereço do selo é da máquina, que precisa estar ligada para mudar. */
@@ -27,10 +21,10 @@ export function IdentityForm({ machine }: { machine: MachineView }) {
   const t = useT()
   const devices = useDevices(), device = useDevice(machine.id), reread = useReread(machine.id)
   const now = useMachineNow(machine.id)
-  const [name, setName] = useState(machine.name), [role, setRole] = useState(machine.role), [address, setAddress] = useState(machine.address ?? '')
+  const [name, setName] = useState(machine.name), [role, setRole] = useState(machine.role), [icon, setIcon] = useState(machine.icon), [address, setAddress] = useState(machine.address ?? '')
   const [busy, setBusy] = useState(false)
   const reachable = Boolean(device) && machine.state === 'online' && !machine.outdated, known = now.data?.machine.addresses ?? machine.addresses ?? []
-  const moved = reachable && address.trim() !== (machine.address ?? ''), changed = { ...(name.trim() !== machine.name ? { name: name.trim() } : {}), ...(role !== machine.role ? { role } : {}) }
+  const moved = reachable && address.trim() !== (machine.address ?? ''), changed = { ...(name.trim() !== machine.name ? { name: name.trim() } : {}), ...(role !== machine.role ? { role } : {}), ...(icon !== machine.icon ? { icon: icon ?? null } : {}) }
   // Deploy é a marca de produção: tirá-la é um ato à parte. O servidor confere o nome e pede uma senha de poucos minutos.
   const leaves = machine.role === 'deploy' && changed.role !== undefined
   const save = () => attempt(async () => {
@@ -41,12 +35,7 @@ export function IdentityForm({ machine }: { machine: MachineView }) {
     setBusy(true)
     try {
       if (Object.keys(changed).length) {
-        const change = { ...changed, ...(leaves ? { confirm: machine.name } : {}) }
-        const own = () => request(device!, 'machine', { action: 'configure', ...change })
-        // Num acesso direto não há relay: quem guarda o nome é a própria máquina.
-        if (device?.prefix === '') await own()
-        else try { await rootRequest(device ?? devices[0]!, 'machines/' + encodeURIComponent(machine.id), change, { method: 'PATCH' }) }
-        catch (error) { if (!reachable || !(error instanceof ApiError) || ![404, 405, 501].includes(error.status)) throw error; await own() }
+        await saveIdentity(machine, { ...changed, ...(leaves ? { confirm: machine.name } : {}) }, device, devices, reachable)
       }
       if (moved) await request(device!, 'machine', { action: 'configure', address: address.trim() || null })
       toast(tr('Máquina salva.')); await reread()
@@ -57,6 +46,7 @@ export function IdentityForm({ machine }: { machine: MachineView }) {
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); void save() }}>
         <Field label={t('Nome')} hint={t('Curto, para caber nos cartões.')}><Input required maxLength={60} autoComplete="off" value={name} onChange={event => setName(event.target.value)} /></Field>
         <Field label={t('Papel')} hint={role === 'phone' ? t('Um celular não muda de papel.') : t('Diz a ordem e o que o bloco dela mostra.')}><Select value={role} disabled={role === 'phone'} onChange={event => setRole(event.target.value as MachineRole)}>{(machine.role === 'phone' ? ['phone' as const] : roles).map(item => <option key={item} value={item}>{t(machineRoles[item].label)}</option>)}</Select></Field>
+        <IconPicker className="sm:col-span-2" value={icon} role={role} onChange={setIcon} />
         <Field className="sm:col-span-2" label={t('Endereço')} hint={reachable ? t('O que aparece ao lado do usuário em todo cartão. Só um IP ou um domínio; vazio, a máquina escolhe.') : t('Só muda com a máquina conectada e na versão 3.')}>
           <Input list={'enderecos-' + machine.id} disabled={!reachable} autoComplete="off" autoCapitalize="none" spellCheck={false} className="font-mono text-sm" value={address} onChange={event => setAddress(event.target.value)} /><datalist id={'enderecos-' + machine.id}>{known.map(item => <option key={item} value={item} />)}</datalist></Field>
         <Button type="submit" variant="primary" className="justify-self-start" busy={busy} disabled={!name.trim() || !moved && !Object.keys(changed).length}>{t('Salvar')}</Button>

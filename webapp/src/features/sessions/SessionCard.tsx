@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { GitFork, MessageCircle, Pin } from 'lucide-react'
+import { CornerDownRight, MessageCircle, Pin } from 'lucide-react'
 import { memo, useState } from 'react'
 import { Plate } from '@/components/Brand'
 import { Facts, ItemCard, Whence } from '@/components/ItemCard'
@@ -17,7 +17,7 @@ import { compact, money } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import type { Board, Pending } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { useProjectName, type Row } from '@/live/hooks'
+import { useParentTitle, useProjectName, type Row } from '@/live/hooks'
 import { keys } from '@/live/live'
 import { useMachine } from '@/live/machines'
 import { progressSaid, sessionCard, useSessionProgress } from './progress'
@@ -29,14 +29,14 @@ import { sessionView, stamp } from './view'
 /** Projeto, branch e card; ou "Conversa geral". */
 export function SessionFacts({ row }: { row: Row }) {
   const t = useT()
-  const projectName = useProjectName(row.pc)
+  const projectName = useProjectName(row.pc), parent = useParentTitle(row.pc, row.parent)
   if (row.kind === 'general') return <Facts><span className="inline-flex items-center gap-1.5"><MessageCircle className="size-3.5" aria-hidden />{t('Conversa geral')}</span>{row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}</Facts>
   return (
     <Facts>
       {row.project ? <span className="min-w-0 truncate font-medium text-ink">{projectName(row.project)}</span> : null}
       {row.branch ? <span className="min-w-0 truncate font-mono text-[0.76rem]">{row.branch}</span> : null}
       {row.cardRef ? <span className="shrink-0 font-mono text-[0.76rem]">#{row.cardRef.number}</span> : null}
-      {row.parent ? <span className="inline-flex shrink-0 items-center gap-1"><GitFork className="size-3.5" aria-hidden />{t('Sub-sessão')}</span> : null}
+      {row.parent ? <span className="inline-flex min-w-0 max-w-full items-center gap-1"><CornerDownRight className="size-3.5 shrink-0" aria-hidden /><span className="truncate">{parent ? t('Sub-sessão de {{title}}', { title: parent }) : t('Sub-sessão')}</span></span> : null}
       {row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}
     </Facts>
   )

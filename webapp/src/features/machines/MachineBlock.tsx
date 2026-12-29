@@ -3,7 +3,7 @@ import { useState, type DragEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Plate } from '@/components/Brand'
 import { Meter } from '@/components/Meter'
-import { Address, machineRoles } from '@/components/Origin'
+import { Address, MachineGlyph, machineRoles } from '@/components/Origin'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { ReturnLine } from '@/features/always/ReturnLine'
 import { PROVIDER, usePower } from '@/features/cloud/data'
@@ -56,13 +56,12 @@ export function MachineHead({ machine, title, menu = true, children }: { machine
   const t = useT()
   const now = useMachineClock(machine.id, 60)
   const role = machineRoles[machine.role] ?? machineRoles.other
-  const Icon = role.icon
   const system = [machine.os ? machine.os.name + (machine.os.version ? ' ' + machine.os.version : '') : '', machine.state === 'online' && machine.bootedAt ? t('ligada há {{time}}', { time: since(machine.bootedAt, now) }) : ''].filter(Boolean).join(' · ')
   return (
     <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5">
       <Plate big className="row-span-2" id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
       {/* No toque, a área de copiar o endereço é maior que o desenho. Sem a linha do sistema no meio, ou com ela curta ao lado (máquina fora do ar), a altura mínima a tira de baixo dos botões. */}
-      <div className={cn('flex min-w-0 flex-wrap content-start items-center gap-x-2.5 gap-y-1', !system && 'max-sm:pointer-coarse:min-h-14', machine.state !== 'online' && 'sm:pointer-coarse:min-h-14')}>{title ?? <h2 className="min-w-0"><Link to={machinePath(machine.id)} className="hit hover:underline">{machine.name}</Link></h2>}<span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8rem] text-muted"><Icon className="size-3.5" aria-hidden />{t(role.label)}</span></div>
+      <div className={cn('flex min-w-0 flex-wrap content-start items-center gap-x-2.5 gap-y-1', !system && 'max-sm:pointer-coarse:min-h-14', machine.state !== 'online' && 'sm:pointer-coarse:min-h-14')}>{title ?? <h2 className="min-w-0"><Link to={machinePath(machine.id)} className="hit hover:underline">{machine.name}</Link></h2>}<span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8rem] text-muted"><MachineGlyph machine={machine} className="size-3.5" aria-hidden />{t(role.label)}</span></div>
       <div className="flex items-start gap-2 sm:row-span-2">{menu ? <MachineMenu machine={machine} /> : null}{children}</div>
       <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.8rem] text-muted sm:col-span-1">{system ? <span className="max-sm:basis-full">{system}</span> : null}<Address machine={machine} /></div>
     </header>
@@ -168,13 +167,13 @@ export function MachineStrip({ machine, known, className }: { machine: MachineVi
   const t = useT()
   const view = machine.can.includes('machines.view'), online = machine.state === 'online'
   const { over, area } = useDrop(machine)
-  const role = machineRoles[machine.role] ?? machineRoles.other, Role = role.icon
+  const role = machineRoles[machine.role] ?? machineRoles.other
   const measured = view && online && !machine.outdated && !isAway(machine)
   return (
     <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('relative grid min-w-0 items-center gap-x-4 gap-y-1.5 px-3 py-2 @min-[36rem]/page:grid-cols-[minmax(0,1fr)_auto] @min-[56rem]/page:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_auto] @min-[66rem]/page:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]', className)}>
       <div className="flex min-w-0 items-center gap-2.5">
         <Plate id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
-        <div className="min-w-0 flex-1"><h2 className="flex min-w-0 items-center gap-1.5 text-[0.92rem] leading-5"><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="truncate">{machine.name}</span></Link><Role className="size-3.5 shrink-0 text-muted" role="img" aria-label={t(role.label)} /></h2><div className="flex min-w-0 items-center gap-3 pointer-coarse:min-h-11"><span className="shrink-0"><Address machine={machine} /></span><MachineCost pc={machine.id} line /></div></div>
+        <div className="min-w-0 flex-1"><h2 className="flex min-w-0 items-center gap-1.5 text-[0.92rem] leading-5"><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="truncate">{machine.name}</span></Link><MachineGlyph machine={machine} className="size-3.5 shrink-0 text-muted" role="img" aria-label={t(role.label)} /></h2><div className="flex min-w-0 items-center gap-3 pointer-coarse:min-h-11"><span className="shrink-0"><Address machine={machine} /></span><MachineCost pc={machine.id} line /></div></div>
       </div>
       <div className="flex items-center gap-1 empty:hidden @max-[36rem]/page:[&>*]:flex-1 @min-[56rem]/page:col-start-3 @min-[56rem]/page:row-start-1 @min-[56rem]/page:min-w-46 @min-[56rem]/page:justify-end">{online ? <MachineActions machine={machine} compact /> : null}<MachineMenu machine={machine} /></div>
       <div className="grid min-w-0 gap-1.5 empty:hidden [&>[role=status]]:bg-transparent [&>[role=status]]:p-0 @min-[36rem]/page:col-span-2 @min-[56rem]/page:col-span-1 @min-[56rem]/page:col-start-2 @min-[56rem]/page:row-start-1"><MachineGap machine={machine} />{measured ? <MachineMeters machine={machine} ready={known} compact /> : null}</div>

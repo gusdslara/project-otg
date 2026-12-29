@@ -1785,7 +1785,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   /** The requests that were stopped half way, from the first one that no turn finished. The engine writes the requests of its own cards and knows where each stopped. */
   function leftOpen(session: Data, cut: Cut | undefined = session.situation === 'interrupted' && session.stoppedBy === 'user' ? 'stop' : undefined) {
     const last = cut && !extras.get(session.id)?.policy ? lastRequest(session.id) : undefined
-    if (!cut || !last) return undefined
+    // What was stopped before the AI touched it was called off, not left half done.
+    if (!cut || !last || (cut === 'stop' && !last.begun)) return undefined
     const over = last.over ?? last.since
     const requests = leftBefore(session.id, over)
     return requests.length ? { cut, over, requests, files: last.begun ? [] : filesOf(last.attachments) } : undefined

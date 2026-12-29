@@ -1,7 +1,7 @@
-import { ChevronDown, Code, Laptop, MoonStar, PanelLeftClose, PanelLeftOpen, Plus, PowerOff, Rocket, Search, Smartphone, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
+import { ChevronDown, MoonStar, PanelLeftClose, PanelLeftOpen, Plus, PowerOff, Search, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
-import { whereText } from '@/components/Origin'
+import { iconOf, whereText } from '@/components/Origin'
 import { Badge, Dot, Mono, PageTools, Skeletons, type Tone } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
@@ -45,7 +45,6 @@ export function Page({ children, width = 'max-w-6xl', className }: { children: R
   return <div ref={ref} className="@container/page h-full overflow-y-auto overscroll-contain"><div className={cn('mx-auto grid grid-cols-[minmax(0,1fr)] content-start gap-7 px-4 pb-10 pt-5 sm:px-6 lg:px-8 lg:pt-7', width, className)}>{children}</div></div>
 }
 
-const roleIcon = { dev: Code, deploy: Rocket, other: Laptop, phone: Smartphone }
 /** Uma máquina que caiu ou ficou crítica. Um notebook ou um celular desligado é normal, não é alarme; a que o provedor parou, também. */
 export const alarmed = (machine: MachineView) => (machine.state === 'offline' && !isAsleep(machine) && (machine.role === 'dev' || machine.role === 'deploy'))
   || (machine.state === 'online' && ((machine.alerts ?? []).some(alert => alert.level === 'danger') || worstLevel(machine.metrics, machine.limits) === 'danger'))
@@ -80,7 +79,7 @@ function FilterItem({ machine, chosen, pending, running }: { machine: MachineVie
   // Parada ela não precisa ser conectada: na página dela está o botão de ligar.
   if (machine.state !== 'online' && isAsleep(machine)) return <MenuItem icon={PowerOff} hint={[where, t(awayLabel(machine))].filter(Boolean).join(' · ')} onSelect={() => { location.hash = '#' + machinePath(machine.id) }}>{machine.name}</MenuItem>
   if (machine.state !== 'online') return <MenuItem icon={Unplug} hint={[where, machine.state === 'waiting' ? t('ainda sem o OTG') : t('sem conexão'), t('ver como conectar')].filter(Boolean).join(' · ')} onSelect={() => openSheet('conectar', machine.id)}>{machine.name}</MenuItem>
-  return <MenuItem icon={roleIcon[machine.role] ?? Laptop} checked={chosen} onSelect={() => pcFilter.set(chosen ? '' : machine.id)}
+  return <MenuItem icon={iconOf(machine)} checked={chosen} onSelect={() => pcFilter.set(chosen ? '' : machine.id)}
     hint={[where, load ? t('carga {{value}}', { value: load.value }) : '', pending ? t('{{count}} pedidos', { count: pending }) : '', running ? t('{{count}} rodando', { count: running }) : ''].filter(Boolean).join(' · ') || t('conectada')}>{machine.name}</MenuItem>
 }
 

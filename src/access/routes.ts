@@ -182,7 +182,7 @@ export function accountsModule({ directory: accounts, accounts: relay, credentia
     'PATCH machines/:id': ({ params, body, who }) => {
       const data = object(body), here = () => relay.machines(who!).find(item => item.id === params.id), now = here()
       if (now) leavingDeploy(now, data, () => credentials.confirmation(who!.hash).fresh)
-      machines.update(params.id, { name: data.name, role: data.role })
+      machines.update(params.id, { name: data.name, role: data.role, icon: data.icon })
       return reply({ machine: here() })
     },
     async 'DELETE machines/:id'({ params }) {

@@ -92,7 +92,7 @@ const BOOT = /^[0-9a-f-]{8,64}$/i
 const MAX_DEVICES = 512
 const MAX_DEVICE_NOTICES = 10
 /** What a machine tells of itself. Anything else it writes there would pass for something the relay says: whose user it is, for one, comes from the registry. */
-const FACTS = ['id', 'name', 'role', 'user', 'address', 'addresses', 'sshPort', 'os', 'cores', 'bootedAt', 'otg', 'limits', 'features'] as const satisfies (keyof MachineInfo)[]
+const FACTS = ['id', 'name', 'role', 'icon', 'user', 'address', 'addresses', 'sshPort', 'os', 'cores', 'bootedAt', 'otg', 'limits', 'features'] as const satisfies (keyof MachineInfo)[]
 const factsOf = (info: Data) => Object.fromEntries(FACTS.flatMap(key => info[key] === undefined ? [] : [[key, info[key]]])) as unknown as MachineInfo
 
 export function createRelay(
@@ -477,9 +477,11 @@ export function createRelay(
     // The first words of a conversation are its content, so only a title given by somebody goes in the notice.
     const given = [session, session.cardRef].find(item => item?.title && item.titleBy && item.titleBy !== 'auto')
     const title = given?.title ?? (session.cardRef?.number ? 'Card #' + session.cardRef.number : '')
-    const params = { machine: nameOf(machine), title: brief(title || ' ', 80) }
+    // The project says more than the machine: which of the works this is about.
+    const path = session.kind === 'general' ? undefined : pathOf(machine)(String(session.project)), project = path?.split(/[\\/]/).filter(Boolean).at(-1)
+    const params = { machine: nameOf(machine), title: brief(title || ' ', 80), ...(project ? { project: brief(project, 60) } : {}) }
     // An older host does not say whose it is, and only administrators reach it.
-    push.notify({ title: { text: situation.label }, body: { text: title ? '{{title}} em {{machine}}' : 'em {{machine}}', params },
+    push.notify({ title: { text: situation.label }, body: { text: project ? title ? '{{project}}: {{title}}, em {{machine}}' : '{{project}}, em {{machine}}' : title ? '{{title}} em {{machine}}' : 'em {{machine}}', params },
       tag, hash: `#/s/${encodeURIComponent(session.id)}?pc=${encodeURIComponent(hostId)}`, to: { machine: hostId, session: scope ?? { owner: session.owner ?? null, general: session.kind === 'general' } } }, key)
   }
 
@@ -782,7 +784,8 @@ export function createRelay(
       const { entry, info, metrics, alerts, seen } = machine, described = describe(key, principal)
       // What is of the account is not of a device paired with a code, whatever its owner may do.
       const can = who.paired ? principal.can.filter(item => !['users.manage', 'audit.view'].includes(item)) : principal.can
-      const base = { id: key, name: nameOf(machine), role: roleOf(machine), state: stateOf(machine, now), seenAt: seen || null, can }
+      const icon = entry.icon ?? info?.icon
+      const base = { id: key, name: nameOf(machine), role: roleOf(machine), ...(icon ? { icon } : {}), state: stateOf(machine, now), seenAt: seen || null, can }
       if (!principal.can.includes('machines.view')) return { ...described, ...base }
       return { ...info, ...described, ...(entry.parent ? { parent: entry.parent } : {}), ...base, ...(metrics ? { metrics } : {}), ...(alerts ? { alerts: alertsFor(principal, alerts, pathOf(machine)) } : {}) }
     })

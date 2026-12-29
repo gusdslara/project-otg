@@ -56,6 +56,5 @@ export function ContinuityNotice({ pc, session, view, folderProblem, cwd, skew, 
 
 /** O registro de que a conversa continuou depois de uma queda, na altura em que isso aconteceu. */
 export function ResumedNote({ message }: { message: Message }) {
-  const t = useT()
   return <p className="flex items-start gap-2 px-2 text-xs text-muted"><RotateCw className="mt-px size-3.5 shrink-0" aria-hidden /><span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{heard(message.text)}</span></p>
 }

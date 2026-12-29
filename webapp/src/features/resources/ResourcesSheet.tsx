@@ -13,6 +13,7 @@ import { chatPath } from '@/features/shell/nav'
 import { Sheet } from '@/features/shell/Sheet'
 import type { SheetProps } from '@/features/shell/sheets'
 import { bytes } from '@/lib/format'
+import { useParentTitle } from '@/live/hooks'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useMachine } from '@/live/machines'
@@ -24,13 +25,13 @@ import { RulesForm } from './RulesForm'
 const TONE = { ok: 'muted', tight: 'warn', critical: 'danger' } as const
 
 function Line({ pc, item, project, write }: { pc: string; item: WorkItem; project?: string; write: boolean }) {
-  const t = useT()
+  const t = useT(), parent = useParentTitle(pc, item.parent)
   const what = item.hold ? (item.hold.started && item.hold.why !== 'person' ? t('Pausada') + ' · ' : '') + t(holdNames[item.hold.why]) : item.pausing ? t('Pausa no fim deste passo') : item.state === 'asking' ? t('Espera a sua resposta') : t('Trabalhando')
   return (
     <li className={cn('grid gap-1.5 rounded-xl border bg-surface p-3', item.hold && 'border-dashed')}>
       <div className="flex min-w-0 items-start gap-2.5"><Plate id={item.agent} />
         <div className="min-w-0 flex-1"><Link to={chatPath(pc, item.id)} className="flex items-center font-medium leading-snug hover:underline pointer-coarse:min-h-11"><span className="line-clamp-2 [overflow-wrap:anywhere]">{item.title}</span></Link>
-          <p className="flex flex-wrap gap-x-1.5 text-[0.8rem] text-muted"><span>{project ?? t('Conversa geral')}</span><span aria-hidden>·</span><span>{what}</span>{item.state === 'working' ? <Elapsed since={item.since} /> : null}</p></div></div>
+          <p className="flex flex-wrap gap-x-1.5 text-[0.8rem] text-muted"><span className="font-medium text-ink">{project ?? t('Conversa geral')}</span><span aria-hidden>·</span><span>{what}</span>{item.state === 'working' ? <Elapsed since={item.since} /> : null}</p>{item.parent ? <p className="truncate text-xs text-muted">{parent ? t('Sub-sessão de {{title}}', { title: parent }) : t('Sub-sessão')}</p> : null}</div></div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
         {item.progress === null ? null : <span className="tabular-nums">{t('{{percent}}% feito', { percent: item.progress })}</span>}
         {item.ram ? <span className="tabular-nums">{bytes(item.ram)}</span> : null}{item.cpu && item.cpu >= 1 ? <span className="tabular-nums">CPU {Math.round(item.cpu)}%</span> : null}

@@ -124,9 +124,15 @@ A lateral **Subagentes** mostra quem trabalha, há quanto tempo e o que faz agor
 
 ### Sub-sessões
 
+Em toda lista, uma sub-sessão diz **Sub-sessão de…** com o nome da conversa de onde saiu. Duas conversas do mesmo projeto sem essa linha são independentes.
+
 Quando um pedido é do mesmo projeto mas de outra frente, a IA pode abrir uma sub-sessão: outra conversa, com a própria IA, ligada à primeira. A conversa de origem mostra as que saíram dela e avisa quando cada uma termina ou para. Na fila, o ícone **Abrir em uma sub-sessão** faz o mesmo com um pedido que está esperando.
 
 As duas trabalham na mesma pasta. Para partes do mesmo trabalho, peça subagentes.
+
+### Nome e ícone da máquina
+
+No menu **⋯** de qualquer máquina, **Nome e ícone** muda como ela aparece no console e nas notificações. O mesmo está em **Ajustes** da máquina, junto do papel e do endereço. Sem escolha, o ícone é o do papel dela. Pede a permissão de administrar máquinas e a senha, como as outras mudanças de cadastro.
 
 ## Vez e recursos
 

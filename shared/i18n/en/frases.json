@@ -868,5 +868,8 @@
   "O trabalho parou antes do fim da entrega, e a IA voltou para terminar.": "The work stopped before the end of the delivery, and the AI went back to finish.",
   "A entrega ainda não terminou.": "The delivery is not finished yet.",
   "Commits fora da {{main}} em {{project}}: {{count}}.": "Commits outside {{main}} in {{project}}: {{count}}.",
-  "O aplicativo mudou, e nenhuma versão nova dele foi publicada.": "The app changed, and no new version of it was published."
+  "O aplicativo mudou, e nenhuma versão nova dele foi publicada.": "The app changed, and no new version of it was published.",
+  "Ícone desconhecido.": "Unknown icon.",
+  "{{project}}: {{title}}, em {{machine}}": "{{project}}: {{title}}, on {{machine}}",
+  "{{project}}, em {{machine}}": "{{project}}, on {{machine}}"
 }

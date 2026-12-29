@@ -868,5 +868,8 @@
   "O trabalho parou antes do fim da entrega, e a IA voltou para terminar.": "Le travail s’est arrêté avant la fin de la livraison, et l’IA est revenue pour terminer.",
   "A entrega ainda não terminou.": "La livraison n’est pas encore terminée.",
   "Commits fora da {{main}} em {{project}}: {{count}}.": "Commits hors de {{main}} dans {{project}} : {{count}}.",
-  "O aplicativo mudou, e nenhuma versão nova dele foi publicada.": "L’application a changé, et aucune nouvelle version n’a été publiée."
+  "O aplicativo mudou, e nenhuma versão nova dele foi publicada.": "L’application a changé, et aucune nouvelle version n’a été publiée.",
+  "Ícone desconhecido.": "Icône inconnue.",
+  "{{project}}: {{title}}, em {{machine}}": "{{project}} : {{title}}, sur {{machine}}",
+  "{{project}}, em {{machine}}": "{{project}}, sur {{machine}}"
 }

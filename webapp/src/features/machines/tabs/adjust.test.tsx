@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runOp } from '@/features/ops/run'
@@ -6,10 +6,11 @@ import { Dialogs } from '@/features/shell/feedback'
 import * as api from '@/lib/api'
 import type { Machine } from '@/lib/contract'
 import { keys } from '@/live/live'
-import { useMachine } from '@/live/machines'
+import { useMachine, type MachineView } from '@/live/machines'
 import { enter, inventory, leave, online, pc } from '@/test/app'
 import { listMachines, machine } from '@/test/machines'
 import { mount } from '@/test/render'
+import { lookDialog } from '../look'
 import AdjustTab from './Adjust'
 import { limitProblem } from './AdjustForms'
 
@@ -115,4 +116,19 @@ it('operações travadas com o ajudante completo: a tela diz que a trava só fec
   cleanup()
   show({ features: { ...features!, admin: ready } })
   expect(screen.queryByText(said)).toBeNull()
+})
+
+it('nome e ícone mudam pelo menu da máquina, e voltar ao ícone do papel apaga o escolhido', async () => {
+  const root = vi.spyOn(api, 'rootRequest').mockResolvedValue({} as never)
+  writes()
+  show({ icon: 'star' })
+  act(() => { void lookDialog(machine({ features, icon: 'star' }) as MachineView) })
+  const dialog = within(await screen.findByRole('dialog', { name: 'Nome e ícone' }))
+  expect(dialog.getByRole('radio', { name: 'Estrela' })).toBeChecked()
+  expect(dialog.getByRole('button', { name: 'Salvar' })).toBeDisabled()
+  await userEvent.clear(dialog.getByLabelText(/Nome/))
+  await userEvent.type(dialog.getByLabelText(/Nome/), 'Minha VPS')
+  await userEvent.click(dialog.getByRole('radio', { name: 'O do papel' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Salvar' }))
+  await waitFor(() => expect(root).toHaveBeenCalledWith(expect.anything(), 'machines/casa', { name: 'Minha VPS', icon: null }, { method: 'PATCH' }))
 })

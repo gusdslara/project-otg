@@ -1,7 +1,7 @@
 import { isIP } from 'node:net'
 import type { DatabaseSync } from 'node:sqlite'
 import { isPort } from '../../shared/commands.ts'
-import { ALERT_LIMITS, type AlertLimits, type MachineInfo, type MachineRole } from '../../shared/contract.ts'
+import { ALERT_LIMITS, MACHINE_ICONS, type AlertLimits, type MachineIcon, type MachineInfo, type MachineRole } from '../../shared/contract.ts'
 import { HttpError, type Data } from '../common.ts'
 import { sshConfig } from '../system/network.ts'
 import { isPublic } from './docker.ts'
@@ -58,15 +58,15 @@ export function createIdentity(sys: System, db: DatabaseSync, config: Data) {
     guess(published: boolean) { guessed = published && !agents() ? 'deploy' : 'dev' },
     info(arch: string): Partial<MachineInfo> {
       if (sys.now() - addresses.at > ADDRESSES_MS) addresses = { at: sys.now(), list: addressesOf(sys.os.interfaces()), port: sshPortOf(sys) }
-      const chosen = setting('address'), list = chosen && !addresses.list.includes(chosen) ? [chosen, ...addresses.list] : addresses.list, name = setting('name'), role = setting('role') as MachineRole | undefined, port = Number(setting('sshPort')) || addresses.port
+      const chosen = setting('address'), list = chosen && !addresses.list.includes(chosen) ? [chosen, ...addresses.list] : addresses.list, name = setting('name'), role = setting('role') as MachineRole | undefined, icon = setting('icon') as MachineIcon | undefined, port = Number(setting('sshPort')) || addresses.port
       const phone = Boolean(sys.env.TERMUX_VERSION), fixed = role ?? (['dev', 'deploy', 'other'].includes(config.role) ? config.role as MachineRole : undefined)
       return {
-        ...(name ? { name } : {}), ...(phone ? { role: 'phone' as const } : fixed ? { role: fixed } : guessed ? { role: guessed } : {}), ...(os ? { os: { ...os, arch } } : {}),
+        ...(name ? { name } : {}), ...(icon ? { icon } : {}), ...(phone ? { role: 'phone' as const } : fixed ? { role: fixed } : guessed ? { role: guessed } : {}), ...(os ? { os: { ...os, arch } } : {}),
         ...(chosen || list.length ? { address: chosen ?? list[0] } : {}), addresses: list, ...(isPort(port) ? { sshPort: port } : {}), limits: limits(),
       }
     },
     configure(body: Data) {
-      const { name, role, address, sshPort, limits: wanted } = body, writes: (() => void)[] = []
+      const { name, role, icon, address, sshPort, limits: wanted } = body, writes: (() => void)[] = []
       if (name !== undefined) {
         if (typeof name !== 'string' || !name.trim() || name.trim().length > 60) throw new HttpError(400, 'Dê um nome de até 60 letras.')
         writes.push(() => save('name', name.trim()))
@@ -74,6 +74,10 @@ export function createIdentity(sys: System, db: DatabaseSync, config: Data) {
       if (role !== undefined) {
         if (!['dev', 'deploy', 'other'].includes(role)) throw new HttpError(400, 'Papel desconhecido.')
         writes.push(() => save('role', role))
+      }
+      if (icon !== undefined) {
+        if (icon !== null && !MACHINE_ICONS.includes(icon)) throw new HttpError(400, 'Ícone desconhecido.')
+        writes.push(() => save('icon', icon))
       }
       if (address !== undefined) {
         if (address !== null && (typeof address !== 'string' || !(isIP(address) || /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i.test(address)))) throw new HttpError(400, 'Escreva só o IP ou o domínio da máquina.')

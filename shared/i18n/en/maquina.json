@@ -234,5 +234,19 @@
   "Última medida": "Last reading",
   "Última média": "Last average",
   "Últimas conversas": "Latest conversations",
-  "Últimos valores, medidos {{when}}:": "Last values, measured {{when}}:"
+  "Últimos valores, medidos {{when}}:": "Last values, measured {{when}}:",
+  "Computador de mesa": "Desktop computer",
+  "Tablet": "Tablet",
+  "Relógio": "Watch",
+  "Nuvem": "Cloud",
+  "Foguete": "Rocket",
+  "Banco de dados": "Database",
+  "Casa": "Home",
+  "Escritório": "Office",
+  "Jogos": "Games",
+  "Robô": "Robot",
+  "Estrela": "Star",
+  "Ícone": "Icon",
+  "O do papel": "From the role",
+  "Nome e ícone": "Name and icon"
 }

@@ -8,6 +8,10 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 
 - **Terminar a entrega:** ligado na máquina, a IA que para antes do commit, do push, da branch principal, do deploy ou da versão nova do aplicativo volta sozinha para terminar, uma vez por pedido. A conversa diz o que faltava. Vem desligado, porque ligar autoriza tudo isso sem perguntar. [Como funciona](docs/uso.md#terminar-a-entrega).
 
+- **Fica claro quando uma conversa saiu de outra.** A sub-sessão diz **Sub-sessão de…** na barra lateral, nos cartões, na Sala e em **Vez e recursos**, e na barra lateral vem logo abaixo da conversa de onde saiu.
+- **O projeto vem antes da máquina** em todo lugar que mostra uma conversa: barra lateral, topo da conversa, pedidos da IA, busca e notificações.
+- **Nome e ícone da máquina** no menu dela, em dois toques, com 16 ícones. O ícone aparece em todo lugar que mostra a máquina. [Como funciona](docs/uso.md#nome-e-ícone-da-máquina).
+
 ### Corrigido
 
 - **Um pedido interrompido não se perde mais.** Com **Enviar agora**, a IA parava o que fazia, atendia a mensagem nova e nunca voltava à anterior. Agora ela recebe as duas, atende a nova e depois termina a que ficou pela metade. A mensagem mostra **Depois volta ao pedido anterior**.

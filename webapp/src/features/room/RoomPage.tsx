@@ -23,7 +23,7 @@ import { saved } from '@/lib/store'
 import { ago, clock, duration, useNow } from '@/lib/time'
 import type { Pending, Subagent } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { useDevice, useFleet } from '@/live/hooks'
+import { useDevice, useFleet, useParentTitle } from '@/live/hooks'
 import { useMachines, usePerson } from '@/live/machines'
 import { Helper, Person } from './Person'
 import { roomOf, WINDOWS, type Desks, type Someone, type Window } from './room'
@@ -89,7 +89,7 @@ function Details({ one, asked, offline, now, onClose }: { one: Someone; asked?: 
 
 function Seat({ one, asked, offline, now }: { one: Someone; asked?: Pick<Pending, 'kind'>[]; offline: boolean; now: number }) {
   const t = useT(), [open, setOpen] = useState(false), { row, view, pose } = one, { info } = view, Icon = info.icon
-  const helpers = view.situation === 'working' ? Math.min(row.subagentsCount ?? 0, 99) : 0, resting = pose === 'resting'
+  const helpers = view.situation === 'working' ? Math.min(row.subagentsCount ?? 0, 99) : 0, parent = useParentTitle(row.pc, row.parent), resting = pose === 'resting'
   return (
     <li data-person={one.key} className="relative min-w-0 max-w-[13rem] flex-[1_1_8.5rem] sm:flex-[1_1_9.5rem]">
       <Popover open={open} onOpenChange={setOpen} className="w-[min(22rem,calc(100vw-1rem))]" trigger={
@@ -100,6 +100,7 @@ function Seat({ one, asked, offline, now }: { one: Someone; asked?: Pick<Pending
           <span className="relative block w-[6.5rem]"><Person id={row.id} agent={row.agent} pose={pose} away={view.situation === 'offline'} />
             {helpers ? <span className="absolute -right-5 bottom-0 flex items-end"><Helper id={row.id + 'a'} />{helpers > 1 ? <span className="-ml-1.5"><Helper id={row.id + 'b'} /></span> : null}{helpers > 2 ? <span className="mb-1 rounded-full border bg-surface px-1 text-[0.68rem] font-medium">+{helpers - 2}</span> : null}</span> : null}</span>
           <span className="mt-1.5 line-clamp-2 w-full text-[0.82rem] font-medium leading-snug [overflow-wrap:anywhere] group-hover:underline">{row.title}</span>
+          {row.parent ? <span className="line-clamp-2 w-full text-xs text-muted [overflow-wrap:anywhere]">{parent ? t('Sub-sessão de {{title}}', { title: parent }) : t('Sub-sessão')}</span> : null}
           <span className="sr-only">{agentNames[row.agent] ?? row.agent}, {t(info.label)}{helpers ? ', ' + t('{{count}} subagentes', { count: helpers }) : ''}</span>
           <span className="w-full text-balance text-xs text-muted">{view.since ? <Elapsed since={view.situation === 'working' ? row.situationAt ?? view.since : view.since} skew={liveFor(row.pc)?.skew} /> : endedText(one, now) || t(info.label)}</span>
         </button>}>

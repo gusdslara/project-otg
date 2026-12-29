@@ -1,7 +1,8 @@
-import { Code, Laptop, PowerOff, Rocket, Smartphone, Unplug, type LucideIcon } from 'lucide-react'
+import { Bot, Building2, Cloud, Code, Database, FlaskConical, Gamepad2, House, Laptop, Monitor, PowerOff, Rocket, Server, Smartphone, Star, Tablet, Unplug, Watch, type LucideIcon, type LucideProps } from 'lucide-react'
+import { createElement } from 'react'
 import { Copy } from '@/components/Copy'
 import { awayLabel, isAsleep } from '@/features/cloud/moment'
-import type { MachineRole } from '@/lib/contract'
+import type { MachineIcon, MachineRole } from '@/lib/contract'
 import { msg, useT } from '@/lib/i18n'
 import { usePrefs } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
@@ -10,13 +11,23 @@ import { useMachine, type MachineView } from '@/live/machines'
 export const machineRoles: Record<MachineRole, { label: string; icon: LucideIcon }> = {
   dev: { label: msg('Desenvolvimento'), icon: Code }, deploy: { label: msg('Deploy'), icon: Rocket }, other: { label: msg('Outra'), icon: Laptop }, phone: { label: msg('Celular'), icon: Smartphone },
 }
+export const machineIcons: Record<MachineIcon, { label: string; icon: LucideIcon }> = {
+  server: { label: msg('Servidor'), icon: Server }, desktop: { label: msg('Computador de mesa'), icon: Monitor }, laptop: { label: msg('Notebook'), icon: Laptop }, phone: { label: msg('Celular'), icon: Smartphone },
+  tablet: { label: msg('Tablet'), icon: Tablet }, watch: { label: msg('Relógio'), icon: Watch }, cloud: { label: msg('Nuvem'), icon: Cloud }, rocket: { label: msg('Foguete'), icon: Rocket },
+  code: { label: msg('Código'), icon: Code }, database: { label: msg('Banco de dados'), icon: Database }, home: { label: msg('Casa'), icon: House }, building: { label: msg('Escritório'), icon: Building2 },
+  gamepad: { label: msg('Jogos'), icon: Gamepad2 }, bot: { label: msg('Robô'), icon: Bot }, flask: { label: msg('Testes'), icon: FlaskConical }, star: { label: msg('Estrela'), icon: Star },
+}
+/** O ícone que a pessoa deu à máquina; sem um, o do papel dela. */
+export const iconOf = ({ icon, role }: { icon?: MachineIcon; role: MachineRole }): LucideIcon => (icon && machineIcons[icon]?.icon) ?? (machineRoles[role] ?? machineRoles.other).icon
+/** Esse ícone já desenhado. */
+export const MachineGlyph = ({ machine, ...props }: { machine: Parameters<typeof iconOf>[0] } & LucideProps) => createElement(iconOf(machine), props)
 /** IPv6 mostra os dois primeiros grupos e o último; copiar leva o endereço inteiro. */
 export function shortAddress(address: string): string {
   if (!address.includes(':')) return address
   const groups = address.split(':').filter(Boolean)
   return groups.length > 3 ? groups[0] + ':' + groups[1] + ':…:' + groups.at(-1) : address
 }
-type Where = Pick<MachineView, 'name' | 'role' | 'state' | 'user' | 'address' | 'can' | 'power'>
+type Where = Pick<MachineView, 'name' | 'role' | 'icon' | 'state' | 'user' | 'address' | 'can' | 'power'>
 export const fullAddress = (machine: Pick<Where, 'user' | 'address'>) => (machine.user ? machine.user + '@' : '') + (machine.address ?? '')
 
 /** O endereço em texto, para dicas e menus, já com a escolha de esconder. Vazio para quem não pode ver ou quando a máquina não informa. */
@@ -40,14 +51,14 @@ export function Address({ machine, still, className }: { machine: Where; still?:
 }
 
 /** O nome da máquina com o ícone do papel, para onde só o nome cabe: barra lateral, abas e listas de escolha. */
-export function MachineName({ machine, className }: { machine: Pick<Where, 'name' | 'role' | 'state'> & Pick<MachineView, 'power'>; className?: string }) {
+export function MachineName({ machine, className }: { machine: Pick<Where, 'name' | 'role' | 'icon' | 'state'> & Pick<MachineView, 'power'>; className?: string }) {
   const t = useT()
   const role = machineRoles[machine.role] ?? machineRoles.other
   const away = machine.state !== 'online'
-  const Icon = away ? isAsleep(machine) ? PowerOff : Unplug : role.icon
+  const Away = isAsleep(machine) ? PowerOff : Unplug, look = { className: 'size-3.5 shrink-0 text-muted', role: 'img', 'aria-label': t(role.label) }
   return (
     <span className={cn('inline-flex max-w-full shrink-0 items-center gap-1.5 font-medium', className)}>
-      <Icon className="size-3.5 shrink-0 text-muted" role="img" aria-label={t(role.label)} /><span className="min-w-0 truncate">{machine.name}</span>
+      {away ? <Away {...look} /> : <MachineGlyph machine={machine} {...look} />}<span className="min-w-0 truncate">{machine.name}</span>
       {away ? <span className="shrink-0 whitespace-nowrap font-normal text-muted">{t(awayLabel(machine))}</span> : null}
     </span>
   )
