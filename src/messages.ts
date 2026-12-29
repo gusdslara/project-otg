@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { Data } from './common.ts'
 import type { ToolImage } from './contract.ts'
+import type { Finding, Review } from '../shared/slash.ts'
 
 export type ToolKind = 'read' | 'edit' | 'command' | 'search' | 'web' | 'agent' | 'plan' | 'other'
 export type FileDiff = { path: string; added: number; removed: number; patch: string }
@@ -10,12 +11,20 @@ export type Tool = {
   id: string; name: string; kind: ToolKind; title: string; input?: string; output?: string
   state: 'running' | 'done' | 'error'; startedAt: number; endedAt?: number; truncated?: boolean
   diff?: FileDiff[]; todos?: Todo[]; parent?: string
+  /** What a review of the code found. */
+  review?: Review
   /** Refused by the owner or cut before the end: the command may never have run, so its result says nothing. */
   unfinished?: boolean
 }
 
 const MAX_TEXT = 20_000
 const MAX_PATCH = 60_000
+
+/** Around what the OTG sends with a request for the AI to sharpen it (see sharpen.ts). */
+export const SHARP = { open: '<otg-afiar>', close: '</otg-afiar>' }
+const NOTE = /\s*<otg-afiar>[\s\S]*?(?:<\/otg-afiar>|$)/g
+/** What the person wrote, without what went with it. A cut text may have lost the end of the note. */
+export const unsharpened = (text: string) => text.includes(SHARP.open) ? text.replace(NOTE, '') : text
 
 /** What Claude Code itself writes in the name of the user: notices of tasks, of other agents and of its own commands. */
 const AUTOMATIC = /^\s*<(?:task-notification|agent-message|teammate-message|system-reminder|local-command-[a-z]+|bash-std(?:out|err))\b/
@@ -24,7 +33,7 @@ const AUTOMATIC = /^\s*<(?:task-notification|agent-message|teammate-message|syst
 export function ownerText(row: Data, text: string): string {
   if (row.isMeta || row.is_meta || row.isCompactSummary || AUTOMATIC.test(text)) return ''
   const command = /<command-name>\s*([^<]+?)\s*<\/command-name>/.exec(text)
-  if (!command || !/^\s*<command-/.test(text)) return text
+  if (!command || !/^\s*<command-/.test(text)) return unsharpened(text)
   return (command[1] + ' ' + (/<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1] ?? '')).trim()
 }
 
@@ -93,6 +102,22 @@ export function todosFrom(list: unknown): Todo[] | undefined {
   })).filter(item => item.text)
 }
 
+const words = (value: unknown, max: number) => typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined
+const among = <T extends string>(value: unknown, options: readonly T[]) => options.find(option => option === value)
+
+/** The findings Claude Code hands over at the end of a review. */
+export function reviewOf(input: Data): Review {
+  const level = words(input.level, 20)
+  return { ...(level ? { level } : {}), findings: (Array.isArray(input.findings) ? input.findings as Data[] : []).slice(0, 60).flatMap((row): Finding[] => {
+    const summary = words(row?.summary, 1500), short = words(row?.short_summary, 160)
+    if (!summary && !short) return []
+    const file = words(row.file, 400), scenario = words(row.failure_scenario, 2000), category = words(row.category, 60)
+    const severity = among(row.severity, ['important', 'pre_existing', 'nit'] as const), verdict = among(row.verdict, ['CONFIRMED', 'PLAUSIBLE'] as const), outcome = among(row.outcome, ['fixed', 'skipped', 'no_change_needed'] as const)
+    return [{ title: short ?? clip(summary!, 160).text, ...(summary && short ? { detail: summary } : {}), ...(file ? { file } : {}), ...(Number.isInteger(row.line) && row.line > 0 ? { line: row.line } : {}),
+      ...(scenario ? { scenario } : {}), ...(category ? { category } : {}), ...(severity ? { severity } : {}), ...(verdict ? { verdict } : {}), ...(outcome ? { outcome } : {}) }]
+  }) }
+}
+
 export function claudeTool(block: Data, title: string, parent?: string): Tool {
   const input = block.input ?? {}
   const shown = clip(typeof input.command === 'string' ? input.command : JSON.stringify(input, null, 2))
@@ -110,6 +135,7 @@ export function claudeTool(block: Data, title: string, parent?: string): Tool {
   if (diff.length) tool.diff = diff
   const todos = tool.name === 'TodoWrite' ? todosFrom(input.todos) : undefined
   if (todos) tool.todos = todos
+  if (tool.name === 'ReportFindings') tool.review = reviewOf(input)
   return tool
 }
 

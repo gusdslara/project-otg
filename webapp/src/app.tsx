@@ -19,6 +19,7 @@ import { errorText } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 
 const ChatPage = lazy(() => import('@/features/chat/ChatPage'))
+const RoomPage = lazy(() => import('@/features/room/RoomPage'))
 const KanbanPage = lazy(() => import('@/features/kanban/KanbanPage'))
 const ProjectsPage = lazy(() => import('@/features/projects/ProjectsPage'))
 const IssuesPage = lazy(() => import('@/features/projects/IssuesPage'))
@@ -80,6 +81,7 @@ export const routes: RouteObject[] = [{
     { index: true, element: <HomePage /> },
     { path: 'nova', element: <NewLink /> },
     { path: 'sessoes', element: <SessionsPage /> },
+    { path: 'sala', element: <RoomPage /> },
     { path: 's/:id', element: <OldSessionLink /> },
     { path: 's/:pc/:id', element: <ChatPage /> },
     { path: 'kanban/:card?', element: <KanbanPage /> },

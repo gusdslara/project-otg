@@ -182,6 +182,7 @@ test('mensagem que chega no meio desvia o card de volta para a IA antes do PR e 
 
 const told = (patch: Partial<SessionReport> = {}): SessionReport => ({ session: 's1', title: 'Conversa', titleBy: 'auto', spec: '', agent: { agent: 'claude', model: null, effort: null }, extern: false,
   situation: 'working', situationText: 'Pensando', progress: null, tests: null, now: null, costUsd: null, events: [], ...patch })
+const checked = { state: 'complete' as const, items: [], at: 1 }
 const list = (done: number, total: number) => ({ percent: Math.round(done / total * 100), done, total, label: '' })
 
 test('card de conversa: acompanha, espera o dono concluir e volta quando a conversa continua', () => {
@@ -203,18 +204,65 @@ test('card de conversa: acompanha, espera o dono concluir e volta quando a conve
     assert.equal(act(asking, 'conclude', project, 0, true).card.column, 'delivered')
   }
   conflict(() => act({ ...card, signal: { situation: 'working', text: '' } }, 'conclude', project, 0, true))
-  assert.equal(tell({ situation: 'done', situationText: 'Terminei.', progress: list(3, 3) }), 'done')
+  assert.equal(tell({ situation: 'done', situationText: 'Terminei.', progress: list(3, 3), check: checked }), 'done')
   assert.deepEqual([card.column, percent(), card.flag], ['ready', 95, null])
   card = settle(act(card, 'conclude', project, 0).card)
   assert.deepEqual([card.column, percent()], ['delivered', 100])
-  assert.equal(tell({ situation: 'done', situationText: 'Terminei.' }), 'delivered')
+  assert.equal(tell({ situation: 'done', situationText: 'Terminei.', check: checked }), 'delivered')
   // The old list is still complete when the new request begins.
   assert.equal(tell({ progress: list(3, 3) }), 'working')
   assert.deepEqual([card.column, card.round, percent()], ['coding', 1 + 1, null])
   tell({ progress: list(3, 4) })
   assert.equal(percent(), 75)
-  tell({ situation: 'done', situationText: 'De novo.' })
+  tell({ situation: 'done', situationText: 'De novo.', check: checked })
   assert.equal(act(act(card, 'conclude', project, 0).card, 'reopen', project, 0).card.column, 'ready')
+})
+
+test('a IA parou sem terminar: o card não fica pronto, diz o que falta e só conclui com a confirmação do dono', () => {
+  let card = cardOf({ origin: 'session', sessionHost: 'casa', sessionId: 's1', column: 'coding', stage: 'coding', fence: 0, titleBy: 'auto' })
+  const say = (check?: SessionReport['check'], patch: Partial<SessionReport> = {}) => { const change = follow(card, told({ situation: 'done', situationText: 'Pronto!', progress: list(3, 3), check, ...patch })); card = settle(change.card); return change.events }
+  const view = () => { const { situation, situationText, column, progress, check } = cardView(card, project, false, around()); return { situation, situationText, column, percent: progress.percent, label: progress.label, check: check?.state } }
+  const missing = { state: 'pending' as const, items: ['Sem commit em loja: a.ts.'], at: 1 }
+  const refused = (words: RegExp) => assert.throws(() => act(card, 'conclude', project, 0), (error: any) => error.status === 409 && error.extra.force === true && words.test(error.message))
+  assert.deepEqual(say({ state: 'checking', items: [], at: 0 }), [])
+  assert.deepEqual(view(), { situation: 'working', situationText: 'Conferindo se terminou mesmo', column: 'coding', percent: 90, label: 'Conferindo se terminou mesmo', check: 'checking' })
+  refused(/ainda confere/)
+  assert.deepEqual(say(missing).map(item => [item.kind, item.text]), [['blocker', 'A IA parou, mas ainda falta: Sem commit em loja: a.ts.']])
+  assert.deepEqual(view(), { situation: 'blocked', situationText: 'Sem commit em loja: a.ts.', column: 'coding', percent: 90, label: 'Falta terminar', check: 'pending' })
+  assert.deepEqual([card.flag, say(missing)], ['needs_you', []])
+  refused(/Ainda falta: Sem commit em loja: a\.ts\./)
+  const forced = act(card, 'conclude', project, 0, true)
+  assert.deepEqual([forced.card.column, forced.events[0]!.text], ['delivered', 'Concluído por você, sem a confirmação de que tudo terminou.'])
+  // Reopened, it says again what is open instead of looking ready.
+  assert.deepEqual([act(forced.card, 'reopen', project, 0).card.column, act(forced.card, 'reopen', project, 0).card.flag], ['coding', 'needs_you'])
+  say({ state: 'unsure', items: ['Nenhum deploy foi visto depois da última mudança.'], at: 2 })
+  assert.equal(view().label, 'Confira antes de concluir')
+  refused(/Não dá para garantir/)
+  assert.deepEqual(say(checked).map(item => item.text), ['A IA terminou. Falta você concluir.'])
+  assert.deepEqual([view().column, view().percent, card.flag], ['ready', 95, null])
+  // The machine began again: what was already told stands while it looks.
+  say({ state: 'checking', items: [], at: 0 })
+  assert.equal(view().column, 'ready')
+  // A file changed after it was ready.
+  say(missing)
+  assert.deepEqual([view().column, view().situation, view().percent], ['coding', 'blocked', 90])
+  // Once concluded, only a new turn brings it back.
+  say(checked)
+  card = act(card, 'conclude', project, 0).card
+  say(missing)
+  assert.equal(card.column, 'delivered')
+})
+
+test('máquina que não confere: concluir pede confirmação; o que diz que parou no meio segue como era', () => {
+  const base = cardOf({ origin: 'session', sessionHost: 'casa', sessionId: 's1', column: 'coding', stage: 'coding', fence: 0, titleBy: 'auto' })
+  const old = follow(base, told({ situation: 'done', situationText: 'Pronto' })).card
+  assert.deepEqual([old.column, cardView(old, project, false, around()).progress.label], ['ready', 'Confira antes de concluir'])
+  assert.throws(() => act(old, 'conclude', project, 0), (error: any) => error.status === 409 && error.extra.force === true)
+  assert.equal(act(old, 'conclude', project, 0, true).card.column, 'delivered')
+  assert.equal(act(follow(base, told({ situation: 'interrupted', situationText: 'Parou' })).card, 'conclude', project, 0).card.column, 'delivered')
+  const read = (check: object) => sessionInput({ session: 's1', path: '/x', title: 'T', agent: 'claude', situation: 'done', check }).check
+  assert.deepEqual(read({ state: 'pending', items: [] })?.items, ['A última resposta não deixa claro se tudo foi feito.'])
+  assert.throws(() => read({ state: 'sei lá' }))
 })
 
 test('card de conversa: só acompanha, nunca é assumido, e o título do dono vale para sempre', () => {

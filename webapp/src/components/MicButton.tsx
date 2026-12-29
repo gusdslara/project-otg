@@ -1,6 +1,7 @@
 import { LoaderCircle, Mic, MicOff, Square } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { dictationVia, insertSpoken, recordReady, startDictation, type Dictation, type DictationState } from '@/lib/dictation'
+import { rememberSpoken } from '@/lib/spokenText'
 import { tr, useT } from '@/lib/i18n'
 import { tell } from '@/lib/native'
 import type { Capability, Device } from '@/lib/types'
@@ -85,7 +86,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
     spoken.current = unseen.current = null
     running.current = startDictation(support.via, {
       onPartial: text => write(text, false),
-      onFinal: text => { write(text, true); tell('haptic', 'success') },
+      onFinal: text => { rememberSpoken(text); write(text, true); tell('haptic', 'success') },
       onState: (next, reason = next === 'error' ? tr('O ditado falhou.') : '') => {
         setState(next); setMessage(reason)
         if (next === 'error') { spoken.current = null; tell('haptic', 'error') }

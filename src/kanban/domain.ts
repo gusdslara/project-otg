@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 import { HttpError, object, string, type Data } from '../common.ts'
-import { SITUATIONS, type Progress, type Situation, type TestReport } from '../contract.ts'
+import { SITUATIONS, type Check, type Progress, type Situation, type TestReport } from '../contract.ts'
 import { savedCommand } from './command.ts'
 import { clip, mask } from './text.ts'
 
@@ -34,7 +34,9 @@ export type Tests = Partial<TestReport> & Pick<TestReport, 'state' | 'summary'> 
 export const DOCS = ['card', 'off'] as const
 /** What the engine saw about the documentation of the change: files that went along, the reason to go without, or neither. */
 export type CardDocs = { state: 'updated'; files: string[] } | { state: 'waived'; reason: string } | { state: 'missing' }
-export type Signal = { situation: Situation; text: string; extern?: boolean; stoppedBy?: 'user' | 'other' }
+export type Signal = { situation: Situation; text: string; extern?: boolean; stoppedBy?: 'user' | 'other'
+  /** Only with "done". Missing when the machine is of a version that does not check. */
+  check?: Check }
 export type Image = { id: string; width: number; height: number; caption: string; mime: string }
 
 export type Card = {
@@ -279,7 +281,7 @@ function share(card: Card): number {
 /** Where the facts put the card now. "settle" keeps the highest value of the round. */
 function measured(card: Card): number | null {
   if (card.column === 'delivered') return 100
-  if (card.origin === 'session') return card.column === 'ready' ? 95 : card.tasks?.total ? Math.min(95, card.tasks.percent ?? 0) : null
+  if (card.origin === 'session') return card.column === 'ready' ? 95 : card.tasks?.total ? Math.min(90, card.tasks.percent ?? 0) : null
   if (card.column === 'ideas' || card.column === 'todo') return 0
   if (card.stage === 'coding') return 5 + Math.round(50 * share(card))
   if (card.stage === 'reviewing' && card.review?.state === 'approved' && card.review.sha === card.tests?.sha) return 88
@@ -321,7 +323,9 @@ export function situationOf(card: Card, project: Project, context: Context): { s
   if (card.column === 'delivered') return is('delivered', card.deployment?.healthy ? 'No ar e respondendo.' : null)
   if (card.origin === 'session') {
     if (card.column === 'ready') return is('done', card.signal?.text)
-    if (!context.seen(card.sessionHost!) && ['working', 'question', 'permission'].includes(card.signal?.situation ?? 'working')) return is('offline', away)
+    const check = card.signal?.situation === 'done' ? card.signal.check : undefined
+    if (!context.seen(card.sessionHost!) && (check?.state === 'checking' || ['working', 'question', 'permission'].includes(card.signal?.situation ?? 'working'))) return is('offline', away)
+    if (check) return check.state === 'checking' ? is('working', 'Conferindo se terminou mesmo') : is('blocked', check.items.join(' '))
     return is(card.signal?.situation ?? 'working', card.signal?.text)
   }
   if (card.flag === 'failed') return is('error', card.flagReason)
@@ -353,11 +357,13 @@ function correcting(card: Card, project: Project): string | undefined {
   return what && 'Corrigindo ' + what + (card.attempt > 1 ? ', tentativa ' + card.attempt + ' de ' + project.maxAttempts : '')
 }
 
+const CHECKED: Record<Check['state'], string> = { checking: 'Conferindo se terminou mesmo', complete: 'Falta você concluir', pending: 'Falta terminar', unsure: 'Confira antes de concluir' }
+
 function progressView(card: Card, project: Project): Progress {
   const criteria = { done: card.acceptance.filter(item => item.done).length, total: card.acceptance.length }
   const { done, total } = card.tasks?.total ? card.tasks : criteria
   const label = card.column === 'delivered' ? 'Entregue' : correcting(card, project)
-    ?? (card.column === 'ready' && card.origin === 'session' ? 'Falta você concluir' : (card.stage === 'coding' && card.tasks?.label)
+    ?? (card.origin === 'session' && (card.column === 'ready' || card.signal?.situation === 'done') ? CHECKED[card.signal?.check?.state ?? 'unsure'] : (card.stage === 'coding' && card.tasks?.label)
       // Without a task list there is no percentage to show, and the label says so.
       || (card.origin === 'session' ? 'Em andamento' : LABEL[card.stage]) || '')
   return { percent: card.percent, done, total, label }
@@ -440,6 +446,23 @@ function snapshot(card: Card, project: Project) {
   card.runVersion = card.contentVersion
 }
 
+/** Why the end of a conversation is not proven, or undefined when it is. One that was interrupted or failed already says so, and does not look finished. */
+function unproven(card: Card): string | undefined {
+  const { situation, check } = card.signal ?? {}
+  if (situation !== 'done') return
+  if (!check) return 'Esta máquina não conferiu se a IA terminou tudo.'
+  if (check.state === 'checking') return 'O OTG ainda confere se a IA terminou tudo.'
+  if (check.state === 'pending') return 'Ainda falta: ' + check.items.join(' ')
+  if (check.state === 'unsure') return 'Não dá para garantir que terminou: ' + check.items.join(' ')
+}
+
+/** Where the card of a conversation stays when its turn ended: only a proven end goes to "ready". */
+function rest(card: Card, signal: Signal | null) {
+  const check = signal?.situation === 'done' ? signal.check : undefined
+  if (!check || check.state === 'complete') return void Object.assign(card, { column: 'ready', stage: 'waiting_review', flag: null, flagReason: null, hold: null })
+  Object.assign(card, { column: 'coding', stage: 'coding' }, check.state === 'checking' ? { flag: null, flagReason: null, hold: null } : { flag: 'needs_you', flagReason: check.items.join(' '), hold: 'other' })
+}
+
 export function act(before: Card, value: unknown, project: Project, now: number, force = false): Change {
   let action = one(value, ACTIONS, 'Ação')
   const card = copy(before)
@@ -465,15 +488,16 @@ export function act(before: Card, value: unknown, project: Project, now: number,
       if (!force && (asked === 'question' || asked === 'permission')) {
         throw new Conflict('A conversa ainda espera ' + (asked === 'question' ? 'a resposta de uma pergunta' : 'uma permissão') + '. Responda antes, ou confirme para concluir mesmo assim.', { force: true })
       }
+      const open = unproven(card)
+      if (!force && open) throw new Conflict(open + ' Olhe a conversa, ou confirme para concluir mesmo assim.', { force: true })
       unflag(card)
       card.column = 'delivered'
       card.stage = 'done'
-      return done('Concluído por você.')
+      return done(open ? 'Concluído por você, sem a confirmação de que tudo terminou.' : 'Concluído por você.')
     }
     if (card.column !== 'delivered') return same
-    card.column = 'ready'
-    card.stage = 'waiting_review'
     card.percent = null
+    rest(card, card.signal)
     return done('Card reaberto.')
   }
   if (card.origin === 'session') throw new Conflict(FOLLOWS)
@@ -766,6 +790,8 @@ export type SessionReport = {
   progress: Progress | null; tests: Tests | null; now: string | null; costUsd: number | null; events: Entry[]
   /** Who cut an interrupted conversation. */
   stoppedBy?: 'user' | 'other'
+  /** Whether what ended is really finished. A machine of an older version does not say. */
+  check?: Check
 }
 
 /** Lets go a card that waited for the owner to say something, when the owner said it in the conversation. An approval is only given in the card. */
@@ -783,7 +809,7 @@ export function follow(before: Card, report: SessionReport): Change {
   if (before.origin !== 'session') throw new Conflict('Este card é do quadro, não de uma conversa.')
   const card = copy(before)
   const events: Entry[] = []
-  const signal: Signal = { situation: report.situation, text: report.situationText, extern: report.extern, ...(report.stoppedBy ? { stoppedBy: report.stoppedBy } : {}) }
+  const signal: Signal = { situation: report.situation, text: report.situationText, extern: report.extern, ...(report.stoppedBy ? { stoppedBy: report.stoppedBy } : {}), ...(report.situation === 'done' && report.check ? { check: report.check } : {}) }
   const rested = card.column !== 'coding'
   // The same state told again, for example after the machine restarts, is not new work.
   const repeated = report.situation !== 'working' && card.signal?.situation === signal.situation && card.signal.text === signal.text
@@ -792,10 +818,17 @@ export function follow(before: Card, report: SessionReport): Change {
   if (!card.spec && report.spec) card.spec = report.spec
   if (report.situation === 'idle' || (repeated && card.column === 'delivered')) return { card, events }
   if (report.situation === 'done') {
-    if (card.column !== 'ready') events.push({ author: 'system', kind: 'state', text: 'A IA terminou. Falta você concluir.' })
+    // A machine that began again and still checks does not take back what it had already told.
+    if (repeated && signal.check?.state === 'checking' && card.signal!.check) signal.check = card.signal!.check
+    const known = card.column === 'coding' ? card.signal?.check : undefined, { check } = signal
     if (card.column === 'delivered') { card.round++; card.percent = null }
-    card.column = 'ready'
-    card.stage = 'waiting_review'
+    rest(card, signal)
+    // It looked finished and is not: the progress of before does not stand.
+    if (before.column === 'ready' && card.column !== 'ready') card.percent = null
+    if (card.column === 'ready') { if (before.column !== 'ready') events.push({ author: 'system', kind: 'state', text: 'A IA terminou. Falta você concluir.' }) }
+    else if (check && check.state !== 'checking' && (known?.state !== check.state || known.items.join() !== check.items.join())) {
+      events.push({ author: 'system', kind: 'blocker', important: true, text: (check.state === 'pending' ? 'A IA parou, mas ainda falta: ' : 'A IA parou, e não dá para garantir que terminou: ') + check.items.join(' ') })
+    }
   } else if (rested && !repeated) {
     card.column = 'coding'
     card.stage = 'coding'
@@ -806,7 +839,7 @@ export function follow(before: Card, report: SessionReport): Change {
   // The list left from the previous round is already complete and says nothing about the new one.
   const old = card.percent === null && card.round > 1 && report.progress?.percent === 100
   card.tasks = report.progress?.total && !old ? report.progress : null
-  if (!rested || !repeated) {
+  if (report.situation !== 'done' && (!rested || !repeated)) {
     const kind = report.situation
     Object.assign(card, kind === 'question' || kind === 'permission' || kind === 'blocked'
       ? { flag: 'needs_you', flagReason: signal.text, hold: kind === 'question' ? 'question' : kind === 'permission' ? 'pending' : 'other' }
@@ -881,6 +914,13 @@ const cost = (value: unknown) => {
   return value
 }
 
+function checkInput(value: unknown): Check {
+  const raw = object(value), state = one(raw.state, ['checking', 'complete', 'pending', 'unsure'] as const, 'Conferência')
+  const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, 6).map((item: unknown) => line(text(item, 300))).filter(Boolean)
+  // One that says nothing about what is open would leave the owner without a reason.
+  return { state, items: ['pending', 'unsure'].includes(state) && !items.length ? ['A última resposta não deixa claro se tudo foi feito.'] : items, at: time(raw.at) ?? 0 }
+}
+
 export function sessionInput(data: Data): SessionReport & { path: string; startedAt: number | null; card: string | null } {
   const path = string(data.path, 'Pasta', 4096)
   if (!path.startsWith('/')) throw new HttpError(400, 'Pasta inválida.')
@@ -889,6 +929,7 @@ export function sessionInput(data: Data): SessionReport & { path: string; starte
     title: line(mask(string(data.title, 'Título', 2000))).slice(0, 60).trim() || 'Conversa', titleBy: data.titleBy === 'ai' ? 'ai' : 'auto', spec: text(data.spec, 16_000),
     agent: agentOf({ agent: data.agent, model: data.model, effort: data.effort }, 'Agente'), extern: data.extern === true,
     situation: one(data.situation, ['working', 'question', 'permission', 'blocked', 'interrupted', 'error', 'done', 'idle'] as const, 'Estado'), situationText: line(text(data.situationText, 400)),
+    ...(data.situation === 'done' && data.check ? { check: checkInput(data.check) } : {}),
     ...(data.situation === 'interrupted' ? { stoppedBy: data.stoppedBy === 'user' ? 'user' as const : 'other' as const } : {}),
     progress: progressInput(data.progress), tests: data.tests ? testsInput(data.tests, 'agent') : null, now: data.now ? line(text(data.now, 400)) : null,
     costUsd: data.costUsd === undefined || data.costUsd === null ? null : cost(data.costUsd), startedAt: time(data.startedAt),
@@ -980,6 +1021,7 @@ export function cardView(card: Card, base: Project, full: boolean, context: Cont
     stoppedBy: state.situation !== 'interrupted' ? null : card.origin === 'session' ? card.signal?.stoppedBy ?? 'other' : 'user',
     progress: progressView(card, project), now: running ? line(state.text) : null, retryAt: card.retryAt,
     branch: card.branch, worktree: card.worktree, pr: card.pr, tests: earlier(card.tests?.state === 'running' && !running ? null : card.tests, again), review: earlier(card.review, again || card.review?.sha !== card.tests?.sha || (card.review?.state === 'rejected' && !card.flag)), deployment: card.deployment, docs: card.docs,
+    check: card.origin === 'session' && card.signal?.situation === 'done' ? card.signal.check ?? null : null,
     edited: card.origin === 'board' && ['coding', 'ready', 'review'].includes(card.column) && card.contentVersion !== card.runVersion,
     url: card.deployment?.url ?? card.url ?? project.url ?? project.detectedUrl, costUsd: card.costUsd, createdAt: card.createdAt, updatedAt: card.updatedAt,
   }

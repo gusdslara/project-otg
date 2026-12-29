@@ -1,7 +1,9 @@
 import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomBytes, randomUUID } from 'node:crypto'
+import type { How } from './sharpen.ts'
 import type { QueueRun } from '../shared/contract.ts'
+import type { Aside } from '../shared/slash.ts'
 import { digest, HttpError, secret, type Data, type Reply } from './common.ts'
 import { needsYou, type CardRef, type Outcome, type Situation } from './contract.ts'
 
@@ -136,6 +138,19 @@ const migrations: ((db: DatabaseSync) => void)[] = [
   `),
   // A device whose token was made in the relay opens other machines too. The relay calls it here by a name worth in this machine only, and this is the hash of that name.
   db => db.exec('ALTER TABLE devices ADD COLUMN alias TEXT'),
+  // When a conversation is compacted by itself: tokens, or "off". Null is the usual of the agent.
+  db => db.exec('ALTER TABLE sessions ADD COLUMN compactAt TEXT'),
+  // Questions at the side of a conversation. They are not messages: the AI does not have them in what it knows of it.
+  db => db.exec(`
+    CREATE TABLE asides (
+      id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), thread TEXT NOT NULL, question TEXT NOT NULL, answer TEXT,
+      state TEXT NOT NULL CHECK (state IN ('asking','done','error')), reason TEXT, at INTEGER NOT NULL, endedAt INTEGER
+    ) STRICT;
+    CREATE INDEX asides_by_session ON asides(session, at);
+  `),
+  // The conversation from which this one was opened, for another front of the same work.
+  // And how each message of the queue came: spoken, or written by the OTG or by an AI.
+  db => db.exec('ALTER TABLE queue ADD COLUMN how TEXT; ALTER TABLE sessions ADD COLUMN parent TEXT; CREATE INDEX sessions_by_parent ON sessions(parent) WHERE parent IS NOT NULL'),
 ]
 
 const MAX_DEVICES = 512
@@ -343,6 +358,11 @@ export class Store {
     this.onSession(id)
   }
 
+  /** Whether something the agent started, such as a command, still did not end. */
+  toolOpen(session: string): boolean {
+    return Boolean(this.db.prepare(`SELECT 1 FROM messages WHERE session = ? AND role = 'tool' AND data LIKE '%"state":"running"%' LIMIT 1`).get(session))
+  }
+
   /** The turn is over, so nothing in it is still running. */
   closeTools(session: string, situation: Outcome['situation']) {
     if (parsed<Data>(this.get(session).tests, {}).state === 'running') this.patch(session, { tests: null })
@@ -354,6 +374,25 @@ export class Store {
       this.updateMessage(session, Number(row.sequence), { tool: { ...data.tool, state: cut ? 'error' : 'done', endedAt: Date.now(),
         ...(cut ? { unfinished: true, output: [data.tool.output, cut].filter(Boolean).join('\n') } : {}) } })
     }
+  }
+
+  asides(session: string): Aside[] {
+    return this.db.prepare('SELECT * FROM (SELECT * FROM asides WHERE session = ? ORDER BY at DESC, rowid DESC LIMIT 100) ORDER BY at, id').all(session).map(({ reason, endedAt, ...row }) =>
+      ({ ...row, ...(reason ? { reason } : {}), ...(endedAt ? { endedAt } : {}) }) as unknown as Aside)
+  }
+  putAside(item: Aside) {
+    this.db.prepare(`INSERT INTO asides VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET answer = excluded.answer, state = excluded.state, reason = excluded.reason, endedAt = excluded.endedAt`)
+      .run(item.id, item.session, item.thread, item.question, item.answer, item.state, item.reason ?? null, item.at, item.endedAt ?? null)
+  }
+  dropAsides(session: string, thread: string): boolean { return Number(this.db.prepare("DELETE FROM asides WHERE session = ? AND thread = ? AND state <> 'asking'").run(session, thread).changes) > 0 }
+  dropAsking(reason: string) { this.db.prepare("UPDATE asides SET state = 'error', reason = ?, endedAt = ? WHERE state = 'asking'").run(reason, Date.now()) }
+
+  /** One message of a conversation, with its data. */
+  message(session: string, sequence: number): Data | undefined {
+    const row = this.db.prepare('SELECT sequence, role, text, at, data FROM messages WHERE session = ? AND sequence = ?').get(session, sequence)
+    if (!row) return undefined
+    const { data, ...message } = row
+    return { ...message, ...parsed<Data>(data, {}) }
   }
 
   cardRefs(): Map<string, CardRef> {
@@ -369,7 +408,7 @@ export class Store {
   }
 
   /** Changes descriptive fields without moving the session in the list. */
-  patch(id: string, fields: Partial<Record<'title' | 'titleBy' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'tests' | 'card' | 'cwd' | 'project' | 'providerId', string | number | null>>) {
+  patch(id: string, fields: Partial<Record<'title' | 'titleBy' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'tests' | 'card' | 'cwd' | 'project' | 'providerId' | 'compactAt' | 'parent', string | number | null>>) {
     const names = Object.keys(fields) as (keyof typeof fields)[]
     if (!names.length) return
     this.db.prepare(`UPDATE sessions SET ${names.map(name => name + ' = ?').join(', ')} WHERE id = ?`).run(...names.map(name => fields[name] ?? null), id)
@@ -377,16 +416,16 @@ export class Store {
   }
 
   queue(session: string): Data[] {
-    return this.db.prepare('SELECT id, text, attachments, created, position, run FROM queue WHERE session = ? ORDER BY position').all(session)
-      .map(({ run, ...row }) => { const chosen = parsed<QueueRun | null>(run, null); return { ...row, attachments: parsed<Data[]>(row.attachments, []), ...(chosen ? { run: chosen } : {}) } })
+    return this.db.prepare('SELECT id, text, attachments, created, position, run, how FROM queue WHERE session = ? ORDER BY position').all(session)
+      .map(({ run, how, ...row }) => { const chosen = parsed<QueueRun | null>(run, null); return { ...row, attachments: parsed<Data[]>(row.attachments, []), ...(chosen ? { run: chosen } : {}), ...(how ? { how } : {}) } })
   }
 
-  enqueue(session: string, text: string, attachments: unknown[], first = false, run?: QueueRun): string {
+  enqueue(session: string, text: string, attachments: unknown[], first = false, run?: QueueRun, how?: How): string {
     const rows = this.queue(session)
     if (rows.length >= 20) throw new HttpError(429, 'A fila desta conversa já tem 20 mensagens.')
     const position = !rows.length ? 0 : first ? Number(rows[0].position) - 1 : Number(rows.at(-1)!.position) + 1
     const id = randomUUID()
-    this.db.prepare('INSERT INTO queue(id, session, position, text, attachments, created, run) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, session, position, text, JSON.stringify(attachments), Date.now(), run ? JSON.stringify(run) : null)
+    this.db.prepare('INSERT INTO queue(id, session, position, text, attachments, created, run, how) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, session, position, text, JSON.stringify(attachments), Date.now(), run ? JSON.stringify(run) : null, how ?? null)
     return id
   }
 
@@ -532,6 +571,11 @@ export class Store {
 
   hasToolMessages(session: string): boolean {
     return Boolean(this.db.prepare("SELECT 1 FROM messages WHERE session = ? AND role = 'tool' LIMIT 1").get(session))
+  }
+
+  /** When the person last asked something here. Null when nothing was asked through the OTG. */
+  askedAt(session: string): number | null {
+    return Number(this.db.prepare("SELECT MAX(at) AS at FROM messages WHERE session = ? AND role = 'user'").get(session)?.at) || null
   }
 
   toolMessages(session: string) {

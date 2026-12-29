@@ -8,6 +8,8 @@ import { bytesToBase64, uuid } from '@/lib/utils'
 export const MAX_SIZE = 200 * 1024 * 1024
 export const MAX_FILES = 10
 const PARALLEL = 4
+/** Até aqui o arquivo é copiado para a memória assim que é escolhido. */
+const COPY_SIZE = 32 * 1024 * 1024
 
 export const kindOf = (mime: string): AttachmentKind =>
   mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : mime === 'application/pdf' ? 'pdf' : 'file'
@@ -20,12 +22,29 @@ export interface UploadItem {
 type Send = <T>(path: string, body?: object, options?: { signal?: AbortSignal; timeout?: number }) => Promise<T>
 interface Created { id: string; chunkSize: number; parts: number; received?: number[] }
 
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+/** Lê um pedaço do aparelho. O texto do navegador para esta falha é em inglês e fala de permissões; a pessoa só precisa escolher de novo. */
+async function readPart(part: Blob, wait: (ms: number) => Promise<void> = pause): Promise<ArrayBuffer> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await part.arrayBuffer() }
+    catch { if (attempt >= 2) throw new Error(tr('O aparelho não deixou ler este arquivo. Escolha-o de novo.')) }
+    await wait(300 * 3 ** attempt)
+  }
+}
+/**
+ * O arquivo escolhido no Android é só um endereço em outro app, que pode deixar de valer ou mudar de data a qualquer momento, e ler um pedaço
+ * falha quando a data muda. Por isso é lido inteiro, e logo. Um vídeo grande não cabe na memória e continua lido por partes.
+ */
+async function copyOf(file: File): Promise<File> {
+  return file.size > COPY_SIZE ? file : new File([await readPart(file)], file.name, { type: file.type, lastModified: file.lastModified })
+}
+
 /**
  * Envia um arquivo em partes, até 4 por vez. Para retomar, chame de novo com o mesmo id:
  * só as partes que a máquina ainda não confirmou são enviadas.
  */
 export async function sendFile(send: Send, file: Blob & { name: string }, options: { id?: string; signal: AbortSignal; onCreated?(id: string): void; onProgress?(sent: number): void; wait?(ms: number): Promise<void> }): Promise<Attachment> {
-  const wait = options.wait ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)))
+  const wait = options.wait ?? pause
   const mime = file.type || 'application/octet-stream'
   let info: Created
   if (options.id) {
@@ -44,7 +63,7 @@ export async function sendFile(send: Send, file: Blob & { name: string }, option
   const worker = async () => {
     for (let index = todo.shift(); index !== undefined; index = todo.shift()) {
       const start = index * info.chunkSize
-      const data = bytesToBase64(new Uint8Array(await file.slice(start, start + info.chunkSize).arrayBuffer()))
+      const data = bytesToBase64(new Uint8Array(await readPart(file.slice(start, start + info.chunkSize), wait)))
       for (let attempt = 0; ; attempt++) {
         options.signal.throwIfAborted()
         try { await send('uploads/' + info.id + '/part', { index, data }, { signal: options.signal, timeout: 60_000 }); break }
@@ -76,6 +95,8 @@ export class UploadList {
   items: UploadItem[] = []
   private listeners = new Set<() => void>()
   private aborts = new Map<string, AbortController>()
+  /** A cópia de cada arquivo, começada na escolha. A que falhou sai daqui, e tentar de novo lê outra vez. */
+  private copies = new Map<string, Promise<File>>()
   private device: Device | undefined
   /** A máquina dos ids. */
   private home: string | undefined
@@ -154,9 +175,17 @@ export class UploadList {
       const kind = kindOf(mime)
       const item: UploadItem = { key: uuid(), file, name: file.name || tr('arquivo'), size: file.size, mime, kind, state: 'sending', sent: 0, preview: ['image', 'audio', 'video'].includes(kind) ? URL.createObjectURL(file) : undefined }
       this.set([...this.items, item])
+      this.copy(item.key, file).catch(() => { /* Quem envia diz o motivo. */ })
       void this.start(item.key)
     }
     return refused
+  }
+
+  private copy(key: string, file: File): Promise<File> {
+    const found = this.copies.get(key) ?? copyOf(file)
+    this.copies.set(key, found)
+    found.catch(() => { if (this.copies.get(key) === found) this.copies.delete(key) })
+    return found
   }
 
   async start(key: string) {
@@ -169,7 +198,9 @@ export class UploadList {
     this.aborts.set(key, abort)
     this.patch(key, { state: 'sending', error: undefined })
     try {
-      const attachment = await sendFile((path, body, options) => request(device, path, body, options), item.file, {
+      const file = await this.copy(key, item.file)
+      if (abort.signal.aborted) return
+      const attachment = await sendFile((path, body, options) => request(device, path, body, options), file, {
         id: item.id, signal: abort.signal, onCreated: id => this.patch(key, { id }), onProgress: sent => this.patch(key, { sent }),
       })
       if (!abort.signal.aborted) this.patch(key, { state: 'ready', sent: item.size, id: attachment.id, kind: attachment.kind })
@@ -183,12 +214,14 @@ export class UploadList {
   remove(key: string) {
     const item = this.items.find(i => i.key === key)
     this.aborts.get(key)?.abort()
+    this.copies.delete(key)
     if (item?.preview) URL.revokeObjectURL(item.preview)
     if (item?.id && this.device) void request(this.device, 'uploads/' + item.id + '/cancel', {}).catch(() => {})
     this.set(this.items.filter(i => i.key !== key))
   }
   /** Ao enviar a mensagem os arquivos saem do campo junto com o texto. Se ela não for aceita, giveBack os devolve. */
   take(): Batch {
+    for (const { key } of this.items) this.copies.delete(key)
     const batch: Batch = { items: this.items, home: this.home, attachments: this.attachments }
     this.set([])
     return batch

@@ -1,4 +1,4 @@
-import { ChevronRight, MessagesSquare, Plus, Search } from 'lucide-react'
+import { CheckCheck, ChevronRight, MessagesSquare, Plus, Search } from 'lucide-react'
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Badge, Empty, Hint, Input, Mono, PageHead, Skeletons, Tabs } from '@/components/ui/basics'
@@ -10,6 +10,7 @@ import type { InboxItem } from '@/features/inbox/model'
 import { useInbox } from '@/features/inbox/useInbox'
 import { PendingCard } from '@/features/inbox/PendingCard'
 import { InboxEntry, itemMachine } from '@/features/machines/MachineBlock'
+import { ResourcesButton, TightLine } from '@/features/resources/TightLine'
 import { ListBoard } from '@/features/shell/ListBoard'
 import { useMedia } from '@/features/shell/media'
 import { chatPath, useAddressParams, useAddressText } from '@/features/shell/nav'
@@ -28,6 +29,7 @@ import { GENERAL_PROJECT } from '@/live/live'
 import { FilterMenus, FilterSheet, type Filter } from './Filters'
 import { newSession } from './NewSession'
 import { SessionCard } from './SessionCard'
+import { finishAll, isStopped } from './over'
 import { pendingBySession, sessionView } from './view'
 
 // Fora do componente: voltar de uma conversa encontra os mesmos grupos abertos e a mesma rolagem.
@@ -96,6 +98,9 @@ export function SessionsPage() {
   // Parada pelo provedor, a máquina não conta as conversas que tem: elas não sumiram, voltam quando ela ligar.
   const { machines } = useMachines(), asleep = machines.filter(machine => isAsleep(machine) && !fleet.inventories.has(machine.id) && (!(place || filtered) || (place || filtered) === machine.id))
   const sleeping = asleep.map(machine => <span key={machine.id} className="block">{t('{{machine}} não está ligada agora. As conversas dela aparecem quando ela ligar.', { machine: machine.name })}</span>)
+  // As que pararam e estão à vista, para dar por terminadas de uma vez.
+  const endable = archived || situation === 'rodando' || situation === 'concluida' ? [] : (situation ? picked.flatMap(item => item.kind === 'session' ? [item.row] : []) : rows)
+    .filter(row => !row.archived && !fleet.offline.has(row.pc) && !row.retry && isStopped(viewOf(row).situation) && machines.find(machine => machine.id === row.pc)?.can.includes('sessions.write'))
   const empty = situation ? !picked.length : !rows.length && !needs.length
 
   const agents = [...new Set(fleet.sessions.map(row => String(row.agent)))]
@@ -170,12 +175,15 @@ export function SessionsPage() {
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 lg:basis-64"><span className="sr-only">{t('Buscar sessão ou projeto')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input type="search" className="pl-9" placeholder={t('Buscar sessão ou projeto')} {...field} /></label>
+        <ResourcesButton fleet={fleet} only={place || filtered || undefined} />
         {wide ? null : <FilterSheet filters={filters} onClear={clear} />}
         {generals ? <Tabs label={t('Tipo')} className="max-sm:w-full" value={kind} onChange={value => { set('tipo', value); if (value === 'geral') set('projeto', '') }} items={[{ id: '', label: t('Tudo') }, { id: 'projeto', label: t('Projetos') }, { id: 'geral', label: t('Gerais') }]} /> : null}
         {wide ? <div className="flex w-full flex-wrap gap-2"><FilterMenus filters={filters} />{narrowed ? <Button size="sm" variant="ghost" className="min-h-10" onClick={clear}>{t('Limpar filtros')}</Button> : null}</div> : null}
       </div>
+      <TightLine fleet={fleet} only={place || filtered || undefined} />
       <UsageBox pc={place || filtered || undefined} />
       {fleet.loading && empty ? <Skeletons count={6} className="h-24" /> : null}
+      {endable.length > 1 ? <div className="-mb-2 flex justify-end"><Button size="sm" icon={CheckCheck} onClick={() => void finishAll(endable)}>{t('Encerrar as {{count}} que pararam', { count: endable.length })}</Button></div> : null}
       {situation ? picked.length ? <section aria-label={t(situations[situation].label)} className="grid items-start gap-3 @min-[52rem]/page:grid-cols-2">
         {picked.map(item => item.kind === 'pending' ? <PendingCard key={item.key} item={item.pending} pc={item.pending.pc} card={item.pending.row?.cardRef} caption={{ title: item.pending.row?.title ?? t('Conversa'), where: item.pending.row ? nameOf(item.pending.row) : '' }} />
           : situation === 'voce' ? <NeedCard key={item.key} item={item} /> : <InboxEntry key={item.key} item={item} offline={fleet.offline.has(itemMachine(item) ?? '')} />)}

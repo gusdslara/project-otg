@@ -29,6 +29,8 @@ const VERBS: Partial<Record<ReturnType<typeof toolKind>, string>> = {
 export function workingText(activity: Data | undefined): string {
   if (activity?.phase === 'writing') return 'Escrevendo a resposta'
   if (activity?.phase === 'starting') return 'Começando'
+  if (activity?.phase === 'compacting') return 'Compactando o contexto'
+  if (activity?.phase === 'waiting') return brief('Respondeu e espera o que roda em segundo plano' + (activity.label ? ': ' + activity.label : ''))
   if (activity?.phase !== 'tool' || !activity.label || activity.label === ASKED) return 'Pensando'
   const [, name, detail] = /^([^:]{1,80})(?:: ?(.*))?$/s.exec(String(activity.label)) ?? [, '', String(activity.label)]
   const verb = /^comando$/i.test(name!) ? 'Executando' : /^editar$/i.test(name!) ? 'Editando' : VERBS[toolKind(name!)]

@@ -33,7 +33,7 @@ function ignoreRule(line: string): { refuse: boolean; test: RegExp } | undefined
 }
 
 /** Every .otgignore from the file up to the top counts, so a session opened in a subfolder does not go around the one of the project. */
-function ignored(path: string): boolean {
+export function ignored(path: string): boolean {
   const folders: string[] = []
   for (let folder = dirname(path); ; folder = dirname(folder)) { folders.unshift(folder); if (dirname(folder) === folder) break }
   let refused = false
@@ -45,7 +45,7 @@ function ignored(path: string): boolean {
   }
   return refused
 }
-const HIDDEN = 'O .otgignore deste projeto deixa este caminho fora do OTG.'
+export const HIDDEN = 'O .otgignore deste projeto deixa este caminho fora do OTG.'
 
 /** The refusals a person meets on a phone, in plain words and with the next step; git's own hints are about the command line. */
 const REFUSALS: [RegExp, string][] = [
@@ -92,6 +92,17 @@ export function parseStatus(output: string) {
     else if (line.startsWith('? ')) result.files.push({ path: line.slice(2), index: '?', worktree: '?' })
   }
   return result
+}
+
+/** Brings what others already sent to the repository, only where nothing done here could be lost or mixed. */
+export async function syncDown(cwd: string): Promise<'updated' | 'same' | 'kept'> {
+  try {
+    const { files, upstream, ahead } = parseStatus(await git(cwd, ['status', '--porcelain=v2', '--branch', '-z']))
+    if (files.length || !upstream || ahead) return 'kept'
+    const before = await git(cwd, ['rev-parse', 'HEAD'])
+    await git(cwd, ['pull', '--ff-only', '--no-recurse-submodules'], { timeout: 30_000 })
+    return before === await git(cwd, ['rev-parse', 'HEAD']) ? 'same' : 'updated'
+  } catch { return 'kept' }
 }
 
 export function parseDiff(output: string): FileDiff[] {

@@ -88,7 +88,7 @@ test('mensagens entram na fila, podem ser editadas, reordenadas e enviadas agora
   await queue.getByRole('button', { name: 'Tirar da fila' }).last().click()
   await expect(queue.getByRole('listitem')).toHaveText([/segunda corrigida/])
   await composer(page).fill('urgente')
-  await page.getByRole('button', { name: 'Enviar agora' }).click()
+  await page.getByRole('button', { name: 'Enviar agora', exact: true }).click()
   const log = page.getByRole('log')
   await expect(log).toContainText('Recebi: urgente', { timeout: 12_000 })
   await expect(log).toContainText('Recebi: segunda corrigida', { timeout: 12_000 })
@@ -247,11 +247,20 @@ test('começa uma conversa nova e @ sugere arquivos do projeto', async ({ page, 
   await dialog.getByRole('button', { name: 'Iniciar conversa' }).click()
   await expect(page).toHaveURL(/#\/s\/casa\/s-/)
   await expect(page.getByRole('log')).toContainText('Recebi: Leia @src/relay.ts')
-  // A resposta acaba em um segundo, e a conversa sai da lista. Com uma que não acaba, ela está lá.
   if (isMobile) return
+  // A resposta acaba em um segundo, e a conversa passa para "Concluído" na barra lateral: não some.
+  const talks = page.getByRole('navigation', { name: 'Conversas' }), lane = (name: string) => talks.getByRole('group', { name, exact: true })
+  await expect(lane('Concluído')).toContainText('Leia @src/relay.ts')
   await composer(page).fill('Siga sem parar')
   await page.getByRole('button', { name: 'Enviar', exact: true }).click()
-  await expect(page.getByRole('navigation', { name: 'Em andamento' })).toContainText('Leia @src/relay.ts')
+  await expect(lane('Em andamento')).toContainText('Leia @src/relay.ts')
+  await expect(lane('Concluído')).not.toContainText('Leia @src/relay.ts')
+  // O grupo fecha, e continua fechado ao voltar.
+  await lane('Concluído').getByRole('button', { name: /^Concluído/ }).click()
+  await expect(lane('Concluído').getByRole('link').filter({ visible: true })).toHaveCount(0)
+  await page.reload(); await login(page)
+  await expect(lane('Concluído').getByRole('button', { name: /^Concluído/ })).toHaveAttribute('aria-expanded', 'false')
+  await expect(lane('Espera você').getByRole('link').first()).toBeVisible()
 })
 
 test('a conversa mostra o estado, o progresso com a tarefa atual, os testes e o card, em qualquer largura', async ({ page }) => {

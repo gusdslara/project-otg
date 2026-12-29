@@ -61,7 +61,14 @@ card sem publicação não aparece como publicado.
   resultado que ficou da tentativa anterior vem com `previous: true`.
 - Só falha do trabalho da própria IA gasta tentativa. Se os testes quebram depois de juntar a branch de destino, commits de fora ou mudanças feitas na
   pasta, o card volta para a IA corrigir sem gastar.
-- Card de conversa sem lista de tarefas não tem percentual: mostra "Em andamento". Com lista, vai até 95; os 100 são da ação do dono.
+- Card de conversa sem lista de tarefas não tem percentual: mostra "Em andamento". Com lista, vai até 90 enquanto o fim não está provado e 95 quando está; os
+  100 são da ação do dono.
+- A IA parar não quer dizer que terminou. No fim de cada turno a máquina confere (`src/finish.ts`): arquivo sem commit, commit sem push, tarefa aberta, teste
+  vermelho, comando em segundo plano, deploy pedido (ou projeto com `vps-deploy.json`) sem deploy visto depois da última mudança. Depois o Haiku lê os pedidos e a
+  última resposta, e o Sonnet entra quando o Haiku não tem certeza. A IA só pode tirar: o que o git mostra aberto continua aberto, diga ela o que disser.
+- Só com tudo em ordem o card vai para Pronto. Senão fica em Programando, como **Falta terminar** ou **Confira antes de concluir**, com a lista do que falta. A
+  máquina olha de novo a cada minuto, por um dia: feito o commit, o card fica pronto sozinho; se algo mudar depois, ele volta.
+- Se nenhuma IA puder conferir, o card fica em **Confira antes de concluir**. Concluir sem a prova sempre mostra o motivo e pede confirmação.
 - Máquina sem chamar há 30 segundos aparece como desligado, mesmo antes de a reserva vencer.
 - O que muda a cada segundo (atividade e tarefas) vai com a renovação da reserva, como evento `card.live`, sem entrar no histórico.
 - `tests` mostra quando estão rodando, a contagem e até cinco nomes de falhas. Quem decide é o código de saída; a contagem só explica. No Gradle ela vem
@@ -145,6 +152,14 @@ Uma conversa que começa a trabalhar sem card ganha um (`origin: 'session'`). O 
   volta se a conversa continuar; se foi o dono quem arquivou, não volta.
 - Comentário no card vira mensagem na conversa, uma vez só. Conversa aberta no terminal da máquina não recebe: responda lá ou continue pelo OTG.
 - A opção `autoCards` aceita `all`, `otg` (sem os terminais da máquina) ou `off`. Sem rede, o card é criado quando ela volta.
+
+## Cards que saem de uma conversa
+
+Uma conversa de projeto cria cards em Ideias de três jeitos: os achados de uma revisão, as tarefas em aberto de uma resposta, ou a própria IA, pela ferramenta `create_cards`. Ela só recebe a ferramenta quando quem escreveu pode criar cards, e só enquanto trabalha; não recebe em conversa geral nem na conversa de um card.
+
+- São até 30 por vez, com a origem no histórico e o endereço da conversa na descrição. Segredos são cortados antes.
+- Pedir de novo depois de uma falha não repete os que já entraram.
+- O motor não pega nenhum deles: em Ideias, quem manda executar é o dono.
 
 ## Ambiente de dev
 

@@ -1,8 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
+import type { Aside } from '../../../shared/slash'
 import { request, rootRequest, sessionExpired } from '@/lib/api'
 import { msg } from '@/lib/i18n'
 import { createStore } from '@/lib/store'
-import type { Machine, MachineAlert, TaskDetail } from '@/lib/contract'
+import type { HostReply, Machine, MachineAlert, TaskDetail } from '@/lib/contract'
 import type { Board, Card, CardEvent, Device, HostEvent, Inventory, SessionDetail } from '@/lib/types'
 import type { LiveMetrics } from './machines'
 import { EventLink, type LinkState } from './link'
@@ -13,6 +14,8 @@ export const GENERAL_PROJECT = 'geral'
 export const keys = {
   inventory: (pc: string) => ['inventory', pc] as const,
   session: (pc: string, id: string) => ['session', pc, id] as const,
+  /** Perguntas à parte de uma conversa. */
+  asides: (pc: string, id: string) => ['asides', pc, id] as const,
   board: ['kanban', 'board'] as const,
   card: (id: string) => ['kanban', 'card', id] as const,
   /** Tudo o que se lê de uma máquina e um evento manda reler: keys.machine(pc, 'units'), 'projects', 'tools', 'alerts', 'desktop', 'layout', 'dev'. */
@@ -137,13 +140,17 @@ export class HostLive {
       case 'machine.live': this.live.set({ metrics: event.metrics, projects: event.projects }); break
       // O nome e o papel são os do cadastro no relay: o resto é da máquina.
       case 'machine': listed(machine => ({ ...machine, ...event.machine, id: machine.id, name: machine.name, role: machine.role })); break
-      case 'machine.alerts': listed(machine => ({ ...machine, alerts: event.alerts satisfies MachineAlert[] })); again('alerts'); break
+      case 'machine.alerts': listed(machine => ({ ...machine, alerts: event.alerts satisfies MachineAlert[] }))
+        // A leitura guardada também muda: se a releitura falhar, um aviso resolvido não fica na tela.
+        this.queries.setQueryData<HostReply['GET machine']>(keys.machine(pc, 'alerts'), current => current && { ...current, alerts: event.alerts }); again('alerts'); break
       // Quem sabe da parada sozinha é o relay, e cada pessoa lê a parte dela.
+      case 'aside': this.queries.setQueryData<Aside[] | null>(keys.asides(pc, event.session), list => list && (list.some(item => item.id === event.aside.id) ? list.map(item => item.id === event.aside.id ? event.aside : item) : [...list, event.aside])); break
       case 'machine.power': relist(this.queries); break
       case 'machine.units': again('units'); break
       case 'projects': again('projects'); break
       case 'tools': again('tools'); break
       case 'always': again('always'); break
+      case 'resources': again('resources'); break
       case 'dev': again('dev'); break
       case 'terminal.layout': again('layout'); break
       case 'desktop': this.queries.setQueryData(keys.machine(pc, 'desktop'), { desktop: event.desktop }); break

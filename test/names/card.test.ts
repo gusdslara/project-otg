@@ -105,7 +105,8 @@ export function query({ prompt, options }) {
   const stop = () => child.kill();
   options.abortController?.signal.addEventListener('abort', stop);
   async function* run() {
-    for await (const { message } of prompt) child.stdin.write(JSON.stringify({ text: typeof message.content === 'string' ? message.content : message.content.map(item => item.text || '').join('') }) + '\n');
+    // The input stays open until the end of the turn, as in the real one.
+    void (async () => { for await (const { message } of prompt) child.stdin.write(JSON.stringify({ text: typeof message.content === 'string' ? message.content : message.content.map(item => item.text || '').join('') }) + '\n'); })();
     for await (const line of createInterface({ input: child.stdout })) { const message = JSON.parse(line); yield message; if (message.type === 'result') return }
     throw new Error('Claude Code process exited: ' + said.trim());
   }

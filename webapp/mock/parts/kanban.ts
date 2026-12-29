@@ -81,12 +81,12 @@ export function sessionCard(pc: Pc, row: Row, text: string) {
   row.cardRef = { id: card.id, number: card.number, title }
 }
 /** Uma conversa geral vira card: ele nasce em Ideias, com o pedido dela, e a conversa continua onde está. */
-export function cardFrom(pc: Pc, row: Row, project: string): Row {
+export function cardFrom(pc: Pc, row: Row, project: string, said = 'Card criado de uma conversa geral.'): Row {
   const name = pc.data.projects.find((p: Row) => p.id === project)?.name
   const target = world.board.projects.find((p: Row) => p.host === pc.id && p.name === name) ?? world.board.projects.find((p: Row) => p.name === name) ?? world.board.projects[0]
   const card = cardRow(target, nextNumber(), Date.now(), { id: crypto.randomUUID(), version: 0, title: row.title, spec: history(pc, row.id)[0]?.text ?? '', column: 'ideas', stage: 'idle', position: place('ideas'), origin: 'user' })
   world.board.cards.push(card); world.board.events[card.id] = []
-  note(card, 'user', 'state', 'Card criado de uma conversa geral.')
+  note(card, 'user', 'state', said)
   save(card, {})
   return card
 }
@@ -209,6 +209,7 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
     if (concluding && body.force !== true && (asked === 'question' || asked === 'permission')) {
       throw new Fail(409, 'A conversa ainda espera ' + (asked === 'question' ? 'a resposta de uma pergunta' : 'uma permissão') + '. Responda antes, ou confirme para concluir mesmo assim.', { force: true })
     }
+    if (concluding && body.force !== true && asked === 'done' && card.check?.state !== 'complete') throw new Fail(409, 'Ainda falta: ' + (card.check?.items ?? []).join(' ') + ' Olhe a conversa, ou confirme para concluir mesmo assim.', { force: true })
     note(card, 'user', 'state', concluding ? 'Concluído por você.' : 'Card reaberto.')
     return { body: save(card, concluding ? { ...unflagged, column: 'delivered', stage: 'done', progress: { ...card.progress, percent: 100, label: 'Entregue' } } : { column: 'ready', stage: 'waiting_review', progress: { ...card.progress, percent: 95, label: 'Falta você concluir' } }) }
   }

@@ -94,7 +94,10 @@ test('conversa concluída, parada por 7 dias, arquivada e de volta', { skip }, a
   assert.equal((await talk(w, { situation: 'done', situationText: 'Pronto' })).body.archived, true)
   assert.equal((await talk(w)).body.archived, false)
   assert.equal((await w.card(id)).column, 'coding')
+  // A machine of an older version does not say whether it is finished, and then the owner confirms.
   await talk(w, { situation: 'done', situationText: 'Fim' })
+  assert.deepEqual([(await w.act(id, 'conclude')).status, (await w.card(id)).column], [409, 'ready'])
+  await talk(w, { situation: 'done', situationText: 'Fim', check: { state: 'complete', items: [], at: now } })
   assert.equal((await w.act(id, 'conclude')).body.card.situation, 'delivered')
   assert.equal((await w.act(id, 'reopen')).body.card.column, 'ready')
   // What the owner archived stays archived.

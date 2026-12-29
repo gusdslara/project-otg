@@ -36,10 +36,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', as
   const env = { PATH: dir + ':' + process.env.PATH, HOME: dir }
   return {
     dir, env, sent: (method: string): Data[] => readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(item => item.method === method).map(item => item.params),
-    async turn(extra: Extra = {}, { thread = null, policy = 'default', signal = new AbortController().signal, ask = async () => ({ option: 'accept' }) }: { thread?: string | null; policy?: string; signal?: AbortSignal; ask?: (data: Data) => Promise<Data> } = {}) {
+    async turn(extra: Extra = {}, { text = 'oi', thread = null, policy = 'default', signal = new AbortController().signal, ask = async () => ({ option: 'accept' }) }: { text?: string; thread?: string | null; policy?: string; signal?: AbortSignal; ask?: (data: Data) => Promise<Data> } = {}) {
       const seen: Data = { events: [], todos: [], usage: [], outcome: [], titles: [], images: [], updates: [], asked: [] }
       let sequence = 0
-      await codexTurn(dir, 'oi', thread, signal, async data => { seen.asked.push(data); return ask(data) }, (role, text) => { seen.events.push([role, text]); return ++sequence }, () => {}, policy, undefined, {
+      await codexTurn(dir, text, thread, signal, async data => { seen.asked.push(data); return ask(data) }, (role, text) => { seen.events.push([role, text]); return ++sequence }, () => {}, policy, undefined, {
         env, todos: list => seen.todos.push(list), usage: value => seen.usage.push(value), outcome: value => seen.outcome.push(value), onTitle: value => seen.titles.push(value),
         onImages: (id, images) => seen.images.push([id, images.length]), onToolUpdate: (at, tool) => seen.updates.push([at, tool]), ...extra,
       })
@@ -210,4 +210,24 @@ test('o Codex só pode cuidar de cards depois que o isolamento é provado', asyn
     assert.deepEqual([codex.capabilities.ready, codex.capabilities.cards.coder, codex.capabilities.modes, codex.models.map(item => item.id)], [true, false, ['default', 'plan', 'bypassPermissions'], ['default', 'gpt-x']])
     assert.match(codex.capabilities.cards.reason!, /isolamento/)
   } finally { process.env.PATH = path; clearAgentCache(); for (const item of [works, leaks, broken]) item.close() }
+})
+
+test('compactar no Codex é um turno próprio, e o ponto escolhido vai na configuração da conversa', async () => {
+  const codex = fakeCodex(`if (m.method === 'thread/compact/start') { reply({}); notice('turn/started', { turn: { id: 'v' } }); const item = { type: 'contextCompaction', id: 'k' }; notice('item/started', { item }); notice('item/completed', { item }); end() } else if (m.method === 'turn/start') end()`)
+  try {
+    const told: Data[] = [], doing: string[] = []
+    const seen = await codex.turn({ compactAt: 90_000, onCompact: value => told.push(value), activity: phase => doing.push(phase) }, { text: '/compact', thread: 't' })
+    assert.deepEqual([told, codex.sent('turn/start').length, codex.sent('thread/compact/start')], [[{ auto: false, before: 0 }], 0, [{ threadId: 't' }]])
+    assert.ok(doing.includes('compacting'))
+    assert.equal(codex.sent('thread/resume')[0]!.config.model_auto_compact_token_limit, 90_000)
+    assert.equal(seen.outcome.at(-1).situation, 'done')
+  } finally { codex.close() }
+})
+
+test('/review usa a revisão do próprio Codex, e o que ela achou entra na conversa', async () => {
+  const codex = fakeCodex(`if (m.method === 'review/start') { reply({}); notice('turn/started', { turn: { id: 'v' } }); notice('item/started', { item: { type: 'enteredReviewMode', id: 'k', review: 'mudanças' } }); notice('item/completed', { item: { type: 'exitedReviewMode', id: 'k2', review: 'Divide por zero em a.ts:7' } }); end() }`)
+  try {
+    const seen = await codex.turn({}, { text: '/review base main', thread: 't' })
+    assert.deepEqual([seen.events, codex.sent('turn/start').length, codex.sent('review/start')], [[['assistant', 'Divide por zero em a.ts:7']], 0, [{ threadId: 't', target: { type: 'baseBranch', branch: 'main' }, delivery: 'inline' }]])
+  } finally { codex.close() }
 })

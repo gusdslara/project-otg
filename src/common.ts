@@ -69,6 +69,8 @@ export function errorReply(error: unknown): Reply {
 }
 
 const BODY_LIMIT = 512 * 1024
+/** Up to half a minute of 16 kHz sound as base64, in one request (POST /v1/voice). */
+export const SPOKEN_LIMIT = 1.5 * 1024 * 1024
 /** Somebody without a credential only needs to send a password or a code. */
 export const STRANGER_LIMIT = 16 * 1024
 

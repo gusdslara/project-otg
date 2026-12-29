@@ -2,13 +2,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Data } from '../src/common.ts'
 import { hear } from '../src/uploads.ts'
+import { createTalk } from '../src/talk.ts'
 import { transcribeHere } from '../src/voice.ts'
-import { hostApp } from './host-app.ts'
+import { hostApp, until } from './host-app.ts'
 
 /** Pretends to be the engine: whatever is louder than a whisper is speech, and each stretch it decodes gives the next line of "falas". */
 const engine = `const fs = require('node:fs'), path = require('node:path')
@@ -31,6 +32,17 @@ exports.OfflineRecognizer = class {
   createStream(names) { return { names, acceptWaveform({ samples }) { this.seconds = samples.length / 16000 } } }
   decode(stream) { note('fala ' + stream.seconds.toFixed(1) + (stream.names.includes('Kanban') ? ' com nomes' : '')) }
   getResult() { const lines = fs.readFileSync(path.join(__dirname, 'falas'), 'utf8').split('\\n'), used = fs.readFileSync(path.join(__dirname, 'uso'), 'utf8').match(/^fala/gm).length; return { text: lines[(used - 1) % lines.length] } }
+}
+exports.GenerationConfig = class { constructor(config) { Object.assign(this, config) } }
+exports.OfflineTts = class {
+  constructor() { note('voz') }
+  generate({ text, generationConfig: { sid, extra } }) { note('diz ' + extra.lang + ' ' + sid + ' ' + text); if (text.includes('quebra')) process.exit(9); return { samples: Float32Array.from({ length: 24000 }, (_, i) => Math.sin(i / 9) / 4), sampleRate: 24000 } }
+}
+exports.writeWave = (file, { samples, sampleRate }) => {
+  const head = Buffer.alloc(44)
+  head.write('RIFF'); head.writeUInt32LE(36 + samples.length * 2, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(sampleRate, 24); head.writeUInt32LE(sampleRate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(samples.length * 2, 40)
+  fs.writeFileSync(file, Buffer.concat([head, Buffer.from(Int16Array.from(samples, value => value * 32767).buffer)]))
 }`
 
 function install(home: string, ...lines: string[]) {
@@ -69,7 +81,7 @@ test('com o motor instalado, a fala vira texto neste PC sem chave, e desligar co
     assert.match(before.reason, /scripts\/install-voice\.sh/)
 
     const voice = install(a.path, 'Crie uma branche nova.')
-    assert.deepEqual(await look(), { local: true, dictation: 'local', transcription: 'local', command: 'claude', ready: true, reason: null })
+    assert.deepEqual(await look(), { local: true, dictation: 'local', transcription: 'local', command: 'claude', speech: null, ready: true, reason: null })
     const upload = await send(a, wave([true, 1]))
     const heard = await a.call('POST', 'transcribe', { upload })
     assert.deepEqual([heard.status, heard.body], [200, { text: 'Crie uma branch nova.' }])
@@ -217,4 +229,60 @@ test('o instalador da voz confere o SHA-256, só libera o motor inteiro e pode r
     assert.equal(run().status, 1)
     assert.equal(existsSync(join(dir, 'pronto')), false)
   } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
+const pcm = (...parts: [boolean, number][]) => wave(...parts).subarray(44).toString('base64')
+const folders = () => readdirSync(tmpdir()).filter(name => name.startsWith('otg-conversa-')).length
+
+test('conversa falada: um motor só ouve e fala, frase por frase, e nada do que foi dito fica no disco', async () => {
+  const a = hostApp()
+  try {
+    const kept = folders(), speak = (body: Data) => a.call('POST', 'voice', body)
+    const none = await speak({ action: 'open' })
+    assert.deepEqual([none.status, none.body.setup], [503, true])
+    const voice = install(a.path, 'Rode os testes', 'no comit novo')
+    // Instalada antes de a máquina saber falar: ouve, e diz o que falta para responder em voz.
+    assert.equal((await a.call('GET', 'inventory')).body.settings.effective.speech, null)
+    const mute = await speak({ action: 'say', text: 'Pronto.' })
+    assert.deepEqual([mute.status, mute.body.setup], [503, true])
+    mkdirSync(join(voice.root, 'voz')); writeFileSync(join(voice.root, 'voz/voice.bin'), '')
+    assert.equal((await a.call('GET', 'inventory')).body.settings.effective.speech, 'local')
+
+    assert.equal((await speak({ action: 'open' })).status, 200)
+    assert.deepEqual((await speak({ action: 'hear', audio: pcm([true, 1]) })).body, { text: 'Rode os testes' })
+    assert.deepEqual((await speak({ action: 'hear', audio: pcm([true, 1]) })).body, { text: 'no commit novo' })
+    assert.deepEqual((await speak({ action: 'hear', audio: pcm([false, 1]) })).body, { text: '' })
+    const said = await speak({ action: 'say', text: 'Tudo certo.', lang: 'es', voice: 4 })
+    assert.equal(said.body.mime, 'audio/mpeg')
+    const mp3 = join(a.path, 'dito.mp3')
+    writeFileSync(mp3, Buffer.from(said.body.audio, 'base64'))
+    assert.ok(Math.abs(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', mp3])) - 1) < 0.15)
+    // Idioma e voz que não existem não chegam ao motor.
+    await speak({ action: 'say', text: 'Fim', lang: 'xx', voice: 99 })
+    // Os modelos abrem uma vez só, por mais frases que venham.
+    assert.deepEqual(voice.used(), ['modelo', 'voz', 'fala 1.8 com nomes', 'fala 1.8 com nomes', 'diz es 4 Tudo certo.', 'diz pt 0 Fim'])
+
+    for (const [body, status] of [[{ action: 'hear' }, 400], [{ action: 'hear', audio: 'AAAA' }, 400], [{ action: 'hear', audio: Buffer.alloc(31 * 32_000).toString('base64') }, 413], [{ action: 'say', text: '...' }, 400], [{ action: 'say', text: 'a'.repeat(601) }, 400], [{ action: 'cantar' }, 400]] as const) assert.equal((await speak(body)).status, status, JSON.stringify(body).slice(0, 40))
+    // Um motor que morre no meio é um erro claro, e a frase seguinte abre outro.
+    assert.equal((await speak({ action: 'say', text: 'quebra' })).status, 503)
+    assert.equal((await speak({ action: 'say', text: 'De volta' })).status, 200)
+    assert.equal(folders(), kept)
+  } finally { a.close() }
+})
+
+test('conversa falada: o motor fecha sozinho quando ninguém fala mais, e abre de novo na fala seguinte', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'otg-voz-')), saved = process.env.OTG_VOICE_DIR
+  const voice = install(home, 'oi'), talk = createTalk({ idle: 60 }), sound = join(home, 'oi.wav')
+  try {
+    process.env.OTG_VOICE_DIR = voice.root
+    writeFileSync(sound, wave([true, 1]))
+    const opened = () => voice.used().filter(line => line === 'modelo').length
+    assert.equal(await talk.hear(sound), 'oi')
+    assert.equal(opened(), 1)
+    await until(async () => { await new Promise(done => setTimeout(done, 200)); await talk.hear(sound); return opened() > 1 })
+  } finally {
+    talk.close()
+    if (saved === undefined) delete process.env.OTG_VOICE_DIR; else process.env.OTG_VOICE_DIR = saved
+    rmSync(home, { recursive: true, force: true })
+  }
 })

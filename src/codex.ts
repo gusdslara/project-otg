@@ -4,10 +4,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { agentEnv, conclude, formQuestions, limitText, SKIP, toolSummary, usableTitle, type AgentModelOption, type Ask, type Draft, type Event, type Extra } from './agents.ts'
+import { agentEnv, conclude, formQuestions, isCompact, limitText, SKIP, toolSummary, usableTitle, type AgentModelOption, type Ask, type Draft, type Event, type Extra } from './agents.ts'
 import type { Data } from './common.ts'
 import type { Outcome } from './contract.ts'
-import { CODEX_TOOLS, closeTool, codexImages, codexTool, plainCommand, todosFrom, type Tool } from './messages.ts'
+import { CODEX_TOOLS, closeTool, codexImages, codexTool, plainCommand, todosFrom, unsharpened, type Tool } from './messages.ts'
 import { brief, offline } from './situation.ts'
 
 export function codexHistory(cwd: string): Data[] {
@@ -146,6 +146,49 @@ export async function codexRateLimits(env: NodeJS.ProcessEnv): Promise<Data> {
     await server.open()
     return await server.call('account/rateLimits/read', {})
   } finally { clearTimeout(timer); server.close() }
+}
+
+/** The skills Codex finds in a folder. The person calls them by "$name". */
+export async function codexSkills(cwd: string, env: NodeJS.ProcessEnv): Promise<{ name: string; description?: string; own: true }[]> {
+  const server = new AppServer(cwd, env)
+  const timer = setTimeout(() => server.fail('O Codex demorou demais para responder.'), 10_000)
+  try {
+    await server.open()
+    const { data } = await server.call('skills/list', { cwds: [cwd] })
+    return (Array.isArray(data) ? data as Data[] : []).flatMap(row => Array.isArray(row.skills) ? row.skills as Data[] : []).filter(skill => skill.enabled !== false && typeof skill.name === 'string')
+      .map(skill => ({ name: String(skill.name), ...(skill.description ? { description: brief(skill.shortDescription || skill.description, 300) } : {}), own: true as const }))
+  } finally { clearTimeout(timer); server.close() }
+}
+
+/** A question to a copy of the thread that Codex does not keep, which may only read. */
+export async function codexAside(cwd: string, thread: string, text: string, env: NodeJS.ProcessEnv, timeout: number): Promise<{ text: string }> {
+  const server = new AppServer(cwd, env), done = Promise.withResolvers<Data>()
+  const timer = setTimeout(() => server.fail('A IA demorou demais para responder.'), timeout)
+  let answer = '', copy = ''
+  server.onRequest = async method => /requestApproval$/.test(method) ? { decision: 'decline' } : undefined
+  server.onNotice = (method, p) => {
+    if (p.threadId && p.threadId !== copy) return
+    if (method === 'item/completed' && p.item?.type === 'agentMessage') answer = String(p.item.text ?? '')
+    else if (method === 'turn/completed') done.resolve(p.turn ?? {})
+  }
+  try {
+    await server.open()
+    const made = await server.call('thread/fork', { threadId: thread, cwd, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never' })
+    copy = String(made.thread?.id ?? '')
+    await server.call('turn/start', { threadId: copy, input: inputOf(text) })
+    const outcome = codexOutcome(await server.until(done.promise))
+    if (outcome.situation !== 'done') throw new Error(outcome.reason)
+    if (!answer.trim()) throw new Error('A IA não respondeu.')
+    return { text: answer.trim() }
+  } finally { clearTimeout(timer); server.close() }
+}
+
+/** What "/review" asks for: what was not committed yet, a branch, a commit or, in words, anything. */
+export function reviewTarget(text: string): Data | undefined {
+  const found = /^\/review(?:\s+([\s\S]*))?$/.exec(text.trim())
+  if (!found) return undefined
+  const asked = (found[1] ?? '').trim(), [, kind, value] = /^(base|branch|commit)\s+(\S+)$/i.exec(asked) ?? []
+  return !asked ? { type: 'uncommittedChanges' } : !kind ? { type: 'custom', instructions: asked } : kind.toLowerCase() === 'commit' ? { type: 'commit', sha: value } : { type: 'baseBranch', branch: value }
 }
 
 /** The proof: a command that runs, writes where it may, and is stopped where it may not. */
@@ -292,6 +335,8 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
       extra.usage?.({ ...(last ? { contextTokens: last.totalTokens } : {}), ...(modelContextWindow ? { contextWindow: modelContextWindow } : {}),
         ...(total ? { inputTokens: total.inputTokens, outputTokens: total.outputTokens } : {}), ...(total?.cachedInputTokens >= 0 ? { cacheReadTokens: total.cachedInputTokens } : {}) })
     } else if (method === 'account/rateLimits/updated') limits = { ...limits, ...Object.fromEntries(Object.entries(p.rateLimits ?? {}).filter(([, value]) => value != null)) }
+    else if (method === 'item/started' && item.type === 'contextCompaction') extra.activity?.('compacting')
+    else if (method === 'item/completed' && item.type === 'contextCompaction') extra.onCompact?.({ auto: !isCompact(text), before: 0 })
     else if (method === 'item/started' && item.type === 'reasoning') extra.activity?.('thinking')
     else if (method === 'item/started' && CODEX_TOOLS.includes(item.type)) {
       const title = label(item)
@@ -308,7 +353,8 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
       if (images.length) extra.onImages?.(item.id, images)
       extra.onToolDone?.(item.id)
       extra.activity?.('thinking')
-    } else if (method === 'item/completed' && (item.type === 'agentMessage' || item.type === 'plan')) {
+    } else if (method === 'item/completed' && item.type === 'exitedReviewMode' && item.review) event('assistant', String(item.review))
+    else if (method === 'item/completed' && (item.type === 'agentMessage' || item.type === 'plan')) {
       writing = ''
       draft?.(null)
       event('assistant', item.text ?? '')
@@ -346,7 +392,8 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
       // In a card the policy of the card answers each request.
       approvalPolicy: extra.policy ? 'on-request' : extra.mode === 'auto' || extra.mode === SKIP ? 'never' : policy === 'review' ? 'untrusted' : 'on-request',
       sandbox: extra.policy === 'review' ? 'read-only' : !extra.policy && extra.mode === SKIP ? 'danger-full-access' : 'workspace-write',
-      config: { ...(extra.effort ? { model_reasoning_effort: extra.effort } : {}), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) },
+      config: { ...(typeof extra.compactAt === 'number' ? { model_auto_compact_token_limit: extra.compactAt } : {}), ...(extra.effort ? { model_reasoning_effort: extra.effort } : {}), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}),
+        ...(extra.helpers?.most() === undefined ? {} : { agents: { max_concurrent_threads_per_session: Math.max(1, extra.helpers.most()!) } }) },
     }
     const opened = thread ? await server.call('thread/resume', { ...options, threadId: thread }) : await server.call('thread/start', options)
     threadId = String(opened.thread.id)
@@ -359,7 +406,9 @@ export async function codexTurn(cwd: string, text: string, thread: string | null
     }
     let input = Array.isArray(extra.content) ? extra.content : inputOf(text)
     for (;;) {
-      const begun = server.call('turn/start', { threadId, input, ...settings })
+      // Compacting is a turn of its own, which says nothing.
+      const target = extra.policy ? undefined : reviewTarget(text)
+      const begun = isCompact(text) ? server.call('thread/compact/start', { threadId }) : target ? server.call('review/start', { threadId, target, delivery: 'inline' }) : server.call('turn/start', { threadId, input, ...settings })
       const ended = await server.until(Promise.race([turn.promise, begun.then(() => turn.promise)]))
       // While it waits for the owner the turn is over for Codex, but not for the conversation.
       if (ended.status === 'completed') await server.until(Promise.all(questions))
@@ -400,7 +449,7 @@ export async function codexMessages(cwd: string, thread: string) {
       for (const row of db.prepare("SELECT item_json FROM thread_items WHERE thread_id=? AND item_type IN ('userMessage','agentMessage') ORDER BY rollout_ordinal").iterate(thread)) {
         const item=JSON.parse(String(row.item_json))
         const text=item.type==='agentMessage' ? item.text : item.content?.filter((c:Data)=>c.type==='text').map((c:Data)=>c.text).join('\n')
-        if(text)messages.push({role:item.type==='agentMessage'?'assistant':'user',text})
+        if(text)messages.push(item.type==='agentMessage'?{role:'assistant',text}:{role:'user',text:unsharpened(text)})
       }
     } finally { db.close() }
     if(messages.length)return messages
@@ -413,7 +462,7 @@ export async function codexMessages(cwd: string, thread: string) {
     if(!line.trim())continue
     const {type,payload}=JSON.parse(line)
     if(type==='event_msg' && ['user_message','agent_message'].includes(payload?.type) && typeof payload.message==='string')
-      messages.push({role:payload.type==='user_message'?'user':'assistant',text:payload.message})
+      messages.push({role:payload.type==='user_message'?'user':'assistant',text:payload.type==='user_message'?unsharpened(payload.message):payload.message})
   }
   return messages
 }

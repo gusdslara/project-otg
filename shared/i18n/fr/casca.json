@@ -364,5 +364,7 @@
   "{{index}} de {{total}}": "{{index}} sur {{total}}",
   "{{project}} ainda não está no Kanban. Ative o projeto em Projetos.": "{{project}} n'est pas encore dans le Kanban. Activez-le dans Projets.",
   "Área de trabalho": "Bureau",
-  "Última atividade {{when}}": "Dernière activité {{when}}"
+  "Última atividade {{when}}": "Dernière activité {{when}}",
+  "Conversas": "Conversations",
+  "Nada concluído ainda.": "Rien de terminé pour l’instant."
 }

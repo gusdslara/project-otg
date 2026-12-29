@@ -1,0 +1,52 @@
+import { expect, login, test } from './helpers'
+
+const seat = (page: import('@playwright/test').Page, id: string) => page.locator(`[data-person="casa/${id}"]`)
+
+test('a sala: quem trabalha está na mesa do projeto, e um toque mostra os detalhes', async ({ page }) => {
+  await login(page, '#/sessoes')
+  await page.getByRole('tablist', { name: 'Ver sessões em' }).getByRole('tab', { name: 'Sala' }).click()
+  await expect(page).toHaveURL(/#\/sala$/)
+  const project = page.getByRole('region', { name: 'Project OTG', exact: true })
+  await expect(project.getByRole('button', { name: /Executando bun test.*Fila de mensagens editável/s })).toHaveAttribute('data-pose', 'typing')
+  await expect(seat(page, 's-perm').getByRole('button')).toHaveAttribute('data-pose', 'hand')
+  // Quem terminou há pouco descansa, com quando e quanto trabalhou; o que é de dias atrás não aparece.
+  const rest = page.getByRole('region', { name: 'Terminaram há pouco' })
+  await expect(rest.locator('[data-person="casa/s-relay"]')).toContainText(/há \d+ min · trabalhou \d+ min/)
+  await expect(page.locator('[data-person*="s-antiga"]')).toHaveCount(0)
+  await seat(page, 's-fila').getByRole('button').click()
+  const detail = page.getByRole('dialog')
+  await expect(detail).toContainText('Testar a fila no celular')
+  await expect(detail).toContainText('Último pedido às')
+  await detail.getByRole('link', { name: 'Abrir conversa' }).click()
+  await expect(page).toHaveURL(/#\/s\/casa\/s-fila/)
+})
+
+test('a sala é viva: um pedido novo senta à mesa, e ao terminar vai para a poltrona', async ({ page }) => {
+  await login(page, '#/sala')
+  const rest = page.getByRole('region', { name: 'Terminaram há pouco' })
+  await expect(rest.locator('[data-person]')).not.toHaveCount(0)
+  await rest.locator('[data-person="casa/s-relay"]').getByRole('button').click()
+  await page.getByRole('dialog').getByRole('link', { name: 'Abrir conversa' }).click()
+  await page.getByRole('textbox', { name: /Mensagem/ }).fill('devagar, por favor')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await page.goto('/#/sala')
+  const desk = page.getByRole('region', { name: 'Project OTG', exact: true }).locator('[data-person="casa/s-relay"]')
+  await expect(desk).toBeVisible()
+  await expect(rest.locator('[data-person="casa/s-relay"]')).toHaveCount(0)
+  await expect(rest.locator('[data-person="casa/s-relay"]')).toContainText('agora', { timeout: 20_000 })
+  await expect(desk).toHaveCount(0)
+})
+
+test('o período de quem terminou é escolha da pessoa e fica guardado', async ({ page }) => {
+  await login(page, '#/sala')
+  const rest = page.getByRole('region', { name: 'Terminaram há pouco' }), people = rest.locator('[data-person]')
+  await expect(people).not.toHaveCount(0)
+  await rest.getByRole('tab', { name: '30 min' }).click()
+  const few = await people.count()
+  await rest.getByRole('tab', { name: 'Hoje' }).click()
+  expect(await people.count()).toBeGreaterThanOrEqual(few)
+  await page.goto('/#/sessoes')
+  await expect(rest).toHaveCount(0)
+  await page.goto('/#/sala')
+  await expect(rest.getByRole('tab', { name: 'Hoje' })).toHaveAttribute('aria-selected', 'true')
+})

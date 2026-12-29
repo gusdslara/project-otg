@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { Store } from '../src/store.ts'
 
-const LATER = 'DROP TABLE dev_servers; DROP TABLE tunnels; DROP TABLE always_units; DROP TABLE boots; DROP TABLE open_asks; DROP TABLE turn_retries; ALTER TABLE devices DROP COLUMN alias;'
+const LATER = 'ALTER TABLE queue DROP COLUMN how; DROP INDEX sessions_by_parent; ALTER TABLE sessions DROP COLUMN parent; DROP TABLE asides; DROP TABLE dev_servers; DROP TABLE tunnels; DROP TABLE always_units; DROP TABLE boots; DROP TABLE open_asks; DROP TABLE turn_retries; ALTER TABLE devices DROP COLUMN alias; ALTER TABLE sessions DROP COLUMN compactAt;'
 /** A database as version 0.3.1 leaves it, at step 4, or as the first v3 did, at step 6: made by this store and taken back. */
 function old(file: string, step: 4 | 6 = 4) {
   const store = new Store(file)
@@ -25,7 +25,7 @@ test('o passo 5 guarda antes uma cópia que a versão anterior abre, e nada do q
   try {
     const { token, session } = old(file)
     const store = new Store(file)
-    assert.equal(version(file), 8)
+    assert.equal(version(file), 11)
     assert.equal(version(copy), 4)
     assert.equal(statSync(copy).mode & 0o777, 0o600)
     assert.equal(store.authorized(token), true)
@@ -55,7 +55,7 @@ test('se a cópia falha, o banco fica como estava e o host não sobe', () => {
     assert.deepEqual(readdirSync(folder).filter(name => name.includes('.tmp.')), [])
     rmSync(copy, { recursive: true })
     new Store(file).close()
-    assert.ok(version(file) === 8 && existsSync(copy))
+    assert.ok(version(file) === 11 && existsSync(copy))
   } finally { rmSync(folder, { recursive: true, force: true }) }
 })
 
@@ -65,7 +65,7 @@ test('o passo 7 também guarda antes a cópia que a primeira v3 abre, com nome p
     const { token, session } = old(file, 6)
     writeFileSync(first, 'a cópia da 0.3.1')
     const store = new Store(file)
-    assert.deepEqual([version(file), version(copy), statSync(copy).mode & 0o777, readFileSync(first, 'utf8')], [8, 6, 0o600, 'a cópia da 0.3.1'])
+    assert.deepEqual([version(file), version(copy), statSync(copy).mode & 0o777, readFileSync(first, 'utf8')], [11, 6, 0o600, 'a cópia da 0.3.1'])
     assert.deepEqual([store.authorized(token), store.get(session).title], [true, 'Conversa antiga'])
     const add = store.db.prepare('INSERT INTO open_asks VALUES (?, ?, ?, ?, ?, ?)')
     add.run('p-1', session, 'question', '{}', 1, 2)

@@ -60,16 +60,18 @@ const kinds: Record<string, ReactElement> = {
   'máquina': <Head />,
   'painel lateral': <SheetFrame value={{ close() {}, full: false, titleId: 't' }}><Sheet title="Memória" pc="casa">…</Sheet></SheetFrame>,
 }
+/** Este já tem "Copiar SSH" no pé: o endereço fica só para ler, para não haver dois "copiar". */
+const still = 'card no quadro, com conversa', copies = Object.entries(kinds).filter(([kind]) => kind !== still)
 const show = (item: ReactElement, change: Partial<Machine> = {}) => mount(item, '/', queries => listMachines(queries, [machine(change)]))
 beforeEach(() => { touchScreen(); enter(pc('casa', 'Notebook de casa')); online(); vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))) })
 afterEach(() => { setPref('hideAddresses', false); leave(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('todo cartão diz de onde é', () => {
-  it.each(Object.entries(kinds))('%s: nome da máquina, usuário e IP', (_kind, item) => {
+  it.each(Object.entries(kinds))('%s: nome da máquina, usuário e IP', (kind, item) => {
     show(item)
     expect(document.body).toHaveTextContent('Notebook de casa')
     expect(document.body).toHaveTextContent('devops@203.0.113.20')
-    expect(screen.getAllByRole('button', { name: 'Copiar devops@203.0.113.20' }).length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole('button', { name: 'Copiar devops@203.0.113.20' }).length > 0).toBe(kind !== still)
   })
   const less = machine().can.filter(item => item !== 'machines.view') as Capability[]
   it.each(Object.entries(kinds))('%s: quem não vê máquinas recebe só o nome', (_kind, item) => {
@@ -77,7 +79,13 @@ describe('todo cartão diz de onde é', () => {
     expect(document.body).toHaveTextContent('Notebook de casa')
     expect(document.body.textContent).not.toMatch(/devops|203\.0\.113/)
   })
-  it.each(Object.entries(kinds))('%s: com "Ocultar endereços" o IP some da tela e a cópia leva o endereço inteiro', async (_kind, item) => {
+  it('o endereço só para ler também some com "Ocultar endereços"', () => {
+    setPref('hideAddresses', true)
+    show(kinds[still]!)
+    expect(document.body.innerHTML).not.toContain('203.0.113.20')
+    expect(document.body).toHaveTextContent('devops@•••')
+  })
+  it.each(copies)('%s: com "Ocultar endereços" o IP some da tela e a cópia leva o endereço inteiro', async (_kind, item) => {
     const user = userEvent.setup(), copied = vi.spyOn(navigator.clipboard, 'writeText')
     setPref('hideAddresses', true)
     show(item)

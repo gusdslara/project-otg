@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -9,6 +10,7 @@ import type { Data } from '../../src/common.ts'
 import { localApi } from '../../src/engine/api.ts'
 import { agentEnv } from '../../src/engine/guard.ts'
 import type { Api } from '../../src/engine/ports.ts'
+import type { Judge, Verdict } from '../../src/finish.ts'
 import { activities, provisionalTitle, startSessionCards } from '../../src/session-cards.ts'
 import { hostApp } from '../host-app.ts'
 import { errors, kanban, skip, startPostgres, stopCluster, until } from './support.ts'
@@ -22,15 +24,16 @@ async function bridge(title: Parameters<typeof startSessionCards>[0]['title'] = 
   const app = hostApp({ config: { claudeHooks: undefined }, ...options })
   const problems: string[] = []
   const line = { up: true }
+  const verdict: { now: Verdict | null } = { now: { finished: true, certain: true, missing: [] } }, asked: Parameters<Judge>[0][] = []
   const local = localApi('casa', w.service.handleHost)
   const api: Api = { async call(...input) { if (!line.up) throw new Error('sem rede'); return local.call(...input) } }
-  const begin = () => startSessionCards({ host: app.host, store: app.store, api, title, delayMs: 10, pollMs: 20, retryMs: 5, onError: error => { problems.push(String(error)) } })
+  const begin = () => startSessionCards({ host: app.host, store: app.store, api, title, judge: async input => { asked.push(input); return verdict.now }, delayMs: 10, pollMs: 20, retryMs: 5, recheckMs: 40, onError: error => { problems.push(String(error)) } })
   let cards = begin()
   const board = async (): Promise<Data[]> => (await w.client('GET', '/board')).body.cards
   const found = (check: (card: Data) => unknown): Promise<Data> => until(async () => (await board()).find(check), 'card: ' + problems.slice(-3).join(' | '))
   const allow = () => writeFileSync(join(app.path, 'pode'), '')
   const hold = () => rmSync(join(app.path, 'pode'), { force: true })
-  return { ...w, app, line, problems, board, found, allow, hold,
+  return { ...w, app, line, verdict, judged: asked, problems, board, found, allow, hold,
     comment: (id: string, text: string, extra: Data = {}) => w.client('POST', '/cards/' + id + '/comment', { text, toSession: true, ...extra }),
     async restart() { await cards.stop(); app.restart(); cards = begin() },
     async close() { await cards.stop(); app.close(); await w.service.close() } }
@@ -47,8 +50,10 @@ test('conversa iniciada sem falar de card ganha um, com nome da IA, atividades, 
     assert.deepEqual([named.progress.done, named.progress.total, named.progress.label], [1, 4, 'Escrever a tela'])
     assert.equal((await s.app.line(session.id)).title, 'Cria tela de vendas')
     s.allow()
-    const done = await s.found(card => card.situation === 'done')
-    assert.deepEqual([done.column, done.tests?.state, done.tests?.passed, done.id, done.edited], ['ready', 'passed', 12, working.id, false])
+    // This agent answers and leaves three of its tasks open: it stopped, and did not finish.
+    const done = await s.found(card => card.check?.state === 'pending')
+    assert.deepEqual([done.column, done.tests?.state, done.tests?.passed, done.id, done.edited], ['coding', 'passed', 12, working.id, false])
+    assert.deepEqual([done.check.items, done.progress.label], [['Tarefas da lista ainda abertas: 3.'], 'Falta terminar'])
     const events = await until(async () => { const list = await s.events(done.id); return list.some(item => item.author === 'coder' && /Feito/.test(item.text)) && list })
     assert.ok(events.some(item => item.author === 'user' && /crie a tela de vendas/.test(item.text)))
     assert.ok(events.some(item => item.kind === 'tests'))
@@ -58,8 +63,49 @@ test('conversa iniciada sem falar de card ganha um, com nome da IA, atividades, 
     assert.equal(again.length, new Set(again.map(item => item.kind + item.author + item.text)).size, 'nada repetido')
     assert.deepEqual([(await s.board()).length, asked.length], [1, 1])
     assert.equal((await s.app.line(session.id)).cardRef.id, done.id)
-    assert.equal((await s.act(done.id, 'conclude')).status, 200)
-    assert.equal((await s.card(done.id)).column, 'delivered')
+    assert.equal((await s.act(done.id, 'conclude')).status, 409)
+    assert.equal((await s.client('POST', '/cards/' + done.id + '/action', { action: 'conclude', force: true })).body.card.column, 'delivered')
+  } finally { await s.close() }
+})
+
+test('a IA diz que terminou sem fazer o commit: o card não oferece concluir, e fica pronto sozinho quando o commit aparece', { skip }, async () => {
+  const s = await bridge(undefined, { before: path => execFileSync('git', ['init', '-q', join(path, 'projeto')]) })
+  try {
+    // The tests of the pretend agent are a command: this conversation worked in the folder.
+    const session = await s.app.start('testes espera')
+    await s.found(card => card.situation === 'working')
+    writeFileSync(join(s.app.project, 'tela.ts'), 'x')
+    s.allow()
+    const open = await s.found(card => card.check?.state === 'unsure')
+    assert.deepEqual([open.situation, open.column, open.check.items], ['blocked', 'coding', ['Mudou durante a conversa e está sem commit em projeto: tela.ts.']])
+    const refused = await s.act(open.id, 'conclude')
+    assert.deepEqual([refused.status, refused.body.force], [409, true])
+    assert.equal((await s.card(open.id)).column, 'coding')
+    await s.restart()
+    await wait(150)
+    assert.equal((await s.card(open.id)).check.state, 'unsure', 'reiniciar não faz esquecer')
+    execFileSync('git', ['add', '.'], { cwd: s.app.project })
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@exemplo.com', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'tela'], { cwd: s.app.project })
+    const ready = await s.found(card => card.column === 'ready')
+    assert.deepEqual([ready.id, ready.situation, ready.check.state], [open.id, 'done', 'complete'])
+    assert.equal((await s.act(open.id, 'conclude')).status, 200)
+    assert.ok(session.id)
+  } finally { await s.close() }
+})
+
+test('a IA que confere vê o que ficou para depois; sem ela, ninguém dá por terminado', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.verdict.now = { finished: false, certain: true, missing: ['Fazer o commit e o deploy'] }
+    const { id } = await s.app.start('comece')
+    const open = await s.found(card => card.check?.state === 'pending')
+    assert.deepEqual([open.situation, open.situationText, s.judged[0]!.requests, s.judged[0]!.answer], ['blocked', 'Fazer o commit e o deploy', ['comece'], 'Feito: comece'])
+    s.verdict.now = null
+    await s.app.call('POST', 'message', { session: id, text: 'continue' })
+    assert.deepEqual((await s.found(card => card.check?.state === 'unsure')).check.items, ['Nenhuma IA conseguiu conferir a última resposta.'])
+    // It is asked again by itself when the model comes back.
+    s.verdict.now = { finished: true, certain: true, missing: [] }
+    assert.equal((await s.found(card => card.column === 'ready')).id, open.id)
   } finally { await s.close() }
 })
 
@@ -116,7 +162,9 @@ test('conversa que espera a internet para continuar segue como trabalho no card,
     rmSync(join(s.app.path, 'semrede'))
     online = true
     await s.app.line(session.id, 'done')
-    assert.equal((await s.found(item => item.situation === 'done')).id, card.id)
+    // Going on, this agent leaves a test run in background, and nobody knows how it ended.
+    const ended = await s.found(item => item.check?.state === 'unsure')
+    assert.deepEqual([ended.id, ended.check.items], [card.id, ['Um comando ficou em segundo plano, sem resultado.']])
     assert.ok(!s.problems.length, s.problems.join('\n'))
   } finally { await s.close() }
 })

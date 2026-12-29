@@ -26,7 +26,7 @@ import { createSecretBox, secondFactor } from './secret-box.ts'
 import type { Upgrade } from './upgrade.ts'
 import { brief } from './situation.ts'
 import { acts } from './work/signals/person.ts'
-import { digest, errorReply, HttpError, id, object, reply, secret, STRANGER_LIMIT, string, tokenMatches, type Data, type Reply, type Request } from './common.ts'
+import { digest, errorReply, HttpError, id, object, reply, secret, SPOKEN_LIMIT, STRANGER_LIMIT, string, tokenMatches, type Data, type Reply, type Request } from './common.ts'
 
 type Job = { id: string; request: Request; who?: Identity; credential: string; delivered?: boolean; finish: (result: Reply) => void
   /** The hash of the token made here for the device this request creates. */
@@ -1121,6 +1121,8 @@ export function createRelay(
     if (!who) return STRANGER_LIMIT
     const upload = /^\/pc\/([a-z0-9._-]+)\/v1\/uploads\/[a-f0-9-]{36}\/part$/i.exec(path)
     if (upload && reachOf(who, upload[1])) return 2 * 1024 * 1024
+    const spoken = method === 'POST' && /^\/pc\/([a-z0-9._-]+)\/v1\/voice$/i.exec(path)
+    if (spoken && reachOf(who, spoken[1])) return SPOKEN_LIMIT
     // An image of up to 1.5 MB as base64, sent by the owner to a card.
     return method === 'POST' && /^\/v1\/kanban\/cards\/[a-f0-9-]{36}\/evidence$/i.test(path) ? 2.5 * 1024 * 1024 : undefined
   }

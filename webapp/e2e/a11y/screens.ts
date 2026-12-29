@@ -53,6 +53,11 @@ async function newSession(page: Page) {
   await form.getByRole('combobox', { name: 'Onde' }).and(page.locator(':enabled')).waitFor()
   return form
 }
+/** Pede uma revisão e espera a conversa parar, com os achados na tela. */
+async function review(page: Page) {
+  await composer(page).fill('/code-review high '); await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await page.getByRole('region', { name: 'Resultado da revisão' }).waitFor(); await page.getByText('Este texto chega aos poucos, como numa resposta de verdade.').last().waitFor()
+}
 export const screens: Screen[] = [
   // Painel e o que precisa de você.
   { name: 'painel', hash: '#/', open: async page => { await page.getByRole('region', { name: 'Precisa de você' }).waitFor(); await page.getByRole('region', { name: 'Rodando agora' }).filter({ visible: true }).first().waitFor() } },
@@ -77,6 +82,10 @@ export const screens: Screen[] = [
   { name: 'conversa: começo', hash: '#/s/casa/s-relay', open: async page => { await page.getByRole('log').evaluate(node => { node.scrollTop = 0 }) } },
   { name: 'conversa pede permissão', hash: '#/s/casa/s-perm', open: async page => { await page.getByRole('article', { name: 'Claude quer usar Bash' }).waitFor() } },
   { name: 'conversa tem pergunta', hash: '#/s/casa/s-perg', open: async page => { await page.getByRole('article', { name: 'Pergunta' }).waitFor() } },
+  { name: 'sala', hash: '#/sala', open: async page => { await page.locator('[data-person]').first().waitFor() } },
+  { name: 'sala: detalhes de quem trabalha', hash: '#/sala', open: async page => { await page.locator('[data-person="casa/s-fila"] button').click(); await dialog()(page).getByText('Testar a fila no celular').waitFor() }, layer: dialog() },
+  { name: 'conversa por voz sem microfone', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await page.getByRole('button', { name: 'Conversar por voz' }).click(); await page.getByRole('region', { name: 'Conversa por voz' }).getByRole('button', { name: 'Tentar de novo' }).waitFor() } },
+  { name: 'conversa por voz: ajustes', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await page.getByRole('button', { name: 'Conversar por voz' }).click(); await page.getByRole('button', { name: 'Ajustes da conversa por voz' }).click(); await menu(page).waitFor() }, layer: menu, arrows: true },
   { name: 'conversa trabalhando', hash: '#/s/casa/s-fila', open: async page => { await page.getByRole('region', { name: 'Andamento' }).waitFor() } },
   { name: 'conversa impedida', hash: '#/s/casa/s-limite', open: async page => { await page.getByRole('region', { name: 'Impedida' }).waitFor() } },
   { name: 'conversa interrompida', hash: '#/s/casa/s-parada', open: async page => { await page.getByRole('region', { name: 'Interrompida' }).waitFor() } },
@@ -110,6 +119,15 @@ export const screens: Screen[] = [
     await page.getByRole('region', { name: 'Fila de mensagens' }).getByRole('listitem').nth(1).waitFor()
     await page.getByRole('region', { name: 'Fila de mensagens' }).getByRole('button', { name: 'Editar mensagem' }).first().click()
   } },
+  { name: 'conversa: contexto aberto', hash: '#/s/casa/s-relay', open: async page => { await page.getByRole('button', { name: /^Uso: / }).click(); await page.getByRole('region', { name: 'Do que o contexto é feito' }).waitFor() }, layer: dialog() },
+  { name: 'conversa: comandos do agente', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await composer(page).fill('/help '); await page.getByRole('button', { name: 'Enviar', exact: true }).click(); await dialog(/^Comandos do/)(page).getByText('/ultrareview').waitFor() }, layer: dialog(/^Comandos do/) },
+  { name: 'conversa: pergunta à parte', hash: '#/s/casa/s-relay', dirty: true, open: async page => {
+    await page.getByRole('button', { name: 'Perguntar à parte', exact: true }).click()
+    const aside = dialog('Perguntar à parte')(page)
+    for (const [text, answer] of [['O que você está fazendo?', /soma do frete/], ['falha', 'A IA não respondeu.']] as const) { await aside.getByRole('textbox', { name: 'Pergunta' }).fill(text); await page.keyboard.press('Enter'); await aside.getByText(answer).waitFor() }
+  }, layer: dialog('Perguntar à parte') },
+  { name: 'conversa: resultado da revisão', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await review(page); await page.getByRole('region', { name: 'Resultado da revisão' }).getByText('Cupom vencido ainda é aceito').click() } },
+  { name: 'conversa: criar cards da revisão', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await review(page); await page.getByRole('button', { name: 'Criar cards de todos' }).click(); await dialog('Criar cards')(page).getByText('Prioridade alta').first().waitFor() }, layer: dialog('Criar cards') },
   // Painéis: git, arquivos, plano, subagentes e terminal.
   { name: 'painel: mudanças (git)', hash: '#/s/casa/s-relay', open: async page => { await panelTab('Mudanças')(page); await panel(page).getByRole('button', { name: /^M relay\.ts/ }).click(); await panel(page).getByText('const novo = true').waitFor() }, layer: panel, beside: true },
   { name: 'painel: commits', hash: '#/s/casa/s-relay', open: async page => { await panelTab('Mudanças')(page); await panel(page).getByRole('tab', { name: 'Commits' }).click(); await panel(page).getByText('feat: eventos ao vivo').waitFor() }, layer: panel, beside: true },
@@ -178,6 +196,8 @@ export const screens: Screen[] = [
   { name: 'área de trabalho', hash: '#/maquinas/vps/tela', open: async page => { await page.locator('main').getByRole('button').first().waitFor() } },
   { name: 'terminal da máquina', hash: '#/terminal/casa', open: async page => { await page.locator('main').getByRole('button').first().waitFor() } },
   // O painel lateral, um tipo por vez.
+  sheetScreen('vez e recursos', '#/maquinas/casa?lado=recursos:casa', 'Priorizar quem trabalha'),
+  { ...sheetScreen('vez e recursos, com os limites', '#/sessoes?lado=recursos:casa', 'Priorizar quem trabalha'), open: async page => { await sheet(page).getByRole('button', { name: 'Limites' }).click(); await sheet(page).getByRole('button', { name: 'Salvar limites' }).waitFor() } },
   sheetScreen('medida', '#/maquinas/vps?lado=medida:vps/ram', /GB/),
   sheetScreen('logs', '#/maquinas/vps?lado=logs:vps/docker:caddy', /^\d+ linhas$/),
   { ...sheetScreen('tarefa', '#/maquinas/vps?lado=tarefa:t-erro', 'Pedir a uma IA'), dirty: true, open: async page => {

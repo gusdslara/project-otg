@@ -3,9 +3,10 @@ import { HttpError } from '../common.ts'
 import { runitOf } from '../always/policy.ts'
 import type { HostContext } from '../modules.ts'
 import { effectsOf } from './effects.ts'
-import { follow, run, written, type Command } from './exec.ts'
+import { follow, OpError, run, written, type Command } from './exec.ts'
 import { helperOf } from './helper.ts'
 import { fields, invalid, text, type Operation } from './operation.ts'
+import { timing } from './places.ts'
 
 type Action = 'start' | 'stop' | 'restart'
 const CONTAINER = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/, SERVICE = /^[A-Za-z0-9][A-Za-z0-9@:._-]{0,191}\.service$/
@@ -73,6 +74,24 @@ export async function reach(unit: Unit, action: Action, context: HostContext, wh
   }
 }
 
+/** The last thing the service itself said, and not the summary of systemd, which never has the reason. */
+async function lastWords(id: string, since: number): Promise<string | undefined> {
+  const [kind, name] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)]
+  if (kind !== 'user' && kind !== 'system') return
+  const { code, out } = await run('journalctl', [...kind === 'user' ? ['--user', '_SYSTEMD_USER_UNIT=' + name] : ['_SYSTEMD_UNIT=' + name], '--since', '@' + Math.floor(since / 1000), '-n', '1', '-o', 'cat', '-q', '--no-pager'], { timeout: 4000 })
+  return code === 0 ? out.trim().split('\n').at(-1)?.slice(0, 300) || undefined : undefined
+}
+
+/** systemd and Docker answer as soon as the program is called, and one that dies right after was never on. Looks twice before saying that it worked. */
+async function stands({ id, name }: Unit, since: number, context: HostContext, clean: (text: string) => string) {
+  for (let look = 0; look < 2; look++) {
+    await new Promise(done => setTimeout(done, timing.standMs))
+    if ((await context.services.units!.get(id))?.state !== 'failed') continue
+    const line = await lastWords(id, since)
+    throw line ? new OpError('{{name}} subiu e caiu em seguida: {{line}}', { name, line: clean(line) }) : new OpError('{{name}} subiu e caiu em seguida. Os registros dele dizem o motivo.', { name })
+  }
+}
+
 export function unitOperation<Id extends Extract<OpId, `unit.${string}`>>(action: Action): Operation<Id> {
   return {
     validate(params) {
@@ -101,7 +120,11 @@ export function unitOperation<Id extends Extract<OpId, `unit.${string}`>>(action
       if (!unit) throw new HttpError(404, 'Este serviço não está mais nesta máquina.')
       const { command, root } = await commandFor(unit, action, context)
       task.step(0, 'running')
-      try { await follow(task, command, { root }) } finally { context.publish('machine.units', {}) }
+      const since = Date.now()
+      try {
+        await follow(task, command, { root })
+        if (action !== 'stop') await stands(unit, since, context, task.clean)
+      } finally { context.publish('machine.units', {}) }
       context.services.always?.touched(unit.id, action, who.name)
     },
   }

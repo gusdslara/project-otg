@@ -58,7 +58,7 @@ it('escolher de novo o modelo mostrado, depois de uma troca que falhou, manda es
 it('a fila diz o modelo da mensagem que não vai com o de agora', () => {
   open({ running: true, session: session({ model: 'opus', effort: 'high' }), queue: [{ id: 'a', text: 'Primeira', run: { model: 'opus', effort: 'high' } }, { id: 'b', text: 'Segunda', run: { model: 'sonnet', effort: 'low' } }] }, AGENTS)
   const items = within(screen.getByRole('region', { name: 'Fila de mensagens' })).getAllByRole('listitem')
-  expect(items.map(item => item.textContent)).toEqual(['Primeira', 'SegundaSonnet 5.6 · Low'])
+  expect(items.map(item => item.textContent)).toEqual(['PrimeiraEnviar agora', 'SegundaSonnet 5.6 · LowEnviar agora'])
   expect(screen.getByRole('button', { name: /^Modelo: Sonnet 5\.6, esforço Low/ })).toBeVisible()
 })
 it('as ações da IA aparecem na conversa, entre as mensagens, e abrem com a saída', async () => {

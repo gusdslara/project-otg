@@ -744,7 +744,7 @@
       "test": "webapp/src/features/kanban/CardTile.test.tsx",
       "name": "mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente",
       "file": "webapp/src/features/kanban/CardTile.tsx",
-      "remove": "{started && (percent !== null || working) ? (",
+      "remove": "{started && !(proof && proof !== 'checking') && (percent !== null || working) ? (",
       "put": "{false ? ("
     },
     {
@@ -816,7 +816,7 @@
       "test": "webapp/src/features/kanban/CardDialog.test.tsx",
       "name": "o card que a IA desenvolve traz Abrir conversa, que leva à conversa dela",
       "file": "webapp/src/features/kanban/CardDialog.tsx",
-      "remove": "{card.session ? <SessionLink pc={card.session.host} session={card.session.id} className=\"border border-line-strong text-[0.82rem]\" /> : null}",
+      "remove": "{card.session ? <SessionBar card={card} roomy /> : null}",
       "put": ""
     },
     {
@@ -1250,6 +1250,342 @@
       "file": "webapp/src/features/chat/GitPanel.tsx",
       "remove": "{errorText(status.error)}</Empty>",
       "put": "{status.error?.message}</Empty>"
+    },
+    {
+      "req": "R80",
+      "test": "webapp/src/features/kanban/CardTile.test.tsx",
+      "name": "no card de conversa: abrir, copiar o SSH e concluir ficam à vista, com nome, e o destaque só vem com a prova",
+      "file": "webapp/src/features/kanban/CardActions.tsx",
+      "remove": "variant={sure ? 'primary' : 'outline'}",
+      "put": "variant=\"primary\""
+    },
+    {
+      "req": "R80",
+      "test": "webapp/e2e/kanban.spec.ts",
+      "name": "a IA parou sem fazer o commit: o quadro diz o que falta, e abrir a conversa, copiar o SSH e concluir ficam à vista",
+      "file": "webapp/src/features/kanban/CardActions.tsx",
+      "remove": "if (doubt && !await sure(doubt)) return",
+      "put": "if (doubt && !doubt) return"
+    },
+    {
+      "req": "R81",
+      "test": "webapp/src/features/sessions/over.test.ts",
+      "name": "o que a conferência achou depois da tela é mostrado antes de concluir; quem desiste não perde o aviso",
+      "file": "webapp/src/features/sessions/over.ts",
+      "remove": "if (doubt && doubt !== doubtOf(card) &&",
+      "put": "if (doubt && doubt === doubtOf(card) &&"
+    },
+    {
+      "req": "R81",
+      "test": "webapp/e2e/encerrar.spec.ts",
+      "name": "uma conversa que falhou se dá por terminada no Painel, some do que precisa de você, e dá para desfazer",
+      "file": "webapp/src/features/sessions/StopActions.tsx",
+      "remove": "run('end', () => finish(pc, id, card))",
+      "put": "run('end', async () => finish)"
+    },
+    {
+      "req": "R81",
+      "test": "webapp/e2e/encerrar.spec.ts",
+      "name": "no quadro, Continuar manda a IA terminar o que a conferência achou em aberto",
+      "file": "webapp/src/features/sessions/over.ts",
+      "remove": "return items.length ? tr(",
+      "put": "return items.length < 0 ? tr("
+    },
+    {
+      "req": "R82",
+      "test": "webapp/e2e/encerrar.spec.ts",
+      "name": "os subagentes da conversa: quem trabalha, a conversa inteira de cada um, e criar outros",
+      "file": "webapp/src/features/chat/Agents.tsx",
+      "remove": "if (open) return <Talk",
+      "put": "if (open === '') return <Talk"
+    },
+    {
+      "req": "R83",
+      "test": "webapp/e2e/fila.spec.ts",
+      "name": "a fila: enviar uma agora, parar, continuar de onde parou",
+      "file": "webapp/src/features/chat/QueueList.tsx",
+      "remove": "action: id ? 'send' : 'continue'",
+      "put": "action: 'continue'"
+    },
+    {
+      "req": "R83",
+      "test": "webapp/e2e/fila.spec.ts",
+      "name": "a fila: enviar uma agora, parar, continuar de onde parou",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "stopped={!data.running && !shown.hold}",
+      "put": "stopped={false}"
+    },
+    {
+      "req": "R84",
+      "test": "webapp/e2e/contexto.spec.ts",
+      "name": "o medidor mostra do que o contexto é feito, compacta na hora e guarda quando compactar sozinho",
+      "file": "webapp/src/features/chat/ContextPanel.tsx",
+      "remove": "{ session, action: 'compact-at', at }",
+      "put": "{ session, action: 'compact-at', at: null }"
+    },
+    {
+      "req": "R84",
+      "test": "webapp/e2e/contexto.spec.ts",
+      "name": "com a IA trabalhando, compactar entra na fila uma vez só; quem não deixa escolher diz por quê",
+      "file": "webapp/src/features/chat/ContextPanel.tsx",
+      "remove": "compacting === 'queued'} onClick={send}",
+      "put": "false} onClick={send}"
+    },
+    {
+      "req": "R84",
+      "test": "webapp/src/features/chat/UsageMeter.test.tsx",
+      "name": "o que sobra da conversa é do agente; quem só lê não compacta",
+      "file": "webapp/src/features/chat/ContextPanel.tsx",
+      "remove": "{said(can.why)}</p> : write ? <>",
+      "put": "{said(can.why)}</p> : write || true ? <>"
+    },
+    {
+      "req": "R84",
+      "test": "webapp/src/features/chat/UsageMeter.test.tsx",
+      "name": "compacta com o que guardar, e enquanto compacta ou espera na fila não pede de novo",
+      "file": "webapp/src/features/chat/ContextPanel.tsx",
+      "remove": "...(keep.trim() ? { keep: keep.trim() } : {})",
+      "put": ""
+    },
+    {
+      "req": "R85",
+      "test": "webapp/e2e/barra.spec.ts",
+      "name": "a barra sugere os comandos do agente, e a lista inteira tem busca, preço e o que cada um abre",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "case 'context': case 'usage': setTool('context'); return true",
+      "put": "case 'context': case 'usage': return true"
+    },
+    {
+      "req": "R85",
+      "test": "webapp/e2e/barra.spec.ts",
+      "name": "a barra sugere os comandos do agente, e a lista inteira tem busca, preço e o que cada um abre",
+      "file": "webapp/src/features/chat/Composer.tsx",
+      "remove": "!document.querySelector('[data-radix-popper-content-wrapper], [role=dialog]')",
+      "put": "true"
+    },
+    {
+      "req": "R85",
+      "test": "webapp/src/features/chat/slash.test.tsx",
+      "name": "o que o agente não listou e só existe na tela dele não vai como mensagem; o desconhecido vai",
+      "file": "webapp/src/features/chat/slash.ts",
+      "remove": "return listed ?? (run.by === 'agent' ? undefined : { name, run, group: run.by === 'terminal' ? 'terminal' : 'talk' })",
+      "put": "return listed"
+    },
+    {
+      "req": "R86",
+      "test": "webapp/e2e/barra.spec.ts",
+      "name": "pergunta à parte com a IA trabalhando: responde sem entrar na conversa nem na fila",
+      "file": "webapp/src/features/chat/Aside.tsx",
+      "remove": ", ...(following ? { after: following.id } : {})",
+      "put": ""
+    },
+    {
+      "req": "R86",
+      "test": "webapp/e2e/barra.spec.ts",
+      "name": "pergunta à parte com a IA trabalhando: responde sem entrar na conversa nem na fila",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "if ((seen === null && items.length || open) && last !== seen)",
+      "put": "if (seen === null && items.length)"
+    },
+    {
+      "req": "R87",
+      "test": "webapp/e2e/barra.spec.ts",
+      "name": "a revisão mostra o que achou, e os achados viram cards ou pedido de correção",
+      "file": "webapp/src/features/chat/timeline.ts",
+      "remove": "if (message.tool?.review)",
+      "put": "if (false)"
+    },
+    {
+      "req": "R87",
+      "test": "webapp/e2e/barra.spec.ts",
+      "name": "tarefas de uma resposta viram cards, e procurar bugs já pede os cards",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{talk?.cards && message.text.length > 80 ?",
+      "put": "{false ?"
+    },
+    {
+      "req": "R87",
+      "test": "webapp/src/features/chat/slash.test.tsx",
+      "name": "só a revisão paga do Claude pergunta o preço, também no outro jeito de pedir",
+      "file": "shared/slash.ts",
+      "remove": " || (['code-review', 'review'].includes(found?.name ?? '') && /^ultra\\b/i.test(found!.args))",
+      "put": ""
+    },
+    {
+      "req": "R87",
+      "test": "webapp/src/features/chat/slash.test.tsx",
+      "name": "achado corrigido ou que já virou card não se escolhe; quem só lê não vê botões",
+      "file": "webapp/src/features/chat/ReviewCard.tsx",
+      "remove": "!item.card && item.outcome !== 'fixed'",
+      "put": "item.outcome !== 'fixed'"
+    },
+    {
+      "req": "R83",
+      "test": "webapp/e2e/fila.spec.ts",
+      "name": "a fila: enviar uma agora, parar, continuar de onde parou",
+      "file": "webapp/src/features/chat/QueueList.tsx",
+      "remove": "onClick={() => release(item.id)}>{t('Enviar agora')}</Button>",
+      "put": "onClick={() => release()}>{t('Enviar agora')}</Button>"
+    },
+    {
+      "req": "R88",
+      "test": "webapp/src/features/voice/voz.test.ts",
+      "name": "uma pausa curta continua a frase; silêncio de verdade encerra, com o começo da palavra inteiro",
+      "file": "webapp/src/features/voice/detect.ts",
+      "remove": "seconds(1.15)",
+      "put": "seconds(0.4)"
+    },
+    {
+      "req": "R88",
+      "test": "webapp/src/features/voice/voz.test.ts",
+      "name": "lê a resposta enquanto ela é escrita, uma vez só, e continua na mensagem pronta",
+      "file": "webapp/src/features/voice/speakable.ts",
+      "remove": "plain(text.slice(done, until))",
+      "put": "plain(text.slice(0, until))"
+    },
+    {
+      "req": "R88",
+      "test": "webapp/src/features/voice/voz.test.ts",
+      "name": "lê as frases na ordem; falar por cima pausa, e o pedido novo cala o resto",
+      "file": "webapp/src/features/voice/spoken.ts",
+      "remove": "if (above) hush()",
+      "put": "if (false) hush()"
+    },
+    {
+      "req": "R88",
+      "test": "webapp/src/features/voice/voz.test.ts",
+      "name": "um barulho ou o eco dela mesma por cima não a cala: a fala continua de onde parou",
+      "file": "webapp/src/features/voice/spoken.ts",
+      "remove": "if (!text || said && isEcho(text, said)) return",
+      "put": "if (!text) return"
+    },
+    {
+      "req": "R88",
+      "test": "webapp/e2e/falada.spec.ts",
+      "name": "com a IA trabalhando, o que é dito espera a vez, interrompe ou é perguntado à parte, como a pessoa escolher",
+      "file": "webapp/src/features/voice/SpokenPanel.tsx",
+      "remove": "running && choice.during === 'interrupt'",
+      "put": "false"
+    },
+    {
+      "req": "R89",
+      "test": "webapp/src/features/room/room.test.ts",
+      "name": "quem trabalha está sempre, há quanto tempo for; quem terminou, só no período escolhido",
+      "file": "webapp/src/features/room/room.ts",
+      "remove": "(pose === 'hand' ? now - PATIENCE : from)",
+      "put": "0"
+    },
+    {
+      "req": "R89",
+      "test": "webapp/src/features/room/room.test.ts",
+      "name": "uma sala por projeto e por máquina, e as gerais na delas; primeiro a que chama a pessoa",
+      "file": "webapp/src/features/room/room.ts",
+      "remove": "Number(b.calling > 0) - Number(a.calling > 0) || ",
+      "put": ""
+    },
+    {
+      "req": "R89",
+      "test": "webapp/e2e/sala.spec.ts",
+      "name": "a sala é viva: um pedido novo senta à mesa, e ao terminar vai para a poltrona",
+      "file": "webapp/src/features/room/room.ts",
+      "remove": "if (pose === 'resting') { resting.push(one); continue }",
+      "put": ""
+    },
+    {
+      "req": "R94",
+      "test": "webapp/e2e/afiar.spec.ts",
+      "name": "o que foi ditado vai marcado como falado, mesmo corrigido à mão; o que foi digitado, não",
+      "file": "webapp/src/components/MicButton.tsx",
+      "remove": "rememberSpoken(text); ",
+      "put": ""
+    },
+    {
+      "req": "R94",
+      "test": "webapp/e2e/afiar.spec.ts",
+      "name": "afiar os pedidos se escolhe em cada máquina",
+      "file": "webapp/src/features/settings/PcSettings.tsx",
+      "remove": "settings?.sharpen !== undefined",
+      "put": "false"
+    },
+    {
+      "req": "R91",
+      "test": "webapp/e2e/recursos.spec.ts",
+      "name": "com a máquina no limite, a lista de sessões avisa o que falta e abre a vez",
+      "file": "webapp/src/features/sessions/SessionsPage.tsx",
+      "remove": "      <TightLine fleet={fleet} only={place || filtered || undefined} />\n",
+      "put": ""
+    },
+    {
+      "req": "R91",
+      "test": "webapp/e2e/recursos.spec.ts",
+      "name": "pausar uma conversa e continuar dela mesma, sem parecer falha nem fila parada",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "shown.hold && !offline && !data.folderProblem ? ",
+      "put": "false ? "
+    },
+    {
+      "req": "R92",
+      "test": "webapp/src/features/shell/command.test.ts",
+      "name": "mudar a prioridade e pausar voltam como proposta, para um projeto, uma conversa ou todas as que trabalham",
+      "file": "webapp/src/features/shell/command.ts",
+      "remove": "if (intent.action === 'prioritize' || intent.action === 'pause') return",
+      "put": "if (intent.action === 'pause') return"
+    },
+    {
+      "req": "R92",
+      "test": "webapp/e2e/recursos.spec.ts",
+      "name": "um pedido novo já nasce com a prioridade escolhida",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "onPick={value => setPriority(value ?? 'normal')}",
+      "put": "onPick={() => {}}"
+    },
+    {
+      "req": "R93",
+      "test": "webapp/e2e/recursos.spec.ts",
+      "name": "os limites de subagentes são da máquina e ficam salvos",
+      "file": "webapp/src/features/resources/RulesForm.tsx",
+      "remove": "rules: draft }",
+      "put": "rules }"
+    },
+    {
+      "req": "R90",
+      "test": "webapp/e2e/recursos.spec.ts",
+      "name": "um pedido da fila que é de outra frente vira sub-sessão, ligada à conversa de onde saiu",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{bare ? null : <Branches pc={pc} id={id} parent={shown.parent} />}",
+      "put": ""
+    },
+    {
+      "req": "R95",
+      "test": "webapp/src/features/shell/Lanes.test.tsx",
+      "name": "a que falhou ou parou não passa por concluída enquanto é recente; antiga, sai do que espera",
+      "file": "webapp/src/features/shell/Lanes.tsx",
+      "remove": " || situation === 'interrupted') return now",
+      "put": ") return now"
+    },
+    {
+      "req": "R95",
+      "test": "webapp/e2e/chat.spec.ts",
+      "name": "começa uma conversa nova e @ sugere arquivos do projeto",
+      "file": "webapp/src/features/shell/Lanes.tsx",
+      "remove": "if (!item.row.archived) groups",
+      "put": "if (!item.row.archived && laneOf(item, now) !== 'concluido') groups"
+    },
+    {
+      "req": "R96",
+      "test": "webapp/src/features/sessions/StartComposer.cheia.test.tsx",
+      "name": "com a máquina cheia, o pedido vai sozinho para outra que tem o mesmo projeto, e a tela avisa antes",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "const project = moved ?? wanted",
+      "put": "const project = wanted"
+    },
+    {
+      "req": "R96",
+      "test": "webapp/e2e/recursos.spec.ts",
+      "name": "com a máquina cheia, a conversa nova começa em outra que tem o projeto",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "const project = moved ?? wanted",
+      "put": "const project = wanted"
     }
   ]
 }

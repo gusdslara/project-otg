@@ -1,8 +1,11 @@
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 
 // Turns speech into text on this machine, in a process of its own: node voice-local.ts <folder> <16 kHz mono WAV>, answers {text} as JSON.
+// With --conversa in the place of the WAV it stays open and also turns text into speech.
 // The engine and the model come from scripts/install-voice.sh and stay outside of the repository. Without a WAV it only checks that they load.
 const [, , folder, track] = process.argv
 const engine = createRequire(join(folder, 'motor', 'carregar.js'))('sherpa-onnx-node')
@@ -64,16 +67,41 @@ const load = () => new engine.OfflineRecognizer({
 /** Spellings that are no Portuguese word, only the English name written by ear. */
 const spelled = (text: string) => text.replace(/\bbranche(s?)(?!\p{L})/giu, (word, plural) => word.slice(0, 6) + (plural ? 'es' : '')).replace(/\bcomit(?!\p{L})/giu, 'commit').replace(/\bpool request/gi, 'pull request')
 
-const said: string[] = []
-if (track) {
-  const { samples } = engine.readWave(track, false) as { samples: Float32Array }
-  const list = windows(speech(samples))
-  const recognizer = list.length ? load() : undefined
+/** The model stays open from one call to the next while the process lives. */
+let recognizer: ReturnType<typeof load> | undefined
+function hear(track: string): string {
+  const { samples } = engine.readWave(track, false) as { samples: Float32Array }, list = windows(speech(samples)), said: string[] = []
   for (const [index, window] of list.entries()) {
+    recognizer ??= load()
     const stream = recognizer.createStream(NAMES)
     stream.acceptWaveform({ samples: cut(samples, window, list[index - 1]?.end ?? 0, list[index + 1]?.start ?? samples.length), sampleRate: RATE })
     recognizer.decode(stream)
     said.push(String(recognizer.getResult(stream).text).trim())
   }
-} else { load(); speech(new Float32Array(RATE)) }
-process.stdout.write(JSON.stringify({ text: spelled(said.filter(Boolean).join(' ')) }))
+  return spelled(said.filter(Boolean).join(' '))
+}
+
+const voice = (name: string) => join(folder, 'voz', name)
+const loadVoice = () => new engine.OfflineTts({
+  model: { supertonic: {
+    durationPredictor: voice('duration_predictor.int8.onnx'), textEncoder: voice('text_encoder.int8.onnx'), vectorEstimator: voice('vector_estimator.int8.onnx'),
+    vocoder: voice('vocoder.int8.onnx'), ttsJson: voice('tts.json'), unicodeIndexer: voice('unicode_indexer.bin'), voiceStyle: voice('voice.bin'),
+  }, numThreads: Math.max(1, Math.min(4, availableParallelism() >> 1)), provider: 'cpu', debug: 0 }, maxNumSentences: 1,
+})
+let speaker: ReturnType<typeof loadVoice> | undefined
+function say(text: string, lang: string, sid: number, file: string) {
+  speaker ??= loadVoice()
+  const { samples, sampleRate } = speaker.generate({ text, generationConfig: new engine.GenerationConfig({ sid, speed: 1.05, numSteps: 5, extra: { lang } }) })
+  engine.writeWave(file, { samples, sampleRate })
+}
+
+if (track === '--conversa') {
+  // Stays open for a spoken conversation, where opening the model for each sentence would take longer than the sentence. One request per line, one answer per line, in order.
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id, hear: sound, say: text, lang, sid, file } = JSON.parse(line)
+    let answer: object
+    try { answer = sound ? { text: hear(sound) } : text ? (say(text, lang, sid, file), {}) : (recognizer ??= load(), existsSync(voice('voice.bin')) && (speaker ??= loadVoice()), {}) } catch (error) { answer = { error: error instanceof Error ? error.message : 'falha' } }
+    process.stdout.write(JSON.stringify({ id, ...answer }) + '\n')
+  }
+} else if (track) process.stdout.write(JSON.stringify({ text: hear(track) }))
+else { load(); speech(new Float32Array(RATE)); if (existsSync(voice('voice.bin'))) loadVoice() }

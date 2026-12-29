@@ -10,5 +10,15 @@
   "{{count}} commits vão de {{branch}} para {{upstream}}._one": "{{count}} commit vai de {{branch}} para {{upstream}}.",
   "{{count}} commits vão de {{branch}} para {{upstream}}._other": "{{count}} commits vão de {{branch}} para {{upstream}}.",
   "{{count}} mensagens na fila_one": "{{count}} mensagem na fila",
-  "{{count}} mensagens na fila_other": "{{count}} mensagens na fila"
+  "{{count}} mensagens na fila_other": "{{count}} mensagens na fila",
+  "{{count}} subagentes_one": "{{count}} subagente",
+  "{{count}} subagentes_other": "{{count}} subagentes",
+  "Fila parada: {{count}} mensagens_one": "Fila parada: {{count}} mensagem",
+  "Fila parada: {{count}} mensagens_other": "Fila parada: {{count}} mensagens",
+  "{{count}} problemas achados_one": "{{count}} problema achado",
+  "{{count}} problemas achados_other": "{{count}} problemas achados",
+  "Criar {{count}} cards_one": "Criar {{count}} card",
+  "Criar {{count}} cards_other": "Criar {{count}} cards",
+  "{{count}} cards criados em Ideias._one": "{{count}} card criado em Ideias.",
+  "{{count}} cards criados em Ideias._other": "{{count}} cards criados em Ideias."
 }

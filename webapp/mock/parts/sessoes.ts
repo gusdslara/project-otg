@@ -1,14 +1,16 @@
 // Sessões: a lista de cada máquina, começar, retomar, arquivar e responder pedidos.
+import { beside, priced } from './comandos'
 import { Fail, type Part, type Pc, Reply, isOld, world } from '../core'
 import { legacy, sessionRow, type Row, type Situation } from '../data'
-import { append, attached, capabilities, history, inEffect, run } from './conversa'
+import { append, attached, capabilities, history, inEffect, run, setQueue } from './conversa'
 import { asked, cardFrom, follow, sessionCard } from './kanban'
 import { mayReach } from './contas'
 import { infoOf } from './maquina'
+import { brief } from './recursos'
 
 export const session = (pc: Pc, id: string): Row => { const row = pc.data.sessions.find((s: Row) => s.id === id); if (!row) throw new Fail(404, 'Sessão não encontrada.'); return row }
-export const line = (row: Row): Row => { const seen: Row = { ...row, used: row.used !== undefined ? row.used : row.model ? { model: row.model, label: null, effort: row.effort, at: row.finished ?? row.updated } : null }; delete seen.draft; delete seen.folderProblem; return seen }
-export const touch = (pc: Pc, row: Row, change: Row) => { Object.assign(row, change, { updated: Date.now() }); pc.hub.publish('session', { session: line(row) }); follow(pc, row) }
+export const line = (row: Row): Row => { const seen: Row = { ...row, used: row.used !== undefined ? row.used : row.model ? { model: row.model, label: null, effort: row.effort, at: row.finished ?? row.updated } : null }; delete seen.draft; delete seen.was; delete seen.folderProblem; return seen }
+export const touch = (pc: Pc, row: Row, change: Row) => { Object.assign(row, change, { updated: Date.now() }); pc.hub.publish('session', { session: { ...line(row), askedAt: history(pc, row.id).findLast(m => m.role === 'user')?.at ?? null } }); follow(pc, row) }
 /** Muda o estado da sessão, com os campos antigos (status, state) junto, como a máquina manda. */
 export const situate = (pc: Pc, row: Row, situation: Situation, text: string, more: Row = {}) =>
   touch(pc, row, { ...legacy(situation), situation, situationText: text, ...(row.situation === situation ? {} : { situationAt: Date.now() }), ...more })
@@ -19,28 +21,29 @@ function begin(pc: Pc, body: Row, source?: Row): Reply {
   const general = body.kind === 'general' || source?.kind === 'general'
   if (general && isOld(pc)) throw new Fail(400, 'Projeto inválido.')
   const row = sessionRow(Date.now(), { id: 's-' + crypto.randomUUID().slice(0, 8), project: general ? 'geral' : source?.project ?? body.project, agent: source?.agent ?? body.agent, title: (body.fork ? 'Cópia · ' : '') + (source?.title ?? (String(body.text).slice(0, 100) || 'Claude Code')),
-    model: body.model ?? null, effort: body.effort ?? null, mode: body.mode ?? null, cwd: general ? '/home/devops' : '/home/demo/dev/project-otg', owner: world.me, ...(general ? { kind: 'general' } : {}) })
+    model: body.model ?? null, effort: body.effort ?? null, mode: body.mode ?? null, cwd: general ? '/home/devops' : '/home/demo/dev/project-otg', owner: world.me, parent: body.parent ?? null, priority: body.priority ?? 'normal', ownPriority: body.priority ?? null, ...(general ? { kind: 'general' } : {}) })
   pc.data.sessions.unshift(row)
   if (!general) pc.data.branches[row.id] = 'main'
   if (source) pc.data.messages[row.id] = history(pc, source.id).map(m => ({ ...m }))
   // Conversa aberta direto, sem card: ganha um sozinha (Ajustes: autoCards). A geral nunca vira card.
   if (!source && !general && body.text) sessionCard(pc, row, String(body.text))
-  if (body.text || attachments.length) void run(pc, row, body.text ?? '', attachments)
+  if (body.text || attachments.length) void run(pc, row, body.text ?? '', attachments, body.voice)
+  if (body.moved) append(pc, row.id, { role: 'system', text: 'Este pedido era para outra máquina, que estava cheia: ' + body.moved + '. O projeto aqui já estava em dia.' })
   return new Reply(201, { session: line(row) })
 }
 /** O 0.3.1 não diz de quem é a conversa nem se ela é geral. */
-const bare = (row: Row): Row => { for (const field of ['kind', 'owner', 'used', 'retry', 'silentSince', 'openAt']) delete row[field]; return row }
+const bare = (row: Row): Row => { for (const field of ['kind', 'owner', 'used', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent']) delete row[field]; return row }
 /** O 0.3.1 lista os modelos sem dizer o que cada um aceita. */
 const bareAgent = ({ switching: _switching, modelsReason: _reason, ...agent }: Row): Row => ({ ...agent, models: agent.models.map(({ id, label }: Row) => ({ id, label })) })
 const visible = (pc: Pc, row: Row) => mayReach(pc.id, { project: row.project, owner: row.owner, general: row.kind === 'general' })
 const CHANGES = (body: Row): Row => ({ rename: { title: body.title }, archive: { archived: true }, unarchive: { archived: false }, pin: { pinned: true }, unpin: { pinned: false } })
 export const sessoes: Part = {
   host: {
-    'GET inventory': ({ pc }) => ({ ...(isOld(pc) ? {} : { protocol: pc.data.protocol }), machine: isOld(pc) ? pc.data.machine : { ...pc.data.machine, ...infoOf(pc) }, settings: { ...pc.data.settings, effective: inEffect(pc) }, agents: isOld(pc) ? pc.data.agents.map(bareAgent) : pc.data.agents, capabilities: capabilities(pc), projects: [...pc.data.projects.filter((item: Row) => mayReach(pc.id, { project: item.id })), ...(pc.data.sessions.some((row: Row) => row.kind === 'general' && visible(pc, row)) ? [{ id: 'geral', name: 'Conversa geral', repos: [], available: true, reason: null }] : [])],
-      pending: pc.data.pending.filter((item: Row) => visible(pc, session(pc, item.session))), sessions: pc.data.sessions.filter((row: Row) => visible(pc, row)).map((row: Row) => isOld(pc) ? bare(line(row)) : { ...line(row), ...(pc.data.usage?.[row.id] ? { usage: pc.data.usage[row.id] } : {}) }), sessionsTotal: pc.data.sessions.length + (pc.id === 'casa' ? 120 : 0), now: Date.now(), discovering: false }),
+    'GET inventory': ({ pc }) => ({ ...(isOld(pc) ? {} : { protocol: pc.data.protocol, resources: brief(pc) }), machine: isOld(pc) ? pc.data.machine : { ...pc.data.machine, ...infoOf(pc) }, settings: { ...pc.data.settings, effective: inEffect(pc) }, agents: isOld(pc) ? pc.data.agents.map(bareAgent) : pc.data.agents, capabilities: capabilities(pc), projects: [...pc.data.projects.filter((item: Row) => mayReach(pc.id, { project: item.id })), ...(pc.data.sessions.some((row: Row) => row.kind === 'general' && visible(pc, row)) ? [{ id: 'geral', name: 'Conversa geral', repos: [], available: true, reason: null }] : [])],
+      pending: pc.data.pending.filter((item: Row) => visible(pc, session(pc, item.session))), sessions: pc.data.sessions.filter((row: Row) => visible(pc, row)).map((row: Row) => isOld(pc) ? bare(line(row)) : { ...line(row), askedAt: history(pc, row.id).findLast(m => m.role === 'user')?.at ?? null, ...(pc.data.usage?.[row.id] ? { usage: pc.data.usage[row.id] } : {}) }), sessionsTotal: pc.data.sessions.length + (pc.id === 'casa' ? 120 : 0), now: Date.now(), discovering: false }),
     'GET search': ({ pc, url }) => { const q = url.searchParams.get('q')!.toLowerCase(); return { items: pc.data.sessions.filter((s: Row) => visible(pc, s)).filter((s: Row) => s.title.toLowerCase().includes(q) || history(pc, s.id).some(m => m.text.toLowerCase().includes(q))).slice(0, 20)
       .map((s: Row) => ({ session: s.id, title: s.title, project: s.project, agent: s.agent, at: s.updated, snippet: history(pc, s.id).find(m => m.text.toLowerCase().includes(q))?.text.slice(0, 120) ?? '' })) } },
-    'POST start': ({ pc, body }) => begin(pc, body),
+    'POST start': ({ pc, body }) => { priced(body.agent, body); return begin(pc, body) },
     'POST resume': ({ pc, body }) => begin(pc, body, session(pc, body.session)),
     'POST session': ({ pc, body }) => {
       const row = session(pc, body.session)
@@ -50,6 +53,21 @@ export const sessoes: Part = {
         // Uma conversa, um card: pedir de novo devolve o mesmo.
         if (!row.cardRef) { const { id, number, title } = cardFrom(pc, row, body.project); touch(pc, row, { cardRef: { id, number, title } }) }
         return { card: row.cardRef }
+      }
+      if (['ask', 'forget-asides', 'make-cards', 'suggest-cards'].includes(body.action)) {
+        if (isOld(pc)) throw new Fail(400, 'Ação de sessão desconhecida.')
+        return beside(pc, row, body)
+      }
+      if (body.action === 'compact' || body.action === 'compact-at') {
+        if (isOld(pc)) throw new Fail(400, 'Ação de sessão desconhecida.')
+        if (body.action === 'compact-at') {
+          if (row.agent === 'antigravity') throw new Fail(409, 'O Antigravity não deixa escolher quando a conversa se compacta sozinha.')
+          row.compactAt = body.at; return { session: line(row) } }
+        const text = '/compact' + (body.keep ? ' ' + body.keep : '')
+        if (!pc.stops.has(row.id)) { void run(pc, row, text, []); return { session: line(row) } }
+        if (pc.queue.get(row.id)?.some(item => item.text.startsWith('/compact'))) throw new Fail(409, 'Já há um pedido para compactar na fila.')
+        setQueue(pc, row.id, [...(pc.queue.get(row.id) ?? []), { id: crypto.randomUUID(), text, attachments: [], created: Date.now() }])
+        return new Reply(202, { session: line(row), queued: true })
       }
       // Depois de uma queda: seguir agora (a que espera ou a que não dá sinal) e trocar a pasta que sumiu.
       if (body.action === 'continue') {
@@ -65,6 +83,15 @@ export const sessoes: Part = {
         append(pc, row.id, { role: 'system', resumed: true, text: row.folderProblem + ' A IA recebe um resumo do que foi dito até aqui.' })
         delete row.folderProblem
         touch(pc, row, { project: project.id })
+        return { session: line(row) }
+      }
+      if (body.action === 'dismiss' || body.action === 'restore') {
+        if (isOld(pc)) throw new Fail(400, 'Ação de sessão desconhecida.')
+        if (body.action === 'restore') { const was = row.was; delete row.was; if (was) situate(pc, row, was.situation, was.situationText, { situationAt: was.situationAt, dismissed: false }); return { session: line(row) } }
+        if (row.situation === 'working') throw new Fail(409, 'A IA ainda está trabalhando nesta conversa. Interrompa antes.')
+        const was = { situation: row.situation, situationText: row.situationText, situationAt: row.situationAt }
+        situate(pc, row, 'idle', 'Você disse que já terminou.', { dismissed: true, retry: null, situationAt: was.situationAt })
+        row.was = was
         return { session: line(row) }
       }
       touch(pc, row, CHANGES(body)[body.action])

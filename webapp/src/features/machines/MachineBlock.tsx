@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import { Plate } from '@/components/Brand'
 import { Meter } from '@/components/Meter'
 import { Address, machineRoles } from '@/components/Origin'
-import { Button, LinkButton } from '@/components/ui/button'
+import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { ReturnLine } from '@/features/always/ReturnLine'
 import { PROVIDER, usePower } from '@/features/cloud/data'
 import { isAway, momentOf } from '@/features/cloud/moment'
@@ -69,33 +69,40 @@ export function MachineHead({ machine, title, menu = true, children }: { machine
   )
 }
 
-/** As três ações mais curtas: começar uma sessão, pedir algo e abrir o terminal. Só aparece o que a pessoa pode ali; com a máquina parando ou parada, nenhuma. */
-export function MachineActions({ machine }: { machine: MachineView }) {
+/** compact: só os ícones, na linha da máquina no Painel. As três ações mais curtas: começar uma sessão, pedir algo e abrir o terminal. Só aparece o que a pessoa pode ali; com a máquina parando ou parada, nenhuma. */
+export function MachineActions({ machine, compact }: { machine: MachineView; compact?: boolean }) {
   const t = useT()
   const navigate = useNavigate()
   const can = (capability: MachineView['can'][number]) => machine.can.includes(capability)
   if (isAway(machine)) return null
+  const screen = can('desktop.open') && machine.features?.desktop?.ready, terminal = can('terminal.open') && !machine.outdated
+  if (compact) return <>
+    {can('sessions.write') ? <IconButton icon={Plus} variant="tonal" label={t('Sessão')} onClick={() => newSession({ pc: machine.id })} /> : null}
+    {mayAsk(machine) ? <IconButton icon={Sparkles} label={t('Pedir algo')} onClick={() => newSession({ pc: machine.id, general: true })} /> : null}
+    {terminal ? <LinkButton size="icon" variant="ghost" icon={SquareTerminal} aria-label={t('Terminal')} title={t('Terminal')} href={'#' + terminalPath(machine.id)} /> : null}
+    {screen ? <IconButton icon={Monitor} label={t('Área de trabalho')} onClick={() => void navigate(machinePath(machine.id) + '/tela')} /> : null}
+  </>
   const buttons = [
     can('sessions.write') ? <Button key="session" size="sm" variant="tonal" icon={Plus} onClick={() => newSession({ pc: machine.id })}>{t('Sessão')}</Button> : null,
     mayAsk(machine) ? <Button key="ask" size="sm" icon={Sparkles} onClick={() => newSession({ pc: machine.id, general: true })}>{t('Pedir algo')}</Button> : null,
-    can('terminal.open') && !machine.outdated ? <LinkButton key="terminal" size="sm" icon={SquareTerminal} href={'#' + terminalPath(machine.id)}>{t('Terminal')}</LinkButton> : null,
-    can('desktop.open') && machine.features?.desktop?.ready ? <Button key="desktop" size="sm" icon={Monitor} onClick={() => void navigate(machinePath(machine.id) + '/tela')}>{t('Área de trabalho')}</Button> : null,
+    terminal ? <LinkButton key="terminal" size="sm" icon={SquareTerminal} href={'#' + terminalPath(machine.id)}>{t('Terminal')}</LinkButton> : null,
+    screen ? <Button key="desktop" size="sm" icon={Monitor} onClick={() => void navigate(machinePath(machine.id) + '/tela')}>{t('Área de trabalho')}</Button> : null,
   ].filter(Boolean)
   return buttons.length ? <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>*:last-child:nth-child(odd)]:max-sm:col-span-2">{buttons}</div> : null
 }
 
 /** As seis medidas. Passados 15 s sem leitura nova, pelo relógio da máquina, diz de quando elas são; a que falta diz por quê. ready: já se sabe que a máquina é v3. */
-export function MachineMeters({ machine, wide, ready = true }: { machine: MachineView; wide?: boolean; ready?: boolean }) {
+export function MachineMeters({ machine, wide, compact, ready = true }: { machine: MachineView; wide?: boolean; compact?: boolean; ready?: boolean }) {
   const t = useT()
   const { metrics, loading, error, retry } = useNowMetrics(machine, ready)
   const now = useMachineClock(machine.id, 5)
   if (machine.features?.metrics.ready === false && !metrics) return <Quiet>{heard(machine.features.metrics.reason ?? '') || t('Só terminal nesta máquina: este sistema não deixa o OTG medir.')}</Quiet>
-  if (!metrics) return error && !loading ? <Trouble error={error} pc={machine.id} what={t('Não deu para ler as medidas.')} retry={retry} /> : <Waiting count={1} className={wide ? 'h-16' : 'h-32'} />
+  if (!metrics) return error && !loading ? <Trouble error={error} pc={machine.id} what={t('Não deu para ler as medidas.')} retry={retry} /> : <Waiting count={1} className={compact ? 'h-9' : wide ? 'h-16' : 'h-32'} />
   const late = now - metrics.at > LATE
   const reasons = missingReasons(metrics)
   return (
     <div className="grid gap-1">
-      <div className={cn('-mx-1 grid grid-cols-3 gap-x-1 gap-y-1.5', wide && '@min-[56rem]/page:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
+      <div className={cn('grid grid-cols-3 gap-x-1', compact ? 'gap-y-0.5' : '-mx-1 gap-y-1.5', (wide || compact) && '@min-[56rem]/page:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} compact={compact} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
       {reasons.map(reason => <p key={reason} className="px-1 text-xs text-muted">{reason}</p>)}
       {late ? <p className="px-1 text-xs text-muted">{t('Medido {{when}}', { when: ago(metrics.at, now) })}</p> : null}
     </div>
@@ -108,8 +115,8 @@ export function MachineAlertLine({ machine }: { machine: MachineView }) {
   const [first, ...rest] = useAlerts(machine)
   if (!first) return null
   return (
-    <div role="group" aria-label={t('Aviso')} data-tone={first.level} className="flex min-w-0 items-start gap-2.5 rounded-lg bg-tone-soft px-3 py-2 text-sm"><AlertIcon level={first.level} />
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1"><p className="min-w-0 flex-1 basis-40">{said(first.what)}</p><RemedyAction machine={machine} fix={first.fix} />
+    <div role="group" aria-label={t('Aviso')} data-tone={first.level} className="flex min-w-0 items-start gap-2 text-[0.82rem] pointer-coarse:min-h-11 pointer-coarse:items-center"><AlertIcon level={first.level} />
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1"><p className="min-w-0">{said(first.what)}</p><RemedyAction machine={machine} fix={first.fix} />
         {rest.length ? <button type="button" className="hit text-[0.82rem] text-muted underline hover:text-ink" onClick={() => openSheet('avisos', machine.id)}>{t('e mais {{count}}', { count: rest.length })}</button>
           : machine.can.includes('machines.manage') ? <button type="button" className="hit text-[0.82rem] text-muted hover:text-ink hover:underline" onClick={() => dismissAlert(machine.id, first)}>{t('Está certo assim')}</button> : null}</div>
     </div>
@@ -154,15 +161,38 @@ function useDrop(machine: MachineView) {
     onDrop: (event: DragEvent) => { if (!holds(event)) return; event.preventDefault(); event.stopPropagation(); setOver(false); const files = [...event.dataTransfer.files]; if (files.length) newSession({ pc: machine.id, general: true, files }) },
   } }
 }
-/** Um bloco por máquina, sempre na mesma ordem: quem é, ações, medidas, um aviso e as duas listas do papel dela. Sem machines.view, só o nome e o que está no ar. */
-export function MachineBlock({ machine, fleet, inbox, className }: { machine: MachineView; fleet: Fleet; inbox: Inbox; className?: string }) {
+const Dropping = () => { const t = useT(); return <p className="pointer-events-none absolute inset-0.5 z-10 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-accent bg-accent-soft text-sm font-medium"><FileUp className="size-5" aria-hidden />{t('Solte para pedir algo com este arquivo')}</p> }
+
+/** Uma máquina em uma linha, no topo do Painel: quem é, o endereço e o custo, as seis medidas e os atalhos; embaixo, só quando há, o aviso. O resto dela mora na página da máquina. Sem machines.view, só o nome. */
+export function MachineStrip({ machine, known, className }: { machine: MachineView; /** O inventário já disse que ela é v3: antes disso nada é pedido, senão uma 0.3.1 responderia que não sabe. */ known: boolean; className?: string }) {
+  const t = useT()
+  const view = machine.can.includes('machines.view'), online = machine.state === 'online'
+  const { over, area } = useDrop(machine)
+  const role = machineRoles[machine.role] ?? machineRoles.other, Role = role.icon
+  const measured = view && online && !machine.outdated && !isAway(machine)
+  return (
+    <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('relative grid min-w-0 items-center gap-x-4 gap-y-1.5 px-3 py-2 @min-[36rem]/page:grid-cols-[minmax(0,1fr)_auto] @min-[56rem]/page:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_auto] @min-[66rem]/page:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto]', className)}>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Plate id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
+        <div className="min-w-0 flex-1"><h2 className="flex min-w-0 items-center gap-1.5 text-[0.92rem] leading-5"><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="truncate">{machine.name}</span></Link><Role className="size-3.5 shrink-0 text-muted" role="img" aria-label={t(role.label)} /></h2><div className="flex min-w-0 items-center gap-3 pointer-coarse:min-h-11"><span className="shrink-0"><Address machine={machine} /></span><MachineCost pc={machine.id} line /></div></div>
+      </div>
+      <div className="flex items-center gap-1 empty:hidden @max-[36rem]/page:[&>*]:flex-1 @min-[56rem]/page:col-start-3 @min-[56rem]/page:row-start-1 @min-[56rem]/page:min-w-46 @min-[56rem]/page:justify-end">{online ? <MachineActions machine={machine} compact /> : null}<MachineMenu machine={machine} /></div>
+      <div className="grid min-w-0 gap-1.5 empty:hidden [&>[role=status]]:bg-transparent [&>[role=status]]:p-0 @min-[36rem]/page:col-span-2 @min-[56rem]/page:col-span-1 @min-[56rem]/page:col-start-2 @min-[56rem]/page:row-start-1"><MachineGap machine={machine} />{measured ? <MachineMeters machine={machine} ready={known} compact /> : null}</div>
+      <div className="col-span-full grid min-w-0 gap-1.5 empty:hidden">
+        <WakePanel machine={machine} />
+        {measured ? <><Holding machine={machine} /><ReturnLine machine={machine} /><MachineAlertLine machine={machine} />{known ? <RunningTasks pc={machine.id} /> : null}</> : null}
+      </div>
+      {over ? <Dropping /> : null}
+    </article>
+  )
+}
+/** O trabalho de uma máquina: as duas listas do papel dela. Quem não tem nenhuma para mostrar some. */
+export function MachineWork({ machine, fleet, inbox, className }: { machine: MachineView; fleet: Fleet; inbox: Inbox; className?: string }) {
   const t = useT()
   const running = inbox.working.filter(item => itemMachine(item) === machine.id)
-  const view = machine.can.includes('machines.view')
   const online = machine.state === 'online'
-  // Só o inventário diz se ela é v3: antes dele nada é pedido, senão uma 0.3.1 responderia que não sabe.
   const known = fleet.inventories.has(machine.id)
-  const deploy = machine.role === 'deploy' || !view
+  const deploy = machine.role === 'deploy' || !machine.can.includes('machines.view')
   const { over, area } = useDrop(machine)
   const sessions = !online || (!running.length && !machine.can.includes('sessions.view')) ? null : (
     <section key="sessions" className="grid gap-2" aria-label={t('Rodando agora')}>
@@ -172,16 +202,11 @@ export function MachineBlock({ machine, fleet, inbox, className }: { machine: Ma
   const last = usePortrait(machine)
   const list = last ? <Portrait key="last" machine={machine} last={last} few /> : known ? <Places key="projects" machine={machine} fleet={fleet} deploy={deploy} /> : online ? <Waiting key="projects" /> : null
   return (
-    <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('relative grid content-start gap-3.5 rounded-2xl border bg-side p-4', over && 'border-accent', className)}>
-      <MachineHead machine={machine} />
-      <MachineCost pc={machine.id} />
-      {online ? <MachineActions machine={machine} /> : null}
-      <MachineGap machine={machine} />
-      <WakePanel machine={machine} />
-      {view && online && !machine.outdated && !isAway(machine) ? <><MachineMeters machine={machine} ready={known} /><Holding machine={machine} /><ReturnLine machine={machine} /><MachineAlertLine machine={machine} />{known ? <RunningTasks pc={machine.id} /> : null}</> : null}
-      {deploy ? [list, sessions] : [sessions, list]}
-      {over ? <p className="pointer-events-none absolute inset-1 z-10 grid place-content-center justify-items-center gap-2 rounded-xl border-2 border-dashed border-accent bg-accent-soft text-sm font-medium"><FileUp className="size-5" aria-hidden />{t('Solte para pedir algo com este arquivo')}</p> : null}
-    </article>
+    <section aria-label={machine.name} data-work={machine.id} {...area} className={cn('relative grid content-start gap-2 rounded-2xl border bg-side p-3 has-[>[data-lists]:empty]:hidden', over && 'border-accent', className)}>
+      <h2 className="flex min-w-0 text-[0.92rem]"><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="truncate">{machine.name}</span></Link></h2>
+      <div data-lists className="grid min-w-0 gap-3">{deploy ? [list, sessions] : [sessions, list]}</div>
+      {over ? <Dropping /> : null}
+    </section>
   )
 }
 /** O que está no ar (deploy: primeiro o que tem endereço, depois o que não é de projeto, como o Caddy) ou os projetos (as outras). */

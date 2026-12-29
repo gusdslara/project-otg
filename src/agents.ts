@@ -6,8 +6,11 @@ import { promisify } from 'node:util'
 import { probeCodex, type CodexProbe } from './codex.ts'
 import { HttpError, type Data } from './common.ts'
 import type { Outcome, ToolImage } from './contract.ts'
-import { ASKED, claudeTool, closeTool, finishTool, isTaskTool, ownerText, resultImages, TodoTracker, type Todo, type Tool } from './messages.ts'
+import { ASKED, claudeTool, closeTool, finishTool, isTaskTool, ownerText, resultImages, resultText, TodoTracker, unsharpened, type Todo, type Tool } from './messages.ts'
 import type { Policy } from './policy.ts'
+import { passing } from './passing.ts'
+import type { HelperGate } from './helper-limits.ts'
+import { compactSettings, type CompactAt } from './context.ts'
 import { brief, failure } from './situation.ts'
 import { claudeKnown, forgetClaude } from './usage/plan.ts'
 
@@ -22,13 +25,24 @@ export type Project = { id: string; name: string; cwd: string }
 export type Ask = (data: Data) => Promise<Data>
 export type Event = (role: string, text: string, data?: Data) => void | number
 export type Draft = (text: string | null) => void
-export type Activity = (phase: 'thinking' | 'tool' | 'writing' | 'starting', label?: string) => void
+export type Activity = (phase: 'thinking' | 'tool' | 'writing' | 'starting' | 'waiting' | 'compacting', label?: string) => void
 // Approvals remembered for one OTG conversation. Each agent turn starts a new process, so the host keeps them.
 export type Grants = { has: (key: string) => boolean; add: (key: string) => void; list: () => string[] }
 /** Goes ahead without asking for any permission. A question of the agent still comes to the person. */
 export const SKIP = 'bypassPermissions'
 
+/** The AI answered and its program stays open, because of what it left running. "say" gives it the next message there, without ending any of that. */
+export type Rest = { tasks: string[]; /** The answer was complete, and not a failure. */ done: boolean; say: (content: string | Data[], run: { model: string | null; effort: string | null; mode?: string }, /** Puts it on record in the last instant; when that fails, nothing is sent. */ commit: () => void) => Promise<void> }
 export type Extra = {
+  /** Told when the turn rests on what runs in background, and with null when the AI goes back to work. */
+  onRest?: (rest: Rest | null) => void
+  /** The conversation is compacted by itself at this point. */
+  compactAt?: CompactAt
+  /** While the program is open: what is in its context, and another point to compact at. */
+  onOpen?: (program: { context: () => Promise<Data>; compactAt: (at: CompactAt) => Promise<void>; /** A question at the side of the work, which goes on. */ aside: (question: string, history: { question: string; response: string }[]) => Promise<Data | null> } | null) => void
+  /** The commands the agent has in this folder, when it says them. */
+  onCommands?: (commands: Data[]) => void
+  onCompact?: (done: { auto: boolean; before: number; after?: number }) => void
   /** Any sign of the agent's program, also the ones that change nothing on the screen. */
   alive?: () => void
   draft?: Draft
@@ -63,9 +77,14 @@ export type Extra = {
   mcpServers?: Record<string, Data>
   env?: NodeJS.ProcessEnv
   disallowedTools?: string[]
+  /** How many helpers it may create by itself. */
+  helpers?: HelperGate
   /** Leaves out the personal settings, hooks and MCP servers of the owner. */
   isolated?: boolean
 }
+
+/** Asks to compact the conversation, with or without what the summary must keep. */
+export const isCompact = (text: string) => /^\/compact(\s|$)/.test(text)
 
 /** Hands over how the turn ended; a caller that does not listen gets the reason as an error. */
 export function conclude(extra: Extra, outcome: Outcome) {
@@ -231,8 +250,8 @@ const AGENT_SPECS: Array<{
 ]
 
 /** One cheap question to the smallest Claude, without tools, settings or a saved conversation. */
-export async function askHaiku(instructions: string, text: string, { schema, apiKey, timeout = 20_000 }: { schema?: Data; apiKey?: string; timeout?: number } = {}): Promise<Data> {
-  const args = ['-p', '--model', 'haiku', '--effort', 'low', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', '',
+export async function askHaiku(instructions: string, text: string, { schema, apiKey, timeout = 20_000, model = 'haiku' }: { schema?: Data; apiKey?: string; timeout?: number; model?: string } = {}): Promise<Data> {
+  const args = ['-p', '--model', model, '--effort', 'low', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', '',
     '--no-session-persistence', '--system-prompt', instructions, ...(schema ? ['--json-schema', JSON.stringify(schema)] : [])]
   const running = exec('claude', args, {
     cwd: tmpdir(), timeout, maxBuffer: 4 * 1024 * 1024, env: { ...agentEnv(), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
@@ -501,9 +520,14 @@ export async function activeClaude(): Promise<Data[]> {
 
 export async function claudeMessages(cwd: string, session: string) {
   const sdk = await claudeSdk()
-  const rows = await sdk.getSessionMessages(session, { dir: cwd })
+  return claudeTalk(await sdk.getSessionMessages(session, { dir: cwd }) as Data[], cwd)
+}
+
+/** The rows Claude Code saved, as messages. live: what has no result yet is still running. */
+export function claudeTalk(rows: Data[], cwd?: string, live = false): Data[] {
   const messages: Data[] = [], open = new Map<string, Data>()
-  for (const row of rows as Data[]) {
+  for (const row of rows) {
+    if (row.type !== 'user' && row.type !== 'assistant') continue
     const content = row.message?.content
     const at = new Date(row.timestamp ?? NaN).getTime() || undefined
     const written = typeof content === 'string' ? content
@@ -525,7 +549,7 @@ export async function claudeMessages(cwd: string, session: string) {
     }
   }
   // Without a result the turn was cut, so nothing here is still running.
-  for (const entry of messages) if (entry.tool?.state === 'running') entry.tool = { ...entry.tool, state: 'done' }
+  if (!live) for (const entry of messages) if (entry.tool?.state === 'running') entry.tool = { ...entry.tool, state: 'done' }
   return messages
 }
 
@@ -575,6 +599,15 @@ export function claudeOutcome(result: Data | undefined, seen: { error?: string; 
   return text ? failure(text) : claudeFailure('')
 }
 
+/** The answer of the limits of helpers in the form of a hook of Claude Code. */
+export function helperHook(gate: HelperGate, call: Data): Data {
+  const answer = gate.use(String(call.tool_name), (call.tool_input ?? {}) as Data)
+  if (!answer) return {}
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...('deny' in answer ? { permissionDecision: 'deny', permissionDecisionReason: answer.deny } : { permissionDecision: 'allow', updatedInput: answer.input }) } }
+}
+
+/** How long the AI may take to begin its answer to what ended in background. */
+const SETTLE = 5000
 /** Tools of the task list. Newer models only receive them when they are allowed by name. */
 const TASK_TOOLS = ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet']
 
@@ -590,8 +623,16 @@ export async function claudeTurn(
   extra: Extra = {},
 ) {
   const sdk = await claudeSdk()
+  // Open until the last answer: with something in background, another message may still go to the same program.
+  const more: (string | Data[])[] = [extra.content ?? input]
+  let over = false, wake = () => {}
+  const endInput = () => { over = true; wake() }
   async function* messages() {
-    yield { type: 'user', session_id: '', message: { role: 'user', content: extra.content ?? input }, parent_tool_use_id: null }
+    for (;;) {
+      while (more.length) yield { type: 'user', session_id: '', message: { role: 'user', content: more.shift()! }, parent_tool_use_id: null }
+      if (over) return
+      await new Promise<void>(done => { wake = done })
+    }
   }
   const granted = extra.grants?.list() ?? []
   const allow = granted.filter(key => key.startsWith('rule:')).map(key => key.slice(5))
@@ -600,7 +641,8 @@ export async function claudeTurn(
   const refused = new Set<string>()
   // Claude Code refuses to skip its permissions as root; there the OTG answers them.
   const root = process.getuid?.() === 0, usual = extra.usualMode ?? 'default'
-  let skips = extra.mode === SKIP
+  let skips = extra.mode === SKIP, current = extra.mode || 'default'
+  const maySkip = !root && (skips || usual === SKIP)
   const query = sdk.query({
     prompt: messages(),
     options: {
@@ -610,13 +652,15 @@ export async function claudeTurn(
       ...(extra.effort ? { effort: extra.effort } : {}),
       allowedTools: TASK_TOOLS,
       // As a list: joined by commas in one argument, a comma or a parenthesis in a command could become another rule.
-      ...(allow.length ? { settings: { permissions: { allow } } } : {}),
+      ...(allow.length || extra.compactAt ? { settings: { ...compactSettings(extra.compactAt), ...(allow.length ? { permissions: { allow } } : {}) } } : {}),
       ...(extra.mcpServers ? { mcpServers: extra.mcpServers } : {}),
       ...(extra.disallowedTools ? { disallowedTools: extra.disallowedTools } : {}),
+      // A hook, because with the permissions skipped nobody asks about a tool.
+      ...(extra.helpers ? { hooks: { PreToolUse: [{ matcher: 'Agent|Task|Workflow', hooks: [async (call: Data) => helperHook(extra.helpers!, call)] }] } } : {}),
       env: { ...(extra.env ?? agentEnv()), ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}), OTG_PROVIDER_MANAGED: '1' },
       permissionMode: skips && root ? 'acceptEdits' : extra.mode || 'default',
       // Only allows the mode, which may also begin in the middle of the turn, when a plan is approved.
-      ...(!root && (skips || usual === SKIP) ? { allowDangerouslySkipPermissions: true } : {}),
+      ...(maySkip ? { allowDangerouslySkipPermissions: true } : {}),
       settingSources: extra.isolated ? ['project'] : ['user', 'project', 'local'],
       ...(extra.isolated ? { strictMcpConfig: true } : {}),
       canUseTool: async (name: string, args: Data, context: Data = {}) => {
@@ -638,13 +682,25 @@ export async function claudeTurn(
           refused.add(String(context.toolUseID))
           return { behavior: 'deny', message: decision.message ?? 'Permissão negada pelo usuário.' }
         }
-        if (name === 'ExitPlanMode') { extra.onMode?.(usual); skips = usual === SKIP }
+        if (name === 'ExitPlanMode') { extra.onMode?.(usual); skips = usual === SKIP; current = usual }
         const updatedPermissions = name === 'ExitPlanMode' ? skips && !root ? skipping : [] : persistent ? claudeUpdates(name, args, context.suggestions, decision.option) : []
         if (decision.option === 'allow_session') remember(extra.grants, updatedPermissions)
         return { behavior: 'allow', updatedInput: args, ...(updatedPermissions.length ? { updatedPermissions } : {}) }
       },
     },
   })
+  extra.onOpen?.({ context: () => query.getContextUsage(), aside: (question, history) => query.askSideQuestion(question, { history }), compactAt: at => query.applyFlagSettings(at ? compactSettings(at) : { autoCompactEnabled: null, autoCompactWindow: null }) })
+  /** Why it could not be compacted. */
+  let uncompacted: string | undefined
+  /** Just compacted: how much is left is only known by the next answer or, without one, at the end. */
+  let compacted: { auto: boolean; before: number } | undefined
+  const tellCompacted = (after?: number) => {
+    if (!compacted) return
+    const done = compacted
+    compacted = undefined
+    if (after) { contextTokens = after; extra.usage?.({ contextTokens, compactedAt: Date.now() }) }
+    extra.onCompact?.({ ...done, ...(after ? { after } : {}) })
+  }
   let draft = ''
   let contextTokens = 0
   /** The model of the last answer. The helpers have others. */
@@ -654,7 +710,48 @@ export async function claudeTurn(
   /** Last text of the agent, while nothing came after it. */
   let answer: number | undefined
   let crash: unknown
-  const seen: { error?: string; resetsAt?: unknown; refused?: boolean } = {}
+  let seen: { error?: string; resetsAt?: unknown; refused?: boolean } = {}
+  /** What the AI left running and still did not end. */
+  let background: string[] = []
+  /** What the AI programmed to begin by itself, as /loop does. It lives in this program and ends with it. A card has an end of its own. */
+  const crons = new Map<string, { label: string; once: boolean }>()
+  const left = () => [...background, ...[...crons.values()].map(cron => cron.label)]
+  let resting = false, settling: NodeJS.Timeout | undefined
+  const working = () => { clearTimeout(settling); if (resting) { resting = false; extra.onRest?.(null) } }
+  const rest = () => {
+    resting = true
+    extra.activity?.('waiting', left().join(' · '))
+    extra.onRest?.({
+      tasks: left(), done: claudeOutcome(result, seen).situation === 'done',
+      say: async (content, run, commit) => {
+        if (over || !resting) throw new HttpError(409, 'A IA voltou a trabalhar.')
+        if (run.mode && run.mode !== current) {
+          // Only a new program may begin to skip its permissions.
+          if (run.mode === SKIP && !maySkip) throw new HttpError(409, 'Este modo só vale em um turno novo.')
+          await query.setPermissionMode(run.mode as never)
+          current = run.mode
+          skips = current === SKIP
+        }
+        if (run.model !== (extra.model ?? null)) { await query.setModel(run.model ?? undefined); extra.model = run.model ?? undefined }
+        if (run.effort !== (extra.effort ?? null)) { await query.applyFlagSettings({ effortLevel: run.effort as never }); extra.effort = run.effort ?? undefined }
+        if (over || !resting) throw new HttpError(409, 'A IA voltou a trabalhar.')
+        commit()
+        working()
+        result = undefined; answer = undefined; seen = {}
+        more.push(content)
+        wake()
+      },
+    })
+  }
+  function programmed(tool: Tool, result: Data | undefined, said: string) {
+    const input = ((): Data => { try { return JSON.parse(tool.input ?? '{}') } catch { return {} } })()
+    if (tool.name === 'CronCreate') {
+      const id = String(result?.id ?? /\bjob\s+([\w-]+)/i.exec(said)?.[1] ?? '')
+      // One that is written to disk is of Claude Code, and goes on without this program.
+      if (id && result?.durable !== true && input.durable !== true) crons.set(id, { label: brief('Repetindo: ' + (input.prompt || input.cron || '')), once: input.recurring === false })
+    } else if (tool.name === 'CronDelete') crons.delete(String(input.id ?? ''))
+    else if (tool.name === 'ScheduleWakeup') { crons.delete('wakeup'); if (input.stop !== true) crons.set('wakeup', { label: brief('Volta sozinho: ' + (input.reason || input.prompt || '')), once: true }) }
+  }
   const tools = new Map<string, { sequence: number | undefined; tool: Tool }>()
   // The saved conversation is only read when the agent touches its task list.
   let tracker: TodoTracker | undefined
@@ -669,6 +766,25 @@ export async function claudeTurn(
     for await (const message of query) {
       extra.alive?.()
       if (message.session_id) { session = message.session_id; provider(message.session_id) }
+      if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+        background = (message.tasks as Data[]).filter(task => !task.ambient).map(task => brief(task.description || task.task_type))
+        if (resting) {
+          clearTimeout(settling)
+          rest()
+          // The AI is told that it ended and answers to that. When it is not, nothing else comes.
+          if (!left().length) settling = setTimeout(endInput, SETTLE)
+        }
+      } else if (resting && !message.parent_tool_use_id && (message.type === 'assistant' || message.type === 'stream_event' || (message.type === 'system' && message.subtype === 'init'))) {
+        // It woke up: what was programmed for one time is done.
+        for (const [id, cron] of crons) if (cron.once) crons.delete(id)
+        working()
+      }
+      if (message.type === 'system' && message.subtype === 'status' && message.status === 'compacting') extra.activity?.('compacting')
+      if (message.type === 'system' && message.compact_result === 'failed') uncompacted = brief(message.compact_error || 'sem motivo informado', 300)
+      if (message.type === 'system' && message.subtype === 'compact_boundary') {
+        uncompacted = undefined
+        compacted = { auto: message.compact_metadata?.trigger === 'auto', before: Number(message.compact_metadata?.pre_tokens) || 0 }
+      }
       if (message.type === 'rate_limit_event' && message.rate_limit_info?.status === 'rejected') seen.resetsAt = message.rate_limit_info.resetsAt
       if (message.type === 'system' && message.subtype === 'model_refusal_no_fallback') seen.refused = true
       if (message.type === 'stream_event') {
@@ -694,6 +810,7 @@ export async function claudeTurn(
         if (used) {
           contextTokens = (used.input_tokens ?? 0) + (used.cache_read_input_tokens ?? 0) + (used.cache_creation_input_tokens ?? 0) + (used.output_tokens ?? 0)
           extra.usage?.({ contextTokens })
+          tellCompacted(contextTokens)
         }
         for (const block of message.message.content) {
           // The text of a failure is the raw message of the service; the reason of the outcome replaces it.
@@ -720,6 +837,7 @@ export async function claudeTurn(
               if (open) {
                 tools.delete(block.tool_use_id)
                 const tool = { ...finishTool(open.tool, block, message.tool_use_result), ...(refused.has(block.tool_use_id) ? { unfinished: true } : {}) }
+                if (!block.is_error && !extra.policy) programmed(tool, message.tool_use_result, resultText(block.content))
                 const todos = isTaskTool(tool.name) ? (await tasks()).result(tool.id, tool.name, message.tool_use_result, block.is_error) : undefined
                 if (todos) { tool.todos = todos; extra.todos?.(todos) }
                 if (open.sequence !== undefined) extra.onToolUpdate?.(open.sequence, tool)
@@ -733,6 +851,10 @@ export async function claudeTurn(
       }
       if (message.type === 'result') {
         result = message
+        if (compacted) {
+          const now: Data | undefined = await Promise.race([query.getContextUsage().catch(() => undefined), new Promise<undefined>(done => { setTimeout(() => done(undefined), 5000).unref() })])
+          tellCompacted(Number(now?.totalTokens) || undefined)
+        }
         // Both numbers already count the turns before this one, also in a conversation that was resumed.
         const models = Object.values(message.modelUsage ?? {}) as Data[]
         const windows = Object.entries<Data>(message.modelUsage ?? {}).filter(([, item]) => item.contextWindow > 0).map(([model, item]): [string, number] => [String(item.canonicalModel ?? model.replace(/\[.*\]$/, '')), item.contextWindow])
@@ -746,6 +868,8 @@ export async function claudeTurn(
           outputTokens: models.reduce((sum, item) => sum + (item.outputTokens ?? 0), 0),
           ...(typeof message.total_cost_usd === 'number' ? { costUsd: message.total_cost_usd } : {}),
         })
+        // One more message may have gone in while this answer was being told.
+        if (!more.length) { if (left().length) rest(); else endInput() }
       }
     }
   } catch (error) {
@@ -753,6 +877,10 @@ export async function claudeTurn(
     if (error instanceof HttpError) throw error
     crash = error
   } finally {
+    clearTimeout(settling)
+    endInput()
+    extra.onOpen?.(null)
+    extra.onRest?.(null)
     // What was written before the cut belongs to the conversation.
     if (draft.trim()) event('assistant', draft, { interrupted: true })
     extra.draft?.(null)
@@ -760,7 +888,8 @@ export async function claudeTurn(
   }
   for (const { sequence, tool } of tools.values()) if (sequence !== undefined) extra.onToolUpdate?.(sequence, closeTool(tool))
   if (signal.signal.aborted) return conclude(extra, { situation: 'interrupted', reason: 'O turno foi interrompido.' })
-  const outcome = claudeOutcome(result, seen, crash instanceof Error ? crash.message : '')
+  let outcome = claudeOutcome(result, seen, crash instanceof Error ? crash.message : '')
+  if (outcome.situation === 'done' && uncompacted && isCompact(input)) outcome = { situation: 'error', reason: 'O contexto não foi compactado: ' + uncompacted }
   if (session && extra.onTitle && outcome.situation === 'done') {
     const info = await sdk.getSessionInfo?.(session, { dir: cwd }).catch(() => undefined)
     const title = usableTitle(info?.summary, info?.firstPrompt)
@@ -990,7 +1119,7 @@ export async function antigravityHistory(): Promise<Data[]> {
     const rows: Data[] = []
     for (let cursor: string | undefined, page = 0; page < 20; page++) {
       const result = await acp.call('session/list', cursor ? { cursor } : {}, signal)
-      if (Array.isArray(result.sessions)) rows.push(...result.sessions)
+      if (Array.isArray(result.sessions)) rows.push(...result.sessions.filter((row: Data) => !passing.has(String(row.sessionId))))
       cursor = typeof result.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined
       if (!cursor) break
     }
@@ -1016,7 +1145,7 @@ export async function antigravityMessages(cwd:string, session:string) {
     await acp.initialize(signal)
     if(!acp.capabilities.loadSession)throw new HttpError(409,'A versão local do Antigravity não oferece leitura deste histórico.')
     await acp.call('session/load',{cwd,sessionId:session,mcpServers:[]},signal)
-    return messages
+    return messages.map(row=>row.role==='user'?{...row,text:unsharpened(row.text)}:row)
   }finally{acp.close()}
 }
 

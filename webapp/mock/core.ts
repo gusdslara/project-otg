@@ -40,7 +40,7 @@ export class Hub {
     return new Response(body, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' } })
   }
 }
-export interface Pc { id: string; online: boolean; hub: Hub; data: Row; queue: Map<string, Row[]>; stops: Map<string, AbortController>; files: Map<string, string>; terms: Map<string, Row>; devices: Row[]; git: Row[]; runtime: Row; dns: Row }
+export interface Pc { id: string; online: boolean; hub: Hub; data: Row; queue: Map<string, Row[]>; stops: Map<string, AbortController>; /** Conversas em que a próxima da fila foi pedida para agora. */ forced: Set<string>; files: Map<string, string>; terms: Map<string, Row>; devices: Row[]; git: Row[]; runtime: Row; dns: Row }
 
 /** Uma máquina antiga (0.3.1) não conhece as rotas novas: o relay responde outdated no lugar dela. */
 export const isOld = (pc: Pc) => pc.data.protocol === undefined
@@ -77,7 +77,7 @@ export interface Part {
 }
 export function makePc(id: string, online = true): Pc {
   return {
-    id, online, hub: new Hub(), data: machineData(id), queue: new Map(), stops: new Map(), terms: new Map(),
+    id, online, hub: new Hub(), data: machineData(id), queue: new Map(), stops: new Map(), forced: new Set(), terms: new Map(),
     files: new Map([['README.md', '# Projeto de exemplo\n\nArquivo do servidor simulado.\n'], ['src/relay.ts', 'export const timeout = 12_000\n'], ['src/host.ts', 'export const host = true\n'], ['docs/contrato.md', '# Contrato\n']]),
     devices: [{ id: 'd'.repeat(64), name: 'Celular S23', terminal: false }, { id: 'e'.repeat(64), name: 'Relógio', terminal: false }],
     git: [{ path: 'src/relay.ts', index: '.', worktree: 'M', added: 5, removed: 2 }, { path: 'test/relay.test.ts', index: 'M', worktree: '.', added: 24, removed: 0 }, { path: 'notas.txt', index: '?', worktree: '?', added: 0, removed: 0 }],

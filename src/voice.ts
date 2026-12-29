@@ -11,8 +11,10 @@ const exec = promisify(execFile)
 const LOCAL_SECONDS = 30 * 60
 
 /** Engine and model of this machine, put there by scripts/install-voice.sh, which writes "pronto" only after checking everything. */
-const localFolder = () => process.env.OTG_VOICE_DIR || join(homedir(), '.local/share/otg-voz')
+export const localFolder = () => process.env.OTG_VOICE_DIR || join(homedir(), '.local/share/otg-voz')
 export const localVoice = () => existsSync(join(localFolder(), 'pronto'))
+/** An installation from before the spoken conversation has no voice of its own until the script runs again. */
+export const localSpeech = () => localVoice() && existsSync(join(localFolder(), 'voz/voice.bin'))
 
 let turn: Promise<unknown> = Promise.resolve()
 /** Speech to text on this machine: nothing leaves it. One at a time, in a process with a deadline, so the sessions keep going. Silence gives an empty text. */
@@ -68,7 +70,7 @@ export async function transcribe(kind: string, key: string, item: { path: string
   } finally { rmSync(track, { force: true }) }
 }
 
-const intents = ['open_project', 'open_session', 'list_pending', 'start', 'message', 'decision', 'resume', 'interrupt', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move', 'unknown']
+const intents = ['open_project', 'open_session', 'list_pending', 'start', 'message', 'decision', 'resume', 'interrupt', 'prioritize', 'pause', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move', 'unknown']
 
 const schema = {
   type: 'object',
@@ -90,6 +92,7 @@ const instructions = [
   'open_project e open_session abrem a interface, list_pending mostra perguntas e permissões.',
   'start inicia sessão, message envia texto existente, decision descreve uma escolha a revisar na interface.',
   'resume retoma uma sessão, interrupt interrompe, unknown significa que não foi possível interpretar.',
+  'prioritize muda a vez no uso da máquina: text é exatamente now (agora, na frente), normal, later (pode esperar) ou night (deixar para a noite); use session ou project para o alvo, e null nos dois quando for para quem já está trabalhando. pause pausa uma sessão para continuar depois.',
   'issue_create e card_create usam text como título. issue_update usa session para o número e text para o novo título.',
   'issue_start inicia uma sessão a partir de uma issue, use session para o número. card_start e card_move usam session para o título do card. Para card_move use text para o status de destino. Use project para o projeto local, agent para a IDE solicitada.',
   'Em text copie literalmente o conteúdo destinado ao agente ou o rótulo da escolha.',

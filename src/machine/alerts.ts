@@ -7,6 +7,7 @@ type Level = MachineAlert['level']
 const DAY = 86_400_000, GB = 1024 ** 3
 /** Once told, it only goes away a little below the limit: a value that dances around it is not news each time. */
 const SLACK = 0.97
+const VALUE_MS = 30_000
 
 /** The size to suggest: a quarter of the memory, between 2 and 8 GB, and never more than a tenth of what is free on the disk. */
 export function swapSize(ram: number, free: number): number {
@@ -56,16 +57,18 @@ export function createAlerts(sys: System, db: DatabaseSync) {
   const snoozed = () => new Set(db.prepare('SELECT id FROM snoozed_alerts WHERE until > ?').all(sys.now()).map(row => String(row.id)))
   const told = () => { const quiet = snoozed(); return current.filter(alert => !quiet.has(alert.id + '@' + alert.level)) }
   const signature = (list: MachineAlert[]) => list.map(alert => alert.id + alert.level).sort().join(' ')
-  let last = signature([])
+  const values = (list: MachineAlert[]) => JSON.stringify(list)
+  let last = signature([]), shown = values([]), shownAt = -Infinity
   return {
     list: told,
-    /** True when somebody should hear about it: a value that only moved is not a new alert. */
+    /** True when the screens should hear about it. What came, went or changed level goes at once; a value that only moved, at most twice a minute. */
     update(state: Parameters<typeof find>[0]): boolean {
       current = find(state)
       before.clear()
       for (const alert of current) before.set(alert.id, alert.level)
-      const now = signature(told()), changed = now !== last
+      const list = told(), now = signature(list), text = values(list), changed = now !== last || (text !== shown && sys.now() - shownAt >= VALUE_MS)
       last = now
+      if (changed) { shown = text; shownAt = sys.now() }
       return changed
     },
     /** New limits count from now on, with no memory of the ones before. */
@@ -75,7 +78,7 @@ export function createAlerts(sys: System, db: DatabaseSync) {
       db.prepare('DELETE FROM snoozed_alerts WHERE until <= ?').run(sys.now())
       const put = db.prepare('INSERT OR REPLACE INTO snoozed_alerts VALUES (?, ?)')
       for (const how of alert.level === 'danger' ? ['danger', 'warn'] : ['warn']) put.run(alert.id + '@' + how, until ?? sys.now() + 7 * DAY)
-      last = signature(told())
+      last = signature(told()); shown = values(told())
     },
   }
 }

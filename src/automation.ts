@@ -10,6 +10,7 @@ import { createGit } from './engine/git.ts'
 import { createGithubCli } from './engine/github.ts'
 import { secretValues } from './engine/guard.ts'
 import { createEngine } from './engine/index.ts'
+import { conversationTools } from './card-drafts.ts'
 import { serveCardMcp } from './engine/mcp.ts'
 import type { Api, DevServers, Sessions } from './engine/ports.ts'
 import { commandDeployer } from './engine/process.ts'
@@ -165,12 +166,12 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
     capacity: Number.isInteger(settings.capacity) ? Math.min(20, Math.max(1, settings.capacity)) : 3,
     tickMs: settings.tickMs,
     locked: () => !host.context.locks().ops,
-    quiet: host.automation.stopping,
+    quiet: host.automation.stopping, crowded: host.automation.tight,
     mcpUrl: mcp.url, dev: devForCards(host),
   })
   host.context.services.cards = { running: () => engine.running().map(({ path, ...run }) => ({ ...run, project: path ? host.projectAt(path)?.id ?? null : null })) }
   engine.start()
-  const sessionCards = startSessionCards({ host, store, api, onError })
+  const sessionCards = startSessionCards({ host, store, api, onError, tools: conversationTools(engine.mcp, mcp.url) })
   const timers = new Map<string, NodeJS.Timeout>()
   let closed = false
   function listen(session: string, card: string, ms: number) {

@@ -8,16 +8,23 @@ import {
   ALERT_LIMITS, CAPABILITIES, LOCAL_OWNER, OTHERS, PROTOCOL, reaches, type Capability, type Feature, type Lock, type Machine, type MachineInfo, type Me, type Metrics, type Place, type PollInfo,
   type PollReply, type Principal, type QueueRun, type Ready, type TerminalTarget,
 } from '../shared/contract.ts'
-import { addTokens, type AgentUsage, type SessionUsage, type SessionUsageDetail, type UsageReport, type UsageRow } from '../shared/usage.ts'
+import { addTokens, type AgentUsage, type SessionContext, type SessionUsage, type SessionUsageDetail, type UsageReport, type UsageRow } from '../shared/usage.ts'
 import {
   activeClaude, agentEnv, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn,
-  detectAgents, extractSubagents, knownModels, SKIP, usableTitle, type AgentCapability, type Grants, type Project, type SubagentInfo,
+  detectAgents, extractSubagents, isCompact, knownModels, SKIP, usableTitle, type AgentCapability, type Grants, type Project, type Rest, type SubagentInfo,
 } from './agents.ts'
 import { bootId } from './always/boot.ts'
 import { antigravityTurn } from './antigravity.ts'
 import { terminalEvents } from './claude-hook.ts'
+import type { Extra } from './agents.ts'
+import { createBeside } from './beside.ts'
+import { cardDrafts, suggestCards } from './card-drafts.ts'
+import { createSlash } from './slash.ts'
+import { isPaid, type Aside, type CardDraft, type SlashReport } from '../shared/slash.ts'
+import { COMPACT_MIN, compactOf, contextOf, readContext, RESERVE } from './context.ts'
+import { subagentsOf, subagentTalk } from './subagents.ts'
 import { cloudIdentity } from './cloud/host-id.ts'
-import { digest, errorReply, HttpError, id, object, reply, STRANGER_LIMIT, string, type Data, type Request, type Reply } from './common.ts'
+import { digest, errorReply, HttpError, id, object, reply, SPOKEN_LIMIT, STRANGER_LIMIT, string, type Data, type Request, type Reply } from './common.ts'
 import { SITUATIONS, type CardRef, type Outcome, type SessionChange, type Situation, type TestReport, type ToolImage } from './contract.ts'
 import { readPicture, thumbnail } from './kanban/evidence.ts'
 import { clip } from './kanban/text.ts'
@@ -33,12 +40,20 @@ import { createRuntime } from './runtime.ts'
 import { createDns } from './dns.ts'
 import { alsoSent, isForeign, openPrograms, saidElsewhere, sentAs, stampOf, ttyOf, type Known, type Open } from './elsewhere.ts'
 import { EventHub, eventStream } from './events.ts'
-import type { Todo, Tool } from './messages.ts'
+import { unsharpened, type Todo, type Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
 import { createUsage, type SessionSummary } from './usage/index.ts'
 import { claudeKnown, defaultModel, ownDefaults, planOf } from './usage/plan.ts'
-import { branchOf, files, gitAction } from './workspace.ts'
-import { interpret, localVoice, transcribe, transcribeHere } from './voice.ts'
+import { branchOf, files, gitAction, HIDDEN, ignored, syncDown } from './workspace.ts'
+import { createTalk, hearSpoken } from './talk.ts'
+import { createGovernor, createUse, HELD_TEXT, TALK_MARK, type GovernorTiming } from './governor.ts'
+import { askedFor, createHelperGate, type HelperGate } from './helper-limits.ts'
+import { otgAccess } from './otg-tools.ts'
+import type { Access } from './engine/mcp.ts'
+import { isPriority, type Hold, type HoldWhy, type Priority, type Readings, type ResourcesReport, type WorkItem } from '../shared/resources.ts'
+import { sharpen, type How } from './sharpen.ts'
+import { isSharpen } from '../shared/sharpen.ts'
+import { interpret, localSpeech, localVoice, transcribe, transcribeHere } from './voice.ts'
 import { decide, type Policy } from './policy.ts'
 import { findRepositories, isWorkFolder, mainFolder } from './repos.ts'
 import { createOtgLatest } from './system/otg-latest.ts'
@@ -48,11 +63,12 @@ import { createDispatch, isLocal, moduleFactories, type Activity, type Call, typ
 import { eventFor, machineFor, wholeMachine } from './scope.ts'
 
 type Pending = { data: Data; finish: (result: Data) => void }
-type Active = { cancel: AbortController; stoppedBy?: Outcome['by']; /** Stopped only to go on from here. */ again?: boolean }
+type Active = { cancel: AbortController; /** Closes what the AI could use only in this turn. */ release?: () => void; /** The AI answered, and only what it left in background keeps the turn open. */ rest?: Rest; /** A message of the queue is on its way to it. */ handing?: boolean; /** The program of the AI, while it is open. */ program?: NonNullable<Parameters<NonNullable<Extra['onOpen']>>[0]>; stoppedBy?: Outcome['by']; /** Stopped only to go on from here. */ again?: boolean; /** Stopped to go on later, when its turn comes. */ paused?: HoldWhy; /** How many helpers it may still create by itself. */ gate?: HelperGate }
 /** State of a conversation open in a terminal of the machine, seen from outside. */
 type Watched = { situation: Situation; text: string; at: number; live?: Seen['live']; by?: Outcome['by']; said?: string }
 
 const PENDING_HOURS = 12
+const thousands = (tokens: number) => Math.max(1, Math.round(tokens / 1000))
 const INVENTORY_LIMIT = 500
 const DETAIL_LIMIT = 120_000
 
@@ -62,7 +78,7 @@ const AUTO_CARDS = ['all', 'otg', 'off']
 /** "resume" is the first wait before a conversation goes on by itself, and "retries" the ones of each new fall in a row, at most "most" of them.
  * "steady" is how long a turn has to go forward for the count to start over, "look" the time between two looks at the service of the AI and
  * "silent" how long a turn may give no sign before the screens say so. "settle" is how long the program of the AI may take to finish writing after a turn. "save" is the first wait before writing again to a busy database. */
-const TIMING = { observe: 12_000, resume: 3000, retries: [10_000, 30_000, 120_000, 300_000, 600_000, 900_000], most: 8, steady: 300_000, save: 250, look: 10_000, silent: 600_000, settle: 30_000, online: reachable as (agent: string, env: NodeJS.ProcessEnv) => Promise<boolean | undefined> }
+const TIMING = { observe: 12_000, resume: 3000, retries: [10_000, 30_000, 120_000, 300_000, 600_000, 900_000], most: 8, steady: 300_000, save: 250, look: 10_000, silent: 600_000, settle: 30_000, governor: {} as Partial<GovernorTiming>, machine: undefined as (() => Readings) | undefined, online: reachable as (agent: string, env: NodeJS.ProcessEnv) => Promise<boolean | undefined> }
 const LEFT_QUEUE = 'Esta mensagem já saiu da fila.'
 
 /** What the automation adds to a session it starts. Nothing here can come from a remote client. */
@@ -70,6 +86,10 @@ export type TurnExtras = { env?: NodeJS.ProcessEnv; mcp?: { name: string; url: s
 
 /** Creates the card of a general conversation in a project. Repeating it gives the same card. */
 export type CardMaker = (session: string, project: Project) => Promise<CardRef>
+/** Creates several cards from what a conversation found. Repeating one of them gives the same card. */
+export type CardsMaker = (session: string, project: Project, drafts: CardDraft[], from: 'review' | 'answer' | 'ai') => Promise<CardRef[]>
+/** What an AI may do from a conversation, besides its own tools. Closed at the end of the turn. */
+export type ConversationTools = (session: string, access: Access) => { mcp: NonNullable<TurnExtras['mcp']>; close: () => void }
 
 const MODEL_RE = /^[a-z0-9._:/ -]{1,80}$/i
 
@@ -209,10 +229,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       continue
     }
     if (hidden.has(realOf(entry.cwd))) continue
+    if (ignored(realOf(entry.cwd))) { note(`Projeto “${name}” fora do painel: ${HIDDEN}`); continue }
     configured.set(projectId!, entry.cwd)
     projects.set(projectId!, { id: projectId!, name: panel.find(row => !row.hidden && row.path === realOf(entry.cwd))?.name ?? name, cwd: entry.cwd })
   }
-  for (const row of panel) if (!row.hidden && !projects.has(row.id) && ![...configured.values()].some(cwd => realOf(cwd) === row.path)) {
+  for (const row of panel) if (!row.hidden && !ignored(String(row.path)) && !projects.has(row.id) && ![...configured.values()].some(cwd => realOf(cwd) === row.path)) {
     configured.set(row.id, row.path)
     projects.set(row.id, { id: row.id, name: row.name, cwd: row.path })
   }
@@ -229,11 +250,13 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return reason
   }
   /**
-   * Conversations opened in the home folder itself, which no project covers. They are shown and followed like the others, but the
-   * folder is too wide to hand to a paired device: its files, git and terminal stay closed until the owner registers it.
+   * Conversations opened in the home folder itself, which no project covers. They are shown and followed like the others, and go on from
+   * here for whoever reaches the whole machine and may open a general conversation, which can do as much. The folder is too wide to hand
+   * to a paired device: its files, git and terminal stay closed until the owner registers it.
    */
   const HOME: Project = { id: 'pasta-pessoal', name: 'Pasta pessoal', cwd: homedir() }
-  const HOME_ONLY = 'O OTG só mostra as conversas da pasta pessoal. Para trabalhar nela daqui, inclua a pasta nos projetos desta máquina.'
+  const HOME_ONLY = 'Os arquivos, o git e o terminal da pasta pessoal ficam fechados no OTG. Para abri-los, inclua a pasta nos projetos desta máquina.'
+  const HOME_WHO = 'Só quem pode abrir conversa geral nesta máquina continua uma conversa da pasta pessoal.'
   try { HOME.cwd = realpathSync(HOME.cwd) } catch { /* Without a home folder nothing matches it. */ }
   /** The reserved project of the conversations that belong to no folder. Each one is only of who opened it. */
   const GENERAL = { id: 'geral', name: 'Conversa geral' }
@@ -383,11 +406,13 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   function setActivity(session: string, value: Data | null) {
     if (value) activity.set(session, value)
     else activity.delete(session)
+    // It may be what a pause waits for.
+    if (value) governor.step(session)
     tellAll('activity', { session, activity: value }, placeOfSession(session))
     // The line of the session carries this text too, at a pace a list can follow.
     if (value && !retelling.has(session)) retelling.set(session, setTimeout(() => { retelling.delete(session); if (!closed) store.onSession(session) }, 1500))
   }
-  const queueView = (session: string) => store.queue(session).map(({ position: _position, ...row }) => row)
+  const queueView = (session: string) => store.queue(session).map(({ position: _position, how: _how, ...row }) => row)
   const publishQueue = (session: string) => { tellAll('queue', { session, queue: queueView(session) }, placeOfSession(session)) }
 
   function projectFor(projectId: unknown, who?: Principal): Project {
@@ -413,6 +438,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   function sessionFor(value: unknown, who: Principal): Data {
     const row = store.get(id(value, 'Sessão'))
     if (!sees(who, row)) throw new HttpError(404, 'Sessão não encontrada.')
+    return row
+  }
+  /** An AI in the home folder reaches everything, so seeing the conversation is not enough to talk to it. */
+  function mayWork(row: Data, who: Principal): Data {
+    if (row.project === HOME.id && !(wholeMachine(who) && who.can.includes('sessions.general'))) throw new HttpError(403, HOME_WHO)
     return row
   }
   const ownerOf = (who: Principal) => isLocal(who) ? null : who.id
@@ -469,7 +499,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const named = row.customTitle ? 'user' : (row.firstPrompt || agent === 'antigravity') && usableTitle(title, row.firstPrompt) ? 'ai' : 'auto'
     target.set(entryId, {
       id: entryId, project: project.id, agent, providerId, title: typeof title === 'string' ? title.slice(0, 240) : 'Sessão local',
-      titleBy: previous?.titleBy ?? named, request: previous?.request ?? (typeof row.firstPrompt === 'string' ? row.firstPrompt.slice(0, 2000) : undefined),
+      titleBy: previous?.titleBy ?? named, request: previous?.request ?? (typeof row.firstPrompt === 'string' ? unsharpened(row.firstPrompt).slice(0, 2000) : undefined),
       approval: row.approval ?? previous?.approval, status, external: true, cwd,
       updated: Math.max(previous?.updated ?? 0, new Date(row.updatedAt || row.lastModified || row.startedAt || 0).getTime() || 0),
       ...(row.live ? { live: row.live } : {}),
@@ -488,10 +518,21 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return real
   }
 
+  const left = new Map<string, { at: number; out: boolean }>()
+  /** Whether an .otgignore leaves out the repository of this folder, or the folder when there is none. A project around it does not show it either. */
+  function leftOut(real: string): boolean {
+    const main = mainOf(real), kept = left.get(main)
+    if (kept && Date.now() - kept.at < 60_000) return kept.out
+    if (left.size > 2000) left.clear()
+    const out = ignored(main)
+    left.set(main, { at: Date.now(), out })
+    return out
+  }
+
   // A session belongs to the deepest registered project that contains its folder.
   function projectAt(cwd: unknown): Project | undefined {
     const real = realDirectory(cwd)
-    if (!real) return
+    if (!real || leftOut(real)) return
     let best: Project | undefined
     for (const project of projects.values()) {
       if (project.cwd !== real && !real.startsWith(project.cwd === '/' ? '/' : project.cwd + sep)) continue
@@ -560,7 +601,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const real = realDirectory(cwd), folder = real && mainOf(real)
     // A repository inside a folder with several of them is the project, not the folder around it.
     if (known && !(folder && known !== HOME && folder.startsWith(known.cwd + sep) && existsSync(join(folder, '.git')))) return known
-    if (!folder || isGeneral(real) || !isWorkFolder(folder, HOME.cwd, [stateDir, tmpdir()].map(realOf))) return known
+    if (!folder || leftOut(real) || isGeneral(real) || !isWorkFolder(folder, HOME.cwd, [stateDir, tmpdir()].map(realOf))) return known
     if ([...hidden].some(path => folder === path || folder.startsWith(path + sep))) return known
     try { return projects.get(addProject({ path: folder }, false).id) } catch { return known }
   }
@@ -888,7 +929,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   const atWork = (key: string) => ['busy', 'waiting'].includes(terminal.get(key)?.live ?? '')
 
   function externalView({ request: first, hook: asking, ...row }: Data) {
-    const state = terminal.get(watchKey(row)), talk = talks.get(watchKey(row))
+    const watched = terminal.get(watchKey(row)), state = watched && resting(row.id, watched), talk = talks.get(watchKey(row))
     const situation = state?.situation ?? 'idle', request = talk?.request || first
     // A name without spaces is the nickname of a terminal, which says nothing about the work.
     const nickname = Boolean(request) && !/\s/.test(row.title)
@@ -900,7 +941,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       // These rows tell by the status whether the terminal still holds the conversation, so only the request changes it.
       status: hook ? 'aguardando' : asking ? 'ativa fora do OTG' : row.status, ...(hook ? { hook: true } : {}),
       state: hook || row.live === 'waiting' ? 'waiting_input' : !state ? sessionState(String(row.status), row.live === 'busy') : situation === 'done' || situation === 'idle' ? 'idle' : LEGACY[situation]?.state ?? 'idle', subagentsCount: 0,
-      situation, situationText: state?.text ?? SITUATIONS.idle.label, situationAt: state?.at ?? row.updated, stoppedBy: state?.by ?? null,
+      situation, situationText: state?.text ?? SITUATIONS.idle.label, situationAt: state?.at ?? row.updated, stoppedBy: state?.by ?? null, dismissed: state?.dismissed ?? false,
       openAt: openView(row), progress: progressOf(talk?.todos ?? []), tests: talk?.tests?.state === 'running' && situation !== 'working' ? null : talk?.tests ?? null, cardRef: cardRefs.get(row.id) ?? null,
     }
   }
@@ -953,7 +994,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       // The same conversation may already be in the list, under the project that contains its folder.
       const own = store.byProvider('claude', row.providerId)
       const known = own ?? [...external.values()].find(item => watchKey(item) === key)
-      const project = known?.project ?? placeOf(cwd)?.id ?? (isGeneral(cwd) ? undefined : row.project)
+      const project = known?.project ?? placeOf(cwd)?.id ?? (isGeneral(cwd) || leftOut(realDirectory(cwd) ?? String(cwd)) ? undefined : row.project)
       if (!listed(project) && own?.kind !== 'general') continue
       const session = known?.id ?? externalId(project, 'claude', row.providerId)
       if (!own) sessions.set(session, { ...known, id: session, project, agent: 'claude', providerId: row.providerId,
@@ -1106,8 +1147,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return uploads.complete(id)
   }
 
-  type Delivery = { /** Said to the person in the place of a new message: the turn that stopped goes on. An empty one says nothing. */ note?: string; /** Between two items of the queue the conversation never left the OTG. */ chained?: boolean; /** Item of the queue that becomes this message. */ from?: string; /** What was asked before and the AI may not have heard. */ along?: Unheard }
-  type Unheard = { text: string; since: number; files: LocalAttachment[] }
+  type Delivery = { /** Said to the person in the place of a new message: the turn that stopped goes on. An empty one says nothing. */ note?: string; /** Between two items of the queue the conversation never left the OTG. */ chained?: boolean; /** Item of the queue that becomes this message. */ from?: string; /** What was asked before and the AI may not have heard. */ along?: Unheard; /** Spoken, or not written by a person. */ how?: How }
+  type Unheard = { how?: How; text: string; since: number; files: LocalAttachment[] }
   /** Why a conversation cannot work where it began. */
   function lostFolder(row: Data): string | undefined {
     if (row.kind === 'general') return
@@ -1159,7 +1200,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
 
   async function run(session: Data, input: string, mode: 'normal' | 'resume' | 'fork', attachments: LocalAttachment[] = [], delivery: Delivery = {}) {
-    const general = session.kind === 'general', project = general ? undefined : projectFor(session.project)
+    const general = session.kind === 'general', home = session.project === HOME.id, project = general || home ? undefined : projectFor(session.project)
     if (busy(session.id)) throw new HttpError(409, 'Já há uma execução em andamento. Aguarde a resposta ou interrompa.')
     refuseStopping()
     const extra = extras.get(session.id) ?? {}
@@ -1171,8 +1212,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       // Usually it is the same one, made again.
       if (!realDirectory(session.cwd)) { moveTo(session, { cwd: path }, 'A pasta desta conversa não existia mais, e ela continua em uma nova.'); session = store.get(session.id) }
     }
-    const cwd = general ? realDirectory(session.cwd) ?? generalFolder(session.owner ?? null) : session.cwd ? realDirectory(session.cwd) : usable(project!).cwd
-    if (!cwd || (!general && !extra.trustedCwd && !session.card && projectOf(cwd) === undefined)) throw new HttpError(409, 'A pasta desta sessão não existe mais na máquina.')
+    const cwd = general ? realDirectory(session.cwd) ?? generalFolder(session.owner ?? null) : home ? HOME.cwd : session.cwd ? realDirectory(session.cwd) : usable(project!).cwd
+    if (!cwd || (!general && !home && !extra.trustedCwd && !session.card && projectOf(cwd) === undefined)) throw new HttpError(409, 'A pasta desta sessão não existe mais na máquina.')
     const active: Active = { cancel: new AbortController() }
     // What this turn did not tell yet comes from the history. The cost is only known here, so the one already shown stays.
     const { costUsd } = usageOf(session).usage
@@ -1184,14 +1225,22 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (session.providerId && mode !== 'fork') await onlyHere(session, delivery.chained)
       // Before anything new is said, so the order here is the one in which it happened.
       if (session.providerId && mode === 'normal' && !delivery.chained) await caughtUp(session.id, true)
-      begin(session, input || (attachments.length ? 'Veja os anexos.' : ''), mode, attachments, cwd, extra, active, delivery)
+      // What the person wrote, also when it is the OTG that makes the conversation go on.
+      const said = delivery.note === undefined ? input : lastRequest(session.id)?.text ?? ''
+      active.gate = createHelperGate({ rules: () => governor.rules().helpers, text: said, model: () => String(session.model ?? usageOf(session).used?.model ?? ''), effort: () => String(session.effort ?? '') })
+      // The ones of a card have their own tools.
+      const access = session.card || extra.mcp || !conversationTools ? undefined : powersOf(session, project, said)
+      const tools = access && conversationTools!(session.id, access)
+      active.release = tools?.close
+      try { begin(session, input || (attachments.length ? 'Veja os anexos.' : ''), mode, attachments, cwd, tools ? { ...extra, mcp: tools.mcp } : extra, active, delivery) }
+      catch (error) { active.release?.(); throw error }
     } finally { starting.delete(session.id) }
   }
 
   function begin(session: Data, input: string, mode: 'normal' | 'resume' | 'fork', attachments: LocalAttachment[], cwd: string, extra: TurnExtras, active: Active, delivery: Delivery) {
     const { along } = delivery
-    const asked = along ? 'Antes desta mensagem a pessoa pediu o que segue, e uma queda pode ter impedido que chegasse a você. Se já chegou, não repita o que já fez.\n\n' + along.text + '\n\nMensagem de agora:\n\n' + input : input
-    const words = input && !session.providerId && mode !== 'fork' ? saidBefore(session.id) + asked : asked
+    const asked = along && !isCompact(input) ? 'Antes desta mensagem a pessoa pediu o que segue, e uma queda pode ter impedido que chegasse a você. Se já chegou, não repita o que já fez.\n\n' + along.text + '\n\nMensagem de agora:\n\n' + input : input
+    const words = input && !session.providerId && mode !== 'fork' && !isCompact(input) ? saidBefore(session.id) + asked : asked
     const files = along ? [...along.files, ...attachments] : attachments
     // A new conversation of the program begins empty. One that is there and was never followed is followed from this message on.
     const kept = parts.get(session.id), part = !kept && !session.providerId ? { base: 0, sent: [] } : partOf(session)
@@ -1202,7 +1251,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       else {
         // What waited to go on gave its place to this message, in the same write.
         store.dropRetry(session.id)
-        if (input) store.append(session.id, 'user', input, Date.now(), attachments.length || along ? { ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...item }) => item) } : {}), ...(along ? { since: along.since } : {}) } : undefined)
+        if (input) store.append(session.id, 'user', input, Date.now(), attachments.length || along || delivery.how ? { ...(attachments.length ? { attachments: attachments.map(({ path: _path, ...item }) => item) } : {}), ...(along ? { since: along.since } : {}), ...(delivery.how ? { how: delivery.how } : {}) } : undefined)
       }
       // Whatever the turn before left on record is not of this one.
       store.keepDraft(session.id, null)
@@ -1271,7 +1320,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       return seq
     }
     const draft = (text: string | null) => setDraft(session.id, text)
-    const env = { ...(extra.env ?? agentEnv()), ...(mark ? { [HOST_MARK]: mark } : {}) }
+    const env = { ...(extra.env ?? agentEnv()), ...(mark ? { [HOST_MARK]: mark } : {}), [TALK_MARK]: String(session.id) }
     // Antigravity has no automatic mode; for cards the policy answers what is left to ask.
     // Skipping belongs to the conversations of a person: in a card the reviewer only reads, and the coder keeps the isolation of each agent.
     const picked = typeof session.mode === 'string' ? session.mode : undefined
@@ -1317,7 +1366,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       mode: chosenMode, usualMode: extra.policy ? undefined : usualMode(session.agent),
       model: typeof session.model === 'string' && session.model ? session.model : undefined,
       effort: typeof session.effort === 'string' && session.effort ? session.effort : undefined,
-      policy: extra.policy,
+      policy: extra.policy, helpers: active.gate,
       mcpServers: extra.mcp ? { [extra.mcp.name]: { type: 'http', url: extra.mcp.url, headers: { Authorization: 'Bearer ' + extra.mcp.token } } } : undefined,
       todos: (tasks: Todo[]) => store.patch(session.id, { todos: JSON.stringify(tasks) }),
       usage,
@@ -1333,27 +1382,40 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       onToolUse: (toolUseId: string, sequence: number | undefined) => { if (sequence) toolSequences.set(toolUseId, sequence) },
       onToolUpdate: (sequence: number, tool: Tool) => { store.updateMessage(session.id, sequence, { tool }); watchTests(tool) },
       onToolDone: markToolDone,
+      compactAt: extra.policy ? undefined : compactOf(session.compactAt),
+      onCommands: (commands: Data[]) => slash.learn(session.agent, cwd, commands),
+      onOpen: (program: Active['program'] | null) => { active.program = program ?? undefined },
+      onCompact: ({ auto, before, after }: { auto: boolean; before: number; after?: number }) => {
+        spoke = true
+        event('system', (auto ? 'Contexto compactado sozinho' : 'Contexto compactado') + (before && after && thousands(after) < thousands(before) ? ': de ' + thousands(before) + ' para ' + thousands(after) + ' mil tokens.' : '.'), { compacted: true })
+      },
       onFinal: (sequence: number) => { if (!closed) store.updateMessage(session.id, sequence, { final: true }) },
     }
 
     void (async () => {
       try {
         const heard = input && files.length ? await hear(files, transcriber()) : undefined
+        // The person's words are on record as they were written; only the AI gets the rest. What the OTG says to make it go on has nothing to sharpen.
+        const sharp = delivery.note ? words : sharpened(session, words, along?.how === 'voice' ? 'voice' : delivery.how, files, cwd, input)
         // Without a text there is no turn: the conversation is only opened.
         if (session.agent === 'codex') {
           store.setApproval(session.id, chosenMode === SKIP ? 'never' : store.setting('codexPolicy') === 'review' ? 'untrusted' : 'on-request')
-          if (input) await codexTurn(cwd, words, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { ...common, content: codexContent(words, files, heard) })
+          if (input) await codexTurn(cwd, sharp, session.providerId, signal, prompt, event, provider, store.setting('codexPolicy') || 'default', draft, { ...common, content: codexContent(sharp, files, heard) })
         } else if (session.agent === 'claude') {
           store.setApproval(session.id, chosenMode === SKIP ? SKIP : 'default')
-          if (input) await claudeTurn(cwd, words, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
+          if (input) await claudeTurn(cwd, sharp, session.providerId, active.cancel, prompt, event, provider, store.setting('claudeKey'), {
             ...common,
-            content: claudeContent(words, files, heard),
+            content: claudeContent(sharp, files, heard),
             onMode: next => store.patch(session.id, { mode: next }),
+            onRest: rest => {
+              active.rest = rest ?? undefined
+              if (rest) void handOver(session.id)
+            },
             disallowedTools: extra.disallowedTools,
             isolated: extra.policy !== undefined,
             fork: mode === 'fork',
           })
-        } else await antigravityTurn(cwd, words, files, session.providerId, signal, prompt, event, provider, {
+        } else await antigravityTurn(cwd, sharp, files, session.providerId, signal, prompt, event, provider, {
           ...common, heard, mcp: extra.mcp, spent: store.usageOf(session.id), load: mode === 'resume', known: store.hasMessages(session.id), approval: value => store.setApproval(session.id, value),
         })
         // A turn that ends well but with nothing said or done is not a conclusion.
@@ -1372,9 +1434,54 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     })
   }
 
+  /** What goes to the AI. The engine writes the requests of its own cards, and those are already as they should be. */
+  function sharpened(session: Data, text: string, how: How | undefined, files: LocalAttachment[], cwd: string, asked = text): string {
+    if (extras.get(session.id)?.policy || /^\s*\//.test(asked)) return text
+    return sharpen(text, { mode: store.setting('sharpen'), how: how ?? (files.some(item => item.kind === 'audio') ? 'voice' : undefined), cwd })
+  }
+
+  /**
+   * The next message goes to the program that is still open, so neither the queue waits for what runs in background nor does that end.
+   * After a failure the queue waits for the person, as between two turns.
+   */
+  async function handOver(sessionId: string, asked = false) {
+    const active = running.get(sessionId), next = store.queue(sessionId)[0]
+    if (!active?.rest || !next || active.handing || closed || stopping() || active.cancel.signal.aborted || !(active.rest.done || asked)) return
+    const { rest } = active, row = store.get(sessionId)
+    active.handing = true
+    let sent = false
+    try {
+      const files = uploads.use(next.attachments.map((item: Data) => item.id))
+      const heard = files.length ? await hear(files, transcriber()) : undefined
+      const sharp = sharpened(row, next.text, next.how, files, folderFor(row))
+      await rest.say(claudeContent(sharp, files, heard) ?? sharp, { ...(next.run ?? { model: row.model ?? null, effort: row.effort ?? null }), ...(extras.get(sessionId)?.policy ? {} : { mode: String(row.mode ?? usualMode(row.agent)) }) }, () => store.atomic(() => {
+        // Taken out, or another one put before it, while the files were read.
+        if (closed || active.cancel.signal.aborted || !store.dequeue(sessionId, next.id)) throw new HttpError(409, LEFT_QUEUE)
+        store.append(sessionId, 'user', next.text, Date.now(), files.length || next.how ? { ...(files.length ? { attachments: files.map(({ path: _path, ...item }) => item) } : {}), ...(next.how ? { how: next.how } : {}) } : undefined)
+        if (next.run) store.setExecutionOptions(sessionId, next.run.model, next.run.effort)
+        active.gate?.heard(next.text)
+        keepPart(sessionId, alsoSent(partOf(store.get(sessionId)), next.text, files.length > 0))
+        const tasks = list(store.get(sessionId).todos)
+        if (tasks.length && tasks.every(task => task.state === 'completed')) store.patch(sessionId, { todos: null })
+        store.situate(sessionId, 'working', null)
+        sent = true
+      }))
+      publishQueue(sessionId)
+      setActivity(sessionId, { phase: 'thinking', label: '', since: Date.now() })
+    } catch (error) {
+      // It stays in the queue, and goes by the usual way when the turn closes.
+      if (!closed && !(error instanceof HttpError && error.status === 409)) note('Fila: ' + (error instanceof Error ? error.message.slice(0, 200) : String(error)))
+    } finally { active.handing = false }
+    // It could not go there, and the person asked for it now: the usual way, which ends what runs in background.
+    if (!sent && asked && active.rest && running.get(sessionId) === active && store.queue(sessionId)[0]?.id === next.id) return void stopFor(sessionId, active)
+    // The AI may rest again, or the first one of the queue be another, by now.
+    if (sent || (active.rest && store.queue(sessionId)[0]?.id !== next.id)) void handOver(sessionId, asked && !sent)
+  }
+
   const endTurn = (sessionId: string, outcome: Outcome) => store.settle(sessionId, statusOf(outcome), outcome, outcome.situation === 'done' ? doneText(store.lastText(sessionId)) : null)
 
   async function finish(sessionId: string, active: Active, outcome: Outcome, turn: boolean) {
+    active.release?.()
     // Left as running on purpose: the next start finds the cut turn and continues it.
     if (closed) return
     if (active.cancel.signal.aborted) {
@@ -1393,7 +1500,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     setDraft(sessionId, null)
     setActivity(sessionId, null)
     completedTools.delete(sessionId)
-    const forced = sendNext.delete(sessionId)
+    const forced = sendNext.delete(sessionId), paused = active.cancel.signal.aborted && active.stoppedBy === 'agent' && !forced ? active.paused : undefined
     // After an error or a stop the queue waits for the person, unless they asked to send the next one now.
     let next = false
     await persist(() => store.atomic(() => {
@@ -1404,6 +1511,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       store.closeTools(sessionId, outcome.situation)
       // With another message to send the work goes on, so nobody is told that it ended. The next start of the service sees that this turn did.
       if (next) return store.update(sessionId, 'entre turnos')
+      if (paused) governor.hold(sessionId, paused, true)
       if (turn) endTurn(sessionId, outcome)
       else { store.update(sessionId, 'pronta'); store.situate(sessionId, 'idle', null) }
       if (cause) retries.plan(sessionId, cause, until)
@@ -1412,27 +1520,30 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     running.delete(sessionId)
     signs.delete(sessionId)
     fresh.delete(sessionId)
-    if (next) await pump(sessionId, outcome)
+    // A message may have come in after the queue was looked at, and before the turn left.
+    if (next || (outcome.situation === 'done' && store.queue(sessionId).length)) await pump(sessionId, next ? outcome : undefined)
     const row = store.get(sessionId)
     if (row.providerId) void counting?.touch(row.agent, row.providerId)
     if (!busy(sessionId)) noteStamp(sessionId)
     if (!busy(sessionId)) for (const listener of [...finished]) listener(row)
+    if (row.parent && turn && !busy(sessionId) && !governor.holdOf(sessionId) && !retries.of(sessionId)) tellParent(row)
   }
 
   /** Sends the first message of the queue. It only leaves the queue when it becomes a message, after everything was checked. "ended" is how the turn before it went. */
-  async function pump(sessionId: string, ended?: Outcome) {
+  async function pump(sessionId: string, ended?: Outcome, along?: Unheard) {
     const next = store.queue(sessionId)[0]
-    if (busy(sessionId)) return
+    // One that waits for its turn goes when the machine has room.
+    if (busy(sessionId) || governor.holdOf(sessionId)) return
     // The person took it out while the turn before it was ending.
     if (!next) { if (ended) endTurn(sessionId, ended); return }
     // It stays between two turns, on record: it goes on when the stop is given up, or when the machine comes back.
     if (stopping()) return
     try {
       if (next.run) store.setExecutionOptions(sessionId, next.run.model, next.run.effort)
-      await run(store.get(sessionId), next.text, 'normal', uploads.use(next.attachments.map((item: Data) => item.id)), { chained: Boolean(ended), from: next.id })
+      await run(store.get(sessionId), next.text, 'normal', uploads.use(next.attachments.map((item: Data) => item.id)), { chained: Boolean(ended), from: next.id, along, how: next.how })
     } catch (error) {
       if (closed) return
-      if (!store.queue(sessionId).some(item => item.id === next.id)) return pump(sessionId, ended)
+      if (!store.queue(sessionId).some(item => item.id === next.id)) return pump(sessionId, ended, along)
       const reason = error instanceof Error ? error.message.slice(0, 300).replace(/\.$/, '') : 'falha desconhecida'
       if (error instanceof Held) heldQueues.add(sessionId)
       store.append(sessionId, 'system', 'A mensagem da fila não foi enviada: ' + reason + '. Ela continua na fila.')
@@ -1509,7 +1620,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   /** The choices above as they really are, after what is missing: null is nobody. "local" tells whether the engine of this machine is installed. */
   function inEffect() {
     const sound = installed('ffmpeg')
-    return { local: localVoice(), transcription: (sound && transcription()) || null, dictation: (sound && transcription(true)) || null, command: interpreter()?.kind ?? (installed('claude') ? 'claude' : null) }
+    return { local: localVoice(), transcription: (sound && transcription()) || null, dictation: (sound && transcription(true)) || null, command: interpreter()?.kind ?? (installed('claude') ? 'claude' : null),
+      // Who reads aloud. Null: the browser does it, when it can.
+      speech: sound && localSpeech() ? 'local' : null }
   }
 
   const timersOnce = new Set<NodeJS.Timeout>()
@@ -1530,10 +1643,129 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
 
   // Turns that were cut, had no network or met a limit of use go on by themselves. The engine continues the ones of its own cards.
-  const retries = createRetries({ store, waits: [timing.resume, ...timing.retries], most: timing.most, lookMs: timing.look, online: onlineFor, go: goOn, giveUp, held: stopping })
+  const retries = createRetries({ store, waits: [timing.resume, ...timing.retries], most: timing.most, lookMs: timing.look, online: onlineFor, go: goOn, giveUp, held: session => stopping() || governor.why(session) !== undefined })
+
+  const useOf = createUse()
+  /** Who works now, who waits and who stops for the others. */
+  const governor = createGovernor({
+    store, timing: timing.governor, read: timing.machine, quiet: () => closed || stopping(), use: ids => { const all = useOf(); return new Map(ids.flatMap(id => { const use = all.get(id); return use ? [[id, use]] : [] })) },
+    running: () => [...new Set([...running.keys(), ...starting.keys()])].map(id => ({ ...workerOf(store.get(id)), free: !store.get(id).card && !activeOf(id)?.rest && !asking(id) })),
+    worker: id => { try { return workerOf(store.get(id)) } catch { return undefined } },
+    project: id => { try { const row = store.get(id); return row.kind === 'general' ? undefined : String(row.project) } catch { return undefined } },
+    between: id => running.has(id) && ['thinking', 'starting', undefined].includes(activity.get(id)?.phase) && !store.toolOpen(id),
+    stop: id => { const active = activeOf(id); if (active) { active.paused = governor.pausingOf(id)?.why; stop(active, 'agent') } },
+    go: letGo,
+    tell: id => { if (!closed) try { store.onSession(id) } catch { /* It is gone. */ } },
+    changed: () => { if (!closed) hub.publish('resources', { resources: governor.brief() }) },
+  })
+  const asking = (sessionId: string) => [...pending.values()].some(item => item.data.session === sessionId)
+  const workerOf = (row: Data) => ({ id: String(row.id), progress: progressOf(list(row.todos)).percent, since: store.askedAt(row.id) ?? Number(row.updated) })
+  /** The turn of one that waited has come: it goes on from the middle, or begins with the message that was kept. */
+  async function letGo(sessionId: string, { started }: Hold) {
+    const row = store.get(sessionId)
+    try {
+      if (started) { retries.cancel(sessionId); return await goOn(sessionId, 'room') }
+      const before = unheard(row)
+      retries.cancel(sessionId)
+      await pump(sessionId, undefined, before)
+    } catch (error) {
+      if (closed || busy(sessionId)) return
+      const reason = brief('Não continuou depois da pausa: ' + (error instanceof Error ? error.message : 'falha desconhecida'), 300)
+      store.append(sessionId, 'system', reason)
+      store.settle(sessionId, 'erro', failure(reason), null)
+    }
+  }
+
+  /** The conversations a person reaches, in the order in which they have their turn. */
+  function resourcesFor(who: Principal): ResourcesReport {
+    const use = useOf(), ids = [...new Set([...running.keys(), ...starting.keys(), ...governor.held()])]
+    const rows = ids.flatMap(id => { try { return [store.get(id)] } catch { return [] } }), mine = rows.filter(row => sees(who, row))
+    const items = governor.order(mine as (Data & { id: string })[], workerOf).map((row): WorkItem => {
+      const hold = busy(row.id) ? undefined : governor.holdOf(row.id)
+      return { ...workerOf(row), title: String(row.title), project: row.kind === 'general' ? null : String(row.project), agent: String(row.agent), card: Boolean(row.card), parent: row.parent ?? null,
+        state: hold ? 'held' : asking(row.id) ? 'asking' : 'working', priority: governor.priority(row.id), own: governor.own(row.id), hold: hold ?? null, pausing: Boolean(governor.pausingOf(row.id)), ...use.get(row.id) }
+    })
+    return { readings: governor.readings(), ...governor.over(), rules: governor.rules(), night: governor.night(), items, others: rows.length - mine.length,
+      projects: [...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(({ id, name }) => ({ id, name, priority: governor.ofProject(id) })) }
+  }
+  function changeResources(data: Data, who: Principal) {
+    const talks = (value: unknown): string[] => {
+      if (value === undefined) return []
+      if (!Array.isArray(value) || value.length > 100) throw new HttpError(400, 'Conversas inválidas.')
+      return value.map(item => String(sessionFor(item, who).id))
+    }
+    if (data.action === 'rules') return governor.setRules(data.rules)
+    const sessions = talks(data.sessions)
+    if (data.action === 'priority') {
+      const ids = Array.isArray(data.projects) ? data.projects.map(item => projectFor(item, who).id) : []
+      if (data.working === true) sessions.push(...[...running.keys()].filter(id => sees(who, store.get(id))))
+      if (data.priority !== null && !isPriority(data.priority)) throw new HttpError(400, 'Prioridade inválida.')
+      if (!sessions.length && !ids.length) throw new HttpError(400, data.working === true ? 'Nenhuma conversa está trabalhando agora.' : 'Diga de que conversa ou projeto é a prioridade.')
+      return governor.prefer({ sessions: [...new Set(sessions)], projects: ids }, data.priority)
+    }
+    if (!sessions.length) throw new HttpError(400, 'Diga quais conversas.')
+    if (data.action === 'pause') {
+      for (const id of sessions) {
+        if (store.get(id).card) throw new HttpError(409, 'Esta conversa é de um card. Pause o card no Quadro.')
+        const waiting = governor.holdOf(id)
+        if (waiting) governor.hold(id, 'person', waiting.started)
+        else if (activeOf(id)) governor.pause(id, 'person')
+        else throw new HttpError(409, 'A sessão não está em execução.')
+      }
+      return
+    }
+    if (data.action === 'continue') {
+      refuseStopping()
+      for (const id of sessions) if (!governor.holdOf(id) && !governor.pausingOf(id)) throw new HttpError(409, 'Esta conversa não está pausada nem esperando.')
+      for (const id of sessions) if (governor.holdOf(id)) void governor.begin(id, true); else { governor.keepOn(id); store.onSession(id) }
+      return
+    }
+    throw new HttpError(400, 'Ação desconhecida.')
+  }
+
+  /** Another front of the same work, in a conversation of its own that belongs to this one. */
+  async function openChild(parent: Data, who: Principal, input: { project?: string; title: string; text: string; priority?: Priority }, said: string) {
+    const project = usable(projectFor(input.project ?? parent.project, who)), most = askedFor(said, 'sessions') ?? governor.rules().children
+    const open = store.list().filter(row => row.parent === parent.id && (busy(row.id) || governor.holdOf(row.id))).length
+    if (open >= most) throw new HttpError(409, 'Esta conversa já tem ' + open + ' sub-sessões abertas, que é o limite. Espere uma terminar, ou peça à pessoa para aumentar em Ajustes.')
+    const row = await openTalk({ who, project, general: false, agent: String(parent.agent), input: input.text, title: input.title, model: parent.model ?? null, effort: parent.effort ?? null, mode: parent.mode ?? undefined, parent: String(parent.id), priority: input.priority, how: 'plain' })
+    return { id: String(row.id), title: String(row.title), waits: Boolean(governor.holdOf(row.id)) }
+  }
+  /** The conversation that opened another hears that it ended. */
+  function tellParent(row: Data) {
+    try {
+      if (!store.hasMessages(String(row.parent))) return
+      store.append(String(row.parent), 'system', row.situation === 'done' ? 'Uma sub-sessão terminou.' : 'Uma sub-sessão parou e precisa de você.', Date.now(), { child: { id: row.id, title: row.title, done: row.situation === 'done' } })
+    } catch { /* The one that opened it is gone. */ }
+  }
+  /** What the AI may do here is what the person who spoke last may do. After a restart somebody has to speak again. */
+  function powersOf(session: Data, project: Project | undefined, said: string): Access | undefined {
+    const who = speakers.get(session.id)
+    if (!who) return
+    const may = (can: Capability) => who.can.includes(can)
+    return otgAccess({
+      general: !project, ...(project && may('cards.create') && cardsMaker ? { cards: drafts => makeCards(session, project, drafts, 'ai') } : {}),
+      ...(may('sessions.view') ? { report: () => resourcesFor(who) } : {}),
+      ...(may('sessions.write') ? {
+        change: input => {
+          if (input.action === 'rules') throw new HttpError(403, 'Os limites só mudam em Ajustes.')
+          // It would stop before telling that it did.
+          if (input.action === 'pause' && input.sessions?.includes(String(session.id))) throw new HttpError(409, 'Você não pode pausar a própria conversa.')
+          changeResources(input, who)
+        },
+        open: input => openChild(session, who, input, said),
+        read: id => {
+          const row = store.get(id)
+          if (row.parent !== session.id) throw new HttpError(404, 'Esta conversa não abriu essa sub-sessão.')
+          const state = stateOf(row, busy(row.id))
+          return { title: String(row.title), state: state.text || SITUATIONS[state.situation].label, answer: clip(String(store.lastText(row.id) ?? ''), 8000) }
+        },
+      } : {}),
+    })
+  }
 
   /** What the person asked last, with what went along with it, and whether the AI had begun to work on it. "since" is the first of those messages. */
-  function lastRequest(sessionId: string): { text: string; attachments: string[]; begun: boolean; since: number } | undefined {
+  function lastRequest(sessionId: string): { how?: How; text: string; attachments: string[]; begun: boolean; since: number } | undefined {
     let begun = false
     for (let rows = store.page(sessionId, undefined, 100); rows.length; rows = store.page(sessionId, rows[0]!.sequence, 100)) {
       const at = rows.findLastIndex(row => row.role === 'user')
@@ -1541,17 +1773,23 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (at < 0) continue
       const since = Number(rows[at]!.since ?? rows[at]!.sequence)
       const all = rows[at]!.since === undefined ? [rows[at]!] : store.page(sessionId, Number(rows[at]!.sequence) + 1, 400).filter(row => row.role === 'user' && Number(row.sequence) >= since)
-      return { text: all.map(row => String(row.text)).join('\n\n'), attachments: all.flatMap(row => row.attachments ?? []).map((item: Data) => String(item.id)), begun, since }
+      return { text: all.map(row => String(row.text)).join('\n\n'), attachments: all.flatMap(row => row.attachments ?? []).map((item: Data) => String(item.id)), begun, since, how: all.some(row => row.how === 'voice') ? 'voice' : rows[at]!.how }
     }
   }
   /** The files that came with a request may have expired; its words still go. */
   const filesOf = (ids: string[]) => { try { return uploads.use(ids) } catch { return [] } }
 
   /** A message of the person to a conversation with nothing at work. If it waited to go on, this takes its place, and brings what the AI did not hear: only this one goes from here. "elsewhere" is one that went on in a terminal, where what was missing was seen. */
-  async function speak(session: Data, text: string, mode: 'normal' | 'resume', attachments: LocalAttachment[], elsewhere = false) {
-    const asked = elsewhere ? undefined : lastRequest(session.id), fell = retries.of(session.id) || (session.situation === 'interrupted' && session.stoppedBy === 'restart') || session.situation === 'error'
+  /** What was asked before a fall that the AI may not have heard. */
+  function unheard(session: Data): Unheard | undefined {
+    const fell = retries.of(session.id) || (session.situation === 'interrupted' && session.stoppedBy === 'restart') || session.situation === 'error'
+    const asked = fell ? lastRequest(session.id) : undefined
+    return asked && !asked.begun && !isCompact(asked.text) ? { text: asked.text, since: asked.since, how: asked.how, files: filesOf(asked.attachments) } : undefined
+  }
+  async function speak(session: Data, text: string, mode: 'normal' | 'resume', attachments: LocalAttachment[], elsewhere = false, how?: How) {
+    const along = elsewhere ? undefined : unheard(session)
     const putBack = retries.hold(session.id)
-    try { await run(session, text, mode, attachments, asked && !asked.begun && fell ? { along: { text: asked.text, since: asked.since, files: filesOf(asked.attachments) } } : {}) }
+    try { await run(session, text, mode, attachments, { along, how }) }
     catch (error) { putBack(); throw error }
   }
 
@@ -1578,7 +1816,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (!row.providerId) {
       // The AI had no conversation yet, so nothing was done and the same message goes again.
       if (!asked) throw new HttpError(409, 'a IA ainda não tinha começado')
-      return run(row, asked.text, 'normal', filesOf(asked.attachments), { note: '' })
+      return run(row, asked.text, 'normal', filesOf(asked.attachments), { note: '', how: asked.how })
     }
     const text = [GO_ON[cause], open ? 'O pedido que estava aberto se perdeu; faça de novo se ainda precisar da resposta.' : '',
       asked && !asked.begun ? 'O pedido que estava começando, se ainda não chegou a você, era este:\n\n' + asked.text : ''].filter(Boolean).join('\n\n')
@@ -1636,6 +1874,29 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return extracted.map(item => doneIds.has(item.id) ? { ...item, status: 'done' } : item)
   }
 
+  /** What the owner said is over, with the time of it: whatever happens in the conversation later shows again. */
+  const dismissed = new Map<string, number>((() => { try { return JSON.parse(store.setting('dismissed') || '[]') } catch { return [] } })())
+  const RESTING: Situation[] = ['blocked', 'error', 'interrupted', 'done', 'queued']
+  function resting<T extends { situation: Situation; text: string; at: number; by?: unknown }>(sessionId: string, state: T): T & { dismissed?: true } {
+    const at = dismissed.get(sessionId)
+    return at === undefined || state.at > at || !RESTING.includes(state.situation) ? state : { ...state, situation: 'idle', text: 'Você disse que já terminou.', by: undefined, dismissed: true }
+  }
+  function dismiss(sessionId: string, on: boolean, who: Principal): Data {
+    const outside = external.get(sessionId) ?? hooks().sessions.get(sessionId), row = outside ?? store.get(sessionId)
+    if (!sees(who, row)) throw new HttpError(404, 'Sessão não encontrada.')
+    if (on && (outside ? atWork(watchKey(row)) : busy(row.id) || atWork(watchKey(row)))) throw new HttpError(409, 'A IA ainda está trabalhando nesta conversa. Interrompa antes.')
+    // One that would go on by itself must not come back after this.
+    if (on && !outside && governor.drop(row.id)) store.settle(row.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null)
+    if (on && !outside && retries.cancel(row.id)) { dropLost(row.id); store.settle(row.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
+    dismissed.delete(row.id)
+    if (on) dismissed.set(row.id, Date.now())
+    for (const old of dismissed.keys()) { if (dismissed.size <= 2000) break; dismissed.delete(old) }
+    store.configure('dismissed', JSON.stringify([...dismissed]))
+    if (outside) { tellExternal(outside); return externalView(outside) }
+    announce(store.get(row.id))
+    return decorate(store.get(row.id))
+  }
+
   /** The same state for every screen: an open request, then the work here, then a terminal of the machine, then how the last turn ended. */
   function stateOf(row: Data, isRunning: boolean): Watched {
     const since = Number(row.situationAt ?? row.updated)
@@ -1645,6 +1906,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const text = workingText(activity.get(row.id)), silent = silentSince(row.id)
       return { situation: 'working', text: silent ? brief('Sem sinal há ' + Math.floor((Date.now() - silent) / 60_000) + ' min. ' + text) : text, at: since }
     }
+    const hold = governor.holdOf(row.id)
+    if (hold) return { situation: 'queued', text: HELD_TEXT[hold.why][hold.started ? 1 : 0], at: hold.at }
     const wait = retries.of(row.id), state = wait && waitingState(wait)
     if (state) return { ...state, at: since }
     const outside = row.providerId ? terminal.get(watchKey(row)) : undefined
@@ -1656,7 +1919,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   /** Since when a running turn gives no sign, once that is long enough to tell. One that waits for the person is not silent. */
   function silentSince(sessionId: string): number | undefined {
     const at = signs.get(sessionId)
-    if (at === undefined || !running.has(sessionId) || Date.now() - at < timing.silent || [...pending.values()].some(item => item.data.session === sessionId)) return
+    // What runs in background says nothing while it runs, and that is not a fall.
+    if (at === undefined || !running.has(sessionId) || running.get(sessionId)!.rest || Date.now() - at < timing.silent || [...pending.values()].some(item => item.data.session === sessionId)) return
     return at
   }
 
@@ -1666,16 +1930,16 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       note(`Conversa ${row.id} ilegível: ` + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida'))
       return { id: row.id, project: row.project, agent: row.agent, title: row.title, providerId: row.providerId ?? null, updated: row.updated, cwd: row.cwd ?? null, model: null, effort: null, mode: null,
         archived: Boolean(row.archived), pinned: Boolean(row.pinned), card: row.card ?? null, queued: 0, subagentsCount: 0, status: 'erro', state: 'error',
-        situation: 'error', situationText: 'Não foi possível ler esta conversa na máquina.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null }
+        situation: 'error', situationText: 'Não foi possível ler esta conversa na máquina.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null, parent: null, priority: 'normal', ownPriority: null, hold: null, pausing: null }
     }
   }
 
   function decorate(row: Data, includeSubagents = false, messages?: Data[]) {
     const isRunning = busy(row.id)
-    const current = stateOf(row, isRunning), retry = isRunning ? undefined : retries.of(row.id), silent = silentSince(row.id)
+    const current = resting(row.id, stateOf(row, isRunning)), retry = isRunning ? undefined : retries.of(row.id), silent = silentSince(row.id)
     const state = activity.get(row.id) ?? (isRunning ? { phase: 'starting', label: '', since: row.updated || Date.now() } : undefined)
     const subagents = includeSubagents ? subagentsFor(row.id, messages) : []
-    const { usage: _usage, todos: _todos, ...visible } = row
+    const { usage: _usage, todos: _todos, compactAt: _compactAt, ...visible } = row
     return {
       ...visible, ...lineUsage(row),
       ...LEGACY[current.situation],
@@ -1687,8 +1951,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       effort: row.effort ?? null,
       ...(current.live ? { live: current.live } : {}), openAt: isRunning ? null : openView(row),
       // Said also when there is nothing, because the screens join each new line to the one they had.
-      retry: retry ?? null, silentSince: silent ?? null,
-      situation: current.situation, situationText: current.text, situationAt: current.at, stoppedBy: current.by ?? null,
+      retry: retry ?? null, silentSince: silent ?? null, askedAt: store.askedAt(row.id),
+      parent: row.parent ?? null, priority: governor.priority(row.id), ownPriority: governor.own(row.id), hold: (isRunning ? undefined : governor.holdOf(row.id)) ?? null, pausing: governor.pausingOf(row.id)?.why ?? null,
+      situation: current.situation, situationText: current.text, situationAt: current.at, stoppedBy: current.by ?? null, dismissed: current.dismissed ?? false,
       progress: progressOf(list(row.todos)), tests: report(row.tests), cardRef: cardRefs.get(row.id) ?? null,
       subagentsCount: includeSubagents ? subagents.length : subagentCount(row),
       ...(includeSubagents ? { subagents } : {}),
@@ -1709,6 +1974,17 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   function stop(active: Active, by: Outcome['by']) {
     active.stoppedBy ??= by
     active.cancel.abort()
+  }
+
+  /** The first of the queue goes now. An AI at work stops for it; one that only waits for what runs in background does not have to. */
+  function sendFirst(sessionId: string, active: Active) {
+    if (active.rest) return void handOver(sessionId, true)
+    stopFor(sessionId, active)
+  }
+  function stopFor(sessionId: string, active: Active) {
+    sendNext.add(sessionId)
+    stop(active, 'user')
+    store.noteStop(sessionId, 'next')
   }
 
   async function pumpIfIdle(sessionId: string) {
@@ -1744,16 +2020,99 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return reply({ card: { id, number, title } })
   }
 
+  let cardsMaker: CardsMaker | undefined
+  let conversationTools: ConversationTools | undefined
+  /** Who spoke last in each conversation: the AI there may only do what this person may. */
+  const speakers = new Map<string, Principal>()
+  const remember = (session: string, who: Principal) => { speakers.set(session, who) }
+
+  async function makeCards(session: Data, project: Project, drafts: CardDraft[], from: Parameters<CardsMaker>[3]): Promise<CardRef[]> {
+    if (!cardsMaker) throw new HttpError(409, 'O Kanban não está ligado nesta máquina.')
+    const cards = await cardsMaker(session.id, project, drafts, from)
+    // The conversation shows what came out of it, and each one opens from there.
+    if (!closed && cards.length) store.append(session.id, 'system', cards.length === 1 ? 'Card criado em Ideias.' : cards.length + ' cards criados em Ideias.', Date.now(), { cards: cards.map(({ id, number, title }) => ({ id, number, title })) })
+    return cards
+  }
+
+  /** Cards from the findings of a review, or from what a message says. The ones a finding already has are not made again. */
+  async function cardsFrom(session: Data, data: Data, who: Principal): Promise<Reply> {
+    requireCapability(who, 'cards.create')
+    const project = session.kind === 'general' ? projectFor(data.project, who) : projectFor(session.project, who)
+    const drafts = cardDrafts(data.cards), sequence = data.message === undefined ? undefined : Number(data.message)
+    const findings: Data[] | undefined = sequence === undefined ? undefined : store.message(session.id, sequence)?.tool?.review?.findings
+    const index = (data.cards as Data[]).map(item => item.finding === undefined ? undefined : Number(item.finding))
+    if (index.some(at => at !== undefined && !findings?.[at])) throw new HttpError(404, 'Achado não encontrado nesta conversa.')
+    const wanted = drafts.map((draft, at) => ({ draft, finding: index[at] })).filter(({ finding }) => finding === undefined || !findings![finding].card)
+    const cards = wanted.length ? await makeCards(session, project, wanted.map(item => item.draft), findings ? 'review' : 'answer') : []
+    if (findings && sequence !== undefined) {
+      // Read again: the message may have changed while the board answered.
+      const tool = store.message(session.id, sequence)?.tool
+      if (tool?.review) {
+        const done = new Map(wanted.flatMap(({ finding }, at) => finding === undefined || !cards[at] ? [] : [[finding, { id: cards[at].id, number: cards[at].number }] as const]))
+        store.updateMessage(session.id, sequence, { tool: { ...tool, review: { ...tool.review, findings: tool.review.findings.map((item: Data, at: number) => done.has(at) ? { ...item, card: done.get(at) } : item) } } })
+      }
+    }
+    return reply({ cards: cards.map(({ id, number, title }) => ({ id, number, title })) }, cards.length ? 201 : 200)
+  }
+
+  const slash = createSlash()
+  async function slashFor(agent: string, cwd: string | undefined): Promise<SlashReport> {
+    if (!cwd) return { agent, known: false, items: [] }
+    return { agent, ...await slash.of(agent, cwd, store.setting('claudeKey')) }
+  }
+  const cwdOf = (row: Data) => (row.cwd ? realDirectory(row.cwd) : projects.get(row.project)?.cwd) ?? undefined
+  const talk = createTalk()
+  const beside = createBeside({
+    store, tell: (session, aside: Aside) => tellAll('aside', { session, aside }, placeOfSession(session)), program: session => activeOf(session)?.program,
+    place: row => {
+      const cwd = cwdOf(row)
+      if (!cwd) throw new HttpError(409, 'A pasta desta sessão não existe mais na máquina.')
+      return { cwd, model: String(row.model ?? usageOf(row).used?.model ?? '') || undefined, apiKey: store.setting('claudeKey') }
+    },
+  })
+  /** What costs apart from the plan only goes when the person said yes to it on the screen. */
+  const paid = (text: string, data: Data) => { if (isPaid(text) && data.paid !== true) throw new HttpError(409, 'Esta revisão roda na nuvem e é cobrada fora do plano, de US$ 5 a 25. Confirme o custo na tela da conversa antes de enviar.') }
+
+  /** The screen tells when what goes was spoken: a transcription is read in another way. */
+  const spokenIn = (data: Data): How | undefined => data.voice === true ? 'voice' : undefined
+
+  /** A new conversation, which begins now or when the machine has room for it. */
+  async function openTalk({ who, project, general, agent, input, attachments = [], title, model, effort, mode, parent, priority, how }: { how?: How; who: Principal; project: Project | typeof GENERAL; general: boolean; agent: string; input: string; attachments?: LocalAttachment[]; title?: string
+    model: string | null; effort: string | null; mode?: string; parent?: string; priority?: Priority }): Promise<Data> {
+    const session = store.create(project.id, agent, title || input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'), null,
+      general ? generalFolder(ownerOf(who)) : null, { owner: ownerOf(who), kind: general ? 'general' : 'project' })
+    if (model || effort) store.setExecutionOptions(session.id, model, effort)
+    if (mode || parent || title) store.patch(session.id, { ...(mode ? { mode } : {}), ...(parent ? { parent } : {}), ...(title ? { titleBy: 'ai' } : {}) })
+    remember(session.id, who)
+    if (priority) governor.prefer({ sessions: [session.id] }, priority)
+    const reason = input ? governor.why(session.id) : undefined
+    if (reason) {
+      store.enqueue(session.id, input, attachments.map(({ path: _path, ...item }) => item), false, { model, effort }, how)
+      governor.hold(session.id, reason, false)
+      return store.get(session.id)
+    }
+    try { await run(store.get(session.id), input, 'normal', attachments, { how }) } catch (error) {
+      // What was asked stays in the conversation, which shows why it did not start.
+      const reason = error instanceof Error ? error.message : 'falha desconhecida'
+      store.append(session.id, 'user', input)
+      store.append(session.id, 'system', reason)
+      store.settle(session.id, 'erro', failure('Não começou: ' + reason), null)
+      throw error
+    }
+    return store.get(session.id)
+  }
+
   const inFlight = new Map<string, { fingerprint: string; result: Promise<Reply> }>()
 
   async function mutate(request: Call): Promise<Reply> {
     const data = object(request.body), who = request.principal
     if (request.path === '/v1/settings') {
       const key = String(data.key)
-      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','permissions','transcription','autoResume','autoCards'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
+      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','permissions','transcription','autoResume','autoCards','sharpen'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
       if (key === 'voiceKind' && !['gemini','openai','claude'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
       if (key === 'transcription' && !['', 'off', 'local', 'gemini', 'openai'].includes(data.value)) throw new HttpError(400, 'Transcrição inválida.')
       if (key === 'autoCards' && !AUTO_CARDS.includes(data.value)) throw new HttpError(400, 'Opção inválida.')
+      if (key === 'sharpen' && !isSharpen(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'autoResume' && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'permissions' && !['skip', 'ask'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'codexPolicy' && !['review','default'].includes(data.value)) throw new HttpError(400,'Política inválida.')
@@ -1771,22 +2130,18 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const agent = string(data.agent, 'Agente')
       if (!['claude', 'codex', 'antigravity'].includes(agent)) throw new HttpError(400, 'Agente desconhecido.')
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
+      if (agent === 'claude') paid(input, data)
       const attachments = attachmentsOf(data.attachments, who)
       const mode = parseMode(data)
       const asked = parseExecutionOptions(data), { model, effort } = fitted(agent, asked.model ?? null, asked.effort ?? null)
       if (agent === 'claude') await claudeSdk()
-      const session = store.create(project.id, agent, input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'), null,
-        general ? generalFolder(ownerOf(who)) : null, { owner: ownerOf(who), kind: general ? 'general' : 'project' })
-      if (model || effort) store.setExecutionOptions(session.id, model, effort)
-      if (mode) store.patch(session.id, { mode })
-      try { await run(store.get(session.id), input, 'normal', attachments) } catch (error) {
-        // What was asked stays in the conversation, which shows why it did not start.
-        const reason = error instanceof Error ? error.message : 'falha desconhecida'
-        store.append(session.id, 'user', input)
-        store.append(session.id, 'system', reason)
-        store.settle(session.id, 'erro', failure('Não começou: ' + reason), null)
-        throw error
-      }
+      const parent = data.parent === undefined ? undefined : String(sessionFor(data.parent, who).id)
+      if (data.priority !== undefined && !isPriority(data.priority)) throw new HttpError(400, 'Prioridade inválida.')
+      const from = data.moved === undefined || general ? undefined : string(data.moved, 'Máquina', 64)
+      // Nobody else may be working in the folder: the files would change under them.
+      const fresh = from === undefined ? undefined : store.list().some(row => row.project === project.id && busy(row.id)) ? 'kept' : await syncDown((project as Project).cwd)
+      const session = await openTalk({ who, project, general, agent, input, attachments, model, effort, mode, parent, priority: data.priority, how: spokenIn(data) })
+      if (from !== undefined) store.append(session.id, 'system', 'Este pedido era para outra máquina, que estava cheia: ' + from + '. ' + (fresh === 'updated' ? 'O projeto foi atualizado aqui antes de começar.' : fresh === 'same' ? 'O projeto aqui já estava em dia.' : 'O projeto aqui ficou como estava: há mudanças nele, ou não deu para atualizar.'))
       return reply({ session: decorate(store.get(session.id)) }, 201)
     }
     if (request.path === '/v1/resume') {
@@ -1803,7 +2158,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const own = original ? undefined : store.list().find(row => row.id === sessionId && row.providerId)
       if (own) original = { ...own, external: true, status: terminal.get(watchKey(own))?.live ? 'ativa fora do OTG' : 'histórico local' }
       if (!original || !sees(who, original)) throw new HttpError(404, 'Histórico local não encontrado.')
-      if (original.project === HOME.id) throw new HttpError(409, HOME_ONLY)
+      mayWork(original, who)
       const fork = data.fork === true && original.agent === 'claude'
       const liveHere = hooks().sessions.has(original.id) || original.status === 'ativa fora do OTG'
       if (liveHere && !fork) {
@@ -1818,6 +2173,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       // Before anything is created: a refusal leaves nothing behind.
       if (!fork) await onlyHere(original)
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
+      if (original.agent === 'claude') paid(input, data)
       const existing = fork ? undefined : store.byProvider(original.agent, original.providerId)
       if (existing && !sees(who, existing)) throw new HttpError(404, 'Histórico local não encontrado.')
       // What was not chosen goes on as in the last answer, wherever it was given. Before anything is created: this may refuse.
@@ -1838,17 +2194,20 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (mode) store.patch(session.id, { mode })
       const attachments = attachmentsOf(data.attachments, who)
       const fresh = store.get(session.id)
-      if (!existing) await run(fresh, input, fork ? 'fork' : 'resume', attachments)
-      else if (input || attachments.length) await speak(fresh, input, 'resume', attachments, true)
+      remember(session.id, who)
+      if (!existing) await run(fresh, input, fork ? 'fork' : 'resume', attachments, { how: spokenIn(data) })
+      else if (input || attachments.length) await speak(fresh, input, 'resume', attachments, true, spokenIn(data))
       publish(live.rows)
       return reply({ session: decorate(store.get(session.id)) })
     }
     if (request.path === '/v1/message') {
-      const session = sessionFor(data.session, who)
+      const session = mayWork(sessionFor(data.session, who), who)
       // With the AI at work the message waits in the queue, which is kept.
       if (!busy(session.id)) refuseStopping()
       const attachments = attachmentsOf(data.attachments, who)
       const text = attachments.length && !data.text ? '' : string(data.text, 'Mensagem', 32_000)
+      if (session.agent === 'claude') paid(text, data)
+      remember(session.id, who)
       const mode = parseMode(data), asked = parseExecutionOptions(data)
       // Somebody went on with it in a terminal: what was used there stands, unless another choice came with the message.
       const used = usageOf(session).used, elsewhere = !busy(session.id) && used && Number(session.finished) > 0 && used.at > Number(session.finished) + 60_000
@@ -1860,21 +2219,47 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const active = activeOf(session.id)
       if (active) {
         retries.cancel(session.id)
-        store.enqueue(session.id, text, attachments.map(({ path: _path, ...item }) => item), data.now === true, chosen)
+        store.enqueue(session.id, text, attachments.map(({ path: _path, ...item }) => item), data.now === true, chosen, spokenIn(data))
         publishQueue(session.id)
-        if (data.now === true) {
-          sendNext.add(session.id)
-          stop(active, 'user')
-          store.noteStop(session.id, 'next')
-        }
+        if (data.now === true) sendFirst(session.id, active)
+        else void handOver(session.id)
         return reply({ session: decorate(store.get(session.id)), queued: true }, 202)
       }
+      // Writing to one that a person paused, or asking for it now, makes it go.
+      if (data.now === true || governor.holdOf(session.id)?.why === 'person') governor.drop(session.id)
+      else {
+        const reason = governor.holdOf(session.id)?.why ?? governor.why(session.id)
+        if (reason) {
+          store.enqueue(session.id, text, attachments.map(({ path: _path, ...item }) => item), false, chosen, spokenIn(data))
+          // One that goes on by itself takes the queue with it.
+          if (!governor.holdOf(session.id) && !retries.of(session.id)) governor.hold(session.id, reason, false)
+          publishQueue(session.id)
+          return reply({ session: decorate(store.get(session.id)), queued: true }, 202)
+        }
+      }
       if (chosen.model !== (session.model ?? null) || chosen.effort !== (session.effort ?? null)) store.setExecutionOptions(session.id, chosen.model, chosen.effort)
-      await speak(store.get(session.id), text, 'normal', attachments, Boolean(elsewhere))
+      await speak(store.get(session.id), text, 'normal', attachments, Boolean(elsewhere), spokenIn(data))
       return reply({ session: decorate(store.get(session.id)) }, 202)
     }
     if (request.path === '/v1/queue') {
-      const session = sessionFor(data.session, who)
+      const session = mayWork(sessionFor(data.session, who), who)
+      if (data.action === 'continue' || data.action === 'send') {
+        // The queue that stopped with an error or with the person goes on, or one message of it goes before everything.
+        const active = activeOf(session.id)
+        if (!active) refuseStopping()
+        if (data.action === 'send') {
+          const item = id(data.id, 'Mensagem da fila'), first = store.queue(session.id)[0]
+          if (first?.id !== item && !store.moveQueue(session.id, item, first?.id)) throw new HttpError(409, LEFT_QUEUE)
+          if (active) sendFirst(session.id, active)
+        }
+        if (!store.queue(session.id).length) throw new HttpError(409, 'A fila desta conversa está vazia.')
+        publishQueue(session.id)
+        // Before the wait to go on is given up: it says whether the request before this one was heard.
+        const before = active ? undefined : unheard(session)
+        if (!active) governor.drop(session.id)
+        if (!active) { retries.cancel(session.id); await pump(session.id, undefined, before) }
+        return reply({ queue: queueView(session.id), session: decorate(store.get(session.id)) })
+      }
       const item = id(data.id, 'Mensagem da fila')
       const done = data.action === 'remove' ? store.dequeue(session.id, item)
         : data.action === 'edit' ? store.editQueue(session.id, item, string(data.text, 'Mensagem', 32_000))
@@ -1883,12 +2268,24 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (done === undefined) throw new HttpError(400, 'Ação de fila desconhecida.')
       if (!done) throw new HttpError(409, LEFT_QUEUE)
       publishQueue(session.id)
+      // Nothing is left to begin.
+      if (data.action === 'remove' && !store.queue(session.id).length && governor.holdOf(session.id)?.started === false) governor.drop(session.id)
       if (data.action !== 'remove') void pumpIfIdle(session.id)
       return reply({ queue: queueView(session.id) })
     }
     if (request.path === '/v1/session') {
-      const session = sessionFor(data.session, who)
+      if (data.action === 'dismiss' || data.action === 'restore') return reply({ session: dismiss(id(data.session, 'Sessão'), data.action === 'dismiss', who) })
+      const session = mayWork(sessionFor(data.session, who), who)
       if (data.action === 'to-card') return await toCard(session, data, who)
+      if (data.action === 'make-cards') return await cardsFrom(session, data, who)
+      if (data.action === 'suggest-cards') {
+        requireCapability(who, 'cards.create')
+        const message = store.message(session.id, Number(data.message))
+        if (message?.role !== 'assistant' || !String(message.text).trim()) throw new HttpError(404, 'Resposta não encontrada nesta conversa.')
+        return reply({ cards: await suggestCards(String(message.text), store.setting('claudeKey')) })
+      }
+      if (data.action === 'ask') return reply({ aside: beside.ask(session, string(data.question, 'Pergunta', 4000).trim(), data.after === undefined ? undefined : id(data.after, 'Pergunta')) }, 202)
+      if (data.action === 'forget-asides') { beside.forget(session.id, id(data.thread, 'Pergunta')); return reply({ ok: true }) }
       if (data.action === 'rename') store.patch(session.id, { title: string(data.title, 'Título', 240).trim(), titleBy: 'user' })
       else if (data.action === 'archive' || data.action === 'unarchive') store.patch(session.id, { archived: data.action === 'archive' ? 1 : 0 })
       else if (data.action === 'pin' || data.action === 'unpin') store.patch(session.id, { pinned: data.action === 'pin' ? 1 : 0 })
@@ -1901,6 +2298,29 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
           active.again = !session.card
           stop(active, 'agent')
         } else if (!retries.hurry(session.id)) throw new HttpError(409, 'Esta conversa não está esperando para continuar.')
+      } else if (data.action === 'compact') {
+        // It goes as a message, so with the AI at work it waits for its turn in the queue.
+        if (!session.providerId) throw new HttpError(409, 'A conversa ainda não começou.')
+        const keep = session.agent === 'claude' && data.keep ? string(data.keep, 'O que guardar', 2000).replace(/\s+/g, ' ').trim() : ''
+        const text = '/compact' + (keep ? ' ' + keep : '')
+        if (activeOf(session.id)) {
+          if (store.queue(session.id).some(item => isCompact(item.text))) throw new HttpError(409, 'Já há um pedido para compactar na fila.')
+          store.enqueue(session.id, text, [], false, undefined)
+          publishQueue(session.id)
+          void handOver(session.id)
+          return reply({ session: decorate(store.get(session.id)), queued: true }, 202)
+        }
+        refuseStopping()
+        // Compacting would pass for the answer to what a fall kept from it.
+        if (unheard(session)) throw new HttpError(409, 'A IA ainda não ouviu a sua última mensagem. Continue a conversa antes de compactar.')
+        await speak(session, text, 'normal', [])
+      } else if (data.action === 'compact-at') {
+        if (session.agent === 'antigravity') throw new HttpError(409, 'O Antigravity não deixa escolher quando a conversa se compacta sozinha.')
+        const { at } = data
+        if (at !== null && !(at === 'off' && session.agent === 'claude') && !(Number.isSafeInteger(at) && at >= COMPACT_MIN && at <= 10_000_000)) throw new HttpError(400, 'Ponto de compactação inválido.')
+        store.patch(session.id, { compactAt: at === null ? null : String(at) })
+        // An open program takes it now; if it does not, the next one does.
+        void activeOf(session.id)?.program?.compactAt(compactOf(at)).catch(() => {})
       } else if (data.action === 'folder') {
         const reason = lostFolder(session)
         if (!reason) throw new HttpError(409, 'A pasta desta conversa continua no lugar.')
@@ -1911,6 +2331,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       } else throw new HttpError(400, 'Ação de sessão desconhecida.')
       return reply({ session: decorate(store.get(session.id)) })
     }
+    if (request.path === '/v1/resources') { changeResources(data, who); return reply(resourcesFor(who) as unknown as Data) }
     if (request.path === '/v1/git') return reply(await gitCall(data, who))
     if (request.path === '/v1/files') return reply(filesCall(data.target, data, who))
     if (request.path === '/v1/devices') {
@@ -1938,15 +2359,27 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       return reply({ ok: true })
     }
     if (request.path === '/v1/interrupt') {
-      const session = sessionFor(data.session, who)
+      const session = mayWork(sessionFor(data.session, who), who)
       const active = activeOf(session.id)
       // On record before the answer: the program of the AI may take a while to close, and the service may fall before it does.
-      if (active) { stop(active, 'user'); store.noteStop(session.id, 'stop') }
+      if (active) { active.paused = undefined; governor.drop(session.id); stop(active, 'user'); store.noteStop(session.id, 'stop') }
+      else if (governor.drop(session.id)) { retries.cancel(session.id); dropLost(session.id); store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
       else if (retries.cancel(session.id)) { dropLost(session.id); store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
       else throw new HttpError(409, 'A sessão não está em execução.')
       return reply({ ok: true }, 202)
     }
     throw new HttpError(404, 'Operação desconhecida.')
+  }
+
+  /** The subagents of a conversation or, with a name, everything one of them said and did. Only Claude Code keeps it. */
+  function helpers(row: Data, agent?: string): Data {
+    const cwd = row.cwd ?? projects.get(row.project)?.cwd, known = row.agent === 'claude' && row.providerId && cwd
+    const working = busy(row.id) || atWork(watchKey(row))
+    if (agent !== undefined) {
+      if (!known) throw new HttpError(404, 'Subagente não encontrado nesta conversa.')
+      return { ...subagentTalk(String(cwd), String(row.providerId), agent, working), now: Date.now() }
+    }
+    return { known: Boolean(known), items: known ? subagentsOf(String(cwd), String(row.providerId), working) : [], now: Date.now() }
   }
 
   async function fullDetail(row: Data, isExternal: boolean, before: string | undefined): Promise<Data> {
@@ -2006,8 +2439,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const sessions = known.sort((a, b) => rank(b) - rank(a) || Number(b.updated) - Number(a.updated)).slice(0, INVENTORY_LIMIT)
       .map(row => row.external ? row : line(row))
     return reply({
-      sessionsTotal: known.length,
-      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
+      sessionsTotal: known.length, resources: governor.brief(),
+      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', sharpen: store.setting('sharpen') || 'all', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
         configured: who.can.includes('settings.manage') ? ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) : [] }, discovering: Boolean(discovery), now: Date.now(),
       agents: who.can.includes('sessions.write') ? agents.map(withWindows).map(agent => ({ ...agent, capabilities: { ...agent.capabilities, usualMode: usualMode(agent.id) } })) : [], capabilities: abilities(),
       projects: [...[...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null, ...ownOf(id) })),
@@ -2041,10 +2474,18 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const externalSession = hooks().sessions.get(sessionId) ?? external.get(sessionId)
     // No conversation has this id: it is the only answer about usage that fits in the routes of the contract.
     if (!externalSession && sessionId === 'usage') return reply(usageReport(who, query) as unknown as Data)
+    if (!externalSession && sessionId === 'commands') {
+      if (!AGENTS.includes(String(query?.agent))) throw new HttpError(400, 'Agente desconhecido.')
+      return reply(await slashFor(String(query!.agent), query?.project ? projectFor(query.project, who).cwd : homedir()) as unknown as Data)
+    }
     const rawSession = externalSession ?? store.get(sessionId)
     if (!sees(who, rawSession)) throw new HttpError(404, 'Sessão não encontrada.')
     if (!rawSession.card && rawSession.kind !== 'general' && !listed(rawSession.project)) projectFor(rawSession.project)
     if (query?.usage === '1') return reply(await usageDetail(rawSession) as unknown as Data)
+    if (query?.context === '1') return reply(await contextFor(rawSession, Boolean(externalSession)) as unknown as Data)
+    if (query?.commands === '1') return reply(await slashFor(String(rawSession.agent), cwdOf(rawSession)) as unknown as Data)
+    if (query?.asides === '1') return reply({ items: externalSession ? [] : beside.list(rawSession.id) })
+    if (query?.agents === '1' || query?.agent !== undefined) return reply(helpers(rawSession, query.agent))
     // An old conversation is only read when somebody opens it; what is found arrives as an event.
     if (rawSession.providerId && query?.before === undefined) void counting?.touch(String(rawSession.agent), String(rawSession.providerId))
     if (query?.full === '1') return reply(await fullDetail(rawSession, Boolean(externalSession), query.before))
@@ -2112,8 +2553,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
 
   /** The history has everything, also what was done in a terminal; what the turn in course tells is newer, and only it knows the cost. */
   function usageOf(row: Data): SessionSummary {
-    const found = counting?.summary(String(row.agent), row.providerId), own: SessionUsage = row.external ? {} : store.usageOf(row.id)
+    let found = counting?.summary(String(row.agent), row.providerId)
+    const own: SessionUsage = row.external ? {} : store.usageOf(row.id)
     if (!found) return { usage: own, used: null }
+    // Compacted after the last answer: the history only has the size of before.
+    if (own.compactedAt && own.contextTokens && own.compactedAt > Number(found.used?.at ?? 0)) found = { ...found, usage: { ...found.usage, contextTokens: own.contextTokens, compactedAt: own.compactedAt } }
     if (busy(row.id)) {
       const now = fresh.get(row.id) ?? {}, usage: SessionUsage = { ...found.usage, ...now }
       // This turn already answered without saying how much fits, and it may use another model than the one of the history.
@@ -2196,6 +2640,24 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return { at: now, reading: counting?.reading() ?? null, whole, agents, rows: [...rows.values()], projects: [...names].map(([id, name]) => ({ id, name })) }
   }
 
+  /** What the context is made of, and what may be done about it. */
+  async function contextFor(row: Data, outside: boolean): Promise<SessionContext> {
+    const { usage, used } = usageOf(row), agent = String(row.agent), chosen = outside ? null : compactOf(row.compactAt)
+    const cwd = row.cwd ? realDirectory(row.cwd) : projects.get(row.project)?.cwd, started = Boolean(row.providerId), window = usage.contextWindow ?? 0
+    const base: SessionContext = { known: false, total: usage.contextTokens ?? 0, window, parts: [], auto: chosen, chosen, ...(usage.compactedAt ? { compactedAt: usage.compactedAt } : {}), can: { now: false, keep: false, off: false } }
+    if (agent === 'antigravity') return { ...base, can: outside ? { ...base.can, why: { text: 'Esta conversa está em um terminal. Continue pelo OTG para mudar isto, ou use /compact lá.' } } : { ...base.can, now: started, why: { text: 'O Antigravity não deixa escolher quando a conversa se compacta sozinha.' } }, why: { text: 'O Antigravity não conta do que o contexto é feito.' } }
+    base.can = outside ? { ...base.can, why: { text: 'Esta conversa está em um terminal. Continue pelo OTG para mudar isto, ou use /compact lá.' } } : { now: started, keep: agent === 'claude', off: agent === 'claude', at: { min: COMPACT_MIN, max: Math.max(COMPACT_MIN, (window || 200_000) - RESERVE) } }
+    if (agent !== 'claude') return { ...base, why: { text: 'O Codex não conta do que o contexto é feito.' } }
+    if (!started || !cwd) return { ...base, why: { text: 'A conversa ainda não começou.' } }
+    try {
+      const program = activeOf(row.id)?.program, model = String(row.model ?? used?.model ?? '') || undefined
+      const found = contextOf(program ? await program.context() : await readContext(cwd, String(row.providerId), { model, apiKey: store.setting('claudeKey') }))
+      // A chosen point makes the window told by the agent smaller than the real one.
+      const real = Math.max(window, found.window)
+      return { ...base, ...found, known: true, window: real, auto: chosen ?? found.auto, ...(base.can.at ? { can: { ...base.can, at: { min: COMPACT_MIN, max: Math.max(COMPACT_MIN, real - RESERVE) } } } : {}) }
+    } catch (error) { return { ...base, why: { text: error instanceof HttpError ? error.message : 'O Claude Code não respondeu do que o contexto é feito.' } } }
+  }
+
   async function usageDetail(row: Data): Promise<SessionUsageDetail> {
     if (row.providerId) await counting?.touch(String(row.agent), String(row.providerId))
     const known = row.providerId && counting ? counting.detail(String(row.agent), String(row.providerId)) : { turns: [], turnsTotal: 0, models: [] }
@@ -2234,8 +2696,19 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       'POST uploads/:id/part': call => reply(uploads.part(uploadFor(call.params.id, call.principal, true), object(call.body))),
       'POST uploads/:id/complete': call => reply(uploads.complete(uploadFor(call.params.id, call.principal, true))),
       'POST uploads/:id/cancel': call => reply(uploads.cancel(uploadFor(call.params.id, call.principal, true))),
-      'POST start': saved, 'POST resume': saved, 'POST message': saved, 'POST queue': saved, 'POST decision': saved, 'POST interrupt': saved, 'POST session': saved,
+      'POST start': saved, 'POST resume': saved, 'POST message': saved, 'POST queue': saved, 'POST decision': saved, 'POST interrupt': saved, 'POST session': saved, 'POST resources': saved,
+      'GET resources': call => reply(resourcesFor(call.principal) as unknown as Data),
       'POST command': async call => reply(await interpret(interpreter(), string(call.body?.text, 'Comando', 4000), store.setting('claudeKey'), call.body?.names)),
+      'POST voice': async call => {
+        const data = object(call.body)
+        if (data.action === 'say') return reply(await talk.say(data.text, data.lang, data.voice))
+        const { ready, reason } = abilities().transcription, kind = transcription(true)
+        if (!kind || !ready) throw new HttpError(503, reason!, { setup: true })
+        // Opening the model takes seconds, so it begins when the person opens the conversation by voice and not at the first sentence.
+        if (data.action === 'open') { if (kind === 'local') talk.open(); return reply({ ok: true }) }
+        if (data.action !== 'hear') throw new HttpError(400, 'Ação inválida.')
+        return reply({ text: await hearSpoken(data.audio, kind === 'local' ? talk.hear : path => transcriber(true)!({ path } as LocalAttachment)) })
+      },
       'POST transcribe': async call => {
         const listen = async () => reply({ text: await dictated(call.body?.upload, call.principal) })
         // The relay gives up on an answer after some seconds: the same request sent again waits for the work already going on.
@@ -2268,6 +2741,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (reason) throw new HttpError(409, reason)
     const cwd = realpathSync(path)
     if (cwd === '/') throw new HttpError(400, 'A raiz do sistema não pode ser um projeto.')
+    if (ignored(cwd)) throw new HttpError(409, HIDDEN)
     const known = [...projects.values()].find(project => project.cwd === cwd)
     if (known) return { id: known.id, name: known.name, path: cwd }
     // A folder that was already a project comes back as the same one, with its conversations, its links and who may see it: first by the id
@@ -2342,7 +2816,14 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
         ...(Number(since) > 0 ? { since: Number(since) } : {}), ...(until === undefined ? {} : { until }) })
     }
     const told = new Set<string>()
+    for (const sessionId of governor.held()) if (!busy(sessionId)) {
+      told.add(sessionId)
+      const hold = governor.holdOf(sessionId)!
+      // One that a person paused only goes on with a person.
+      add(store.get(sessionId), hold.why === 'person' ? 'queued' : 'waiting', hold.at, hold.why === 'person' ? hold.at + limit : undefined)
+    }
     for (const sessionId of new Set([...running.keys(), ...starting.keys(), ...retries.sessions()])) {
+      if (told.has(sessionId)) continue
       told.add(sessionId)
       const row = store.get(sessionId)
       add(row, !busy(sessionId) ? 'waiting' : asked.has(sessionId) ? 'asking' : 'working', row.situationAt ?? row.updated, busy(sessionId) ? asked.get(sessionId) : undefined)
@@ -2434,7 +2915,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
 
   /** A part of an attachment is larger than any other request, and only a paired device sends one. */
   const bodyLimit = (method: string, path: string, token: string) => !store.authorized(token) ? STRANGER_LIMIT
-    : method === 'POST' && /^\/v1\/uploads\/[a-f0-9-]{36}\/part$/.test(path) ? 2 * 1024 * 1024 : undefined
+    : method === 'POST' && /^\/v1\/uploads\/[a-f0-9-]{36}\/part$/.test(path) ? 2 * 1024 * 1024 : method === 'POST' && path === '/v1/voice' ? SPOKEN_LIMIT : undefined
 
   /** After a gap the relay may have lost events, so it hears again how each recent conversation is. */
   function resync() {
@@ -2498,7 +2979,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     },
     async send(sessionId: string, text: string, turn: TurnExtras) {
       extras.set(sessionId, { ...turn, trustedCwd: true })
-      if (busy(sessionId)) { store.enqueue(sessionId, text, []); publishQueue(sessionId) }
+      if (busy(sessionId)) { store.enqueue(sessionId, text, []); publishQueue(sessionId); void handOver(sessionId) }
       else await run(store.get(sessionId), text, 'normal')
     },
     interrupt(sessionId: string) { const active = activeOf(sessionId); if (active) stop(active, 'agent') },
@@ -2512,6 +2993,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     },
     online: onlineFor,
     stopping,
+    /** A new card waits while the machine is short of memory, processor or disk. */
+    tight: () => governor.tight(),
     /** Whether the agent did anything about the last message ("heard"), and about any of them ("begun"). */
     progress(sessionId: string): { heard: boolean; begun: boolean } {
       const heard = lastRequest(sessionId)?.begun ?? false
@@ -2533,6 +3016,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     },
     setCardRef,
     /** Who creates the card of a general conversation, when the owner asks for it. */
+    onCards(maker: CardsMaker, tools?: ConversationTools) { cardsMaker = maker; conversationTools = tools; return () => { if (cardsMaker === maker) { cardsMaker = undefined; conversationTools = undefined } } },
     onToCard(maker: CardMaker) { cardMaker = maker; return () => { if (cardMaker === maker) cardMaker = undefined } },
     /** A better name from the AI. It never replaces the one the owner wrote. */
     setTitle: renameByAgent,
@@ -2548,6 +3032,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     close: () => {
       closed = true
       retries.close()
+      governor.close()
       // What the AI was writing belongs to the conversation. The agents only answer after the database is closed, so it is kept here, for all of them.
       for (const session of running.keys()) { const text = drafts.get(session); if (text?.trim()) try { store.append(session, 'assistant', text, Date.now(), { interrupted: true }) } catch { /* Everything else still has to stop. */ } }
       for (const entry of [...pending.values()]) entry.finish({ cancelled: true })
@@ -2557,6 +3042,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       store.onMessage = () => {}
       for (const active of [...running.values(), ...starting.values()]) active.cancel.abort()
       for (const module of modules) void Promise.resolve(module.close?.()).catch(() => {})
+      beside.close()
+      talk.close()
       runtime.close(); dns.close(); newest.close(); counting?.close()
       if (temporary) rmSync(stateFolder, { recursive: true, force: true })
     },

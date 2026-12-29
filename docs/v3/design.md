@@ -13,8 +13,8 @@ Arquivos que ainda não existem e a v3 cria: `webapp/src/lib/brands.ts`, `C/Bran
 | # | Decisão | Por quê |
 |---|---|---|
 | D1 | A tela inicial se chama **Painel** (`#/`) | Descreve máquinas e sessões; traduz bem (seção 15) |
-| D2 | O Painel é **um bloco por máquina**: medidas, um aviso, o que roda, o que está no ar | É como o dono pensa: "a VPS dev" e "a VPS de deploy" |
-| D3 | As sessões que rodam ficam **dentro do bloco da máquina**, como cartões. Não existe outra lista "Rodando agora" no Painel | Evita ver a mesma sessão em dois lugares |
+| D2 | O Painel abre com **uma seção só das máquinas, uma linha cada**: endereço, custo, seis medidas, atalhos e um aviso. O trabalho de cada uma vem depois do que espera você | O bloco inteiro por máquina gastava 300 px antes de mostrar trabalho. O detalhe mora em `#/maquinas` |
+| D3 | As sessões que rodam ficam **no bloco de trabalho da máquina** (`MachineWork`), como cartões. Não existe outra lista "Rodando agora" no Painel | Evita ver a mesma sessão em dois lugares |
 | D4 | Em tela estreita, **uma máquina por vez, com abas** que mostram o estado de todas | No protótipo em 390 px, empilhar as máquinas dava uma página de 2.975 px; com abas, 1.945 |
 | D5 | **Selo de origem em todo cartão**: ícone do papel da máquina, nome, usuário@IP copiável | Pedido literal. Nunca some; quando não cabe, desce de linha |
 | D6 | **Um só painel lateral** para histórico, logs e detalhe, com endereço próprio (`?lado=`) | Nenhuma tela nova para o que é consulta |
@@ -219,6 +219,8 @@ Dependências   [!] 2 vulneráveis (1 alta)  7 atrasadas   Pedir a correção
 
 ### 4.6 Bloco de máquina: `F/machines/MachineBlock.tsx`
 
+No Painel o bloco são duas peças. `MachineStrip`, no topo: uma linha por máquina (até 90 px no computador), com ícone, nome, endereço, custo, seis medidas compactas (`<Meter compact>`, em % onde há total) e os atalhos só com ícone e dica; aviso, tarefa e linha da volta entram embaixo só quando existem. Em tela estreita, as abas escolhem uma máquina por vez. `MachineWork`, depois de "Precisa de você": as duas listas do papel. O sistema, o tempo ligada e os botões com nome ficam na página da máquina. O esboço abaixo é o dela.
+
 Ordem fixa: cabeçalho, ações, medidas, **um** aviso, listas.
 
 ~~~
@@ -330,7 +332,7 @@ Na seção 9.
 | Projetos                      |   marcado também em Issues e Quadro GitHub
 | Máquinas                  /!\ |   só quando uma cai ou fica crítica
 | ----------------------------- |
-| Em andamento                  |   esperando, rodando e fixadas; no máximo 12
+| v Espera você               2 |   três grupos que abrem e fecham; a escolha fica guardada
 | [Cl] Migrar o cadastro        |
 |      (!) vps-dev              |
 | [Cx] Formato dos relatórios   |
@@ -341,13 +343,13 @@ Na seção 9.
 +-------------------------------+
 ~~~
 
-272 px, recolhível para 64 px (só ícones, com nome na dica). Recolhe sozinha no terminal e na área de trabalho. "Concluídas" saem da barra: estão em Sessões.
+272 px, recolhível para 64 px (só ícones, com nome na dica). Recolhe sozinha no terminal e na área de trabalho. Os grupos são **Espera você**, **Em andamento** e **Concluído** (`Lanes.tsx`): toda conversa não arquivada está em um deles, a mais recente primeiro, de 8 em 8. A que falhou ou foi interrompida só vai para Concluído depois de 72 h, com o ícone do que houve.
 
 ### 5.2 Celular e tablet (menos de 1024 px)
 
 Barra inferior: **Painel** (selo), **Sessões**, **Nova** (botão central), **Projetos**, **Máquinas** (ponto quando há aviso). Topo de toda página: título, Buscar e a conta. A barra some na conversa, no terminal e na área de trabalho.
 
-- **Kanban** vira o seletor **Lista | Quadro** dentro de Sessões e lembra a última escolha. `#/kanban` abre direto no Quadro e marca Sessões.
+- **Kanban** vira o seletor **Lista | Quadro | Sala** dentro de Sessões e lembra a última escolha. No computador o seletor aparece também, no topo das três. `#/kanban` abre direto no Quadro e marca Sessões.
 - Página interna marca o item pai: conversa marca Sessões; issues marca Projetos; terminal marca Máquinas.
 - A tela "Mais" deixa de existir.
 
@@ -1165,6 +1167,12 @@ No celular, Ajustes é uma lista e cada seção abre inteira; no desktop, a list
 
 O idioma troca antes de entrar. **Código** só aparece quando a conta pede: a senha confere e o servidor responde que falta. Ali vale também um código de reserva. Enquanto não houver contas, só o campo Senha. Primeira vez: "Crie a conta do administrador", com nome, e-mail, senha (medidor e recusa de senha fraca) e, na sequência, o código de verificação: QR para o aplicativo autenticador, a chave escrita com copiar, um código para confirmar e os códigos de reserva para baixar. Erro único para e-mail ou senha errados: "E-mail ou senha não conferem". Convite vencido: "Este convite venceu. Peça outro a quem convidou."
 
+### Vez e recursos (`?lado=recursos:<máquina>`)
+
+- Um painel só, aberto do medidor em Sessões, da Sala, do Painel e do aviso na conversa. Mostra as medidas com os dois pontos (segurar e pausar), a ordem de quem trabalha e espera, as prioridades dos projetos e, fechados, os limites.
+- **Prioridade normal não aparece** nos cartões: só o que foge dela, com ícone e nome. A faixa da máquina só existe quando ela está apertada ou alguém espera.
+- Conversa pausada não é falha nem fila parada: diz o motivo e se volta sozinha, com **Continuar agora** à mão.
+
 ## 7. Histórico no painel lateral
 
 360 px e 768 px:
@@ -1366,7 +1374,7 @@ Os tipos estão em [shared/contract.ts](../../shared/contract.ts), que o console
 
 Conferido em 28/12/2026, no código da 0.4.0. Cada item diz o teste que falha sem ele.
 
-1. **Feito.** Em 390 px, com 8 pedidos abertos, o primeiro pedido mostra a máquina e o bloco da máquina começa na primeira tela. `webapp/e2e/painel.spec.ts`, "em 390 px, com 8 pedidos abertos".
+1. **Feito.** Em 390 px, com 9 pedidos abertos, o primeiro pedido mostra a máquina e o bloco da máquina começa na primeira tela. `webapp/e2e/painel.spec.ts`, "em 390 px, com 9 pedidos abertos".
 2. **Feito.** Nenhum cartão aparece sem a máquina; com permissão, nenhum sem usuário e IP. `webapp/src/components/Origin.test.tsx` monta cada tipo de cartão e procura o selo; um tipo novo entra na lista dele.
 3. **Feito.** `measure.ts` sem achados em 360, 390, 768, 1280 e 1440 px, claro e escuro, em todas as telas da seção 6, nos quatro idiomas para Painel e menu. `webapp/e2e/a11y.spec.ts` mede todas, e também em 1024 e 1920 px; o que tem muitas situações é medido de novo no arquivo dele (`painel`, `casca`, `maquina`, `projetos`, `ferramentas`, `energia`, `nuvem`, `dev`, `financeiro`).
 4. **Feito.** Alvos de 44 px no toque; ordem de Tab igual à visual; todo painel fecha com Esc e devolve o foco. `a11y.spec.ts` percorre cada tela pelo teclado, na largura do celular e na do computador; `webapp/src/app.test.tsx`, "painel lateral", e `webapp/e2e/casca.spec.ts` conferem o Esc e para onde o foco volta.

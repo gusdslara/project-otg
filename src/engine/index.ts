@@ -61,6 +61,8 @@ export type EngineOptions = {
   locked?: () => boolean
   /** Whether the machine is about to stop: nothing new begins, and what is at work goes on. */
   quiet?: () => boolean
+  /** The machine is short of memory, processor or disk: what already works goes on, and no other card begins. */
+  crowded?: () => boolean
   /** The dev servers of this machine, each card with the ones of its own folder. */
   dev?: DevServers
   env?: NodeJS.ProcessEnv
@@ -1138,7 +1140,7 @@ export function createEngine(options: EngineOptions) {
     }
     if (orders.length) await api.call('commands', { done: orders })
     const free = capacity - active.size
-    if (lease.body.paused || free <= 0 || options.quiet?.()) return
+    if (lease.body.paused || free <= 0 || options.quiet?.() || options.crowded?.()) return
     const answer = await api.call('claim', { capacity: free, ...(held.length ? { held } : {}) })
     if (answer.status >= 300) throw new Error('Reserva recusada: ' + answer.body.error)
     held = []

@@ -808,8 +808,8 @@
       "test": "test/continuity/unheard.test.ts",
       "name": "escrever outra coisa enquanto a conversa espera: a IA ouve também o que faltou",
       "file": "src/host.ts",
-      "remove": "const asked = along ? ",
-      "put": "const asked = along && false ? "
+      "remove": "const asked = along && !isCompact(input) ? ",
+      "put": "const asked = along && !input ? "
     },
     {
       "req": "R67",
@@ -962,6 +962,358 @@
       "file": "src/relay.ts",
       "remove": "if (rule.since && machine.protocol < rule.since) return outdated()",
       "put": "if (rule.since && machine.protocol < 0) return outdated()"
+    },
+    {
+      "req": "R80",
+      "test": "test/finish.test.ts",
+      "name": "arquivo sem commit, commit sem push e, depois de enviado, nada em aberto",
+      "file": "src/finish.ts",
+      "remove": "if (commits) facts",
+      "put": "if (commits < 0) facts"
+    },
+    {
+      "req": "R80",
+      "test": "test/finish.test.ts",
+      "name": "tarefa aberta e teste vermelho seguram; a IA que confere só tira, nunca dá por feito o que está aberto",
+      "file": "src/finish.ts",
+      "remove": "if (facts.pending.length || (verdict",
+      "put": "if ((verdict"
+    },
+    {
+      "req": "R80",
+      "test": "test/kanban/state.test.ts",
+      "name": "a IA parou sem terminar: o card não fica pronto, diz o que falta e só conclui com a confirmação do dono",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (!force && open) throw",
+      "put": "if (!force && !open && open) throw"
+    },
+    {
+      "req": "R81",
+      "test": "test/over.test.ts",
+      "name": "uma conversa que falhou é dada por terminada, continua assim depois de reiniciar, e volta a avisar se a IA trabalhar de novo",
+      "file": "src/host.ts",
+      "remove": "return at === undefined || state.at > at ||",
+      "put": "return at === undefined || state.at > 0 ||"
+    },
+    {
+      "req": "R81",
+      "test": "test/over.test.ts",
+      "name": "a que trabalha não é dada por terminada, e a que ia continuar sozinha desiste",
+      "file": "src/host.ts",
+      "remove": "if (on && !outside && retries.cancel(row.id))",
+      "put": "if (!on && !outside && retries.cancel(row.id))"
+    },
+    {
+      "req": "R82",
+      "test": "test/over.test.ts",
+      "name": "conversa do terminal: a que foi fechada no meio também se encerra; cada subagente aparece com o que faz e abre inteiro",
+      "file": "src/subagents.ts",
+      "remove": "item.isDirectory() && depth < 2",
+      "put": "item.isDirectory() && depth < 0"
+    },
+    {
+      "req": "R83",
+      "test": "test/continuity/background.test.ts",
+      "name": "com um comando em segundo plano, a fila segue na hora, em ordem, sem encerrar o comando; a conversa só termina depois dele",
+      "file": "src/host.ts",
+      "remove": "if (rest) void handOver(session.id)",
+      "put": ""
+    },
+    {
+      "req": "R83",
+      "test": "test/continuity/background.test.ts",
+      "name": "enviar agora: a escolhida passa na frente das outras, e o resto da fila segue depois dela",
+      "file": "src/host.ts",
+      "remove": "if (first?.id !== item && !store.moveQueue(session.id, item, first?.id))",
+      "put": "if (!first)"
+    },
+    {
+      "req": "R83",
+      "test": "test/continuity/background.test.ts",
+      "name": "parar segura a fila; continuar solta a fila inteira, e enviar uma também",
+      "file": "src/host.ts",
+      "remove": "await pump(session.id, undefined, before) }",
+      "put": "}"
+    },
+    {
+      "req": "R83",
+      "test": "test/continuity/background.test.ts",
+      "name": "uma mensagem que chega no instante em que o turno acaba não fica esquecida na fila",
+      "file": "src/host.ts",
+      "remove": "if (next || (outcome.situation === 'done' && store.queue(sessionId).length))",
+      "put": "if (next)"
+    },
+    {
+      "req": "R84",
+      "test": "test/context.test.ts",
+      "name": "do que o contexto é feito: cada parte com os maiores dentro, sem o que só entra quando a IA precisa",
+      "file": "src/context.ts",
+      "remove": "if (row.kind === 'deferred') later +=",
+      "put": "if (row.kind === 'nada') later +="
+    },
+    {
+      "req": "R84",
+      "test": "test/context.test.ts",
+      "name": "a conta de uma conversa parada não muda a conversa: abre uma cópia que não é guardada",
+      "file": "src/context.ts",
+      "remove": "forkSession: true, persistSession: false",
+      "put": "forkSession: false"
+    },
+    {
+      "req": "R84",
+      "test": "test/context.test.ts",
+      "name": "compactar agora leva o que guardar, diz de quanto para quanto, e o medidor cai na hora",
+      "file": "src/host.ts",
+      "remove": "'/compact' + (keep ? ' ' + keep : '')",
+      "put": "'/compact'"
+    },
+    {
+      "req": "R84",
+      "test": "test/context.test.ts",
+      "name": "com a IA trabalhando, compactar espera a vez na fila, uma vez só",
+      "file": "src/host.ts",
+      "remove": "if (store.queue(session.id).some(item => isCompact(item.text))) throw",
+      "put": "if (false) throw"
+    },
+    {
+      "req": "R84",
+      "test": "test/context.test.ts",
+      "name": "o ponto escolhido vale no turno aberto e nos próximos, e compactar sozinho fica registrado",
+      "file": "src/host.ts",
+      "remove": "compactAt: extra.policy ? undefined : compactOf(session.compactAt),",
+      "put": "compactAt: undefined,"
+    },
+    {
+      "req": "R84",
+      "test": "test/agents/codex.test.ts",
+      "name": "compactar no Codex é um turno próprio, e o ponto escolhido vai na configuração da conversa",
+      "file": "src/codex.ts",
+      "remove": "isCompact(text) ? server.call('thread/compact/start', { threadId }) : ",
+      "put": ""
+    },
+    {
+      "req": "R85",
+      "test": "test/slash.test.ts",
+      "name": "comandos: a lista do agente vem agrupada, sem as peças internas, com os da pessoa separados",
+      "file": "src/slash.ts",
+      "remove": "|| (marked && row.builtin !== true)",
+      "put": ""
+    },
+    {
+      "req": "R85",
+      "test": "test/slash.test.ts",
+      "name": "comandos: quando o Claude Code não responde, a tela fica com os que o OTG conhece",
+      "file": "src/slash.ts",
+      "remove": "claude: ['code-review', 'ultrareview',",
+      "put": "claude: [], nada: ['code-review', 'ultrareview',"
+    },
+    {
+      "req": "R85",
+      "test": "test/slash.test.ts",
+      "name": "/loop: o programa fica aberto e a repetição anda sozinha até ser cancelada",
+      "file": "src/agents.ts",
+      "remove": "if (tool.name === 'CronCreate') {",
+      "put": "if (tool.name === 'nada') {"
+    },
+    {
+      "req": "R85",
+      "test": "test/agents/codex.test.ts",
+      "name": "/review usa a revisão do próprio Codex, e o que ela achou entra na conversa",
+      "file": "src/codex.ts",
+      "remove": "item.type === 'exitedReviewMode' && item.review)",
+      "put": "item.type === 'exitedReviewMode' && false)"
+    },
+    {
+      "req": "R86",
+      "test": "test/slash.test.ts",
+      "name": "pergunta à parte: no meio do trabalho, no mesmo programa, sem parar nada e sem virar mensagem",
+      "file": "src/beside.ts",
+      "remove": "const live = program(row.id)\n",
+      "put": "const live = undefined as Live\n"
+    },
+    {
+      "req": "R86",
+      "test": "test/slash.test.ts",
+      "name": "pergunta à parte: tem limite, espera a conversa começar, e a que ficou sem resposta diz por quê",
+      "file": "src/beside.ts",
+      "remove": "  store.dropAsking('O OTG reiniciou antes da resposta. Pergunte de novo.')\n",
+      "put": ""
+    },
+    {
+      "req": "R86",
+      "test": "test/slash.test.ts",
+      "name": "pergunta à parte no Antigravity: uma cópia que só lê, some da lista e é apagada pelo nome dela",
+      "file": "src/aside.ts",
+      "remove": "    passing.add(copy)\n",
+      "put": ""
+    },
+    {
+      "req": "R87",
+      "test": "test/slash.test.ts",
+      "name": "achados: a revisão chega estruturada, com gravidade, lugar e cenário",
+      "file": "src/messages.ts",
+      "remove": "if (tool.name === 'ReportFindings') tool.review = reviewOf(input)",
+      "put": ""
+    },
+    {
+      "req": "R87",
+      "test": "test/slash.test.ts",
+      "name": "a revisão paga só vai com o custo confirmado",
+      "file": "src/host.ts",
+      "remove": "      if (session.agent === 'claude') paid(text, data)\n",
+      "put": ""
+    },
+    {
+      "req": "R87",
+      "test": "test/general/many-cards.test.ts",
+      "name": "achados viram cards em Ideias, cada um uma vez só, e o achado guarda o card dele",
+      "file": "src/session-cards.ts",
+      "remove": "'cards-' + digest(JSON.stringify([id, body])).slice(0, 48)",
+      "put": "'cards-' + randomUUID()"
+    },
+    {
+      "req": "R87",
+      "test": "test/general/many-cards.test.ts",
+      "name": "a IA cria cards pela ferramenta da conversa, que fecha com o turno",
+      "file": "src/host.ts",
+      "remove": "      active.release = tools?.close\n",
+      "put": ""
+    },
+    {
+      "req": "R87",
+      "test": "test/general/many-cards.test.ts",
+      "name": "a ferramenta de cards não aparece em conversa geral nem para quem não cria cards",
+      "file": "src/host.ts",
+      "remove": "project && may('cards.create') && cardsMaker",
+      "put": "project && cardsMaker"
+    },
+    {
+      "req": "R88",
+      "test": "test/voice.test.ts",
+      "name": "conversa falada: um motor só ouve e fala, frase por frase, e nada do que foi dito fica no disco",
+      "file": "src/voice-local.ts",
+      "remove": "recognizer ??= load()\n    const stream",
+      "put": "recognizer = load()\n    const stream"
+    },
+    {
+      "req": "R88",
+      "test": "test/voice.test.ts",
+      "name": "conversa falada: um motor só ouve e fala, frase por frase, e nada do que foi dito fica no disco",
+      "file": "src/talk.ts",
+      "remove": "try { return await work(folder) } finally { rmSync(folder, { recursive: true, force: true }) }",
+      "put": "return await work(folder)"
+    },
+    {
+      "req": "R88",
+      "test": "test/voice.test.ts",
+      "name": "conversa falada: o motor fecha sozinho quando ninguém fala mais, e abre de novo na fala seguinte",
+      "file": "src/talk.ts",
+      "remove": "rest = setTimeout(close, idle).unref()",
+      "put": "rest = undefined"
+    },
+    {
+      "req": "R89",
+      "test": "test/host.test.ts",
+      "name": "o inventário diz quando foi o último pedido, que com o fim dá quanto a IA trabalhou nele",
+      "file": "src/store.ts",
+      "remove": "SELECT MAX(at) AS at FROM messages WHERE session = ? AND role = 'user'",
+      "put": "SELECT MIN(at) AS at FROM messages WHERE session = ? AND role = 'user'"
+    },
+    {
+      "req": "R94",
+      "test": "test/sharpen.test.ts",
+      "name": "do envio à fila, a IA recebe o pedido afiado e a conversa guarda só o que foi dito",
+      "file": "src/host.ts",
+      "remove": "data.voice === true ? 'voice' : undefined",
+      "put": "undefined"
+    },
+    {
+      "req": "R94",
+      "test": "test/sharpen.test.ts",
+      "name": "o pedido vai inteiro e na frente; comando de barra, resposta curta e texto de outra IA vão como estão",
+      "file": "src/sharpen.ts",
+      "remove": "if (!text.trim() || /^\\s*\\//.test(text)) return text",
+      "put": "if (!text.trim()) return text"
+    },
+    {
+      "req": "R94",
+      "test": "test/sharpen.test.ts",
+      "name": "a skill afiar da pessoa vale no lugar da do OTG, e a do projeto vem antes da dela",
+      "file": "src/sharpen.ts",
+      "remove": "const own = ownSkill(cwd, home)",
+      "put": "const own = undefined as string | undefined"
+    },
+    {
+      "req": "R94",
+      "test": "test/sharpen.test.ts",
+      "name": "o histórico lido do agente mostra só o que a pessoa escreveu",
+      "file": "src/messages.ts",
+      "remove": "test(text)) return unsharpened(text)\n",
+      "put": "test(text)) return text\n"
+    },
+    {
+      "req": "R90",
+      "test": "test/resources.test.ts",
+      "name": "a IA da conversa geral vê a máquina e muda prioridades; a de um projeto abre uma sub-sessão",
+      "file": "src/host.ts",
+      "remove": "if (open >= most) throw",
+      "put": "if (false) throw"
+    },
+    {
+      "req": "R91",
+      "test": "test/resources.test.ts",
+      "name": "com a máquina apertada, um pedido novo espera na fila e começa sozinho quando há folga",
+      "file": "src/governor.ts",
+      "remove": "if (over.level === 'tight' && others.length + going.size) return over.why[0]",
+      "put": ""
+    },
+    {
+      "req": "R91",
+      "test": "test/resources.test.ts",
+      "name": "no limite, pausa quem tem menos prioridade, nunca a última, e ela continua de onde parou",
+      "file": "src/governor.ts",
+      "remove": "const yields = over.level === 'critical' ? still :",
+      "put": "const yields = over.level === 'critical' ? [] :"
+    },
+    {
+      "req": "R92",
+      "test": "test/resources.test.ts",
+      "name": "o que fica para a noite não trabalha de dia, e volta com outra prioridade",
+      "file": "src/governor.ts",
+      "remove": "if (first === 'night' && !isNight(rules.night, new Date(now()))) return 'night'",
+      "put": ""
+    },
+    {
+      "req": "R92",
+      "test": "test/resources.test.ts",
+      "name": "a noite passa da meia-noite, e quem está quase terminando é protegido",
+      "file": "src/governor.ts",
+      "remove": "|| Number(near(a)) - Number(near(b)) || uses(b)",
+      "put": "|| uses(b)"
+    },
+    {
+      "req": "R93",
+      "test": "test/resources.test.ts",
+      "name": "sozinha, a IA fica no limite de cada modelo e no esforço médio; com um número pedido, vale o número",
+      "file": "src/helper-limits.ts",
+      "remove": "if (asked !== undefined) {",
+      "put": "if (false) {"
+    },
+    {
+      "req": "R96",
+      "test": "test/resources.test.ts",
+      "name": "o pedido que veio de uma máquina cheia começa com o projeto em dia, sem mexer no que está em andamento aqui",
+      "file": "src/workspace.ts",
+      "remove": "if (files.length || !upstream || ahead) return 'kept'",
+      "put": "return 'kept'"
+    },
+    {
+      "req": "R97",
+      "test": "test/turns.test.ts",
+      "name": "conversa aberta na pasta pessoal aparece e continua daqui para quem administra, sem abrir a pasta para os aparelhos",
+      "file": "src/host.ts",
+      "remove": "project = general || home ? undefined",
+      "put": "project = general ? undefined"
     }
   ]
 }

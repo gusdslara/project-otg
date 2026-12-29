@@ -1,6 +1,7 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, BookOpenText, Bot, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, ListChecks, LoaderCircle, MessageSquareText, PanelRight, Pencil, Pin, PinOff, Sparkles, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, AudioLines, BookOpenText, Bot, Bug, MessageCircleQuestionMark, ScanSearch, CheckCheck, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
+import type { Aside } from '../../../../shared/slash'
+import { lazy, memo, Suspense, useCallback, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Brand } from '@/components/Brand'
 import { CardLink, cardPath } from '@/components/CardLink'
@@ -23,13 +24,18 @@ import { useBoard } from '@/features/kanban/api'
 import { useLast } from '@/features/power/data'
 import { JobCard, useGiveBack } from '@/features/power/Jobs'
 import { askWake, turnOn, useWaiting, waysOf, type Way } from '@/features/power/wake'
+import { Branches } from '@/features/resources/Branches'
+import { pause } from '@/features/resources/data'
+import { HoldNotice } from '@/features/resources/HoldNotice'
+import { PrioritySub } from '@/features/resources/Priority'
 import { askForDocs, interrupt, sessionAction, toCard } from '@/features/sessions/actions'
+import { finish, isStopped } from '@/features/sessions/over'
 import { acceptsOf } from '@/features/sessions/capabilities'
 import { newSession } from '@/features/sessions/NewSession'
 import { progressSaid, sessionCard, sessionProgress, type ShownProgress } from '@/features/sessions/progress'
 import { sessionView, stamp, type SessionView } from '@/features/sessions/view'
-import { attempt, copy, confirmDialog } from '@/features/shell/feedback'
-import { goBack } from '@/features/shell/nav'
+import { attempt, copy, confirmDialog, toast } from '@/features/shell/feedback'
+import { chatPath, goBack } from '@/features/shell/nav'
 import { sharedToChat } from '@/features/shell/share'
 import { activityLabel, agentNames, resolveAgents, sendMode } from '@/lib/agents'
 import { errorText, request } from '@/lib/api'
@@ -37,9 +43,10 @@ import { heard } from '@/lib/heard'
 import { msg, tr, useT } from '@/lib/i18n'
 import { createStore, useStore } from '@/lib/store'
 import { clock, dayName, when } from '@/lib/time'
-import type { Attachment, CardRef, Device, Message, Mode, Session, SessionDetail, Situation } from '@/lib/types'
+import type { Attachment, CardRef, Device, Message, Mode, QueueItem, Session, SessionDetail, Situation } from '@/lib/types'
+import { wasSpoken } from '@/lib/spokenText'
 import { cn } from '@/lib/utils'
-import { useDevice, useInventory, useOlderMessages, usePcStatus, useProjectName, useSessionDetail } from '@/live/hooks'
+import { useDevice, useInventory, useOlderMessages, usePcStatus, useProjectName, useSessionDetail, useSpokenPcs } from '@/live/hooks'
 import { GONE, keys } from '@/live/live'
 import { useMachine, type MachineView } from '@/live/machines'
 import { Attachments } from './AttachmentView'
@@ -52,10 +59,18 @@ import { QueueList } from './QueueList'
 import { afterQueue, agentIn, changeNotices, nameOf, outgoing, queuedRun, sessionRun, strayed, type Pick } from './model'
 import { ModeMenu, RunMenu, RunNotice } from './RunMenu'
 import { buildTimeline, withoutStopEcho } from './timeline'
-import { ToolGroup } from './ToolView'
+import { askForAgents, type AgentPick } from './Agents'
+import { AsideDialog, putAside, useAsides } from './Aside'
+import { CommandsDialog } from './CommandsDialog'
+import { reviewCards, Talk, type TalkTools } from './makeCards'
+import { ReviewCard } from './ReviewCard'
+import { findSlash, isReview, payFor, slashOf, useSlash, type Slash } from './slash'
+import { OpenAgent, ToolGroup } from './ToolView'
+import { openSound } from '@/features/voice/device'
 import { UsageMeter } from './UsageMeter'
 
 const SidePanel = lazy(() => import('./SidePanel'))
+const SpokenPanel = lazy(async () => ({ default: (await import('@/features/voice/SpokenPanel')).SpokenPanel }))
 export type PanelTab = 'changes' | 'plan' | 'files' | 'terminal' | 'agents'
 export const panelTabs: { id: PanelTab; label: string; icon: typeof FileDiff }[] = [
   { id: 'changes', label: msg('Mudanças'), icon: FileDiff }, { id: 'plan', label: msg('Plano'), icon: ListChecks }, { id: 'files', label: msg('Arquivos'), icon: Files },
@@ -112,6 +127,15 @@ function useAway(machine: MachineView, session: string, fill: { readonly current
   }
 }
 
+/** Sempre à mão, também com a IA trabalhando. O ponto diz que uma resposta chegou desde a última vez que abriu. */
+function AsideButton({ items, open, onOpen }: { items: Aside[]; /** O que chega com ela aberta já foi visto. */ open: boolean; onOpen(): void }) {
+  const t = useT(), last = items.findLast(item => item.state !== 'asking')?.id, [seen, setSeen] = useState<string | undefined | null>(null)
+  if ((seen === null && items.length || open) && last !== seen) setSeen(last)
+  const waiting = items.some(item => item.state === 'asking'), fresh = !waiting && seen !== null && last !== seen
+  return <span className="relative inline-flex"><IconButton icon={waiting ? LoaderCircle : MessageCircleQuestionMark} label={fresh ? t('Perguntar à parte: há resposta nova') : t('Perguntar à parte')} className={cn('text-muted hover:text-ink', waiting && '[&_svg]:animate-spin [&_svg]:text-busy')} onClick={onOpen} />
+    {fresh ? <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-accent" /> : null}</span>
+}
+
 interface Optimistic { text: string; attachments: Attachment[]; after: number }
 
 function Conversation({ pc, id, device, data, failure, several, bare, onClose, onReplaced }: {
@@ -125,7 +149,8 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const status = usePcStatus(pc)
   const projectName = useProjectName(pc)
   const skew = liveFor(pc)?.skew ?? 0
-  const [panel, setPanel] = useState<PanelTab | null>(null)
+  const [panel, setPanel] = useState<PanelTab | null>(null), [helper, setHelper] = useState<AgentPick>(null)
+  const openHelper = useCallback((tool: string) => { setHelper({ tool }); setPanel('agents') }, [])
   // Fechar o painel devolve o foco ao botão que o abre: o painel some da tela e o foco não pode ficar no vazio.
   const panelToggle = useRef<HTMLButtonElement>(null)
   // No celular, quem desce lendo ganha espaço: o cabeçalho fica com o título, o estado e o nome da máquina.
@@ -179,6 +204,8 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const onBoard = sessionCard(board?.cards, pc, linked)
   const cardId = shown.cardRef?.id ?? onBoard?.id ?? linked.card
   const progress = sessionProgress(linked, onBoard, Boolean(board))
+  // Contados pelo que a conversa mostra: não é preciso perguntar à máquina para saber que há alguém trabalhando.
+  const made = data.messages.filter(message => message.tool?.kind === 'agent'), helpers = { total: Math.max(made.length, session.subagentsCount ?? 0, session.subagents?.length ?? 0), busy: data.running ? made.filter(message => message.tool!.state === 'running').length : 0 }
   const card: CardRef | undefined = shown.cardRef ?? (onBoard && { id: onBoard.id, number: onBoard.number, title: onBoard.title })
   // Com a máquina sem conexão nada do que depende dela é oferecido: o botão não teria efeito.
   const canStop = write && data.running && mode === 'message' && !offline
@@ -190,10 +217,67 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
 
   useEffect(() => { if (!several && !bare) document.title = session.title + ' · Project OTG'; return () => { document.title = 'Project OTG' } }, [session.title, several, bare])
 
-  const send = async ({ text, attachments, now }: { text: string; attachments: Attachment[]; now: boolean }) => {
+  /** Põe um texto no campo, para a pessoa revisar antes de enviar. */
+  const put = useCallback((text: string) => { sharedToChat.set({ files: [], pc, session: id, text }) }, [pc, id])
+  // A conversa por voz desta tela: o som é aberto no toque, porque o navegador só deixa tocar depois de um gesto.
+  const pcs = useSpokenPcs(pc), [speaking, setSpeaking] = useState<{ sound: AudioContext | null; ears: Device; mouth?: Device } | null>(null)
+  const converse = () => {
+    if (speaking) return setSpeaking(null)
+    if (!pcs.ears) return toast(pcs.reason, 'warn')
+    void request(pcs.ears, 'voice', { action: 'open' }).catch(() => {})
+    setSpeaking({ sound: openSound(), ears: pcs.ears, mouth: pcs.mouth })
+  }
+  useEffect(() => () => void speaking?.sound?.close().catch(() => {}), [speaking])
+  const [commanding, setCommanding] = useState(false), [asking, setAsking] = useState<string | null>(null), [tool, setTool] = useState<'run' | 'context' | null>(null)
+  const slash = useSlash(device, agent?.id, { session: id }, !offline && !machine.outdated)
+  const beside = write && !offline && !machine.outdated && mode === 'message', asides = useAsides(device, id, beside)
+  /** O que o terminal faria com o comando, feito pela tela daqui. False: não há tela para ele aqui, e ele segue como mensagem. */
+  const act = async (item: Slash, args = ''): Promise<boolean> => {
+    if (item.run.by === 'terminal') {
+      if (!mayCommand(machine)) throw new Error(tr('/{{name}} só existe no terminal do agente.', { name: item.name }))
+      if (await confirmDialog(tr('/{{name}} só existe no terminal', { name: item.name }), tr('Este comando muda o programa aberto num terminal. Dá para continuar esta mesma conversa lá.'), tr('Continuar no terminal'))) openCommands(pc, { session: id })
+      return true
+    }
+    if (item.run.by !== 'screen') return false
+    const has = (tab: PanelTab) => tabs.some(item => item.id === tab)
+    switch (item.run.screen) {
+      case 'aside': if (!beside) return false; setAsking(args); return true
+      case 'plan': choose({ mode: 'plan' }); toast(tr('Modo de plano ligado.')); if (args) put(args); return true
+      case 'run': setTool('run'); return true
+      case 'context': case 'usage': setTool('context'); return true
+      case 'rename': if (!args) void sessionAction(pc, session, 'rename'); else await request(device, 'session', { session: id, action: 'rename', title: args.slice(0, 240) }); return true
+      case 'new': newSession({ pc, ...(general ? { general: true } : { project: session.project }), agent: session.agent, ...(args ? { text: args } : {}) }); return true
+      case 'changes': if (!has('changes')) return false; setPanel('changes'); return true
+      case 'agents': if (!has('agents')) return false; setPanel('agents'); return true
+      case 'tasks': if (!has('plan')) return false; setPanel('plan'); return true
+      case 'sessions': void navigate('/sessoes'); return true
+      case 'settings': void navigate('/ajustes'); return true
+      case 'copy': { const last = data.messages.findLast(message => message.role === 'assistant'); if (last) await copy(last.text, tr('Resposta copiada.')); return true }
+      case 'fork': {
+        if (session.agent !== 'claude') return false
+        const result = await request<{ session: Session }>(device, 'resume', { session: id, text: args, closedOnPc: true, fork: true })
+        void queries.invalidateQueries({ queryKey: keys.inventory(pc) })
+        onReplaced(result.session.id)
+        return true
+      }
+      default: setCommanding(true); return true
+    }
+  }
+  const pickCommand = (item: Slash) => {
+    setCommanding(false)
+    // Os que pedem um texto, e os que vão como mensagem, esperam no campo.
+    if (item.run.by === 'agent' || item.name === 'rename') return put('/' + item.name + ' ')
+    void attempt(() => act(item))
+  }
+
+  const send = async ({ text, attachments, now, voice = wasSpoken(text) }: { text: string; attachments: Attachment[]; now: boolean; /** Transcrito: a IA precisa saber que pode haver palavra trocada. */ voice?: boolean }) => {
+    const asked = attachments.length ? undefined : slashOf(text), known = asked && findSlash(slash, asked.name)
+    if (known && await act(known, asked.args)) return
+    const price = await payFor(session.agent, text)
+    if (!price) throw new Error(tr('Envio cancelado.'))
     const options = {
       ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}),
-      ...sends, ...(choice.mode ? { mode: choice.mode } : {}),
+      ...(voice ? { voice: true } : {}), ...sends, ...(choice.mode ? { mode: choice.mode } : {}), ...price,
     }
     if (mode === 'resume' && session.status === 'atividade desconhecida'
       && !await confirmDialog(tr('Continuar pelo OTG?'), tr('Confirme que nenhum turno desta conversa está em execução na IDE ou no terminal da máquina.'), tr('Continuar'))) throw new Error(tr('Envio cancelado.'))
@@ -215,7 +299,25 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
     } catch (error) { setOptimistic(null); throw error }
   }
 
+  // Numa cópia ou com a máquina fora do ar o pedido não chegaria a esta conversa.
+  const divide = write && !offline && !data.folderProblem && (mode === 'message' || mode === 'resume') ? () => void attempt(() => askForAgents(text => send({ text, attachments: [], now: false }))) : undefined
+  // Um pedido da fila que é de outra frente vira uma conversa própria, ligada a esta, e não espera a IA daqui.
+  const branch = write && !offline && !general && mode === 'message' && shown.priority ? (item: QueueItem) => attempt(async () => {
+    const made = await request<{ session: Session }>(device, 'start', { project: session.project, agent: session.agent, text: item.text, ...(wasSpoken(item.text) ? { voice: true } : {}), parent: id, model: item.run?.model ?? undefined, effort: item.run?.effort ?? undefined })
+    await request(device, 'queue', { session: id, action: 'remove', id: item.id })
+    void queries.invalidateQueries({ queryKey: keys.session(pc, id) })
+    void queries.invalidateQueries({ queryKey: keys.inventory(pc) })
+    toast(tr('Sub-sessão aberta.'), 'info', { label: tr('Abrir'), run: () => void navigate(chatPath(pc, made.session.id)) })
+  }) : undefined
+  const mayCards = write && !offline && mode === 'message' && machine.can.includes('cards.create')
+  // O pedido vai pronto; a ferramenta que cria os cards a IA recebe da própria máquina.
+  const hunt = mayCards && !general ? () => put(tr('Procure bugs neste projeto. Confirme cada um no código antes de contar com ele e, para cada bug confirmado, crie um card com a ferramenta create_cards: o que acontece, arquivo e linha, como reproduzir e o que se espera. Não corrija nada agora.')) : undefined
+  const projects = inventory?.projects
+  const talk = useMemo((): TalkTools => ({ pc, device, session: id, cards: mayCards, ...(general ? { projects: (projects ?? []).filter(item => item.available !== false).map(({ id, name }) => ({ id, name })) } : {}), ...(write && !offline && mode === 'message' ? { write: (text: string) => put(text) } : {}) }),
+    [pc, device, id, mayCards, general, projects, write, offline, mode, put])
   const localCommands: LocalCommand[] = [
+    ...(hunt ? [{ name: 'bugs', description: t('Procura bugs e cria um card para cada um'), run: hunt }] : []),
+    ...(divide ? [{ name: 'dividir', description: t('Divide tarefas entre subagentes'), run: divide }] : []),
     ...tabs.map(tab => ({ name: t(tab.label).toLowerCase().normalize('NFD').replace(/[^a-z]/g, ''), description: t('Abre o painel {{name}}', { name: t(tab.label) }), run: () => setPanel(tab.id) })),
     { name: 'planejar', description: t('Muda para o modo de plano'), run: () => choose({ mode: 'plan' }) },
     ...(session.agent === 'antigravity' ? [] : [{ name: 'automatico', description: t('Muda para o modo automático'), run: () => choose({ mode: 'auto' }) }]),
@@ -254,7 +356,11 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
           <MenuSeparator />
           {write ? <>
           {general && !cardId && machine.can.includes('cards.create') ? <MenuItem icon={SquareKanban} disabled={offline} onSelect={() => void toCard(pc, id)}>{t('Transformar em card')}</MenuItem> : null}
+          {hunt ? <MenuItem icon={Bug} onSelect={hunt}>{t('Procurar bugs e criar cards')}</MenuItem> : null}
+          {divide ? <MenuItem icon={Split} onSelect={divide}>{t('Dividir entre subagentes')}</MenuItem> : null}
           {!general && (mode === 'message' || mode === 'resume') ? <MenuItem icon={BookOpenText} disabled={offline} onSelect={() => askForDocs(pc, id)}>{t('Pedir documentação do que foi feito')}</MenuItem> : null}
+          <PrioritySub pc={pc} session={shown} disabled={offline} />
+          {shown.priority && canStop && !cardId ? <MenuItem icon={Pause} onSelect={() => void attempt(() => pause(pc, session))}>{t('Pausar')}</MenuItem> : null}
           <MenuItem icon={Pencil} disabled={offline} onSelect={() => void sessionAction(pc, session, 'rename')}>{t('Renomear')}</MenuItem>
           <MenuItem icon={pinned ? PinOff : Pin} disabled={offline} onSelect={() => void sessionAction(pc, session, pinned ? 'unpin' : 'pin')}>{pinned ? t('Desafixar') : t('Fixar')}</MenuItem>
           <MenuItem icon={archived ? ArchiveRestore : Archive} disabled={offline} onSelect={() => void sessionAction(pc, session, archived ? 'unarchive' : 'archive')}>{archived ? t('Desarquivar') : t('Arquivar')}</MenuItem>
@@ -265,39 +371,51 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         </Menu>
         {several ? <IconButton icon={X} label={t('Fechar conversa')} onClick={onClose} /> : null}
       </header>
-      <div className={cn('shrink-0', reading && 'max-lg:hidden')}><Progress view={view} session={shown} card={card} shown={progress} /></div>
+      <div className={cn('shrink-0', reading && 'max-lg:hidden')}><Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} onHelpers={() => { setHelper(null); setPanel('agents') }} /></div>
+      {bare ? null : <Branches pc={pc} id={id} parent={shown.parent} />}
       <div className="relative flex min-h-0 flex-1">
         {/* Na tela estreita o painel cobre a conversa: o que ficou por baixo sai do teclado e do leitor de tela. */}
         <div className={cn('flex min-w-0 flex-1 flex-col', panel && '@max-3xl:invisible')}>
-          <Feed pc={pc} id={id} device={device} data={data} view={view} optimistic={shownOptimistic} skew={skew} stopReason={stopReason} onReading={setReading} />
+          <OpenAgent value={openHelper}><Talk value={talk}><Feed pc={pc} id={id} device={device} data={data} view={view} optimistic={shownOptimistic} skew={skew} stopReason={stopReason} onReading={setReading} /></Talk></OpenAgent>
           {/* Com o teclado aberto ou o celular deitado, o texto com um anexo cabe inteiro; com um pedido aberto, sobra mais conversa para ler e esta parte rola. */}
           <div className={cn('mx-auto grid max-h-[70%] w-full max-w-3xl shrink-0 scroll-pb-16 gap-2 overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] short:pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:px-4 [&:has([role=listbox])]:content-end [&:has([role=listbox])]:overflow-visible', data.pending.length ? 'short:max-h-1/2' : 'short:max-h-3/5')}>
             {waiting.line ? <PowerLine machine={machine} quiet={Boolean(offer)} /> : null}
             {waiting.jobs}
             {data.pending.map(item => <PendingCard key={item.id} item={item} pc={pc} offline={offline} />)}
-            {unsettled(shown, data) && !offline ? <ContinuityNotice pc={pc} session={shown} view={view} folderProblem={data.folderProblem} cwd={data.cwd} skew={skew} act={write && mode === 'message'} /> : stopped && !(asleep && view.situation === 'offline') ? <StopNotice view={view} stoppedBy={shown.stoppedBy} onAct={!write || mode === 'hook' || mode === 'blocked' || offline ? undefined : text => attempt(() => send({ text, attachments: [], now: false }))} /> : null}
-            {data.queue.length && write ? <QueueList pc={pc} device={device} session={id} items={data.queue} runOf={item => agent && queuedRun(agent, session, item)} /> : null}
+            {shown.hold && !offline && !data.folderProblem ? <HoldNotice pc={pc} session={shown} act={write} /> : unsettled(shown, data) && !offline ? <ContinuityNotice pc={pc} session={shown} view={view} folderProblem={data.folderProblem} cwd={data.cwd} skew={skew} act={write && mode === 'message'} /> : stopped && !(asleep && view.situation === 'offline') ? <StopNotice view={view} stoppedBy={shown.stoppedBy} onEnd={write && !offline ? () => finish(pc, id) : undefined} onAct={!write || mode === 'hook' || mode === 'blocked' || offline ? undefined : text => attempt(() => send({ text, attachments: [], now: false }))} /> : null}
+            {data.queue.length && write ? <QueueList pc={pc} device={device} session={id} items={data.queue} stopped={!data.running && !shown.hold} runOf={item => agent && queuedRun(agent, session, item)} onBranch={branch} /> : null}
+            {speaking && beside ? <Suspense fallback={null}><SpokenPanel {...speaking} data={data} asides={asides.items} onSend={(text, now) => send({ text, attachments: [], now, voice: true })}
+              onAside={asides.known ? async text => {
+                const { aside } = await request<{ aside: Aside }>(device, 'session', { session: id, action: 'ask', question: text })
+                queries.setQueryData<Aside[] | null>(keys.asides(pc, id), list => list?.some(item => item.id === aside.id) ? list : putAside(list ?? undefined, aside))
+                return aside.id
+              } : undefined} onLost={put} onClose={() => setSpeaking(null)} /></Suspense> : null}
             {write && agent && run ? <RunNotice agent={agent} run={run} notices={notices} onUndo={undo} onNew={() => newSession({ pc, ...(general ? { general: true } : { project: session.project }), agent: session.agent })} /> : null}
             {write && agent && !notices.length && !data.running && away ? <p className="px-1 text-xs text-muted">{t('Você pediu {{asked}}, mas a última resposta usou {{used}}.', { ...away })}{sends && run?.model ? ' ' + t('A próxima vai com {{model}}.', { model: nameOf(run.model) }) : ''}</p> : null}
             {!write ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">{t('Você pode ler esta conversa, mas não escrever nela.')}</p>
               : mode === 'hook' ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">{t('Esta conversa roda no terminal da máquina. Por aqui você responde permissões e perguntas; para conversar, use o terminal.')}</p> : (
-              <Composer draftKey={'otg-draft/' + key} device={device} target={{ session: id }} commands={agent?.commands} localCommands={localCommands} onReady={onReady}
+              <Composer draftKey={'otg-draft/' + key} device={device} target={{ session: id }} slash={slash} onSlash={item => void attempt(() => act(item))} onCommands={() => setCommanding(true)} localCommands={localCommands}
+                aside={beside ? <><AsideButton items={asides.items} open={asking !== null} onOpen={() => setAsking('')} />
+                  <IconButton icon={AudioLines} label={speaking ? t('Encerrar a conversa por voz') : pcs.ears ? t('Conversar por voz') : t('Conversa por voz indisponível: {{reason}}', { reason: pcs.reason })} aria-pressed={Boolean(speaking)} aria-disabled={!pcs.ears || undefined} className={cn('hover:text-ink', speaking ? 'text-accent' : 'text-muted')} onClick={converse} /></> : undefined} onReady={onReady}
                 label={t('Mensagem')} placeholder={mode === 'fork' ? t('Continuar em uma cópia…') : t('Mensagem para {{agent}}', { agent: agentName })} sendLabel={mode === 'fork' ? t('Enviar em uma cópia') : t('Enviar')}
                 busy={canStop} onStop={() => void interrupt(pc, id)} autoFocus={!several} accepts={acceptsOf(agent, inventory)}
                 away={offer} blocked={offer ? undefined : asleep ? t('A máquina não está ligada agora. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : offline ? t('A máquina está sem conexão. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : mode === 'blocked' ? session.openAt?.tty ? t('Aberta no terminal {{tty}} da máquina. Feche lá para continuar daqui.', { tty: session.openAt.tty }) : t('Esta sessão já está rodando fora do OTG. Encerre na máquina para continuar daqui.') : data.folderProblem ? t('A pasta desta conversa não existe mais.') : undefined} note={note}
                 controls={agent ? narrow => {
                   const onMode = (value: Mode) => choose({ mode: value })
                   return <>
-                    <RunMenu agent={agent} run={run!} onChange={pickRun} existing note={data.running ? t('Vale a partir da próxima mensagem.') : undefined} {...(narrow ? { mode: runMode, onMode } : {})} />
+                    <RunMenu open={tool === 'run'} onOpen={open => setTool(open ? 'run' : null)} agent={agent} run={run!} onChange={pickRun} existing note={data.running ? t('Vale a partir da próxima mensagem.') : undefined} {...(narrow ? { mode: runMode, onMode } : {})} />
                     {narrow ? null : <ModeMenu agent={agent} value={runMode} onChange={onMode} />}
-                    <UsageMeter usage={data.usage} model={run!.base.model ? nameOf(run!.base.model) : t('Modelo não informado')} device={device} session={id} narrow={narrow} />
+                    <UsageMeter open={tool === 'context'} onOpen={open => setTool(open ? 'context' : null)} usage={data.usage} model={run!.base.model ? nameOf(run!.base.model) : t('Modelo não informado')} device={device} session={id} narrow={narrow} write={write && !offline && mode === 'message'}
+                      compacting={data.activity?.phase === 'compacting' ? 'now' : data.queue.some(item => /^\/compact(\s|$)/.test(item.text)) ? 'queued' : null} />
                   </>
                 } : null}
                 onSend={send} />
             )}
           </div>
         </div>
-        {panel ? <Suspense fallback={<div className="absolute inset-0 bg-bg p-4 @3xl:static @3xl:w-96"><Skeletons /></div>}><SidePanel tabs={tabs} tab={panel} onTab={setPanel} onClose={closePanel} pc={pc} device={device} data={data} /></Suspense> : null}
+        {asking !== null ? <AsideDialog device={device} session={id} {...asides} first={asking} onUse={text => { setAsking(null); put(text) }} onClose={() => setAsking(null)} /> : null}
+        {commanding ? <CommandsDialog agent={agentName} items={slash} onPick={pickCommand} onClose={() => setCommanding(false)} /> : null}
+        {panel ? <Suspense fallback={<div className="absolute inset-0 bg-bg p-4 @3xl:static @3xl:w-96"><Skeletons /></div>}><SidePanel tabs={tabs} tab={panel} onTab={setPanel} onClose={closePanel} pc={pc} device={device} data={data} agents={{ pick: helper, onPick: setHelper, onAsk: divide }} /></Suspense> : null}
       </div>
     </div>
   )
@@ -307,15 +425,16 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
  * Logo abaixo do título, em qualquer largura: quanto falta e em que tarefa a IA está, como foram os testes e o card da conversa.
  * Um número só: o do card do motor, com as tarefas ao lado em palavras; sem card do motor, o das tarefas, com a conta dita.
  */
-function Progress({ view, session, card, shown }: { view: SessionView; session: Session; card?: CardRef; shown: ShownProgress }) {
+function Progress({ view, session, card, shown, helpers, onHelpers }: { view: SessionView; session: Session; card?: CardRef; shown: ShownProgress; helpers: { total: number; busy: number }; onHelpers(): void }) {
   const t = useT()
   const working = view.situation === 'working'
   const progress = shown.progress && (working || shown.percent !== null || shown.tasks) ? shown.progress : null
-  if (!progress && !session.tests && !card) return null
+  if (!progress && !session.tests && !card && !helpers.total) return null
   return (
     <section aria-label={t('Andamento')} className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 short:flex-nowrap short:py-1 lg:px-4">
       {progress ? <ProgressBar progress={progress} text={progressSaid(shown, true)} label={t('Progresso da conversa')} tone={view.info.tone} waiting={working} className="min-w-0 flex-1 basis-64" /> : null}
       <TestsChip tests={session.tests} />
+      {helpers.total ? <button type="button" onClick={onHelpers} className="hit inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium hover:bg-surface-2 pointer-coarse:min-h-11 short:pointer-coarse:min-h-7"><Bot className={cn('size-3.5', helpers.busy ? 'text-busy' : 'text-muted')} aria-hidden />{helpers.busy ? t('{{busy}} de {{total}} subagentes trabalhando', helpers) : t('{{count}} subagentes', { count: helpers.total })}</button> : null}
       <CardLink card={card} compact className="ml-auto @lg:hidden" /><CardLink card={card} className="ml-auto hidden max-w-80 @lg:inline-flex" />
     </section>
   )
@@ -337,7 +456,7 @@ const stopText = (view: SessionView, stoppedBy: Session['stoppedBy']) => {
 }
 
 /** Impedida, falhou, interrompida ou máquina sem conexão: o motivo por extenso e, quando dá para escrever, a ação que retoma. */
-function StopNotice({ view, stoppedBy, onAct }: { view: SessionView; stoppedBy: Session['stoppedBy']; onAct?(message: string): Promise<unknown> }) {
+function StopNotice({ view, stoppedBy, onAct, onEnd }: { view: SessionView; stoppedBy: Session['stoppedBy']; onEnd?(): Promise<unknown>; onAct?(message: string): Promise<unknown> }) {
   const t = useT()
   const [sending, setSending] = useState(false)
   const stop = STOPS[view.situation]
@@ -346,6 +465,7 @@ function StopNotice({ view, stoppedBy, onAct }: { view: SessionView; stoppedBy: 
   return (
     <Notice label={t(view.info.label)} tone={view.info.tone} icon={<SituationIcon value={view.situation} decorative className="self-start mt-0.5" />} text={stopText(view, stoppedBy)}>
       {action && message && onAct ? <Button size="sm" variant="tonal" busy={sending} onClick={() => { setSending(true); void onAct(t(message)).finally(() => setSending(false)) }}>{t(action)}</Button> : null}
+      {isStopped(view.situation) && onEnd ? <Button size="sm" variant="ghost" icon={CheckCheck} disabled={sending} onClick={() => void onEnd()}>{t('Já terminou')}</Button> : null}
     </Notice>
   )
 }
@@ -421,6 +541,7 @@ function Feed({ pc, id, device, data, view, optimistic, skew, stopReason, onRead
         <div ref={list} className="mx-auto grid max-w-3xl gap-4 px-3 py-5 sm:px-4">
           {data.before !== null ? <Button variant="link" size="sm" busy={loadingOlder} className="mx-auto" onClick={() => void older()}>{t('Mensagens anteriores')}</Button> : null}
           {items.map(item => item.kind === 'day' ? <div key={item.key} className="flex items-center gap-3 text-xs text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">{dayName(item.at)}</div>
+            : item.kind === 'review' ? <ReviewCard key={item.key} message={item.message} review={item.review} />
             : item.kind === 'tools' ? <ToolGroup key={item.key} messages={item.messages} nested={children} pc={pc} device={device} live={live} />
             : <Bubble key={item.key} message={item.message} device={device} />)}
           {!items.length && !optimistic && !data.running && !STOPS[view.situation] ? <Empty icon={MessageSquareText} title={t('Conversa vazia')}>{t('Envie a primeira mensagem para começar.')}</Empty> : null}
@@ -430,7 +551,7 @@ function Feed({ pc, id, device, data, view, optimistic, skew, stopReason, onRead
             : ended && items.length ? <p data-situation={view.situation} className="flex items-center gap-2 px-2 text-xs text-muted"><SituationIcon value={view.situation} decorative className="size-3.5" />{t(view.info.label) + ' ' + when(view.at!)}</p> : null}
         </div>
       </div>
-      {away ? <Button size="sm" variant={fresh ? 'primary' : 'outline'} icon={ArrowDown} className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-lift" aria-label={t('Ir para o fim')}
+      {away ? <Button data-over-scroll size="sm" variant={fresh ? 'primary' : 'outline'} icon={ArrowDown} className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-lift" aria-label={t('Ir para o fim')}
         onClick={() => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>{fresh ? t('Mensagens novas') : t('Fim')}</Button> : null}
     </div>
   )
@@ -438,20 +559,26 @@ function Feed({ pc, id, device, data, view, optimistic, skew, stopReason, onRead
 
 const Bubble = memo(function Bubble({ message, device }: { message: Message; device: Device }) {
   const t = useT()
+  const talk = use(Talk), command = message.role === 'user' ? slashOf(message.text) : undefined
   const attachments = message.attachments?.length ? <Attachments items={message.attachments} device={device} end={message.role === 'user'} /> : null
   if (message.resumed) return <ResumedNote message={message} />
+  if (message.compacted) return <p className="flex items-center gap-2.5 px-2 text-xs text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"><FoldVertical className="size-3.5 shrink-0" aria-hidden /><span className="min-w-0">{heard(message.text)}</span></p>
+  if (message.cards) return <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border bg-side px-3.5 py-1.5 text-sm"><SquareKanban className="size-4 shrink-0 text-accent" aria-hidden /><span className="text-muted">{heard(message.text)}</span>{message.cards.map(card => <CardLink key={card.id} card={card} />)}</div>
+  if (message.child) return <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border bg-side px-3.5 py-1.5 text-sm"><GitFork className="size-4 shrink-0 text-accent" aria-hidden /><span className="text-muted">{heard(message.text)}</span>{talk ? <Link to={chatPath(talk.pc, message.child.id)} className="hit min-w-0 truncate font-medium hover:underline">{message.child.title}</Link> : <span className="min-w-0 truncate font-medium">{message.child.title}</span>}</div>
   if (message.role === 'system') return <p className="flex items-start gap-2.5 rounded-xl bg-danger-soft px-3.5 py-2.5 text-sm"><CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden /><span className="min-w-0 whitespace-pre-wrap">{heard(message.text)}</span></p>
   if (message.role === 'user') return (
     <div className="ml-auto grid min-w-0 max-w-[88%] justify-items-end gap-1.5">
       {attachments}
-      {message.text ? <p className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-user px-3.5 py-2">{message.text}</p> : null}
-      {message.at ? <time className="text-xs text-muted" title={when(message.at)}>{clock(message.at)}</time> : null}
+      {!message.text ? null : command ? <p className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-user px-3.5 py-2 [overflow-wrap:anywhere]">{isReview(message.text) ? <ScanSearch className="mr-1.5 inline size-4 align-[-0.15em] text-accent" aria-hidden /> : null}<span className="font-mono text-[0.88em] font-medium text-accent">/{command.name}</span>{command.args ? ' ' + command.args : ''}</p>
+        : <p className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-user px-3.5 py-2">{message.text}</p>}
+      {message.at || message.how === 'voice' ? <p className="flex items-center gap-1.5 text-xs text-muted">{message.how === 'voice' ? <span className="inline-flex items-center gap-1" title={t('A IA sabe que é uma transcrição e corrige pelo contexto do projeto.')}><Mic className="size-3.5" aria-hidden />{t('Falado')}</span> : null}{message.at ? <time title={when(message.at)}>{clock(message.at)}</time> : null}</p> : null}
     </div>
   )
   return (
     <div className="group grid min-w-0 gap-1.5">
       <Markdown text={message.text} />{attachments}
-      <div className="flex min-h-7 items-center gap-1 text-xs text-muted">{message.at ? <time title={when(message.at)}>{clock(message.at)}</time> : null}<CopyButton text={message.text} label={t('Copiar resposta')} className="lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100" /></div>
+      <div className="flex min-h-7 items-center gap-1 text-xs text-muted">{message.at ? <time title={when(message.at)}>{clock(message.at)}</time> : null}<CopyButton text={message.text} label={t('Copiar resposta')} className="lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100" />
+        {talk?.cards && message.text.length > 80 ? <IconButton icon={SquareKanban} label={t('Criar cards desta resposta')} className="size-7 pointer-coarse:size-11 lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover:opacity-100" onClick={() => void reviewCards(talk, message.sequence)} /> : null}</div>
     </div>
   )
 })

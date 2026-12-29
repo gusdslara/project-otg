@@ -1,6 +1,6 @@
 # Requisitos do Project OTG
 
-Fonte: pedidos do dono em 23/12/2026 e 24/12/2026 (R01 a R45) e em 26/12/2026 (a versão 3, R50 a R79). Cada item só recebe [x] com prova (teste ou captura em aparelho/emulador).
+Fonte: pedidos do dono em 23/12/2026 e 24/12/2026 (R01 a R45) e em 26/12/2026 (a versão 3, R50 a R79) e 28 e 29/12/2026 (R80 a R95). Cada item só recebe [x] com prova (teste ou captura em aparelho/emulador).
 Situação dos itens R01 a R45 conferida em 25/12/2026, e a dos itens da versão 3 em 28/12/2026, com o código de cada data, em servidor de teste, navegador e emuladores.
 Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e relay). O app Android abre o mesmo console do web: nos itens da versão 3, a prova dele é o console, também na largura de celular.
 "Falso" quer dizer um provedor, um DNS ou um agente de mentira, que responde como o de verdade. Nenhuma prova usou conta, chave ou máquina real.
@@ -99,6 +99,36 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R76 (S W A) Endereços (DNS) pelo painel, à mão ou pedidos por uma IA, sem tocar no que o OTG não criou.
   - Situação: provado com um DNS falso. Nenhum registro real foi criado pela versão 3.
 - [x] R77 (S W A) Financeiro: quanto custa cada máquina, informado e medido, sem somar moedas nem as duas fontes, só para quem recebeu esse acesso.
+- [x] R80 (S W) Conversa que parou não é conversa terminada: o card só oferece Concluir em destaque quando nada ficou em aberto (commit, push, deploy, tarefas, testes) e uma IA que leu a última resposta concorda; na dúvida, diz o que falta e pede confirmação. Abrir a conversa e copiar o SSH dela ficam à vista no card.
+  - Situação: o que a IA que confere responde foi provado com uma resposta falsa nos testes, e com o Haiku de verdade em cinco respostas de exemplo.
+- [x] R81 (S W) Conversa que falhou, foi interrompida ou ficou em dúvida tem duas saídas à mão: a IA continua de onde parou, ou o dono diz que já terminou e ela deixa de aparecer, até trabalhar de novo.
+- [x] R83 (S W) A fila anda sozinha, também com um comando em segundo plano; dá para enviar qualquer mensagem dela na hora, e a que parou continua com um toque, sem perder mensagem.
+- [x] R82 (S W) Pedir subagentes para várias tarefas de dentro da conversa e ver, sob ela, o que cada um faz, com a conversa inteira dele ao vivo.
+  - Situação: a conversa inteira só existe no Claude Code. Um subagente não é interrompido sozinho. Provado com arquivos de exemplo e, uma vez, com dois subagentes de verdade ao mesmo tempo.
+- [x] R84 (S W) O medidor de contexto mostra do que ele é feito, compacta na hora com o que guardar e deixa escolher em que ponto a conversa se compacta sozinha, ou nunca.
+  - Situação: provado com o Claude Code de verdade: a composição, o pedido com o que guardar e o ponto escolhido. No Codex, só com um falso. O Antigravity compacta na hora, provado de verdade, mas não conta a composição nem deixa escolher o ponto.
+- [x] R85 (S W) Todos os comandos de barra do Claude Code, do Codex e do Antigravity no OTG: a lista é a do próprio agente, com os da pessoa e do projeto; o que só existe na tela do terminal abre a do OTG, ou diz que é de lá.
+  - Situação: a lista e o /loop foram provados com o Claude Code de verdade. No Codex, só com um falso, e o que ele não oferece fora do terminal continua lá.
+- [x] R86 (S W) Perguntar à parte a qualquer hora, por um ícone ou com /btw, sem parar a IA e sem que a pergunta entre na conversa.
+  - Situação: provado com o Claude Code e com o Antigravity de verdade. No Codex, só com um falso.
+- [x] R87 (S W) Ver o que uma revisão achou e, dali, criar cards ou pedir a correção; tirar tarefas de uma resposta; e pedir que a IA procure bugs e crie os cards sozinha. A revisão cobrada à parte só vai com o preço aceito.
+  - Situação: a criação de cards pela IA e a separação de tarefas foram provadas com o Haiku de verdade. O /ultrareview nunca foi executado, porque cada um custa de US$ 5 a 25.
+- [x] R88 (S W) Conversar por voz, de mãos livres, com qualquer agente: a fala vira mensagem, a resposta é dita em voz alta, falar por cima cala a IA, e com ela trabalhando a pessoa escolhe entre esperar, interromper ou perguntar à parte.
+  - Situação: provado de ponta a ponta com o motor de verdade e um microfone falso do navegador. Falta um celular físico, onde o cancelamento de eco é o do aparelho.
+- [x] R89 (S W) Ver as sessões como pessoas numa sala: quem trabalha está na mesa do projeto, quem terminou há pouco descansa com quando e quanto trabalhou, e o que é antigo não aparece. Um toque mostra os detalhes.
+- [x] R90 (S W) A IA percebe quando um pedido, mesmo sendo do mesmo projeto, é de outra frente e abre uma sub-sessão, que avisa a conversa mãe ao terminar. A pessoa também abre uma a partir da fila.
+  - Situação: provado com agentes falsos; quando abrir é julgamento da IA. As duas trabalham na mesma pasta. Só existe com o painel ligado.
+- [x] R91 (S W) A máquina não estoura: perto do limite de memória, processador ou disco nada novo começa, e no limite pausa quem tem menos prioridade, no fim do passo, e continua de onde parou. Quem está terminando é poupado.
+  - Situação: provado com medidas simuladas. Cards em andamento e conversas abertas no terminal não são pausados; um card novo espera.
+- [x] R92 (S W) Prioridade de cada conversa e projeto (agora, normal, pode esperar, à noite), mudada na tela, por voz ou pedindo na conversa geral.
+- [x] R93 (S W) Limite de subagentes que a IA cria sozinha, por modelo e por esforço, de fábrica restrito (1 Fable, 3 Opus, esforço médio) e ajustável por máquina. Se a pessoa pede um número, vale o número.
+  - Situação: no Claude Code o limite é por modelo. No Codex é um número só, ao mesmo tempo, e não foi provado com um de verdade. O Antigravity não deixa limitar.
+- [x] R94 (S W) Afiar: todo pedido vai com a instrução de conferir no projeto o que a pessoa quis dizer, e o que foi falado vai marcado como transcrição, para a IA corrigir as palavras trocadas. A conversa guarda o que foi dito, sem mudança.
+- [x] R95 (W) A barra lateral separa as conversas em Espera você, Em andamento e Concluído, grupos que abrem e fecham. A conversa que termina passa para Concluído e não some; a que falhou ou parou não passa por concluída enquanto é recente.
+  - Situação: provado com o Claude (Haiku) e o Antigravity de verdade em um pedido com quatro palavras trocadas. Vale também a skill “afiar” da pessoa, quando existe.
+- [x] R96 (S W) Com a máquina cheia, um pedido novo vai sozinho para outra que tenha o mesmo projeto, folga e o mesmo agente pronto, e começa com o projeto atualizado. A tela diz para onde vai e o que não vai junto, e a pessoa pode ficar.
+  - Situação: provado com máquinas simuladas. Vale para conversa nova, começada no console. Cards, conversas em andamento e o aplicativo Android continuam na máquina escolhida.
+- [x] R97 (S) Uma conversa aberta no terminal direto na pasta pessoal continua pelo OTG, com fila, para quem administra a máquina, sem abrir os arquivos da pasta para os aparelhos.
 
 ## Versão 3: atualizar e publicar
 - [x] R78 (S) Painel, máquinas e apps podem ser atualizados em qualquer ordem: a 0.3.1 e a versão 3 se entendem nos dois sentidos.
@@ -114,6 +144,6 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R43 (R) Legível em tela redonda pequena (192 dp) e grande, com fonte aumentada, coroa e gesto de voltar.
   - Situação: provado em emulador com 192 e 227 dp e letra 1,0 e 1,3. O gesto de voltar falhou em algumas tentativas com a máquina carregada; conferir em relógio físico.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
-  - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 sai como 0.4.0 e ainda não foi publicada: faltam a conferência do dono, a `main`, o painel, cada máquina e os apps nos aparelhos dele.
+  - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 508 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 597 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

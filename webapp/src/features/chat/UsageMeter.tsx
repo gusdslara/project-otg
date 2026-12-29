@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { ChevronDown, LoaderCircle } from 'lucide-react'
 import type { SessionUsageDetail, Tokens, UsageTurn } from '../../../../shared/usage'
 import { Button } from '@/components/ui/button'
 import { Popover } from '@/components/ui/menu'
@@ -9,6 +10,7 @@ import { compact, money } from '@/lib/format'
 import { tr, useT } from '@/lib/i18n'
 import { when } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { ContextPanel, type Compacting } from './ContextPanel'
 
 /** Quanto do contexto já foi usado, de 0 a 1; undefined quando o agente não informa. */
 export const usageShare = (usage: Usage) => usage.contextTokens !== undefined && usage.contextWindow ? Math.min(1, usage.contextTokens / usage.contextWindow) : undefined
@@ -48,21 +50,24 @@ function Detail({ device, session }: { device: Device; session: string }) {
   )
 }
 
-/** O uso da conversa, sempre à vista ao lado do modelo. Tocar abre a conta inteira no lugar. */
-export function UsageMeter({ usage = {}, model, device, session, narrow }: { usage?: Usage; model: string; device?: Device; session?: string; narrow?: boolean }) {
+/** O uso da conversa, sempre à vista ao lado do modelo. Tocar abre o contexto, com o que dá para fazer com ele, e a conta inteira. */
+export function UsageMeter({ open, onOpen, usage = {}, model, device, session, narrow, compacting = null, write = false }: { /** Para abrir também por um comando. */ open?: boolean; onOpen?(open: boolean): void; usage?: Usage; model: string; device?: Device; session?: string; narrow?: boolean; compacting?: Compacting; /** Pode compactar e escolher quando. */ write?: boolean }) {
   const t = useT()
   const share = usageShare(usage)
   const percent = share === undefined ? undefined : Math.round(share * 100)
   const tone = share !== undefined && share > 0.85 ? 'text-danger' : share !== undefined && share > 0.7 ? 'text-warn' : 'text-accent'
-  const rows = usageRows(usage)
+  const rows = usageRows(usage), [context, ...spent] = rows
   return (
-    <Popover className="w-[min(22rem,calc(100vw-1rem))]" align={narrow ? 'end' : 'start'} trigger={<Button size="sm" className={cn('shrink-0 border-transparent bg-transparent font-mono text-xs text-muted hover:text-ink', narrow && 'gap-1 px-1 pointer-coarse:px-1')} aria-label={t('Uso: {{list}}', { list: rows.map(r => r.join(' ')).join(', ') })}>
-      {share !== undefined ? <svg viewBox="0 0 20 20" className={cn('-rotate-90', tone)} aria-hidden><circle cx="10" cy="10" r="8" fill="none" strokeWidth="3" className="stroke-line-strong" /><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray={share * 50.27 + ' 50.27'} /></svg> : null}
+    <Popover open={open} onOpenChange={onOpen} className="w-[min(25rem,calc(100vw-1rem))] max-w-none p-4 max-h-[min(43rem,var(--radix-popper-available-height,43rem))]" align={narrow ? 'end' : 'start'} trigger={<Button size="sm" className={cn('shrink-0 border-transparent bg-transparent font-mono text-xs text-muted hover:text-ink', narrow && 'gap-1 px-1 pointer-coarse:px-1')} aria-label={t('Uso: {{list}}', { list: rows.map(r => r.join(' ')).join(', ') })}>
+      {compacting === 'now' ? <LoaderCircle className="animate-spin text-busy" aria-hidden /> : share !== undefined ? <svg viewBox="0 0 20 20" className={cn('-rotate-90', tone)} aria-hidden><circle cx="10" cy="10" r="8" fill="none" strokeWidth="3" className="stroke-line-strong" /><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="3" strokeDasharray={share * 50.27 + ' 50.27'} /></svg> : null}
       {percent !== undefined ? percent + '%' : usage.contextTokens !== undefined ? compact(usage.contextTokens) : t('Uso')}</Button>}>
-      <h2 className="mb-2 text-sm">{t('Uso · {{model}}', { model })}</h2>
-      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 text-sm">{rows.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted">{label}</dt><dd className="text-right font-mono text-[0.8rem]">{value}</dd></div>)}</dl>
-      {share !== undefined && share > 0.7 ? <p className="mt-2.5 text-xs text-muted">{t('O contexto está enchendo. Comece uma conversa nova para tarefas diferentes.')}</p> : null}
-      {device && session ? <Detail device={device} session={session} /> : null}
+      <header className="mb-2.5 grid gap-0.5"><div className="flex items-baseline justify-between gap-3"><h2 className="text-sm">{t('Contexto')}</h2><span className="min-w-0 truncate text-xs text-muted">{model}</span></div>
+        <p className="flex items-baseline gap-2"><span className={cn(usage.contextTokens === undefined ? 'text-sm text-muted' : 'text-lg font-semibold tracking-tight')}>{context![1]}</span>{percent !== undefined ? <span className={cn('text-sm font-medium', tone)}>{percent}%</span> : null}</p></header>
+      {device && session ? <ContextPanel device={device} session={session} {...(usage.contextTokens === undefined ? {} : { size: usage.contextTokens })} compacting={compacting} write={write} /> : null}
+      <details className="group mt-3.5 border-t pt-1.5"><summary className="flex min-h-9 items-center gap-1 text-[0.82rem] font-medium pointer-coarse:min-h-11">{t('Uso e custo')}<ChevronDown className="size-3.5 text-muted transition-transform group-open:rotate-180" aria-hidden /><span className="ml-auto font-mono text-xs font-normal text-muted">{usage.costUsd == null ? '' : money(usage.costUsd)}</span></summary>
+        <dl className="mt-1 grid grid-cols-[1fr_auto] gap-x-6 gap-y-1.5 text-[0.82rem]">{spent.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted">{label}</dt><dd className="text-right font-mono text-xs">{value}</dd></div>)}</dl>
+        {device && session ? <Detail device={device} session={session} /> : null}
+      </details>
     </Popover>
   )
 }

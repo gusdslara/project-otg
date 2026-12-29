@@ -73,6 +73,19 @@ test('cada fim de turno tem o estado certo: concluída só quando a IA respondeu
   } finally { a.close() }
 })
 
+test('o inventário diz quando foi o último pedido, que com o fim dá quanto a IA trabalhou nele', async () => {
+  const a = hostApp()
+  try {
+    const { id } = await a.start('primeiro')
+    const done = await a.line(id, 'done')
+    assert.ok(done.askedAt > 0 && done.askedAt <= done.situationAt, JSON.stringify([done.askedAt, done.situationAt]))
+    await wait(30)
+    await a.call('POST', 'message', { session: id, text: 'segundo' })
+    const again = await until(async () => { const row = await a.line(id, 'done'); return row.askedAt > done.askedAt && row })
+    assert.ok(again.askedAt > done.situationAt && again.askedAt <= again.situationAt)
+  } finally { a.close() }
+})
+
 test('agente que não inicia vira falha com o motivo e guarda o que foi pedido', async () => {
   const a = hostApp({ before: path => writeFileSync(join(path, 'recusa'), '') })
   try {
@@ -249,19 +262,19 @@ test('o inventário diz quem transcreve e quem interpreta de verdade, e o Claude
   try {
     const effective = async () => (await a.call('GET', 'inventory')).body.settings.effective
     const set = async (key: string, value: string) => assert.equal((await a.call('POST', 'settings', { key, value })).status, 200, key + ' ' + value)
-    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: null, command: 'claude' })
+    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: null, command: 'claude', speech: null })
     // One key is enough to dictate, but not for the sound of an attachment to leave the machine, nor to interpret without a model.
     await set('openaiKey', 'chave-de-teste')
     await set('voiceKind', 'openai')
-    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: 'openai', command: 'claude' })
+    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: 'openai', command: 'claude', speech: null })
     await set('voiceModel', 'modelo')
     await set('transcription', 'openai')
-    assert.deepEqual(await effective(), { local: false, transcription: 'openai', dictation: 'openai', command: 'openai' })
+    assert.deepEqual(await effective(), { local: false, transcription: 'openai', dictation: 'openai', command: 'openai', speech: null })
     // A key of Claude does not make it an outside provider.
     await set('claudeKey', 'chave-de-teste')
     await set('voiceKind', 'claude')
     await set('transcription', 'off')
-    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: null, command: 'claude' })
+    assert.deepEqual(await effective(), { local: false, transcription: null, dictation: null, command: 'claude', speech: null })
     assert.equal((await a.call('GET', 'inventory')).body.settings.voiceKind, 'claude')
     assert.equal((await a.call('POST', 'settings', { key: 'voiceKind', value: 'outro' })).status, 400)
   } finally { a.close() }

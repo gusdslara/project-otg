@@ -531,14 +531,14 @@ export async function createKanban(options: KanbanOptions) {
     }
     if (path === '/session') return conversation(hostId, sessionInput(body))
     if (path === '/card') {
-      const { title, spec } = cardInput(body), folder = string(body.path, 'Pasta', 4096)
+      const { title, spec, acceptance, priority } = cardInput(body), folder = string(body.path, 'Pasta', 4096)
       if (!title) throw new HttpError(400, 'Informe o título.')
       if (!folder.startsWith('/')) throw new HttpError(400, 'Pasta inválida.')
       // Asked for by the person in a private conversation: an idea like any other, tied to the project and not to the conversation.
       return once('host:' + hostId, request, async repo => {
         const project = await repo.projectOf(hostId, folder, defaults)
-        const card = await repo.create({ title: mask(title), spec: mask(spec ?? ''), projectId: project.id, column: 'ideas' })
-        repo.record(card.id, [{ author: 'user', kind: 'state', text: 'Card criado a partir de uma conversa geral.' }])
+        const card = await repo.create({ title: mask(title), spec: mask(spec ?? ''), projectId: project.id, column: 'ideas', ...(acceptance ? { acceptance } : {}), ...(priority ? { priority } : {}) })
+        repo.record(card.id, [{ author: 'user', kind: 'state', text: body.from === 'review' ? 'Card criado a partir de um achado de revisão.' : body.from === 'answer' ? 'Card criado a partir da resposta de uma conversa.' : body.from === 'ai' ? 'Card criado pela IA, a pedido, em uma conversa.' : 'Card criado a partir de uma conversa geral.' }])
         return reply({ card: { id: card.id, number: card.number, title: card.title } }, 201)
       })
     }

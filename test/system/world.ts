@@ -17,7 +17,7 @@ export function world(t: TestContext, { level = 'full', config = {}, units = [],
   for (const name of MANAGERS) delete process.env[name]
   Object.assign(process.env, { PATH: fake.bin, OTG_SYSTEMD_DIR: join(fake.root, 'run/systemd/system') })
   Object.assign(places, { root: fake.root, helper: fake.helper })
-  Object.assign(timing, { cacheMs: 0, idleStepMs: 20, watchMs: 20, loginStepMs: 20 })
+  Object.assign(timing, { cacheMs: 0, idleStepMs: 20, watchMs: 20, loginStepMs: 20, standMs: 20 })
   fake.rule(level)
   for (const name of ['git', 'gh', 'tmux', 'codex']) fake.tool(name, name === 'gh' || name === 'codex' ? 'exit 1' : '')
   let app!: ReturnType<typeof hostApp>
