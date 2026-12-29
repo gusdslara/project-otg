@@ -24,5 +24,5 @@ test('renomear a máquina e dar um ícone a ela, pelo menu do Painel', async ({ 
   await dialog.getByRole('button', { name: 'Salvar' }).click()
   await confirmPassword(page)
   await expect.poll(async () => (await mock(page, 'log')).items!.filter(item => item.path.includes('machines/casa')).map(item => item.body)).toContainEqual({ name: 'Minha oficina', icon: 'home' })
-  await expect(page.getByText('Minha oficina').first()).toBeVisible()
+  await expect(page.getByText('Minha oficina').filter({ visible: true }).first()).toBeVisible()
 })

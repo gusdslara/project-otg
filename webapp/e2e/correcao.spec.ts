@@ -1,9 +1,10 @@
-import { expect, login, mock, test } from './helpers'
+import { confirmPassword, expect, login, mock, test } from './helpers'
 
 test('a correção automática se liga na lista de avisos, e cada aviso diz o que ela faz', async ({ page }, info) => {
   await login(page, '#/maquinas/vps?lado=avisos:vps')
-  const sheet = page.getByRole('dialog', { name: 'Avisos' })
+  const sheet = page.locator('[data-sheet]')
   await sheet.getByRole('button', { name: 'Corrigir avisos sozinho' }).click()
+  await confirmPassword(page)
   await expect(page.getByText('Ligado. O OTG começa em alguns minutos.')).toBeVisible()
   await expect(sheet.getByRole('button', { name: 'Corrigir avisos sozinho' })).toHaveCount(0)
   await mock(page, 'alerts', { pc: 'vps', alerts: [
