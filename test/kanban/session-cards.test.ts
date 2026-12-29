@@ -27,7 +27,7 @@ async function bridge(title: Parameters<typeof startSessionCards>[0]['title'] = 
   const verdict: { now: Verdict | null } = { now: { finished: true, certain: true, missing: [] } }, asked: Parameters<Judge>[0][] = []
   const local = localApi('casa', w.service.handleHost)
   const api: Api = { async call(...input) { if (!line.up) throw new Error('sem rede'); return local.call(...input) } }
-  const begin = () => startSessionCards({ host: app.host, store: app.store, api, title, judge: async input => { asked.push(input); return verdict.now }, delayMs: 10, pollMs: 20, retryMs: 5, recheckMs: 40, onError: error => { problems.push(String(error)) } })
+  const begin = () => startSessionCards({ host: app.host, store: app.store, api, title, judge: async input => { asked.push(input); return verdict.now }, delayMs: 10, pollMs: 20, retryMs: 5, recheckMs: 500, onError: error => { problems.push(String(error)) } })
   let cards = begin()
   const board = async (): Promise<Data[]> => (await w.client('GET', '/board')).body.cards
   const found = (check: (card: Data) => unknown): Promise<Data> => until(async () => (await board()).find(check), 'card: ' + problems.slice(-3).join(' | '))
