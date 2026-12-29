@@ -403,5 +403,22 @@
   "Ligar o microfone": "Encender el micrófono",
   "Desligar o microfone": "Apagar el micrófono",
   "Nenhuma máquina ligada tem voz. A resposta fica só na tela.": "Ninguna máquina encendida tiene voz. La respuesta queda solo en la pantalla.",
-  "Atualize o OTG nesta máquina para conversar por voz.": "Actualiza el OTG en esta máquina para conversar por voz."
+  "Atualize o OTG nesta máquina para conversar por voz.": "Actualiza el OTG en esta máquina para conversar por voz.",
+  "Arquivo anterior": "Archivo anterior",
+  "Próximo arquivo": "Archivo siguiente",
+  "Este tipo de arquivo abre em outra aba, ou pode ser baixado.": "Este tipo de archivo se abre en otra pestaña, o se puede descargar.",
+  "Este tipo de arquivo não tem prévia aqui. Baixe para abrir.": "Este tipo de archivo no tiene vista previa aquí. Descárgalo para abrirlo.",
+  "O arquivo é grande: só o começo aparece aqui. Baixe para ver inteiro.": "El archivo es grande: aquí solo aparece el comienzo. Descárgalo para verlo entero.",
+  "Documentos": "Documentos",
+  "Não foi possível listar o que foi gerado": "No se pudo listar lo generado",
+  "Esta máquina ainda não lista o que foi gerado": "Esta máquina todavía no lista lo generado",
+  "Atualize o OTG dela para ver aqui os arquivos e as imagens de cada conversa.": "Actualiza su OTG para ver aquí los archivos y las imágenes de cada conversación.",
+  "Nada gerado ainda": "Nada generado todavía",
+  "As imagens, os documentos e os arquivos que a IA criar nesta conversa aparecem aqui, para ver e baixar.": "Las imágenes, los documentos y los archivos que la IA cree en esta conversación aparecen aquí, para ver y descargar.",
+  "Tipo de arquivo": "Tipo de archivo",
+  "Imagens geradas": "Imágenes generadas",
+  "Arquivos gerados": "Archivos generados",
+  "A conversa gerou mais do que cabe aqui: aparecem os 500 mais recentes.": "La conversación generó más de lo que cabe aquí: aparecen los 500 más recientes.",
+  "A IA ainda trabalha: a lista se atualiza sozinha.": "La IA sigue trabajando: la lista se actualiza sola.",
+  "Gerados": "Generados"
 }

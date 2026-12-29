@@ -539,7 +539,7 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
     // Tudo o que muda a pasta do projeto muda o que a máquina roda depois: fecha com a mesma trava.
     stage: { can: 'files.write', lock: 'ops' }, unstage: { can: 'files.write', lock: 'ops' }, discard: { can: 'files.write', lock: 'ops' }, commit: { can: 'files.write', lock: 'ops' }, pull: { can: 'files.write', lock: 'ops' }, push: { can: 'files.write', audit: true, lock: 'ops' },
   } },
-  'POST files': { actions: { list: view('files.read'), read: view('files.read'), write: onMachine('files.write') } },
+  'POST files': { actions: { list: view('files.read'), read: view('files.read'), fetch: view('files.read'), write: onMachine('files.write') } },
   'POST runtime': { actions: {
     'start-dev': onMachine('runtime.run'), 'stop-process': { can: 'runtime.run', audit: true, lock: 'ops' }, logs: view('machines.view'),
     // Faz o mesmo que unit.stop e unit.restart: pede a mesma senha recente.

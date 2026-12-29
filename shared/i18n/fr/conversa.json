@@ -403,5 +403,22 @@
   "Ligar o microfone": "Activer le micro",
   "Desligar o microfone": "Couper le micro",
   "Nenhuma máquina ligada tem voz. A resposta fica só na tela.": "Aucune machine allumée n’a de voix. La réponse reste seulement à l’écran.",
-  "Atualize o OTG nesta máquina para conversar por voz.": "Mettez à jour l’OTG sur cette machine pour parler à voix haute."
+  "Atualize o OTG nesta máquina para conversar por voz.": "Mettez à jour l’OTG sur cette machine pour parler à voix haute.",
+  "Arquivo anterior": "Fichier précédent",
+  "Próximo arquivo": "Fichier suivant",
+  "Este tipo de arquivo abre em outra aba, ou pode ser baixado.": "Ce type de fichier s’ouvre dans un autre onglet, ou peut être téléchargé.",
+  "Este tipo de arquivo não tem prévia aqui. Baixe para abrir.": "Ce type de fichier n’a pas d’aperçu ici. Téléchargez-le pour l’ouvrir.",
+  "O arquivo é grande: só o começo aparece aqui. Baixe para ver inteiro.": "Le fichier est volumineux : seul le début s’affiche ici. Téléchargez-le pour le voir en entier.",
+  "Documentos": "Documents",
+  "Não foi possível listar o que foi gerado": "Impossible de lister ce qui a été généré",
+  "Esta máquina ainda não lista o que foi gerado": "Cette machine ne liste pas encore ce qui a été généré",
+  "Atualize o OTG dela para ver aqui os arquivos e as imagens de cada conversa.": "Mettez à jour son OTG pour voir ici les fichiers et les images de chaque conversation.",
+  "Nada gerado ainda": "Rien de généré pour l’instant",
+  "As imagens, os documentos e os arquivos que a IA criar nesta conversa aparecem aqui, para ver e baixar.": "Les images, les documents et les fichiers que l’IA crée dans cette conversation apparaissent ici, à voir et à télécharger.",
+  "Tipo de arquivo": "Type de fichier",
+  "Imagens geradas": "Images générées",
+  "Arquivos gerados": "Fichiers générés",
+  "A conversa gerou mais do que cabe aqui: aparecem os 500 mais recentes.": "La conversation a généré plus que ce qui tient ici : les 500 plus récents s’affichent.",
+  "A IA ainda trabalha: a lista se atualiza sozinha.": "L’IA travaille encore : la liste se met à jour toute seule.",
+  "Gerados": "Générés"
 }

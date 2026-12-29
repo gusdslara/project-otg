@@ -3,7 +3,7 @@ import { github, repositories } from './integrations.ts'
 import { arch, availableParallelism, homedir, platform, release, tmpdir, type as systemName, uptime, userInfo } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, delimiter, dirname, isAbsolute, join, sep } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   ALERT_LIMITS, CAPABILITIES, LOCAL_OWNER, OTHERS, PROTOCOL, reaches, type Capability, type Feature, type Lock, type Machine, type MachineInfo, type Me, type Metrics, type Place, type PollInfo,
   type PollReply, type Principal, type QueueRun, type Ready, type TerminalTarget,
@@ -44,7 +44,7 @@ import { unsharpened, type Todo, type Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
 import { createUsage, type SessionSummary } from './usage/index.ts'
 import { claudeKnown, defaultModel, ownDefaults, planOf } from './usage/plan.ts'
-import { branchOf, files, gitAction, HIDDEN, ignored, syncDown } from './workspace.ts'
+import { branchOf, files, gitAction, HIDDEN, ignored, inside, syncDown, typeOf } from './workspace.ts'
 import { createTalk, hearSpoken } from './talk.ts'
 import { createGovernor, createUse, HELD_TEXT, TALK_MARK, type GovernorTiming } from './governor.ts'
 import { askedFor, createHelperGate, type HelperGate } from './helper-limits.ts'
@@ -2388,6 +2388,33 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
 
   /** The subagents of a conversation or, with a name, everything one of them said and did. Only Claude Code keeps it. */
+  /**
+   * What a conversation made: the pictures its tools produced (kept as attachments) and the files it wrote that are still on the disk,
+   * newest first. Only what the Files panel would open is listed: nothing outside the folder of the conversation, no credential, nothing
+   * the .otgignore hides. A file written many times appears once, with the last time. Reading one is `POST files` with `fetch`.
+   */
+  function artifactsOf(row: Data, external: boolean): Data {
+    const root = cwdOf(row), items = new Map<string, Data>()
+    let base: string | undefined
+    try { base = root ? realpathSync(root) : undefined } catch { /* The folder is gone: the pictures are still here. */ }
+    for (const message of external ? [] : store.page(row.id, undefined, Number.MAX_SAFE_INTEGER)) {
+      if (message.role === 'user') continue
+      for (const item of (message.attachments ?? []) as Data[]) if (store.upload(String(item.id))) items.set('upload:' + item.id, { source: 'upload', id: item.id, name: item.name, mime: item.mime, size: item.size, at: message.at })
+      for (const diff of (message.tool?.diff ?? []) as Data[]) {
+        if (!base || typeof diff.path !== 'string' || !diff.path) continue
+        try {
+          const file = inside(base, relative(base, resolve(base, diff.path))), info = statSync(file)
+          if (!info.isFile()) continue
+          const path = file.slice(base.length + 1)
+          items.delete('file:' + path)
+          items.set('file:' + path, { source: 'file', path, name: basename(file), mime: typeOf(file), size: info.size, at: message.at })
+        } catch { /* Removed since, outside the folder, a credential or hidden: not something to show. */ }
+      }
+    }
+    const all = [...items.values()].reverse()
+    return { known: true, items: all.slice(0, 500), ...(all.length > 500 ? { truncated: true } : {}), now: Date.now() }
+  }
+
   function helpers(row: Data, agent?: string): Data {
     const cwd = row.cwd ?? projects.get(row.project)?.cwd, known = row.agent === 'claude' && row.providerId && cwd
     const working = busy(row.id) || atWork(watchKey(row))
@@ -2502,6 +2529,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (query?.commands === '1') return reply(await slashFor(String(rawSession.agent), cwdOf(rawSession)) as unknown as Data)
     if (query?.asides === '1') return reply({ items: externalSession ? [] : beside.list(rawSession.id) })
     if (query?.agents === '1' || query?.agent !== undefined) return reply(helpers(rawSession, query.agent))
+    if (query?.artifacts === '1') return reply(artifactsOf(rawSession, Boolean(externalSession)))
     // An old conversation is only read when somebody opens it; what is found arrives as an event.
     if (rawSession.providerId && query?.before === undefined) void counting?.touch(String(rawSession.agent), String(rawSession.providerId))
     if (query?.full === '1') return reply(await fullDetail(rawSession, Boolean(externalSession), query.before))
@@ -2734,7 +2762,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       'POST devices': saved, 'POST settings': saved,
       'POST github': reading(['issues', 'boards', 'cards'], call => githubCall(object(call.body), call.principal)),
       'POST git': reading(['status', 'diff', 'log', 'branches'], call => gitCall(object(call.body), call.principal)),
-      'POST files': reading(['list', 'read'], call => filesCall(call.body?.target, object(call.body), call.principal)),
+      'POST files': reading(['list', 'read', 'fetch'], call => filesCall(call.body?.target, object(call.body), call.principal)),
       'POST runtime': runtimeAction,
       'POST dns': async call => reply(await dns.action(object(call.body))),
     },

@@ -105,6 +105,18 @@ const beep = (() => {
   return sound
 })()
 export const hash = (text: string) => new Bun.CryptoHasher('sha256').update(text).digest('hex')
+const MADE_PDF = 'docs/relatorio-do-tema.pdf', madePdf = Buffer.from('%PDF-1.4\n% Relatório de exemplo do servidor simulado\n')
+/** O que a conversa gerou: as imagens das ferramentas dela e, na do tema escuro, um PDF, um documento e um arquivo de código. */
+function artifacts(pc: Pc, id: string): Row {
+  const items: Row[] = []
+  for (const message of pc.data.messages?.[id] ?? []) if (message.role !== 'user') for (const item of message.attachments ?? []) items.push({ source: 'upload', id: item.id, name: item.name, mime: item.mime, size: item.size, at: message.at })
+  if (id === 's-direta') {
+    const at = items[0]?.at ?? Date.now()
+    items.push({ source: 'file', path: MADE_PDF, name: 'relatorio-do-tema.pdf', mime: 'application/pdf', size: madePdf.length, at })
+    for (const [path, mime] of [['docs/contrato.md', 'text/markdown'], ['src/relay.ts', 'application/octet-stream']] as const) if (pc.files.has(path)) items.push({ source: 'file', path, name: path.split('/').at(-1), mime, size: pc.files.get(path)!.length, at })
+  }
+  return { known: true, items: items.reverse(), now: Date.now() }
+}
 export function files(pc: Pc, data: Row): Row {
   const path = String(data.path ?? '').replace(/^\.\/?/, '')
   if (data.action === 'list') {
@@ -113,6 +125,12 @@ export function files(pc: Pc, data: Row): Row {
     for (const [name, text] of pc.files) if (name.startsWith(start)) { const [head, ...rest] = name.slice(start.length).split('/'); found.set(head!, rest.length ? { name: head, type: 'dir' } : { name: head, type: 'file', size: text.length }) }
     if (!found.size) throw new Fail(404, 'Arquivo ou pasta não encontrado.')
     return { path, items: [...found.values()], truncated: false }
+  }
+  if (data.action === 'fetch') {
+    const bytes = path === MADE_PDF ? madePdf : pc.files.has(path) ? Buffer.from(pc.files.get(path)!) : undefined
+    if (!bytes) throw new Fail(404, 'Arquivo ou pasta não encontrado.')
+    if (Number(data.part ?? 0) !== 0) throw new Fail(400, 'Parte inválida.')
+    return { data: bytes.toString('base64'), part: 0, parts: 1, size: bytes.length, name: path.split('/').at(-1), mime: path.endsWith('.pdf') ? 'application/pdf' : path.endsWith('.md') ? 'text/markdown' : 'application/octet-stream' }
   }
   const text = pc.files.get(path)
   if (data.action === 'read') { if (text === undefined) throw new Fail(404, 'Arquivo ou pasta não encontrado.'); return { text, hash: hash(text), truncated: false, binary: false, size: text.length } }
@@ -140,6 +158,7 @@ export function git(pc: Pc, data: Row): Row {
 export const conversa: Part = {
   host: {
     'GET sessions/:id': ({ pc, id, url }) => { if (id === 'usage') return report(pc); if (id === 'commands' && !isOld(pc)) return commands(url.searchParams.get('agent')!); if (url.searchParams.get('commands') === '1' && !isOld(pc)) return commands(session(pc, id).agent); if (url.searchParams.get('asides') === '1' && !isOld(pc)) return { items: asides(pc, id) }; if (url.searchParams.get('usage') === '1' && !isOld(pc)) return sessionUsage(pc, session(pc, id)); if (url.searchParams.get('context') === '1' && !isOld(pc)) return sessionContext(pc, session(pc, id))
+      if (!isOld(pc) && url.searchParams.get('artifacts') === '1') { session(pc, id); return artifacts(pc, id) }
       if (!isOld(pc) && url.searchParams.has('agents')) { session(pc, id); const items = pc.data.subagents?.[id] ?? []; return { known: session(pc, id).agent === 'claude', items, now: Date.now() } }
       if (!isOld(pc) && url.searchParams.has('agent')) { const wanted = url.searchParams.get('agent')!, agent = pc.data.subagents?.[id]?.find((item: Row) => item.id === wanted); if (!agent) throw new Fail(404, 'Subagente não encontrado nesta conversa.'); return { agent, messages: pc.data.agentTalks[wanted], cut: false, now: Date.now() } }
       if (url.searchParams.get('full') !== '1') throw new Fail(400, 'O console novo deve usar full=1.'); return detail(pc, id, url.searchParams.get('before')) },

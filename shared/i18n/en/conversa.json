@@ -403,5 +403,22 @@
   "Ligar o microfone": "Turn the microphone on",
   "Desligar o microfone": "Turn the microphone off",
   "Nenhuma máquina ligada tem voz. A resposta fica só na tela.": "No machine that is on has a voice. The answer stays on the screen only.",
-  "Atualize o OTG nesta máquina para conversar por voz.": "Update the OTG on this machine to talk by voice."
+  "Atualize o OTG nesta máquina para conversar por voz.": "Update the OTG on this machine to talk by voice.",
+  "Arquivo anterior": "Previous file",
+  "Próximo arquivo": "Next file",
+  "Este tipo de arquivo abre em outra aba, ou pode ser baixado.": "This kind of file opens in another tab, or can be downloaded.",
+  "Este tipo de arquivo não tem prévia aqui. Baixe para abrir.": "This kind of file has no preview here. Download it to open.",
+  "O arquivo é grande: só o começo aparece aqui. Baixe para ver inteiro.": "The file is large: only the beginning shows here. Download it to see it all.",
+  "Documentos": "Documents",
+  "Não foi possível listar o que foi gerado": "Could not list what was generated",
+  "Esta máquina ainda não lista o que foi gerado": "This machine does not list what was generated yet",
+  "Atualize o OTG dela para ver aqui os arquivos e as imagens de cada conversa.": "Update its OTG to see the files and images of each conversation here.",
+  "Nada gerado ainda": "Nothing generated yet",
+  "As imagens, os documentos e os arquivos que a IA criar nesta conversa aparecem aqui, para ver e baixar.": "The images, documents and files the AI creates in this conversation show up here, to view and download.",
+  "Tipo de arquivo": "File type",
+  "Imagens geradas": "Generated images",
+  "Arquivos gerados": "Generated files",
+  "A conversa gerou mais do que cabe aqui: aparecem os 500 mais recentes.": "The conversation generated more than fits here: the 500 most recent are shown.",
+  "A IA ainda trabalha: a lista se atualiza sozinha.": "The AI is still working: the list updates by itself.",
+  "Gerados": "Generated"
 }

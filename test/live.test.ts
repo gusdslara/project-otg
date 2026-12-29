@@ -270,6 +270,34 @@ test('arquivos respeitam a pasta, protegem credenciais e detectam mudança conco
   } finally { a.close() }
 })
 
+test('o que a conversa gerou: os arquivos que ela escreveu e ainda existem, sem credencial nem o que está fora da pasta, e qualquer um baixa em partes', async () => {
+  const a = app()
+  try {
+    const session = a.store.create('otg', 'claude', 'Relatório')
+    const wrote = (path: string, at: number) => a.store.append(session.id, 'tool', 'Write: ' + path, at, { tool: { id: path, name: 'Write', kind: 'edit', title: 'Write: ' + path, state: 'done', diff: [{ path, patch: '+x' }] } })
+    mkdirSync(join(a.project, 'docs'), { recursive: true })
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(1_300_000, 7)])
+    writeFileSync(join(a.project, 'docs', 'relatorio.pdf'), pdf)
+    writeFileSync(join(a.project, 'nota.md'), '# Nota')
+    writeFileSync(join(a.project, '.env'), 'X=1')
+    writeFileSync(join(a.path, 'fora.txt'), 'segredo')
+    wrote(join(a.project, 'nota.md'), 1000); wrote('docs/relatorio.pdf', 2000); wrote(join(a.project, '.env'), 3000); wrote(join(a.path, 'fora.txt'), 4000); wrote('apagado.txt', 5000); wrote('nota.md', 6000)
+    // O que a pessoa mandou não foi gerado pela conversa.
+    a.store.append(session.id, 'user', 'veja', 7000, { attachments: [{ id: randomUUID(), name: 'meu.png', mime: 'image/png', size: 3, kind: 'image' }] })
+    const { status, body } = await a.call('GET', 'sessions/' + session.id, undefined, { query: { artifacts: '1' } })
+    assert.equal(status, 200)
+    assert.equal(body.known, true)
+    assert.deepEqual(body.items.map((item: Data) => [item.source, item.path, item.name, item.mime, item.size, item.at]), [
+      ['file', 'nota.md', 'nota.md', 'text/markdown', 6, 6000], ['file', 'docs/relatorio.pdf', 'relatorio.pdf', 'application/pdf', pdf.length, 2000]])
+    const fetch = (path: string, part?: number) => a.call('POST', 'files', { target: { session: session.id }, action: 'fetch', path, ...(part === undefined ? {} : { part }) })
+    const first = (await fetch('docs/relatorio.pdf')).body, second = (await fetch('docs/relatorio.pdf', 1)).body
+    assert.deepEqual([first.parts, first.size, first.mime, first.name, second.part], [2, pdf.length, 'application/pdf', 'relatorio.pdf', 1])
+    assert.ok(Buffer.concat([Buffer.from(first.data, 'base64'), Buffer.from(second.data, 'base64')]).equals(pdf))
+    assert.equal((await fetch('docs/relatorio.pdf', 2)).status, 400)
+    for (const path of ['.env', '../fora.txt', 'docs']) assert.ok([400, 403, 404].includes((await fetch(path)).status), path)
+  } finally { a.close() }
+})
+
 test('git mostra, prepara, confirma e envia sem forçar', async () => {
   const a = app()
   try {

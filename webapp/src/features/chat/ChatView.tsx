@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, ScanSearch, CheckCheck, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, ScanSearch, CheckCheck, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FolderOutput, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
 import type { Aside } from '../../../../shared/slash'
 import { lazy, memo, Suspense, useCallback, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
@@ -71,9 +71,9 @@ import { UsageMeter } from './UsageMeter'
 
 const SidePanel = lazy(() => import('./SidePanel'))
 const SpokenPanel = lazy(async () => ({ default: (await import('@/features/voice/SpokenPanel')).SpokenPanel }))
-export type PanelTab = 'changes' | 'plan' | 'files' | 'terminal' | 'agents'
+export type PanelTab = 'changes' | 'plan' | 'files' | 'made' | 'terminal' | 'agents'
 export const panelTabs: { id: PanelTab; label: string; icon: typeof FileDiff }[] = [
-  { id: 'changes', label: msg('Mudanças'), icon: FileDiff }, { id: 'plan', label: msg('Plano'), icon: ListChecks }, { id: 'files', label: msg('Arquivos'), icon: Files },
+  { id: 'changes', label: msg('Mudanças'), icon: FileDiff }, { id: 'plan', label: msg('Plano'), icon: ListChecks }, { id: 'files', label: msg('Arquivos'), icon: Files }, { id: 'made', label: msg('Gerados'), icon: FolderOutput },
   { id: 'terminal', label: msg('Terminal'), icon: SquareTerminal }, { id: 'agents', label: msg('Subagentes'), icon: Bot },
 ]
 interface RunChoice { model?: string; effort?: string; wanted?: string; mode?: Mode }

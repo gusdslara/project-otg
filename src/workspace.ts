@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { HttpError, string, type Data } from './common.ts'
 import { clip, unifiedDiff, type FileDiff } from './messages.ts'
+import { CHUNK, sniff } from './uploads.ts'
 
 const exec = promisify(execFile)
 const MAX_FILE = 1024 * 1024
@@ -139,6 +140,18 @@ export function inside(root: string, path: unknown, options: { create?: boolean 
 
 const hashOf = (content: Buffer) => createHash('sha256').update(content).digest('hex')
 
+/** What a screen may show as it is; the rest is only saved. The bytes say it when they can, and the name says the rest. */
+const TYPES: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml', pdf: 'application/pdf',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4',
+  md: 'text/markdown', txt: 'text/plain', csv: 'text/csv', json: 'application/json', html: 'text/html', xml: 'application/xml',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip', apk: 'application/vnd.android.package-archive',
+}
+export const typeOf = (path: string, head?: Buffer) => (head && sniff(head)) ?? TYPES[extname(path).slice(1).toLowerCase()] ?? 'application/octet-stream'
+/** The largest file that leaves a machine through the console, one part at a time. */
+export const MAX_FETCH = 64 * 1024 * 1024
+
 export function files(root: string, data: Data): Data {
   if (data.action === 'list') {
     const folder = inside(root, data.path)
@@ -163,6 +176,21 @@ export function files(root: string, data: Data): Data {
     if (content.subarray(0, 8000).includes(0)) return { text: '', hash: hashOf(content), truncated: false, binary: true, size: info.size }
     const truncated = content.length > MAX_FILE
     return { text: content.subarray(0, MAX_FILE).toString('utf8'), hash: truncated ? null : hashOf(content), truncated, binary: false, size: info.size }
+  }
+  // Any file, as it is on the disk, in parts of the size of an attachment part: a PDF or a picture the AI made, to see or to save.
+  if (data.action === 'fetch') {
+    const file = inside(root, data.path)
+    const info = statSync(file)
+    if (!info.isFile()) throw new HttpError(400, 'Este caminho não é um arquivo.')
+    if (info.size > MAX_FETCH) throw new HttpError(413, 'O arquivo passa de 64 MB. Copie pelo terminal da máquina.')
+    const parts = Math.max(1, Math.ceil(info.size / CHUNK)), index = Number(data.part ?? 0)
+    if (!Number.isSafeInteger(index) || index < 0 || index >= parts) throw new HttpError(400, 'Parte inválida.')
+    const open = openSync(file, 'r')
+    try {
+      const buffer = Buffer.alloc(CHUNK), size = readSync(open, buffer, 0, CHUNK, index * CHUNK), head = Buffer.alloc(16)
+      readSync(open, head, 0, 16, 0)
+      return { data: buffer.subarray(0, size).toString('base64'), part: index, parts, size: info.size, name: basename(file), mime: typeOf(file, head) }
+    } finally { closeSync(open) }
   }
   if (data.action === 'write') {
     const file = inside(root, data.path, { create: true })
