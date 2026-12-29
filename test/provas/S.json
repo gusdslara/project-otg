@@ -1432,8 +1432,8 @@
       "test": "test/mender.test.ts",
       "name": "duas vezes por dia, no máximo; depois a causa vira card no projeto, com os registros",
       "file": "src/system/mender.ts",
-      "remove": "if (note.tries.length >= mending.tries) {",
-      "put": "if (false) {"
+      "remove": "tries: 2,",
+      "put": "tries: 9,"
     },
     {
       "req": "R102",
