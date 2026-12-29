@@ -343,3 +343,18 @@ test('os avisos acompanham a máquina: o que foi resolvido some logo depois da t
     await breathe(() => listed() && !disk()); await settled()
   } finally { await a.close() }
 })
+
+test('um comando avulso que terminou com erro não é um serviço que caiu; o que tem nome próprio é', async () => {
+  const failed = (name: string) => `\n\nId=${name}\nType=simple\nMainPID=0\nControlGroup=\nWorkingDirectory={{raiz}}/site\nActiveState=failed\nSubState=failed\nFragmentPath=/run/user/1000/systemd/transient/${name}\nUnitFileState=transient\nActiveEnterTimestamp=\nInactiveEnterTimestamp=Sat 2026-12-26 03:00:00 UTC`
+  const real = await world(), run = real.sys.run
+  real.sys.run = async (file, args, limits) => {
+    const said = await run(file, args, limits)
+    return file === 'systemctl' && args.includes('--user') ? { ...said, out: said.out.trimEnd() + ['run-u2251.service', 'run-p11-i12.service', 'loja-servidor.service'].map(failed).join('').replaceAll('{{raiz}}', real.work) } : said
+  }
+  try {
+    const { alerts } = (await real.get('machine')).body as { alerts: { id: string }[] }
+    assert.deepEqual(alerts.map(({ id }) => id).filter(id => id.startsWith('down:user:')), ['down:user:loja-servidor.service'])
+    const items = (await real.get('machine/units')).body.items as Unit[]
+    assert.deepEqual(items.filter(({ id }) => id.startsWith('user:run-')), [])
+  } finally { await real.close() }
+})
