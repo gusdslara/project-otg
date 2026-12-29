@@ -8,6 +8,7 @@ import { createGithub } from './github-api.ts'
 import { createHost, locksOf } from './host.ts'
 import { createPush } from './push.ts'
 import { startAutomation } from './automation.ts'
+import { startDelivery } from './delivery.ts'
 import { systemdScope } from './engine/scope.ts'
 import { createKanban } from './kanban/index.ts'
 import { mask } from './kanban/text.ts'
@@ -301,11 +302,13 @@ async function boot() {
   // The conversations work without the automation of cards.
   const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => typeof project?.cwd === 'string' && isAbsolute(project.cwd))
   const automation = await startAutomation(host, store, { ...data, projects }, undefined, systemdScope()).catch(error => { console.error('Kanban:', told(error)); return undefined })
+  const delivery = startDelivery({ automation: host.automation, store, folder: project => host.projects.get(project)?.cwd, onError: error => console.error('Entrega:', told(error)) })
   const watchdog = startWatchdog({ file: join(host.context.stateDir, 'watchdog.json'), name: 'O serviço OTG' })
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.once(signal, () => {
       watchdog.stop()
       cancel.abort()
+      delivery.stop()
       void automation?.stop()
       host.close()
       announce?.kill()

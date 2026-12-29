@@ -108,7 +108,7 @@ export interface Inventory {
   /** 3 a partir da v3; ausente em máquina antiga. */
   protocol?: number
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
-  settings?: { codexPolicy?: string; permissions?: 'skip' | 'ask'; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; /** Quando o pedido vai com a instrução de afiar. */ sharpen?: 'all' | 'voice' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
+  settings?: { codexPolicy?: string; permissions?: 'skip' | 'ask'; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; /** Quando o pedido vai com a instrução de afiar. */ sharpen?: 'all' | 'voice' | 'off'; /** Ao terminar, a IA leva o trabalho até a branch principal e o ar. */ delivery?: 'on' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
     /** As escolhas de voz como valem de verdade, depois do que falta na máquina; null é ninguém. Uma máquina antiga não manda. */
     effective?: { /** O motor de voz da própria máquina está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null; /** Quem fala em voz alta. Ausente: a máquina ainda não tem a conversa por voz. */ speech?: 'local' | null } }
   capabilities?: PcCapabilities
@@ -132,6 +132,8 @@ export interface Attachment { id: string; name: string; mime: string; size: numb
 export interface Message { sequence: number; role: 'user' | 'assistant' | 'tool' | 'system'; text: string; at?: number; tool?: ToolCall; attachments?: Attachment[]; part?: boolean
   /** voice: foi falado, e o texto é uma transcrição. plain: outra IA escreveu. */
   how?: 'voice' | 'plain'
+  /** Da pessoa: interrompeu a IA no meio de um pedido, que começou nesta mensagem. A IA volta a ele depois. */
+  over?: number
   /** Do sistema: a conversa continuou depois de uma queda. É um registro, não uma falha. */
   resumed?: boolean
   /** Do sistema: o contexto foi compactado aqui. */

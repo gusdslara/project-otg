@@ -259,5 +259,10 @@
   "As mudanças de {{from}} que ainda não foram enviadas ao repositório não vão junto.": "Los cambios de {{from}} que aún no se enviaron al repositorio no van incluidos.",
   "Ficar em {{machine}}": "Quedarse en {{machine}}",
   "Mandar pedidos novos para outra máquina": "Enviar pedidos nuevos a otra máquina",
-  "Quando esta estiver cheia, se outra tiver o mesmo projeto, folga e o mesmo agente. Sem nenhuma, o pedido espera aqui.": "Cuando esta esté llena, si otra tiene el mismo proyecto, margen y el mismo agente. Si no hay ninguna, el pedido espera aquí."
+  "Quando esta estiver cheia, se outra tiver o mesmo projeto, folga e o mesmo agente. Sem nenhuma, o pedido espera aqui.": "Cuando esta esté llena, si otra tiene el mismo proyecto, margen y el mismo agente. Si no hay ninguna, el pedido espera aquí.",
+  "Terminar a entrega": "Terminar la entrega",
+  "Só quando eu pedir": "Solo cuando yo lo pida",
+  "Se a IA parar antes do commit, do push, da branch principal, do deploy ou da versão nova do aplicativo, ela volta uma vez para terminar. Ligar autoriza tudo isso nos projetos desta máquina.": "Si la IA se detiene antes del commit, del push, de la rama principal, del deploy o de la nueva versión de la aplicación, vuelve una vez para terminar. Activarlo autoriza todo eso en los proyectos de esta máquina.",
+  "Depois volta ao pedido anterior": "Después vuelve al pedido anterior",
+  "A IA foi avisada de que o pedido anterior ficou pela metade, e volta a ele depois deste.": "Se avisó a la IA de que el pedido anterior quedó a medias, y vuelve a él después de este."
 }

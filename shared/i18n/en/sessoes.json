@@ -259,5 +259,10 @@
   "As mudanças de {{from}} que ainda não foram enviadas ao repositório não vão junto.": "Changes on {{from}} not yet pushed to the repository do not go along.",
   "Ficar em {{machine}}": "Stay on {{machine}}",
   "Mandar pedidos novos para outra máquina": "Send new requests to another machine",
-  "Quando esta estiver cheia, se outra tiver o mesmo projeto, folga e o mesmo agente. Sem nenhuma, o pedido espera aqui.": "When this one is full, if another has the same project, room and the same agent. With none, the request waits here."
+  "Quando esta estiver cheia, se outra tiver o mesmo projeto, folga e o mesmo agente. Sem nenhuma, o pedido espera aqui.": "When this one is full, if another has the same project, room and the same agent. With none, the request waits here.",
+  "Terminar a entrega": "Finish the delivery",
+  "Só quando eu pedir": "Only when I ask",
+  "Se a IA parar antes do commit, do push, da branch principal, do deploy ou da versão nova do aplicativo, ela volta uma vez para terminar. Ligar autoriza tudo isso nos projetos desta máquina.": "If the AI stops before the commit, the push, the main branch, the deploy or the new version of the app, it goes back once to finish. Turning this on authorizes all of that in the projects of this machine.",
+  "Depois volta ao pedido anterior": "Then back to the previous request",
+  "A IA foi avisada de que o pedido anterior ficou pela metade, e volta a ele depois deste.": "The AI was told that the previous request was left half done, and goes back to it after this one."
 }

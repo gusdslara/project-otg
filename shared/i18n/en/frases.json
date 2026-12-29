@@ -864,5 +864,9 @@
   "Este pedido era para outra máquina, que estava cheia: {{name}}. O projeto foi atualizado aqui antes de começar.": "This request was for another machine, which was full: {{name}}. The project was updated here before starting.",
   "Este pedido era para outra máquina, que estava cheia: {{name}}. O projeto aqui já estava em dia.": "This request was for another machine, which was full: {{name}}. The project here was already up to date.",
   "Este pedido era para outra máquina, que estava cheia: {{name}}. O projeto aqui ficou como estava: há mudanças nele, ou não deu para atualizar.": "This request was for another machine, which was full: {{name}}. The project here stayed as it was: it has changes, or it could not be updated.",
-  "Só quem pode abrir conversa geral nesta máquina continua uma conversa da pasta pessoal.": "Only someone who may open a general conversation on this machine can continue a conversation of the home folder."
+  "Só quem pode abrir conversa geral nesta máquina continua uma conversa da pasta pessoal.": "Only someone who may open a general conversation on this machine can continue a conversation of the home folder.",
+  "O trabalho parou antes do fim da entrega, e a IA voltou para terminar.": "The work stopped before the end of the delivery, and the AI went back to finish.",
+  "A entrega ainda não terminou.": "The delivery is not finished yet.",
+  "Commits fora da {{main}} em {{project}}: {{count}}.": "Commits outside {{main}} in {{project}}: {{count}}.",
+  "O aplicativo mudou, e nenhuma versão nova dele foi publicada.": "The app changed, and no new version of it was published."
 }

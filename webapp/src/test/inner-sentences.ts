@@ -53,6 +53,15 @@ export const INNER: Record<string, readonly string[]> = {
     "Sub-sessão aberta: {{}} (id {{}}). Ela espera a máquina ter folga e co",
     "Sub-sessão aberta: {{}} (id {{}}). Ela já está trabalhando.",
   ],
+  "unfinished.ts": [
+    "Aviso do OTG, não da pessoa: a mensagem acima chegou com você ainda tr",
+    "Atenda primeiro a mensagem de agora. Depois volte ao que ficou pela me",
+    "Aviso do OTG, não da pessoa: antes da mensagem acima ela parou o traba",
+    "Siga a mensagem de agora. Se ela pede para continuar, termine também e",
+  ],
+  "delivery.ts": [
+    "Aviso do OTG, não da pessoa: o turno terminou, e a máquina ainda vê is",
+  ],
   "sharpen.ts": [
     "Antes de trabalhar, afie o pedido acima para você mesmo:\n1. Descubra o",
     "Este pedido foi FALADO e transcrito por máquina: conte com palavras tr",
@@ -155,6 +164,7 @@ export const INNER: Record<string, readonly string[]> = {
     "Nome da peça",
   ],
   "host.ts": [
+    "Entrega: {{}}",
     "Esta conversa já tem {{}} sub-sessões abertas, que é o limite. Espere ",
     "Os limites só mudam em Ajustes.",
     "Você não pode pausar a própria conversa.",

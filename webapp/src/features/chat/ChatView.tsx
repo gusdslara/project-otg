@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, AudioLines, BookOpenText, Bot, Bug, MessageCircleQuestionMark, ScanSearch, CheckCheck, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, ScanSearch, CheckCheck, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
 import type { Aside } from '../../../../shared/slash'
 import { lazy, memo, Suspense, useCallback, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -571,7 +571,7 @@ const Bubble = memo(function Bubble({ message, device }: { message: Message; dev
       {attachments}
       {!message.text ? null : command ? <p className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-user px-3.5 py-2 [overflow-wrap:anywhere]">{isReview(message.text) ? <ScanSearch className="mr-1.5 inline size-4 align-[-0.15em] text-accent" aria-hidden /> : null}<span className="font-mono text-[0.88em] font-medium text-accent">/{command.name}</span>{command.args ? ' ' + command.args : ''}</p>
         : <p className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-user px-3.5 py-2">{message.text}</p>}
-      {message.at || message.how === 'voice' ? <p className="flex items-center gap-1.5 text-xs text-muted">{message.how === 'voice' ? <span className="inline-flex items-center gap-1" title={t('A IA sabe que é uma transcrição e corrige pelo contexto do projeto.')}><Mic className="size-3.5" aria-hidden />{t('Falado')}</span> : null}{message.at ? <time title={when(message.at)}>{clock(message.at)}</time> : null}</p> : null}
+      {message.at || message.how === 'voice' || message.over !== undefined ? <p className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5 text-xs text-muted">{message.over !== undefined ? <span className="inline-flex items-center gap-1" title={t('A IA foi avisada de que o pedido anterior ficou pela metade, e volta a ele depois deste.')}><Undo2 className="size-3.5" aria-hidden />{t('Depois volta ao pedido anterior')}</span> : null}{message.how === 'voice' ? <span className="inline-flex items-center gap-1" title={t('A IA sabe que é uma transcrição e corrige pelo contexto do projeto.')}><Mic className="size-3.5" aria-hidden />{t('Falado')}</span> : null}{message.at ? <time title={when(message.at)}>{clock(message.at)}</time> : null}</p> : null}
     </div>
   )
   return (

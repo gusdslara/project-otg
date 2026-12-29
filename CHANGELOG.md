@@ -2,6 +2,17 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.6.0
+
+### Novo
+
+- **Terminar a entrega:** ligado na máquina, a IA que para antes do commit, do push, da branch principal, do deploy ou da versão nova do aplicativo volta sozinha para terminar, uma vez por pedido. A conversa diz o que faltava. Vem desligado, porque ligar autoriza tudo isso sem perguntar. [Como funciona](docs/uso.md#terminar-a-entrega).
+
+### Corrigido
+
+- **Um pedido interrompido não se perde mais.** Com **Enviar agora**, a IA parava o que fazia, atendia a mensagem nova e nunca voltava à anterior. Agora ela recebe as duas, atende a nova e depois termina a que ficou pela metade. A mensagem mostra **Depois volta ao pedido anterior**.
+- Depois de **Parar**, a IA sabe qual pedido ficou parado, e só o retoma se você pedir.
+
 ## 0.5.0
 
 ### Antes de atualizar

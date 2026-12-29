@@ -5,6 +5,7 @@ import * as auth from '@/features/auth/access'
 import { Dialogs } from '@/features/shell/feedback'
 import * as api from '@/lib/api'
 import { createStore } from '@/lib/store'
+import { setLanguage } from '@/lib/i18n'
 import type { Inventory, SessionDetail } from '@/lib/types'
 import { keys, type PcStatus } from '@/live/live'
 import { reduceSession } from '@/live/reduce'
@@ -80,4 +81,15 @@ it('a linha nova diz quando a espera acabou, e enquanto espera ninguém trabalha
   const held = reduceSession(detail(), line({ situation: 'queued', retry: waiting, silentSince: null }))
   expect(held).toMatchObject({ running: false, session: { retry: waiting } })
   expect(reduceSession(held as SessionDetail, line({ situation: 'working', retry: null, silentSince: null }))).toMatchObject({ running: true, session: { retry: null } })
+})
+
+it('a mensagem que interrompeu um pedido diz que a IA volta a ele, e a entrega cobrada é um registro no idioma da tela', async () => {
+  open({ messages: [{ sequence: 1, role: 'user', text: 'primeiro', at: 1 }, { sequence: 2, role: 'user', text: 'urgente', at: 2, over: 1 },
+    { sequence: 3, role: 'system', text: 'O trabalho parou antes do fim da entrega, e a IA voltou para terminar. Commits fora da main em loja: 2.', at: 3, resumed: true }] })
+  expect(screen.getAllByText('Depois volta ao pedido anterior')).toHaveLength(1)
+  expect(screen.getByText(/a IA voltou para terminar/).closest('p')).not.toHaveClass('bg-danger-soft')
+  try {
+    await setLanguage('en', false)
+    expect(await screen.findByText('The work stopped before the end of the delivery, and the AI went back to finish. Commits outside main in loja: 2.')).toBeVisible()
+  } finally { await setLanguage('pt-BR', false) }
 })

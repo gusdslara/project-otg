@@ -33,6 +33,12 @@ export type Work = {
   published: string
   /** A command that mattered, left in background without its result. */
   background: boolean
+  /** The same publication, looked at against the changes of files only: a commit made after it does not undo it. */
+  shipped: boolean
+  /** An app sent to where people download it, after the last change of a file. */
+  released: boolean
+  /** It made a commit, and everything it typed, to tell whose is a file changed by a command. */
+  committed: boolean; typed: string[]
 }
 export type Facts = { pending: string[]; doubts: string[] }
 export type Verdict = { finished: boolean; certain: boolean; missing: string[] }
@@ -43,8 +49,11 @@ const DEPLOY = /\bdeployer\s+up\b|\b(bun|npm|pnpm|yarn)\s+(run\s+)?[\w:.-]*deplo
 const REHEARSAL = /--dry-run|--help/
 /** A pipe hides the exit code, so what the command wrote also counts. */
 const BROKEN = /\b(error|fatal|failed|failure|erro|falhou|falha|denied|recusad[oa])\b/i
-const ASKED = /\bdeploy\w*|\bpubli(que|car|ca|cado|cação)\b|\bno ar\b|\bem produção\b/i
-const REFUSED = /\b(não|nao|sem|nunca)\b[^.;,\n]{0,25}(deploy|publi)/i
+/** A tag sent makes the release in many projects. */
+const RELEASE = /\bgh\s+release\s+(create|upload|edit)\b|\bpublish\.py\s+\w|\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(--tags|--follow-tags|\bv?\d+\.\d+)|\bfastlane\b|\beas\s+submit\b/i
+const MAX_TYPED = 2000
+export const ASKED = /\bdeploy\w*|\bpubli(que|car|ca|cado|cação)\b|\bno ar\b|\bem produção\b/i
+export const REFUSED = /\b(não|nao|sem|nunca)\b[^.;,\n]{0,25}(deploy|publi)/i
 const COMMIT = /\bgit\b[^;&|]*\bcommit\b/
 const MATTERS = /\b(deploy\w*|publish|push|commit|build|test\w*|check|release|migrat\w*)\b/i
 const LEFT = /running in (the )?background/i
@@ -54,8 +63,8 @@ const isFolder = (path: string) => { try { return statSync(path).isDirectory() }
 
 /** Reads the messages page by page: a long conversation has large ones, and only a little of each is kept. */
 export function workOf(page: (before?: number) => Data[], cwd: string): Work {
-  const work = { edited: new Set<string>(), folders: new Set<string>(), worked: false, since: Date.now(), requests: [] as string[], deployed: false, published: '', background: false }
-  let changed = -1, published = -1, before: number | undefined, last = Infinity
+  const work = { edited: new Set<string>(), folders: new Set<string>(), worked: false, since: Date.now(), requests: [] as string[], deployed: false, published: '', background: false, committed: false, typed: [] as string[] }
+  let changed = -1, edited = -1, published = -1, released = -1, before: number | undefined, last = Infinity
   const left: { sequence: number }[] = []
   for (;;) {
     const rows = page(before)
@@ -66,7 +75,7 @@ export function workOf(page: (before?: number) => Data[], cwd: string): Work {
     for (const { sequence, tool } of rows) {
       if (!tool || tool.unfinished) continue
       for (const item of tool.diff ?? []) if (item.path) work.edited.add(resolve(cwd, String(item.path)))
-      if (tool.kind === 'edit' || tool.diff?.length) { work.worked = true; changed = Math.max(changed, sequence) }
+      if (tool.kind === 'edit' || tool.diff?.length) { work.worked = true; changed = Math.max(changed, sequence); edited = Math.max(edited, sequence) }
       if (tool.kind !== 'command') continue
       work.worked = true
       const command = String(tool.input ?? tool.title ?? ''), hanging = LEFT.test(String(tool.output ?? ''))
@@ -74,25 +83,27 @@ export function workOf(page: (before?: number) => Data[], cwd: string): Work {
         const folder = resolve(cwd, unquoted(path!))
         if (work.folders.size < 200 && isFolder(folder)) work.folders.add(folder)
       }
-      if (COMMIT.test(command)) changed = Math.max(changed, sequence)
-      const output = String(tool.output ?? '')
-      if (DEPLOY.test(command) && !REHEARSAL.test(command) && tool.state === 'done' && !hanging && !BROKEN.test(output) && sequence > published) { published = sequence; work.published = output.slice(-800) }
+      if (COMMIT.test(command)) { work.committed = true; changed = Math.max(changed, sequence) }
+      if (work.typed.length < MAX_TYPED) work.typed.push(command.slice(0, 20_000))
+      const output = String(tool.output ?? ''), went = !REHEARSAL.test(command) && tool.state === 'done' && !hanging && !BROKEN.test(output)
+      if (went && RELEASE.test(command)) released = Math.max(released, sequence)
+      if (went && DEPLOY.test(command) && sequence > published) { published = sequence; work.published = output.slice(-800) }
       if (hanging && MATTERS.test(command)) left.push({ sequence })
     }
   }
   const asked = page().findLast(row => row.role === 'user')?.sequence ?? 0
-  return { ...work, deployed: published >= 0 && published >= changed, background: left.some(item => item.sequence > asked) }
+  return { ...work, deployed: published >= 0 && published >= changed, shipped: published >= 0 && published >= (edited < 0 ? changed : edited), released: released >= 0 && released >= (edited < 0 ? changed : edited), background: left.some(item => item.sequence > asked) }
 }
 
 /** The same for a conversation of the terminal, of which only the request, the tasks and the folder are known. */
 export const outside = (change: SessionChange): Work => ({ edited: null, folders: new Set(), worked: true, since: Number(change.session.startedAt ?? change.session.createdAt) || Number(change.session.situationAt ?? Date.now()) - 6 * 3_600_000,
-  requests: change.request ? [change.request] : [], deployed: false, published: '', background: false })
+  requests: change.request ? [change.request] : [], deployed: false, published: '', background: false, shipped: false, released: false, committed: false, typed: [] })
 
-async function git(cwd: string, args: string[]): Promise<string> {
+export async function git(cwd: string, args: string[]): Promise<string> {
   return (await exec('git', [...SAFE, ...args], { cwd, env: agentEnv(), timeout: 15_000, maxBuffer: 32 * 1024 * 1024 })).stdout
 }
 
-const names = (files: string[]) => files.slice(0, MAX_NAMES).map(file => basename(file)).join(', ') + (files.length > MAX_NAMES ? ' (+' + (files.length - MAX_NAMES) + ')' : '')
+export const names = (files: string[]) => files.slice(0, MAX_NAMES).map(file => basename(file)).join(', ') + (files.length > MAX_NAMES ? ' (+' + (files.length - MAX_NAMES) + ')' : '')
 
 /** Undefined for a folder that is in no repository. */
 async function topOf(folder: string): Promise<string | undefined> {
@@ -101,29 +112,50 @@ async function topOf(folder: string): Promise<string | undefined> {
   return git(dir, ['rev-parse', '--show-toplevel']).then(text => text.trim() || undefined, () => undefined)
 }
 
+/** What of a repository has no commit: what the conversation edited, and what changed while it worked. */
+export async function dirtyOf(top: string, work: Work) {
+  const rows = (await git(top, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])).split('\0'), dirty: string[] = []
+  for (let at = 0; at < rows.length; at++) {
+    const row = rows[at]!
+    if (!row) continue
+    // The old name of a file that was renamed comes in a field of its own.
+    if (/^[RC]|^.[RC]/.test(row)) at++
+    // Another repository inside this one is looked at by itself.
+    if (!row.endsWith('/')) dirty.push(join(top, row.slice(3)))
+  }
+  const mine = dirty.filter(file => work.edited?.has(file))
+  // A file that is gone has no date: the one of its folder says when it went.
+  const recent = (file: string) => { for (const path of [file, dirname(file)]) try { return Math.max(lstatSync(path).mtimeMs, lstatSync(path).ctimeMs) >= work.since } catch { /* Gone. */ } return true }
+  const others = dirty.filter(file => !work.edited?.has(file)).slice(0, 5000).filter(recent)
+  return { mine, others }
+}
+/** Commits made here while the conversation worked that no remote has. */
+export async function unsent(top: string, work: Work): Promise<number> {
+  if (!(await git(top, ['remote'])).trim() || !(await git(top, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => '')).trim()) return 0
+  return (await git(top, ['rev-list', 'HEAD', '--not', '--remotes', '--since=' + new Date(work.since).toISOString()])).split('\n').filter(Boolean).length
+}
+
 async function look(top: string, work: Work, facts: Facts) {
   const project = basename(top)
   try {
-    const rows = (await git(top, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])).split('\0'), dirty: string[] = []
-    for (let at = 0; at < rows.length; at++) {
-      const row = rows[at]!
-      if (!row) continue
-      // The old name of a file that was renamed comes in a field of its own.
-      if (/^[RC]|^.[RC]/.test(row)) at++
-      // Another repository inside this one is looked at by itself.
-      if (!row.endsWith('/')) dirty.push(join(top, row.slice(3)))
-    }
-    const mine = dirty.filter(file => work.edited?.has(file))
-    // A file that is gone has no date: the one of its folder says when it went.
-    const recent = (file: string) => { for (const path of [file, dirname(file)]) try { return Math.max(lstatSync(path).mtimeMs, lstatSync(path).ctimeMs) >= work.since } catch { /* Gone. */ } return true }
-    const others = dirty.filter(file => !work.edited?.has(file)).slice(0, 5000).filter(recent)
+    const { mine, others } = await dirtyOf(top, work)
     if (mine.length) facts.pending.push('Sem commit em ' + project + ': ' + names(mine) + '.')
     if (others.length) facts.doubts.push('Mudou durante a conversa e está sem commit em ' + project + ': ' + names(others) + '.')
-    if ((await git(top, ['remote'])).trim() && (await git(top, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => '')).trim()) {
-      const commits = (await git(top, ['rev-list', 'HEAD', '--not', '--remotes', '--since=' + new Date(work.since).toISOString()])).split('\n').filter(Boolean).length
-      if (commits) facts.pending.push('Commits sem push em ' + project + ': ' + commits + '.')
-    }
+    const commits = await unsent(top, work)
+    if (commits) facts.pending.push('Commits sem push em ' + project + ': ' + commits + '.')
   } catch { facts.doubts.push('Não deu para ler o git de ' + project + '.') }
+}
+
+/** Every repository the conversation went through. */
+export async function repositoriesOf(work: Work, cwd: string): Promise<string[]> {
+  const tops = new Set<string>(), seen = new Set<string>()
+  for (const folder of [cwd, ...[...work.edited ?? []].map(file => dirname(file)), ...work.folders]) {
+    if (seen.has(folder)) continue
+    seen.add(folder)
+    const top = await topOf(folder)
+    if (top) tops.add(top)
+  }
+  return [...tops]
 }
 
 /** What can be seen without asking any model. */
@@ -135,14 +167,7 @@ export async function factsOf(work: Work, change: Pick<SessionChange, 'todos' | 
   if (change.tests?.state === 'running') facts.doubts.push('Os testes ainda não deram resultado.')
   if (!work.worked) return facts
   if (work.background) facts.doubts.push('Um comando ficou em segundo plano, sem resultado.')
-  const tops = new Set<string>(), seen = new Set<string>()
-  for (const folder of [cwd, ...[...work.edited ?? []].map(file => dirname(file)), ...work.folders]) {
-    if (seen.has(folder)) continue
-    seen.add(folder)
-    const top = await topOf(folder)
-    if (top) tops.add(top)
-  }
-  const all = [...tops]
+  const all = await repositoriesOf(work, cwd)
   for (const top of all.slice(0, MAX_REPOS)) await look(top, work, facts)
   if (all.length > MAX_REPOS) facts.doubts.push('A conversa mexeu em mais pastas do que dá para conferir.')
   const asked = work.requests.some(text => ASKED.test(text) && !REFUSED.test(text))

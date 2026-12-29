@@ -1586,6 +1586,22 @@
       "file": "webapp/src/features/sessions/StartComposer.tsx",
       "remove": "const project = moved ?? wanted",
       "put": "const project = wanted"
+    },
+    {
+      "req": "R98",
+      "test": "webapp/src/features/chat/Continuity.test.tsx",
+      "name": "a mensagem que interrompeu um pedido diz que a IA volta a ele, e a entrega cobrada é um registro no idioma da tela",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{message.over !== undefined ? <span",
+      "put": "{false ? <span"
+    },
+    {
+      "req": "R99",
+      "test": "webapp/e2e/afiar.spec.ts",
+      "name": "terminar a entrega vem desligado e se liga em cada máquina",
+      "file": "webapp/src/features/settings/PcSettings.tsx",
+      "remove": "save('delivery', event.target.value)",
+      "put": "save('sharpen', event.target.value)"
     }
   ]
 }

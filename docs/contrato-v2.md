@@ -195,6 +195,8 @@ Sessão sem card vira card na hora, com título provisório e depois com o títu
 - `POST /v1/start` e `/v1/message` aceitam `voice: true` (o texto é uma transcrição); a mensagem fica com `how: "voice"`. `start` aceita também `parent` (a conversa que a abriu) e `priority`.
 - `GET /v1/resources`: medidas, nível (`ok | tight | critical`), regras e quem trabalha ou espera, na ordem. `POST /v1/resources {action: priority | pause | continue | rules}`; `rules` pede `machines.manage`. A forma está em `shared/resources.ts`, e o evento `resources` traz o resumo que vai no inventário.
 - Ajuste por máquina em `/v1/settings`: `sharpen: all | voice | off` (padrão `all`).
+- Ajuste por máquina em `/v1/settings`: `delivery: on | off` (padrão `off`). Ligado, a máquina confere a entrega ao fim do turno e, faltando algo, manda a IA terminar, uma vez por pedido. Fica na conversa como mensagem de sistema com `resumed: true`.
+- Uma mensagem que interrompeu a IA traz `over`: o número da primeira mensagem que ficou pela metade. A IA recebe esses pedidos junto dela.
 - Ajuste por máquina em `/v1/settings`: `autoCards: all | otg | off` (padrão `all`: também as abertas no terminal, só as que trabalharem depois da ativação).
 - Parado em `ready` por 7 dias: arquiva sozinho, com registro.
 

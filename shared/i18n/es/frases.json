@@ -864,5 +864,9 @@
   "Este pedido era para outra máquina, que estava cheia: {{name}}. O projeto foi atualizado aqui antes de começar.": "Este pedido era para otra máquina, que estaba llena: {{name}}. El proyecto se actualizó aquí antes de empezar.",
   "Este pedido era para outra máquina, que estava cheia: {{name}}. O projeto aqui já estava em dia.": "Este pedido era para otra máquina, que estaba llena: {{name}}. El proyecto aquí ya estaba al día.",
   "Este pedido era para outra máquina, que estava cheia: {{name}}. O projeto aqui ficou como estava: há mudanças nele, ou não deu para atualizar.": "Este pedido era para otra máquina, que estaba llena: {{name}}. El proyecto aquí quedó como estaba: tiene cambios, o no se pudo actualizar.",
-  "Só quem pode abrir conversa geral nesta máquina continua uma conversa da pasta pessoal.": "Solo quien puede abrir una conversación general en esta máquina continúa una conversación de la carpeta personal."
+  "Só quem pode abrir conversa geral nesta máquina continua uma conversa da pasta pessoal.": "Solo quien puede abrir una conversación general en esta máquina continúa una conversación de la carpeta personal.",
+  "O trabalho parou antes do fim da entrega, e a IA voltou para terminar.": "El trabajo se detuvo antes del final de la entrega, y la IA volvió para terminar.",
+  "A entrega ainda não terminou.": "La entrega todavía no terminó.",
+  "Commits fora da {{main}} em {{project}}: {{count}}.": "Commits fuera de {{main}} en {{project}}: {{count}}.",
+  "O aplicativo mudou, e nenhuma versão nova dele foi publicada.": "La aplicación cambió, y no se publicó ninguna versión nueva."
 }
