@@ -315,6 +315,20 @@ it('os avisos: o mais grave primeiro, com a ação; "Está certo assim" some na 
   await act(() => vi.advanceTimersByTimeAsync(300))
   expect(sent).toEqual([{ action: 'dismiss-alert', id: 'ram' }])
 })
+it('a correção automática diz em cada aviso o que faz e por quê; com a máquina fora ela não promete nada', async () => {
+  const alerts: MachineAlert[] = [
+    { id: 'down:x', level: 'danger', what: say('fila caiu.'), care: { state: 'person', why: { text: 'A segunda IA não aprovou a correção: {{why}}', params: { why: 'falta uma variável.' } } } },
+    { id: 'no-swap', level: 'warn', what: say('Sem swap.'), care: { state: 'working' } }]
+  answers.machine = () => json({ machine: {}, metrics: metrics(), alerts })
+  const first = show(<AlertsSheet pc="casa" item="" onClose={() => {}} />, { alerts })
+  const lines = await screen.findAllByRole('listitem')
+  expect(lines[0]!.textContent).toContain('Precisa de você. A segunda IA não aprovou a correção: falta uma variável.')
+  expect(lines[1]!.textContent).toContain('O OTG está corrigindo.')
+  first.unmount(); link('offline')
+  show(<AlertsSheet pc="casa" item="" onClose={() => {}} />, { state: 'offline', seenAt: Date.now(), alerts }, null)
+  expect(await screen.findByText('Sem swap.')).toBeTruthy()
+  expect(screen.queryByText('O OTG está corrigindo.')).toBeNull()
+})
 it('avisos de um OTG antigo ou de uma máquina fora do ar: nunca "nenhum aviso", que seria uma segurança falsa', async () => {
   const sheet = <AlertsSheet pc="casa" item="" onClose={() => {}} />
   const first = show(sheet, {}, 2)

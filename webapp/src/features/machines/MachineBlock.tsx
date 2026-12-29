@@ -35,7 +35,7 @@ import { cn } from '@/lib/utils'
 import type { Fleet } from '@/live/hooks'
 import type { MachineView } from '@/live/machines'
 import { useProjectInfos } from '@/live/reads'
-import { AlertIcon, RemedyAction } from './AlertItem'
+import { AlertCareLine, AlertIcon, RemedyAction } from './AlertItem'
 import { MachineMenu } from './MachineMenu'
 import { dismissAlert, useAlerts } from './alerts'
 import { missingReasons, Trouble, Waiting } from './state'
@@ -117,7 +117,7 @@ export function MachineAlertLine({ machine }: { machine: MachineView }) {
     <div role="group" aria-label={t('Aviso')} data-tone={first.level} className="flex min-w-0 items-start gap-2 text-[0.82rem] pointer-coarse:min-h-11 pointer-coarse:items-center"><AlertIcon level={first.level} />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1"><p className="min-w-0">{said(first.what)}</p><RemedyAction machine={machine} fix={first.fix} />
         {rest.length ? <button type="button" className="hit text-[0.82rem] text-muted underline hover:text-ink" onClick={() => openSheet('avisos', machine.id)}>{t('e mais {{count}}', { count: rest.length })}</button>
-          : machine.can.includes('machines.manage') ? <button type="button" className="hit text-[0.82rem] text-muted hover:text-ink hover:underline" onClick={() => dismissAlert(machine.id, first)}>{t('Está certo assim')}</button> : null}</div>
+          : machine.can.includes('machines.manage') ? <button type="button" className="hit text-[0.82rem] text-muted hover:text-ink hover:underline" onClick={() => dismissAlert(machine.id, first)}>{t('Está certo assim')}</button> : null}<AlertCareLine brief machine={machine} care={first.care} /></div>
     </div>
   )
 }

@@ -229,10 +229,17 @@ export interface Consumer { id: string; kind: 'agent' | 'project' | 'unit' | 'pr
 export interface SpaceItem { id: string; what: Text; bytes: number; freeable: number; fix?: Remedy }
 /** O botão de um aviso: uma operação do catálogo ou uma tela. */
 export type Remedy = { op: OpId; params?: Record<string, unknown> } | { open: 'security' | 'tools' | 'network' | 'sessions' }
+/**
+ * O que a correção automática faz com um aviso. waiting: espera para ver se passa sozinho; working: corrigindo ou conferindo; later: tem hora marcada;
+ * watch: o OTG já segura; person: precisa de você, com o motivo em why.
+ */
+export interface AlertCare { state: 'waiting' | 'working' | 'later' | 'watch' | 'person'; why?: Text }
 export interface MachineAlert {
   id: string; level: 'warn' | 'danger'; what: Text; value?: string; fix?: Remedy
   /** Ausente: é da máquina, e todo mundo que a vê recebe. null: de algo sem projeto, que só quem tem a máquina inteira alcança. */
   project?: string | null
+  /** Só com a correção automática ligada na máquina. */
+  care?: AlertCare
 }
 /** Como o ufw e o firewalld escrevem: "443/tcp". */
 export type Port = `${number}/tcp` | `${number}/udp`

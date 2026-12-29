@@ -2123,12 +2123,12 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const data = object(request.body), who = request.principal
     if (request.path === '/v1/settings') {
       const key = String(data.key)
-      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','permissions','transcription','autoResume','autoCards','sharpen','delivery'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
+      if (!['geminiKey','openaiKey','claudeKey','githubToken','voiceKind','voiceModel','codexPolicy','permissions','transcription','autoResume','autoCards','sharpen','delivery','mend'].includes(key) || typeof data.value !== 'string' || data.value.length > 4096) throw new HttpError(400,'Configuração inválida.')
       if (key === 'voiceKind' && !['gemini','openai','claude'].includes(data.value)) throw new HttpError(400,'Provedor inválido.')
       if (key === 'transcription' && !['', 'off', 'local', 'gemini', 'openai'].includes(data.value)) throw new HttpError(400, 'Transcrição inválida.')
       if (key === 'autoCards' && !AUTO_CARDS.includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'sharpen' && !isSharpen(data.value)) throw new HttpError(400, 'Opção inválida.')
-      if (key === 'delivery' && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
+      if (['delivery', 'mend'].includes(key) && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'autoResume' && !['on', 'off'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'permissions' && !['skip', 'ask'].includes(data.value)) throw new HttpError(400, 'Opção inválida.')
       if (key === 'codexPolicy' && !['review','default'].includes(data.value)) throw new HttpError(400,'Política inválida.')
@@ -2456,7 +2456,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       .map(row => row.external ? row : line(row))
     return reply({
       sessionsTotal: known.length, resources: governor.brief(),
-      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', sharpen: store.setting('sharpen') || 'all', delivery: store.setting('delivery') || 'off', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
+      machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', sharpen: store.setting('sharpen') || 'all', delivery: store.setting('delivery') || 'off', mend: store.setting('mend') || 'off', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
         configured: who.can.includes('settings.manage') ? ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) : [] }, discovering: Boolean(discovery), now: Date.now(),
       agents: who.can.includes('sessions.write') ? agents.map(withWindows).map(agent => ({ ...agent, capabilities: { ...agent.capabilities, usualMode: usualMode(agent.id) } })) : [], capabilities: abilities(),
       projects: [...[...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null, ...ownOf(id) })),
@@ -2801,7 +2801,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     sessions: () => store.list().map(row => ({ id: String(row.id), title: String(row.title), project: String(row.project), running: busy(String(row.id)), owner: row.owner ?? null, ...(row.kind === 'general' ? { general: true } : {}) })),
     activity: activityOf,
     save() { if (!closed) for (const [session, timer] of keeping) { clearTimeout(timer); keeping.delete(session); store.keepDraft(session, drafts.get(session) ?? null) } },
-    services: {},
+    services: {
+      board: { async card(project, draft) { const at = projects.get(project); return at && cardsMaker ? (await cardsMaker('', at, [draft], 'ai'))[0]?.number : undefined } },
+    },
   }
   const modules = [core, ...moduleFactories.map(create => create(context))]
   const dispatch = createDispatch(modules, { locks, released: token => store.terminalAllowed(token), refuse: (route, body) => refuseLeaving(route, body, context.services) })

@@ -90,7 +90,7 @@ export function machineData(id: string, now = Date.now()): Row {
       models: [{ id: 'default', label: 'Padrão' }, ...(notebook ? [] : [{ id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', default: true, contextWindow: 272_000 }])],
       capabilities: able(['default', 'plan'], ['image', 'file'], { coder: false, reviewer: false, reason: 'O isolamento do Codex não funciona nesta máquina, então ele não pode trabalhar sozinho em cards.' }, notebook ? 'Instale o Codex nesta máquina.' : null) },
   ]
-  const settings = { codexPolicy: 'default', permissions: 'skip', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', sharpen: 'all', delivery: 'off', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }
+  const settings = { codexPolicy: 'default', permissions: 'skip', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', sharpen: 'all', delivery: 'off', mend: 'off', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }
   const S = (row: Row) => sessionRow(now, row)
   const ref = (n: number, title: string) => ({ id: uid(n), number: n, title })
   if (id === 'vps' || id === 'vazia') return {

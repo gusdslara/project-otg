@@ -376,7 +376,8 @@ export function startSessionCards(options: Options) {
 
   function address(id: string): string {
     const { relay, id: machine } = host.context.config
-    return relay?.url ? publicUrl(relay.url) + '/#/s/' + encodeURIComponent(machine) + '/' + encodeURIComponent(id) : ''
+    // The machine itself also makes cards, from no conversation.
+    return id && relay?.url ? publicUrl(relay.url) + '/#/s/' + encodeURIComponent(machine) + '/' + encodeURIComponent(id) : ''
   }
 
   function summary(id: string, project: Project): Data {

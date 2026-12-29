@@ -108,7 +108,7 @@ export interface Inventory {
   /** 3 a partir da v3; ausente em máquina antiga. */
   protocol?: number
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
-  settings?: { codexPolicy?: string; permissions?: 'skip' | 'ask'; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; /** Quando o pedido vai com a instrução de afiar. */ sharpen?: 'all' | 'voice' | 'off'; /** Ao terminar, a IA leva o trabalho até a branch principal e o ar. */ delivery?: 'on' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
+  settings?: { codexPolicy?: string; permissions?: 'skip' | 'ask'; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; /** Quando o pedido vai com a instrução de afiar. */ sharpen?: 'all' | 'voice' | 'off'; /** Ao terminar, a IA leva o trabalho até a branch principal e o ar. */ delivery?: 'on' | 'off'; /** Os avisos da máquina são corrigidos sozinhos. */ mend?: 'on' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
     /** As escolhas de voz como valem de verdade, depois do que falta na máquina; null é ninguém. Uma máquina antiga não manda. */
     effective?: { /** O motor de voz da própria máquina está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null; /** Quem fala em voz alta. Ausente: a máquina ainda não tem a conversa por voz. */ speech?: 'local' | null } }
   capabilities?: PcCapabilities
