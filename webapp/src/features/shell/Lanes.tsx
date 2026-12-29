@@ -104,7 +104,7 @@ function LaneRow({ item: { row, view }, here, when, nested }: { item: Seen; here
         {row.parent ? <span className="flex min-w-0 items-center gap-1 text-xs text-muted"><CornerDownRight className="size-3 shrink-0" aria-hidden /><span className="truncate">{parent ? t('Sub-sessão de {{title}}', { title: parent }) : t('Sub-sessão')}</span></span> : null}
         <span data-origin={row.pcName} className="flex min-w-0 items-center gap-1.5 text-xs text-muted"><SituationIcon value={view.situation} info={view.info} className="size-3.5" />
           {project ? <span data-project="" className="min-w-0 truncate font-medium text-ink" title={project}>{project}</span> : null}
-          <span className="inline-flex min-w-0 shrink-[4] items-center gap-1 overflow-hidden" title={row.pcName}><MachineGlyph machine={machine} className="size-3 shrink-0" aria-hidden /><span className="truncate">{row.pcName}</span></span>{when ? <span className="ml-auto shrink-0">{when}</span> : null}</span>
+          <span className="inline-flex min-w-9 shrink-[40] items-center gap-1 overflow-hidden" title={row.pcName}><MachineGlyph machine={machine} className="size-3 shrink-0" aria-hidden /><span className="truncate">{row.pcName}</span></span>{when ? <span className="ml-auto shrink-0">{when}</span> : null}</span>
       </span>
     </Link>
   )
