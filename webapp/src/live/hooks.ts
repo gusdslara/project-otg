@@ -1,7 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { access, liveFor } from '@/features/auth/access'
-import { voicePc } from '@/lib/agents'
+import { pcCapability, voicePc } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { tr } from '@/lib/i18n'
 import { createStore, useStore, type Store } from '@/lib/store'
@@ -117,6 +117,17 @@ export function useOlderMessages(pc: string, id: string) {
 export function useVoicePc(preferred?: string) {
   const fleet = useFleet(true)
   return voicePc(fleet.devices.filter(device => fleet.inventories.has(device.id) && !fleet.offline.has(device.id)), id => fleet.inventories.get(id), preferred)
+}
+
+/**
+ * Quem ouve e quem fala numa conversa por voz: a máquina da conversa quando ela sabe, ou outra ligada. ears ausente vem com o motivo.
+ * Só valem as que têm a conversa por voz (settings.effective.speech existe, mesmo nulo): uma antiga não conhece o pedido.
+ */
+export function useSpokenPcs(preferred: string): { ears?: Device; mouth?: Device; reason: string } {
+  const fleet = useFleet(true), of = (id: string) => fleet.inventories.get(id)
+  const able = fleet.devices.filter(device => !fleet.offline.has(device.id) && of(device.id)?.settings?.effective?.speech !== undefined).sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
+  const ears = able.find(device => pcCapability(of(device.id), 'transcription').ready)
+  return { ears, mouth: able.find(device => of(device.id)?.settings?.effective?.speech === 'local'), reason: ears ? '' : able.length ? pcCapability(of(able[0]!.id), 'transcription').reason ?? '' : tr('Atualize o OTG nesta máquina para conversar por voz.') }
 }
 
 export function useProjectName(pc: string) {

@@ -1,4 +1,6 @@
 import type table from '../../../shared/situations.json'
+import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
+import type { Aside, Review } from '../../../shared/slash'
 import type { SessionUsage, UsedModel } from '../../../shared/usage'
 import type { HostEventV3, LiveEvent, MachineInfo, QueueRun } from './contract'
 
@@ -47,6 +49,8 @@ export interface Session {
   external?: boolean; hook?: boolean; live?: 'busy' | 'waiting' | 'idle'
   updated?: number; started?: number; finished?: number; answered?: number
   activity?: Activity | null; subagentsCount?: number; subagents?: Subagent[]
+  /** A pessoa disse que já terminou: não pede mais atenção até a IA trabalhar de novo. */
+  dismissed?: boolean
   pinned?: boolean; archived?: boolean; cwd?: string; branch?: string; card?: string | null
   /** v2.1. Faltam em máquinas que ainda não atualizaram: use sessionSituation() de lib/situations. */
   situation?: SessionSituation; situationText?: string; situationAt?: number
@@ -63,6 +67,12 @@ export interface Session {
   retry?: { cause: 'restart' | 'network' | 'limit' | 'silent' | (string & {}); at: number; offline: boolean } | null
   /** Turno em andamento que não dá sinal desde então; só vem depois de alguns minutos. */
   silentSince?: number | null
+  /** Quando a pessoa fez o último pedido: com o fim, diz quanto a IA trabalhou nele. */
+  askedAt?: number | null
+  /** A vez desta conversa na máquina, a escolhida só para ela (null segue o projeto) e por que ela não trabalha agora. Uma máquina antiga não manda. */
+  priority?: Priority; ownPriority?: Priority | null; hold?: Hold | null; /** Vai pausar no fim do passo. */ pausing?: HoldWhy | null
+  /** A conversa que abriu esta, para outra frente do mesmo trabalho. */
+  parent?: string | null
   /** Aberta agora no terminal da máquina, na CLI. tty: qual terminal, quando dá para saber. Ali é que se escreve nela. */
   openAt?: { tty: string | null } | null
 }
@@ -98,10 +108,12 @@ export interface Inventory {
   /** 3 a partir da v3; ausente em máquina antiga. */
   protocol?: number
   now?: number; seq?: number; discovering?: boolean; sessionsTotal?: number
-  settings?: { codexPolicy?: string; permissions?: 'skip' | 'ask'; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
+  settings?: { codexPolicy?: string; permissions?: 'skip' | 'ask'; transcription?: string; autoResume?: string; autoCards?: 'all' | 'otg' | 'off'; /** Quando o pedido vai com a instrução de afiar. */ sharpen?: 'all' | 'voice' | 'off'; voiceKind?: string; voiceModel?: string; configured?: string[]
     /** As escolhas de voz como valem de verdade, depois do que falta na máquina; null é ninguém. Uma máquina antiga não manda. */
-    effective?: { /** O motor de voz da própria máquina está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null } }
+    effective?: { /** O motor de voz da própria máquina está instalado. */ local?: boolean; transcription?: string | null; dictation?: string | null; command?: string | null; /** Quem fala em voz alta. Ausente: a máquina ainda não tem a conversa por voz. */ speech?: 'local' | null } }
   capabilities?: PcCapabilities
+  /** A folga da máquina e quantas conversas esperam a vez. */
+  resources?: ResourcesBrief
   agents?: unknown; projects: Project[]; sessions: Session[]; pending: Pending[]
 }
 
@@ -112,12 +124,22 @@ export interface ToolCall {
   id: string; name: string; kind: ToolKind; title: string; input?: unknown; output?: unknown
   state: 'running' | 'done' | 'error'; startedAt?: number; endedAt?: number; truncated?: boolean
   diff?: FileDiff[]; todos?: Todo[]; parent?: string
+  /** O que uma revisão do código achou. */
+  review?: Review
 }
 export type AttachmentKind = 'image' | 'audio' | 'video' | 'pdf' | 'file'
 export interface Attachment { id: string; name: string; mime: string; size: number; kind: AttachmentKind }
 export interface Message { sequence: number; role: 'user' | 'assistant' | 'tool' | 'system'; text: string; at?: number; tool?: ToolCall; attachments?: Attachment[]; part?: boolean
+  /** voice: foi falado, e o texto é uma transcrição. plain: outra IA escreveu. */
+  how?: 'voice' | 'plain'
   /** Do sistema: a conversa continuou depois de uma queda. É um registro, não uma falha. */
-  resumed?: boolean }
+  resumed?: boolean
+  /** Do sistema: o contexto foi compactado aqui. */
+  compacted?: boolean
+  /** Do sistema: uma conversa que saiu desta terminou ou parou. */
+  child?: { id: string; title: string; done: boolean }
+  /** Do sistema: os cards que saíram daqui. */
+  cards?: CardRef[] }
 /** run: uma máquina 0.3.1 não manda. */
 export interface QueueItem { id: string; text: string; created?: number; attachments?: Attachment[]; run?: QueueRun }
 /** O uso de uma conversa. O que falta, ou é null, o agente não informa: nunca é mostrado como zero. */
@@ -144,6 +166,7 @@ export type HostEvent =
     | { type: 'activity'; session: string; activity: Activity | null }
     | { type: 'queue'; session: string; queue: QueueItem[] }
     | { type: 'usage'; session: string; usage: Usage }
+    | { type: 'aside'; session: string; aside: Aside }
     | { type: 'upload'; id: string; received: number[] | number; size: number; state: string }
     | { type: 'terminal'; id: string; offset: number; data: string }
     | { type: 'terminal.closed'; id: string }
@@ -183,6 +206,8 @@ export interface Card {
   origin?: 'board' | 'session' | (string & {}); environment?: 'main' | 'dev'
   /** A documentação da mudança, conferida pelo motor no diff. Falta num relay antigo, e é null enquanto ninguém conferiu. */
   docs?: { state: 'updated'; files: string[] } | { state: 'waived'; reason: string } | { state: 'missing' } | null
+  /** Só no card de conversa cuja IA parou: se o que ela fez foi conferido e o que ficou em aberto. null: ninguém conferiu (máquina antiga). */
+  check?: { state: 'checking' | 'complete' | 'pending' | 'unsure'; items: string[]; at: number } | null
   /** Quem parou um card interrompido; e quando o motor tenta de novo sozinho (limite de uso). */
   stoppedBy?: 'user' | 'other' | null; retryAt?: number | null; titleBy?: 'auto' | 'ai' | 'user'
 }

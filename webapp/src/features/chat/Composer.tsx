@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUp, AtSign, AudioLines, Camera, CircleAlert, ClipboardPaste, File as FileIcon, FileText, Folder, Image as ImageIcon, Info, ListPlus, Mic, Paperclip, Pause, Play, RotateCw, Square, Trash2, X, Zap } from 'lucide-react'
+import { ArrowUp, AtSign, AudioLines, Camera, CircleAlert, ClipboardPaste, File as FileIcon, FileText, Folder, Image as ImageIcon, Info, ListPlus, Mic, Paperclip, Pause, Play, RotateCw, Square, SquareArrowOutUpRight, SquareSlash, SquareTerminal, Trash2, X, Zap, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { MicButton } from '@/components/MicButton'
-import { Elapsed } from '@/components/ui/basics'
+import { Badge, Elapsed } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem } from '@/components/ui/menu'
 import { toast } from '@/features/shell/feedback'
@@ -18,12 +18,16 @@ import type { Attachment, Device } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useVoicePc } from '@/live/hooks'
 import { startRecording, type Recording } from './recorder'
+import { describe, type Slash } from './slash'
 import { applySuggestion, findTrigger, splitPath, type Trigger } from './suggest'
 
 export interface LocalCommand { name: string; description: string; run(): void }
 export interface ComposerProps {
   initialFiles?: File[]; draftKey: string; initialText?: string; device?: Device; target?: { project: string } | { session: string }
-  commands?: { name: string; description?: string }[]; localCommands?: LocalCommand[]
+  /** Os comandos do agente; onSlash abre a tela dos que não vão como mensagem, e onCommands a lista inteira. */
+  slash?: Slash[]; onSlash?(item: Slash): void; onCommands?(): void; localCommands?: LocalCommand[]
+  /** Pergunta à parte: fica no canto do campo, em qualquer largura. */
+  aside?: ReactNode
   placeholder: string; label: string; sendLabel?: string; sendWith?: 'enter' | 'ctrl'; minRows?: number; autoFocus?: boolean
   /** Motivo para não deixar enviar. */
   blocked?: string
@@ -42,7 +46,7 @@ export interface ComposerProps {
   onFilled?(filled: boolean): void
 }
 interface Entry { name: string; path: string; dir: boolean }
-interface Option { key: string; label: string; hint?: string; dir?: boolean; choose(): void }
+interface Option { key: string; label: string; hint?: string; icon?: LucideIcon; paid?: boolean; dir?: boolean; choose(): void }
 const fine = () => window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? true
 /** Abaixo disto o campo é o do celular: uma linha de botões. Vale a largura do próprio campo, que também é estreito num painel lateral. */
 const NARROW = 480
@@ -156,9 +160,14 @@ export function Composer(props: ComposerProps) {
     ? entries.filter(e => e.name.toLowerCase().includes(path!.name.toLowerCase())).slice(0, 12).map(e => ({ key: e.path, label: e.name, hint: e.path, dir: e.dir, choose: () => insert('@' + e.path + (e.dir ? '/' : ' ')) }))
     : [
         ...(props.localCommands ?? []).map(c => ({ key: 'l' + c.name, label: '/' + c.name, hint: c.description, choose: () => { write(''); setTrigger(null); c.run() } })),
-        ...(props.commands ?? []).map(c => ({ key: 'a' + c.name, label: '/' + c.name.replace(/^\//, ''), hint: c.description, choose: () => insert('/' + c.name.replace(/^\//, '') + ' ') })),
-      ].filter(o => o.label.toLowerCase().includes(trigger.query.toLowerCase())).slice(0, 14)
+        ...(props.slash ?? []).map(c => ({ key: 'a' + c.name, label: '/' + c.name, hint: describe(c), icon: c.run.by === 'screen' ? SquareArrowOutUpRight : c.run.by === 'terminal' ? SquareTerminal : undefined, paid: c.paid, also: c.aliases,
+          choose: () => { if (c.run.by !== 'agent' && c.run.by !== 'terminal' && c.name !== 'btw' && c.name !== 'rename' && props.onSlash) { write(''); setTrigger(null); props.onSlash(c) } else insert('/' + c.name + ' ') } })),
+      ].flatMap(o => { const asked = trigger.query.toLowerCase(), name = o.label.slice(1).toLowerCase(), known = name.startsWith(asked) || (('also' in o ? o.also as string[] | undefined : undefined)?.some(alias => alias.startsWith(asked))) ? 0 : name.includes(asked) ? 1 : -1; return known < 0 ? [] : [{ o, known }] })
+        .sort((a, b) => a.known - b.known).map(item => item.o).slice(0, 60)
   const current = Math.min(active, Math.max(0, options.length - 1))
+
+  // A lista é maior que a caixa: o escolhido pelas setas fica sempre à vista.
+  useEffect(() => { document.getElementById(listId + current)?.scrollIntoView?.({ block: 'nearest' }) }, [listId, current])
 
   const uploading = items.some(item => item.state === 'sending')
   const failed = items.some(item => item.state === 'error' || item.state === 'paused')
@@ -212,7 +221,11 @@ export function Composer(props: ComposerProps) {
       else if (fields.has(draftKey)) fields.get(draftKey)!(body, reason)
       else { drafts.set(draftKey, body && typed.trim() ? body + '\n' + typed : body || typed); toast(tr('A mensagem não foi enviada e voltou para o rascunho: {{reason}}', { reason }), 'error') }
     }
-    finally { going.current = false; setSending(false); if (fine()) area.current?.focus() }
+    finally {
+      going.current = false; setSending(false)
+      // Um comando pode ter aberto um painel: trazer o foco de volta o fecharia.
+      if (fine() && !document.querySelector('[data-radix-popper-content-wrapper], [role=dialog]')) area.current?.focus()
+    }
   }
   const record = async () => { try { setRecording(await startRecording()) } catch (failure) { toast(errorText(failure), 'error') } }
   /** Imagem ou texto da área de transferência, para quem não tem Ctrl+V. O que o navegador não deixar ler, ele explica. */
@@ -255,7 +268,8 @@ export function Composer(props: ComposerProps) {
             <li key={option.key} id={listId + index} role="option" aria-selected={index === current} onPointerDown={event => { event.preventDefault(); option.choose() }}
               className={cn('flex min-h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-sm pointer-coarse:min-h-11', index === current && 'bg-surface-2')}>
               {trigger.kind === 'file' ? option.dir ? <Folder className="size-4 text-muted" aria-hidden /> : <FileText className="size-4 text-muted" aria-hidden /> : null}
-              <span className="shrink-0 font-mono text-[0.82rem]">{option.label}</span><span className="truncate text-muted">{option.hint}</span>
+              <span className="shrink-0 font-mono text-[0.82rem]">{option.label}</span><span className="min-w-0 flex-1 truncate text-muted">{option.hint}</span>
+              {option.paid ? <Badge tone="warn">{t('Pago à parte')}</Badge> : null}{option.icon ? <option.icon className="size-3.5 shrink-0 text-muted" aria-hidden /> : null}
             </li>
           )) : <li className="px-2.5 py-2 text-sm text-muted">{t('Listando arquivos…')}</li>}
         </ul>
@@ -263,9 +277,9 @@ export function Composer(props: ComposerProps) {
       {items.length ? <ul aria-label={t('Anexos')} className="flex gap-2 overflow-x-auto px-3 pt-3">{items.map(item => <UploadChip key={item.key} item={item} uploads={uploads} />)}</ul> : null}
       {heard && !unfit.length ? <p className="flex items-start gap-2 px-3.5 pt-2.5 text-[0.8rem] text-muted"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />{heard}</p> : null}
       {problem ? <p role="alert" className="flex items-start gap-2 px-3.5 pt-3 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{problem}</p> : null}
-      <textarea ref={area} rows={minRows} value={text} aria-label={label} placeholder={placeholder} autoFocus={props.autoFocus && fine() && !document.querySelector('[role=menu]')} enterKeyHint={sendWith === 'enter' ? 'send' : 'enter'}
+      <div className="relative">{props.aside ? <span className="absolute right-1.5 top-1 z-10 flex pointer-coarse:top-0">{props.aside}</span> : null}<textarea ref={area} rows={minRows} value={text} aria-label={label} placeholder={placeholder} autoFocus={props.autoFocus && fine() && !document.querySelector('[role=menu]')} enterKeyHint={sendWith === 'enter' ? 'send' : 'enter'}
         aria-autocomplete="list" aria-controls={trigger && options.length ? listId : undefined} aria-activedescendant={trigger && options.length ? listId + current : undefined}
-        className="block w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
+        className={cn('block w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 outline-none pointer-coarse:min-h-11 pointer-coarse:text-base', props.aside && 'pr-24')}
         onChange={event => { write(event.target.value); setActive(0); setTrigger(findTrigger(event.target.value, event.target.selectionStart)) }}
         onBlur={() => setTrigger(null)}
         onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); take(event.clipboardData.files) } }}
@@ -279,7 +293,7 @@ export function Composer(props: ComposerProps) {
           if (event.key !== 'Enter' || event.shiftKey) return
           const modified = event.ctrlKey || event.metaKey
           if (sendWith === 'ctrl' ? modified : modified || fine()) { event.preventDefault(); void send(sendWith === 'enter' && modified && busy) }
-        }} />
+        }} /></div>
       {/* Uma linha só no celular. Enquanto dita, o aviso do microfone ganha a linha dele. Ela fica presa ao fim da área que rola: enviar nunca sai da tela. */}
       <div data-composer-row className={cn('@container/row sticky bottom-0 flex min-w-0 items-center gap-1 bg-inherit px-2 pb-2', blocked || props.note || away ? '' : 'rounded-b-2xl', narrow ? 'has-[[data-state=error],[data-state=listening],[data-state=starting],[data-state=transcribing]]:flex-wrap @max-[17rem]/form:flex-wrap' : 'flex-wrap')}>
         {recording ? (
@@ -293,6 +307,7 @@ export function Composer(props: ComposerProps) {
             {!accepts || accepts.kinds.includes('audio') ? <MenuItem icon={AudioLines} hint={accepts?.audio ?? t('Anexa o som. Para virar texto, use Ditar.')} onSelect={() => void record()}>{t('Gravar áudio')}</MenuItem> : null}
             {typeof navigator.clipboard?.read === 'function' ? <MenuItem icon={ClipboardPaste} onSelect={() => void paste()}>{t('Colar')}</MenuItem> : null}
             {target ? <MenuItem icon={AtSign} onSelect={mention}>{t('Arquivo do projeto')}</MenuItem> : null}
+            {props.onCommands ? <MenuItem icon={SquareSlash} onSelect={props.onCommands}>{t('Comandos')}</MenuItem> : null}
           </Menu>}
           <MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className="has-[[data-state=idle]]:shrink-0" />
           {typeof props.controls === 'function' ? props.controls(narrow) : props.controls}

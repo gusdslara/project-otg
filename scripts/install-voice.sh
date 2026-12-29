@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Instala nesta máquina o motor que transforma fala em texto sem chave e sem mandar o áudio para fora.
-# Baixa cerca de 690 MB para ~/.local/share/otg-voz (ou OTG_VOICE_DIR) e confere o SHA-256 de cada arquivo.
+# Instala nesta máquina o motor que transforma fala em texto, e texto em fala, sem chave e sem mandar o áudio para fora.
+# Baixa cerca de 840 MB para ~/.local/share/otg-voz (ou OTG_VOICE_DIR) e confere o SHA-256 de cada arquivo.
 # Pode rodar de novo: o que já está certo não é baixado outra vez, e um arquivo estragado é trocado.
 set -euo pipefail
 
@@ -53,4 +53,4 @@ node "$HERE/../src/voice-local.ts" "$DIR" >/dev/null || { rm -f "$DIR/pronto"; f
 date -u +%Y-%m-%dT%H:%M:%SZ > "$DIR/pronto"
 
 command -v ffmpeg >/dev/null 2>&1 || echo "Aviso: instale também o ffmpeg. Sem ele o OTG não lê o áudio gravado."
-echo "==> Pronto. O ditado e os áudios anexados já são transcritos nesta máquina. Para desligar, use Ajustes no OTG."
+echo "==> Pronto. O ditado, os áudios anexados e a conversa por voz já funcionam nesta máquina. Para desligar, use Ajustes no OTG."

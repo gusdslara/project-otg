@@ -147,9 +147,9 @@ export const pickChoice = (items: Choice[], ...wanted: (string | null | undefine
 // ---------- estado da sessão ----------
 // Telas novas usam sessionSituation() e <SituationChip>; describe() fica para as que ainda leem os campos antigos.
 export interface StateInfo { tone: Tone; label: string; since?: number; at?: number; badge?: string; phase?: string }
-const phases: Record<string, string> = { starting: msg('Iniciando'), thinking: msg('Pensando'), tool: msg('Executando'), writing: msg('Escrevendo') }
+const phases: Record<string, string> = { starting: msg('Iniciando'), thinking: msg('Pensando'), tool: msg('Executando'), writing: msg('Escrevendo'), compacting: msg('Compactando o contexto'), waiting: msg('Respondeu e espera o que roda em segundo plano') }
 export const activityLabel = (activity: { phase: string; label?: string }) =>
-  tr(phases[activity.phase] ?? msg('Trabalhando')) + (activity.phase === 'tool' && activity.label ? ' · ' + heard(activity.label) : '…')
+  tr(phases[activity.phase] ?? msg('Trabalhando')) + ((activity.phase === 'tool' || activity.phase === 'waiting') && activity.label ? ' · ' + heard(activity.label) : '…')
 
 export function describe(session: Session, waiting: boolean, activity = session.activity, now = Date.now()): StateInfo {
   if (waiting || session.status === 'aguardando') return { tone: 'warn', label: tr('Aguardando você'), badge: tr('Precisa de você') }

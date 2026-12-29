@@ -5,6 +5,7 @@ import * as api from '@/lib/api'
 import type { Board, Device, Inventory } from '@/lib/types'
 import { card, session } from '@/test/helpers'
 import { keys } from '@/live/live'
+import { forgetSpoken, rememberSpoken } from '@/lib/spokenText'
 import { sharedToChat } from './share'
 import { cardText, interpret } from './command'
 
@@ -49,6 +50,26 @@ describe('comando rápido', () => {
     await proposal!.run()
     expect(create).toHaveBeenCalledWith('cards', { project: 'k1', title: 'Exportar conversa', column: 'ideas' })
     expect(go).toHaveBeenCalledWith('/kanban/c-novo')
+  })
+  it('mudar a prioridade e pausar voltam como proposta, para um projeto, uma conversa ou todas as que trabalham', async () => {
+    queryClient.setQueryData(keys.inventory('casa'), inventory({ sessions: [session({ id: 's1', title: 'Fila', project: 'p-otg', situation: 'working' })] }))
+    answer({ action: 'prioritize', project: 'otg', text: 'now' })
+    await expect(interpret('x', go)).rejects.toThrow('Atualize o OTG')
+    queryClient.setQueryData(keys.inventory('casa'), inventory({ resources: { level: 'ok', why: [], held: 0 }, sessions: [session({ id: 's1', title: 'Fila', project: 'p-otg', situation: 'working' })] }))
+    const say = async (intent: object) => { const request = answer(intent); request.mockClear(); const proposal = await interpret('x', go); expect(request).toHaveBeenCalledTimes(1); await proposal!.run(); const sent = request.mock.lastCall!; return [proposal!.facts, sent[1], sent[2]] }
+    expect(await say({ action: 'prioritize', project: 'otg', text: 'now' })).toEqual([[['Prioridade', 'Agora'], ['Projeto', 'Project OTG'], ['Máquina', 'Casa']], 'resources', { action: 'priority', priority: 'now', projects: ['p-otg'] }])
+    expect((await say({ action: 'prioritize', session: 'fila', text: 'night' }))[2]).toEqual({ action: 'priority', priority: 'night', sessions: ['s1'] })
+    expect((await say({ action: 'prioritize', text: 'now' }))[2]).toEqual({ action: 'priority', priority: 'now', working: true })
+    expect((await say({ action: 'pause', session: 'fila' }))[2]).toEqual({ action: 'pause', sessions: ['s1'] })
+    answer({ action: 'prioritize', text: 'urgentíssimo' })
+    await expect(interpret('x', go)).rejects.toThrow('Diga a prioridade')
+  })
+  it('o pedido dentro de um comando ditado vai marcado como falado', async () => {
+    rememberSpoken('inicia o cloud no otg e corrige o menu')
+    const request = answer({ action: 'start', project: 'otg', agent: 'claude', text: 'corrige o menu' })
+    await (await interpret('inicia o cloud no otg e corrige o menu', go))!.run()
+    expect(request).toHaveBeenLastCalledWith(expect.anything(), 'start', expect.objectContaining({ voice: true }))
+    forgetSpoken()
   })
   it('abrir uma tela acontece na hora, sem proposta', async () => {
     answer({ action: 'list_pending' })

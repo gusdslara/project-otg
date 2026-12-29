@@ -23,6 +23,7 @@ Nada disto vem no pacote do OTG. O roteiro baixa direto de quem publica, sem mud
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), o motor de voz | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), da Moondream, treinado a partir do [parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), da NVIDIA. O OTG usa a [versão convertida e reduzida para int8](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8) pelo projeto sherpa-onnx | [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Silero VAD](https://github.com/snakers4/silero-vad), que acha onde há fala | MIT, Copyright (c) 2020-present Silero Team |
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), da Supertone, a voz que lê as respostas. O OTG usa a [versão reduzida para int8](https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11) pelo projeto sherpa-onnx | [OpenRAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE), com as restrições de uso do anexo A |
 
 ## Texto da licença MIT
 

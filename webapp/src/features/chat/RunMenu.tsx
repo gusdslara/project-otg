@@ -71,7 +71,7 @@ function Name({ label }: { label: string }) {
  * Modelo e esforço em um seletor só: o esforço fica dentro do modelo escolhido. Com mode, o modo de permissão entra no mesmo botão: é o
  * que cabe em uma linha no celular.
  */
-export function RunMenu({ agent, run, onChange, note, mode, onMode, plain, existing, free }: { agent: AgentInfo; run: Run; onChange(pick: Pick): void; note?: string; mode?: Mode; onMode?(mode: Mode): void; /** Sem logo: ao lado já há o botão do agente. */ plain?: boolean; /** Em uma conversa que já existe, o primeiro da lista é o que ela usa. */ existing?: boolean; /** O esforço pode ficar vazio: quem decide é o agente, e a tela diz isso. */ free?: boolean }) {
+export function RunMenu({ open, onOpen, agent, run, onChange, note, mode, onMode, plain, existing, free }: { /** Para abrir também por um comando. */ open?: boolean; onOpen?(open: boolean): void; agent: AgentInfo; run: Run; onChange(pick: Pick): void; note?: string; mode?: Mode; onMode?(mode: Mode): void; /** Sem logo: ao lado já há o botão do agente. */ plain?: boolean; /** Em uma conversa que já existe, o primeiro da lista é o que ela usa. */ existing?: boolean; /** O esforço pode ficar vazio: quem decide é o agente, e a tela diz isso. */ free?: boolean }) {
   const t = useT()
   const [more, setMore] = useState(false)
   const { model, effort, base } = run
@@ -85,7 +85,7 @@ export function RunMenu({ agent, run, onChange, note, mode, onMode, plain, exist
   const shown = run.models.filter(item => more || !item.more || item === base.model || item === model), hidden = run.models.length - shown.length
   const item = (choice: Choice) => <ModelItem key={choice.id} agent={agent} model={choice} checked={choice.id === model?.id} effort={effort} free={free} onChange={onChange} used={own && choice === base.model ? base.effort || !effortsOf(agent, choice).length ? t('em uso nesta conversa') : t('em uso, com esforço não informado') : undefined} />
   return (
-    <Menu align="start" label={all ? t('Modelo, esforço e modo') : t('Modelo e esforço')} trigger={
+    <Menu open={open} onOpenChange={onOpen} align="start" label={all ? t('Modelo, esforço e modo') : t('Modelo e esforço')} trigger={
       <Button size="sm" className={cn(pill, 'min-w-0 shrink', all && 'gap-1.5 px-1.5 pointer-coarse:px-1.5')} aria-label={all ? effortName ? t('Modelo: {{name}}, esforço {{effort}}, modo {{mode}}', said) : t('Modelo: {{name}}, modo {{mode}}', said) : effortName ? !effort ? t('Modelo: {{name}}, esforço do agente', said) : t('Modelo: {{name}}, esforço {{effort}}', said) : t('Modelo: {{name}}', said)}>
         {plain ? null : <Brand id={agent.id} />}{/* No celular o esforço vai embaixo do nome, para os dois caberem. */}
         <span className={cn('min-w-0', all ? 'grid text-left leading-tight' : 'truncate', all && !plain && '@max-[15rem]/row:sr-only')}><span className={cn(all && 'truncate')}>{!model ? t('Modelo não informado') : all ? <Name label={model.resolved && model.id === 'default' ? modelLabel(model.resolved) : label} /> : label}</span>{effortName ? all ? <span className="truncate text-[0.7rem] font-normal">{effortName}</span> : ' · ' + effortName : null}</span>{all ? null : <Chevron />}

@@ -83,7 +83,8 @@ test('modelo e uso cabem na linha do campo em 360 e 390 px, com o aviso acima e 
 test('o uso da conversa abre no lugar, por modelo e por pedido, e o que falta é dito', async ({ page }) => {
   await login(page, '#/s/casa/s-relay')
   await form(page).getByRole('button', { name: /^Uso: Contexto 420 mil de 1 mi/ }).click()
-  await expect(page.getByText('US$ 1,84')).toBeVisible()
+  await page.getByText(/^Uso e custo/).click()
+  await expect(page.getByRole('definition').filter({ hasText: 'US$ 1,84' })).toBeVisible()
   await page.getByText('Por pedido (2)').click()
   await expect(page.getByText(/^entrada 2 mi, saída 14 mil/)).toBeVisible()
   await page.goto('/#/s/casa/s-limite')

@@ -15,7 +15,7 @@ import { money } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useFleet } from '@/live/hooks'
 import { useCardState } from './away'
-import { progressFacts } from './model'
+import { actionsFor, progressFacts, proofOf } from './model'
 
 const reviews: Record<string, { label: string; tone: 'ok' | 'danger' | 'busy'; icon: typeof CircleCheck }> = {
   approved: { label: msg('Aprovada'), tone: 'ok', icon: CircleCheck }, changes_requested: { label: msg('Pediu mudanças'), tone: 'danger', icon: CircleX },
@@ -31,6 +31,8 @@ export function CardSummary({ card, project }: { card: Card; project?: KanbanPro
   const t = useT()
   const { situation, info, text } = useCardState(card)
   const address = useAddressRequest(card)
+  // O que falta já vem em lista, junto de Concluir, logo abaixo: a mesma frase duas vezes só atrapalha.
+  const listed = ['pending', 'unsure'].includes(proofOf(card) ?? '') && Boolean(card.check?.items.length) && actionsFor(card, project).main.includes('conclude')
   const facts = progressFacts(card)
   // Sem percentual e sem ninguém trabalhando, "Em andamento" embaixo da barra vazia desmentiria o estado.
   const idle = situation !== 'working' && percentOf(card.progress) === null
@@ -46,7 +48,7 @@ export function CardSummary({ card, project }: { card: Card; project?: KanbanPro
           {card.situationAt ? <time dateTime={new Date(card.situationAt).toISOString()} className="text-xs text-muted">{t('desde {{when}}', { when: when(card.situationAt) })}</time> : null}
           {card.environment === 'dev' ? <span className="rounded border px-1.5 font-mono text-xs text-muted">{t('ambiente de dev')}</span> : null}
         </div>
-        {address ? <AddressWait request={address} /> : text && text !== t(info.label) ? <p className="text-sm [overflow-wrap:anywhere]">{text}</p> : null}
+        {address ? <AddressWait request={address} /> : text && !listed && text !== t(info.label) ? <p className="text-sm [overflow-wrap:anywhere]">{text}</p> : null}
         {card.retryAt ? <p className="text-sm text-muted">{t('A IA tenta de novo sozinha às {{time}}.', { time: clock(card.retryAt) })}</p> : null}
         {!address && card.hold === 'question' && card.origin !== 'session' ? <p className="text-sm text-muted">{t('Responda no comentário abaixo: a resposta vai direto para a IA.')}</p> : null}
         {card.edited && !card.flag && card.origin !== 'session' ? <p className="text-sm text-muted">{t('O card mudou depois que a IA começou. Antes do merge ela vai pedir a sua decisão.')}</p> : null}
@@ -54,7 +56,7 @@ export function CardSummary({ card, project }: { card: Card; project?: KanbanPro
       {started || percentOf(card.progress) ? (
         <div className="grid gap-1.5">
           {/* A tarefa atual já está na frase acima quando as duas são iguais. */}
-          <ProgressBar progress={card.progress && { ...card.progress, label: idle || heard(card.progress.label) === text ? '' : heard(card.progress.label) }} tone={info.tone} waiting={situation === 'working'} label={t('Progresso do card')} />
+          <ProgressBar progress={card.progress && { ...card.progress, label: idle || listed || heard(card.progress.label) === text ? '' : heard(card.progress.label) }} tone={info.tone} waiting={situation === 'working'} label={t('Progresso do card')} />
           {facts.length ? <ul aria-label={t('De onde vem o progresso')} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">{facts.map(fact => <li key={fact}>{fact}</li>)}</ul> : null}
         </div>
       ) : null}

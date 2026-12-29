@@ -33,9 +33,9 @@ export function MenuSub({ icon: Icon, label, hint, children }: { icon?: LucideIc
 export const MenuLabel = ({ children }: { children: ReactNode }) => <Radix.Label className="px-2.5 pb-1 pt-2 text-xs font-medium text-muted">{children}</Radix.Label>
 export const MenuSeparator = () => <Radix.Separator className="mx-1 my-1 h-px bg-line" />
 
-export function Popover({ trigger, children, className, align = 'start' }: { trigger: ReactNode; children: ReactNode; className?: string; align?: 'start' | 'end' }) {
+export function Popover({ trigger, children, className, align = 'start', open, onOpenChange }: { open?: boolean; onOpenChange?(open: boolean): void; trigger: ReactNode; children: ReactNode; className?: string; align?: 'start' | 'end' }) {
   return (
-    <RadixPopover.Root>
+    <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
       <RadixPopover.Portal><RadixPopover.Content align={align} sideOffset={6} collisionPadding={8} className={cn(panel, 'p-3', className)}>{children}</RadixPopover.Content></RadixPopover.Portal>
     </RadixPopover.Root>

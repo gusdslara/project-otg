@@ -1,9 +1,7 @@
-import { ChevronDown, Code, Laptop, MoonStar, PanelLeftClose, PanelLeftOpen, Pin, Plus, PowerOff, Rocket, Search, Smartphone, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
+import { ChevronDown, Code, Laptop, MoonStar, PanelLeftClose, PanelLeftOpen, Plus, PowerOff, Rocket, Search, Smartphone, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
-import { Brand } from '@/components/Brand'
 import { whereText } from '@/components/Origin'
-import { SituationIcon } from '@/components/Situation'
 import { Badge, Dot, Mono, PageTools, Skeletons, type Tone } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
@@ -26,12 +24,13 @@ import { sessionSituation } from '@/lib/situations'
 import { saved, useStore } from '@/lib/store'
 import { useNow } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { pcFilter, useFleet, usePcStatus, type Fleet, type Row } from '@/live/hooks'
+import { pcFilter, useFleet, usePcStatus, type Fleet } from '@/live/hooks'
 import { useMachine, useMachines, useMetrics, type MachineView } from '@/live/machines'
 import { AccountMenu, Avatar, useAccount } from './AccountMenu'
 import { CommandHost } from './CommandDialog'
 import { useFinanceAccess } from '@/features/finance/api'
-import { chatPath, financeItem, isFocus, machinePath, navItems, sectionOf, sessionsHome, type Section } from './nav'
+import { financeItem, isFocus, machinePath, navItems, sectionOf, sessionsHome, type Section } from './nav'
+import { Lanes, type Seen } from './Lanes'
 import { useCardNotices, usePush, useSessionNotices } from './notices'
 import { Palette, paletteOpen } from './Palette'
 import { useScrollMemory } from './scroll'
@@ -119,22 +118,8 @@ function Banner() {
   return <p role="status" className="flex items-center justify-center gap-2 bg-warn-soft px-4 py-1.5 text-center text-sm"><WifiOff className="size-4 shrink-0 text-warn" aria-hidden />{t('Sem internet. O que você vê é a última atualização.')}</p>
 }
 
-/** Uma linha de "Em andamento": o que espera, roda ou está fixado. Só o nome da máquina: a barra é estreita. */
-function RunningRow({ row, view, here }: { row: Row; view: ReturnType<typeof sessionView>; here: boolean }) {
-  const t = useT()
-  return (
-    <Link to={chatPath(row.pc, row.id)} aria-current={here ? 'page' : undefined} data-situation={view.situation} className="flex min-h-11 items-start gap-2.5 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-2 aria-[current=page]:bg-surface-2">
-      <Brand id={row.agent} title="" className="mt-0.5" />
-      <span className="grid min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1">{row.pinned ? <Pin className="size-3 shrink-0 text-muted" role="img" aria-label={t('Fixada')} /> : null}<span className="truncate text-sm">{row.title}</span></span>
-        <span data-origin={row.pcName} className="flex min-w-0 items-center gap-1.5 text-xs text-muted"><SituationIcon value={view.situation} info={view.info} className="size-3.5" /><span className="truncate">{row.pcName}</span></span>
-      </span>
-    </Link>
-  )
-}
-
 const SIDEBAR = 'otg-sidebar'
-function Sidebar({ fleet, counts, running, canStart, focus }: { fleet: Fleet; counts: Counts; running: { row: Row; view: ReturnType<typeof sessionView> }[]; canStart: boolean; focus: boolean }) {
+function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; counts: Counts; talks: Seen[]; canStart: boolean; focus: boolean }) {
   const t = useT()
   const { pathname } = useLocation()
   const { person, name, role } = useAccount()
@@ -180,11 +165,7 @@ function Sidebar({ fleet, counts, running, canStart, focus }: { fleet: Fleet; co
           )
         })}
       </nav>
-      {narrow ? <div className="flex-1" /> : <nav className="mt-3 min-h-0 flex-1 overflow-y-auto border-t px-2 py-2" aria-label={t('Em andamento')}>
-        <h2 className="px-2.5 pb-1 pt-1 text-xs font-medium text-muted">{t('Em andamento')}</h2>
-        {running.map(({ row, view }) => <RunningRow key={row.pc + row.id} row={row} view={view} here={pathname === chatPath(row.pc, row.id)} />)}
-        {running.length ? null : fleet.loading ? <Skeletons count={4} className="h-11" /> : <p className="px-2.5 py-1 text-xs text-muted">{t('Nada rodando agora.')}</p>}
-      </nav>}
+      {narrow ? <div className="flex-1" /> : <Lanes items={talks} loading={fleet.loading} />}
       <div className={cn('flex min-h-14 items-center gap-1 border-t py-2', narrow ? 'w-full flex-col' : 'px-2')}>
         <AccountMenu align="start" trigger={<button type="button" aria-label={t('Conta: {{name}}', { name })} title={narrow ? name + ' · ' + role : undefined} className={cn('tap flex items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-surface-2', narrow ? 'justify-center' : 'min-w-0 flex-1')}><Avatar name={name} />{narrow ? null : <span className="grid min-w-0"><span className="truncate text-sm font-medium leading-tight">{name}</span><span className="truncate text-xs text-muted">{role}</span></span>}</button>} />
         <IconButton icon={dark ? Sun : MoonStar} label={themeLabel} onClick={() => setTheme(dark ? 'light' : 'dark')} />
@@ -259,10 +240,7 @@ export function Shell() {
   useEffect(() => { tell('setBadge', attention ? String(attention) : '') }, [attention])
   const asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending])
   const asleep = useMemo(() => new Set(machines.filter(isAsleep).map(item => item.id)), [machines])
-  const running = useMemo(() => fleet.sessions.filter(row => !row.archived).map(row => {
-    const view = sessionView(row, { pending: asked.get(row.pc + '/' + row.id), offline: fleet.offline.has(row.pc), asleep: asleep.has(row.pc) })
-    return { row, view, rank: view.info.needsYou && view.situation !== 'error' && view.situation !== 'blocked' ? 3 : view.situation === 'working' ? 2 : row.pinned ? 1 : 0 }
-  }).filter(item => item.rank).sort((a, b) => b.rank - a.rank).slice(0, 12), [fleet.sessions, fleet.offline, asleep, asked])
+  const talks = useMemo(() => fleet.sessions.filter(row => !row.archived).map((row): Seen => ({ row, view: sessionView(row, { pending: asked.get(row.pc + '/' + row.id), offline: fleet.offline.has(row.pc), asleep: asleep.has(row.pc) }) })), [fleet.sessions, fleet.offline, asleep, asked])
   const working = useMemo(() => all.sessions.filter(row => !all.offline.has(row.pc) && sessionSituation(row) === 'working').length, [all])
   const alarms = machines.filter(alarmed)
   const counts: Counts = {
@@ -277,7 +255,7 @@ export function Shell() {
       <WaitingApproval />
       <Strip />
       <div className="flex min-h-0 flex-1">
-        <Sidebar fleet={fleet} counts={counts} running={running} canStart={canStart} focus={focus} />
+        <Sidebar fleet={fleet} counts={counts} talks={talks} canStart={canStart} focus={focus} />
         <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none"><PageTools value={<TopTools />}><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></PageTools></main>
         <SideSheet />
       </div>

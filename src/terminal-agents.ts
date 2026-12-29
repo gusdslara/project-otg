@@ -5,7 +5,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import type { Data } from './common.ts'
 import type { Outcome, TestReport } from './contract.ts'
-import { claudeTool, finishTool, isTaskTool, TodoTracker, type Todo, type Tool } from './messages.ts'
+import { claudeTool, finishTool, isTaskTool, TodoTracker, unsharpened, type Todo, type Tool } from './messages.ts'
+import { passing } from './passing.ts'
 import { parseTests } from './tests-report.ts'
 
 /** What can be seen from outside of an agent the owner opened in a terminal of the machine. */
@@ -29,6 +30,7 @@ function rows(file: string, query: string, ...values: (string | number)[]): Data
 export function antigravitySeen(now = Date.now(), file = join(homedir(), '.gemini', 'antigravity-cli', 'conversation_summaries.db')): Seen[] {
   return rows(file, `SELECT conversation_id, title, workspace_uris, status, has_waiting_steps, last_modified_time FROM conversation_summaries
     WHERE non_top_level = 0 ORDER BY last_modified_time DESC LIMIT 200`).flatMap(row => {
+    if (passing.has(String(row.conversation_id))) return []
     let folder = ''
     try { folder = fileURLToPath(JSON.parse(String(row.workspace_uris))[0]) } catch { return [] }
     const updatedAt = new Date(String(row.last_modified_time).replace(' ', 'T')).getTime() || 0
@@ -91,7 +93,7 @@ function typed(row: Data): string {
   if (row.type !== 'user' || row.isMeta || row.isSidechain || row.isCompactSummary) return ''
   const { content } = row.message ?? {}
   const text = typeof content === 'string' ? content : Array.isArray(content) && !content.some(block => block?.type === 'tool_result') ? content.map(block => block?.type === 'text' ? block.text : '').join('\n') : ''
-  return /^\s*(<|\[Request interrupted)/.test(text) ? '' : text.trim()
+  return /^\s*(<|\[Request interrupted)/.test(text) ? '' : unsharpened(text).trim()
 }
 
 /** Reads the saved conversation of a terminal as it grows; each call reads only what is new. */

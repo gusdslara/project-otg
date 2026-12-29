@@ -23,16 +23,18 @@ export const fullAddress = (machine: Pick<Where, 'user' | 'address'>) => (machin
 export const whereText = (machine: Where, hide: boolean) => !machine.can.includes('machines.view') || !machine.address ? '' : (machine.user ? machine.user + '@' : '') + (hide ? '•••' : shortAddress(machine.address))
 
 /** usuário@IP, para copiar. Quem não tem machines.view não recebe o endereço, e nada aparece no lugar. */
-export function Address({ machine, className }: { machine: Where; className?: string }) {
+export function Address({ machine, still, className }: { machine: Where; still?: boolean; className?: string }) {
   const t = useT()
   const { hideAddresses } = usePrefs()
   if (!machine.can.includes('machines.view')) return null
   const look = cn('font-mono text-[0.76rem] text-muted', className)
   const user = machine.user ? <span className="min-w-0 truncate">{machine.user}</span> : null
   if (!machine.address) return <span className={cn('inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5', look)}>{machine.user ? <span className="truncate">{machine.user}@</span> : null}<span className="font-sans">{t('endereço não informado')}</span></span>
+  const shown = hideAddresses ? '•••' : shortAddress(machine.address)
+  if (still) return <span className={cn('inline-flex min-w-0 max-w-full items-center', look)}>{user}<span className="shrink-0">{machine.user ? '@' : ''}{shown}</span></span>
   return (
     <Copy value={fullAddress(machine)} label={hideAddresses ? t('Copiar o endereço de {{machine}}', { machine: machine.name }) : undefined} className={look}>
-      {user}<span className={cn('shrink-0', machine.user && '-ml-1')}>{machine.user ? '@' : ''}{hideAddresses ? '•••' : shortAddress(machine.address)}</span>
+      {user}<span className={cn('shrink-0', machine.user && '-ml-1')}>{machine.user ? '@' : ''}{shown}</span>
     </Copy>
   )
 }
@@ -57,12 +59,13 @@ export function MachineName({ machine, className }: { machine: Pick<Where, 'name
  *   <Origin pc={row.pc} />            // pela máquina, com o que o relay e o host contam dela
  *   <Origin machine={machine} />
  *
+ * still: só leitura, para o cartão que já tem o próprio botão de copiar o ssh; dois "copiar" lado a lado confundem.
  * Quando não cabe, o endereço desce para a linha de baixo; só o usuário é cortado, nunca o IP nem o nome da máquina.
  */
-export function Origin({ pc, machine, className }: { pc: string; machine?: undefined; className?: string } | { machine: Where; pc?: undefined; className?: string }) {
-  return machine ? <Badge machine={machine} className={className} /> : <Known pc={pc!} className={className} />
+export function Origin({ pc, machine, still, className }: { still?: boolean; className?: string } & ({ pc: string; machine?: undefined } | { machine: Where; pc?: undefined })) {
+  return machine ? <Badge machine={machine} still={still} className={className} /> : <Known pc={pc!} still={still} className={className} />
 }
-const Known = ({ pc, className }: { pc: string; className?: string }) => <Badge machine={useMachine(pc)} className={className} />
-const Badge = ({ machine, className }: { machine: Where; className?: string }) => (
-  <span data-origin={machine.name} className={cn('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.8rem]', className)}><MachineName machine={machine} /><Address machine={machine} /></span>
+const Known = ({ pc, ...rest }: { pc: string; still?: boolean; className?: string }) => <Badge machine={useMachine(pc)} {...rest} />
+const Badge = ({ machine, still, className }: { machine: Where; still?: boolean; className?: string }) => (
+  <span data-origin={machine.name} className={cn('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.8rem]', className)}><MachineName machine={machine} /><Address machine={machine} still={still} /></span>
 )

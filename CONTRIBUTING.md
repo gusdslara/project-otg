@@ -29,6 +29,8 @@ cd webapp && bun run typecheck && bun run lint && bun run test && bun run test:c
 bun run build && bun run e2e                                # telas, com o Playwright
 ```
 
+Durante o trabalho, rode só o que mudou (`bun run e2e -- chat.spec.ts`, `bun run test Lanes`, `node --test test/fila.test.ts`). A suíte inteira roda uma vez, no fim: `bun run e2e` já a divide em fatias ao mesmo tempo, uma para cada dois núcleos (`OTG_E2E_SHARDS` muda).
+
 O Postgres dos testes vem embutido. Os testes nunca tocam na sua instalação: usam pasta pessoal, `systemctl`, `docker`, `sudo` e `ssh` falsos.
 
 - **Toda mudança de comportamento vem com um teste que falha sem ela.**

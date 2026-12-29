@@ -2,8 +2,8 @@ import { HttpError } from './common.ts'
 import type { Situation } from './contract.ts'
 import type { Store } from './store.ts'
 
-/** Why a conversation goes on without anybody asking: the service fell, the AI had no answer from its own service, or its limit of use ended. "silent" is the person who asked, for a turn that stopped giving signs. */
-export type Cause = 'restart' | 'network' | 'limit' | 'silent'
+/** Why a conversation goes on without anybody asking: the service fell, the AI had no answer from its own service, or its limit of use ended. "silent" is the person who asked, for a turn that stopped giving signs, and "room" a turn paused on purpose, for the others or for the night. */
+export type Cause = 'restart' | 'network' | 'limit' | 'silent' | 'room'
 export type Waiting = { cause: Cause; at: number; offline: boolean }
 
 const CHECK = ' Antes de continuar, confira o que já foi feito: os arquivos, os efeitos fora deles (commit, push, publicação, migração, envio, comando que estava no meio) e se os servidores e as tarefas de fundo que você deixou ainda rodam. Não repita o que já teve efeito. Depois continue de onde parou.'
@@ -13,6 +13,7 @@ export const GO_ON: Record<Cause, string> = {
   restart: 'O serviço do OTG caiu e reiniciou no meio do turno anterior.' + NOT_ASKED + CHECK,
   network: 'A conexão com o serviço da IA caiu no meio do turno anterior.' + NOT_ASKED + CHECK,
   limit: 'O limite de uso da IA acabou no meio do turno anterior e já voltou.' + NOT_ASKED + CHECK,
+  room: 'O turno anterior foi pausado no meio, de propósito, para dar lugar a outro trabalho ou poupar a máquina. Não foi um cancelamento: agora é a sua vez de novo.' + CHECK,
   silent: 'O turno anterior ficou muito tempo sem dar sinal e foi encerrado para continuar daqui.' + NOT_ASKED + CHECK,
 }
 /** What the person reads in the conversation. */
@@ -20,6 +21,7 @@ export const WENT_ON: Record<Cause, string> = {
   restart: 'O serviço do OTG reiniciou no meio do trabalho. A IA continuou de onde parou.',
   network: 'A IA tinha ficado sem rede. Ela continuou de onde parou.',
   limit: 'O limite de uso da IA voltou. Ela continuou de onde parou.',
+  room: 'A pausa acabou. A IA continuou de onde parou.',
   silent: 'O turno estava sem sinal. A IA continuou de onde parou.',
 }
 
@@ -42,7 +44,7 @@ type Options = {
   go: (session: string, cause: Cause) => Promise<void>
   giveUp: (session: string, cause: Cause, reason: string) => void
   /** While true nothing goes on, and the wait is not counted. */
-  held?: () => boolean
+  held?: (session: string) => boolean
 }
 
 /** The conversations that go on by themselves. The count and the time are kept, so another fall neither loses them nor starts them over. */
@@ -65,13 +67,13 @@ export function createRetries({ store, waits, most, lookMs, online, go, giveUp, 
     const gone = () => closed || waiting.get(session) !== entry
     if (gone()) return
     if (entry.at > Date.now()) return arm(session, entry.at - Date.now())
-    if (held?.()) return arm(session, lookMs)
+    if (held?.(session)) return arm(session, lookMs)
     if (!entry.now) {
       const answers = await online(session).catch(() => undefined)
       if (gone()) return
       if (entry.offline !== (answers === false)) { entry.offline = answers === false; store.onSession(session) }
       // Nothing was tried, so this does not count as an attempt.
-      if (entry.offline || held?.()) return arm(session, lookMs)
+      if (entry.offline || held?.(session)) return arm(session, lookMs)
     }
     try {
       await go(session, entry.cause)

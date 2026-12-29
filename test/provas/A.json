@@ -456,7 +456,7 @@
       "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
       "name": "a conversa mostra quanto falta, a tarefa de agora e o resultado dos testes",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "<Progress view={view} session={shown} card={card} shown={progress} />",
+      "remove": "<Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} onHelpers={() => { setHelper(null); setPanel('agents') }} />",
       "put": ""
     },
     {
@@ -568,8 +568,8 @@
       "test": "webapp/src/features/kanban/CardDialog.celular.test.tsx",
       "name": "do card do motor se abre a conversa da IA que o desenvolve",
       "file": "webapp/src/features/kanban/CardDialog.tsx",
-      "remove": "card.session ? <SessionLink",
-      "put": "false ? <SessionLink"
+      "remove": "card.session ? <SessionBar",
+      "put": "false ? <SessionBar"
     },
     {
       "req": "R25",
@@ -768,7 +768,7 @@
       "test": "webapp/src/features/home/HomePage.test.tsx",
       "name": "em tela estreita só a máquina escolhida é montada e lida; a outra, quando a aba dela é tocada",
       "file": "webapp/src/features/home/HomePage.tsx",
-      "remove": "(room || !current ? machines : [current])",
+      "remove": "room || !current ? machines : [current]",
       "put": "machines"
     },
     {
@@ -784,8 +784,8 @@
       "test": "webapp/e2e/casca.spec.ts",
       "name": "ocultar endereços vale em todas as telas, e copiar ainda leva o endereço",
       "file": "webapp/src/components/Origin.tsx",
-      "remove": "{hideAddresses ? '•••' : shortAddress(machine.address)}</span>",
-      "put": "{shortAddress(machine.address)}</span>"
+      "remove": "const shown = hideAddresses ? '•••' : shortAddress(machine.address)",
+      "put": "const shown = shortAddress(machine.address)"
     },
     {
       "req": "R52",

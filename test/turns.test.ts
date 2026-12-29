@@ -10,6 +10,7 @@ import { claudeHook } from '../src/claude-hook.ts'
 import type { Data } from '../src/common.ts'
 import { doneText } from '../src/situation.ts'
 import { Store } from '../src/store.ts'
+import { person } from './people.ts'
 import { hostApp, until } from './host-app.ts'
 import { temporaryFolder } from './temporary.ts'
 import { freePort } from './ports.ts'
@@ -248,7 +249,7 @@ test('sem banco em arquivo, a pasta temporária de anexos some ao fechar', () =>
   }
 })
 
-test('conversa aberta na pasta pessoal aparece e é acompanhada, sem abrir a pasta para os aparelhos', async () => {
+test('conversa aberta na pasta pessoal aparece e continua daqui para quem administra, sem abrir a pasta para os aparelhos', async () => {
   const a = hostApp()
   try {
     mkdirSync(join(a.path, 'outra'))
@@ -274,7 +275,11 @@ test('conversa aberta na pasta pessoal aparece e é acompanhada, sem abrir a pas
     }
     a.claude([])
     await until(async () => (await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.providerId === home)?.live === undefined)
-    const refused = await a.call('POST', 'resume', { session: line.id, text: 'continue' })
-    assert.deepEqual([refused.status, /pasta pessoal/.test(refused.body.error)], [409, true])
+    const refused = await a.call('POST', 'resume', { session: line.id, text: 'continue' }, { principal: person('admin', { can: person('admin').can.filter(item => item !== 'sessions.general') }) })
+    assert.deepEqual([refused.status, /pasta pessoal/.test(refused.body.error)], [403, true])
+    // Whoever may open a general conversation can do as much here, and goes on with it: now, and through the queue.
+    const resumed = await a.call('POST', 'resume', { session: line.id, text: 'continue' }, { principal: person('admin') })
+    assert.equal(resumed.status, 200, JSON.stringify(resumed.body))
+    assert.deepEqual([resumed.body.session.project, a.store.get(resumed.body.session.id).cwd], ['pasta-pessoal', a.path])
   } finally { a.close() }
 })

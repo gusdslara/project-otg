@@ -9,6 +9,8 @@ import type { AlwaysFix, AlwaysReport } from './always.ts'
 import type { CloudAccount, CloudAccountInput, CloudAccountPatch, CloudFound, CloudIdentity, CloudLinkInput, CloudLog, CloudSnapshot } from './cloud.ts'
 import type { DevInput, DevReply, DevReport, NamesPlan, NamesPlanInput, NamesReport } from './dev.ts'
 import type { LastSeen, PowerHoldInput, PowerPlan, PowerPlanInput, PowerReport, PowerRuleInput, PowerRunInput, PowerView, WakeInput, WakeJob } from './power.ts'
+import type { ResourcesBrief, ResourcesInput, ResourcesReport } from './resources.ts'
+import type { CardDraft } from './slash.ts'
 import type { CancelStop, PrepareStop, StopReply, WorkInfo, WorkReport } from './work.ts'
 
 /** Um host sem "protocol" é 0.3.1 ou mais antigo. */
@@ -510,8 +512,11 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
   'POST decision': view('sessions.write'),
   'POST interrupt': view('sessions.write'),
   'POST session': view('sessions.write'),
+  'GET resources': added('sessions.view'),
+  'POST resources': { actions: { priority: added('sessions.write'), pause: added('sessions.write'), continue: added('sessions.write'), rules: added('machines.manage', { audit: true }) } },
   'POST command': view('sessions.write'),
   'POST transcribe': view('sessions.write'),
+  'POST voice': view('sessions.write'),
   'POST revoke': view(null),
   'POST devices': { actions: {
     create: { can: null, elevate: 'hour', audit: true }, revoke: { can: null, elevate: 'hour', audit: true },
@@ -628,7 +633,8 @@ export interface HostInput {
   /** No lugar de project; o resto do corpo é o de hoje. */
   'POST start': { kind: 'general' }
   /** Cria o card a partir de uma conversa geral, que continua onde está. */
-  'POST session': { action: 'to-card'; session: string; project: string }
+  'POST session': { action: 'to-card'; session: string; project: string } | { action: 'make-cards'; session: string; project?: string; message?: number; cards: (CardDraft & { finding?: number })[] }
+    | { action: 'suggest-cards'; session: string; message: number } | { action: 'ask'; session: string; question: string; after?: string } | { action: 'forget-asides'; session: string; thread: string }
   'POST devices': { action: 'approve'; device: string }
   /** project: um id ao alcance de quem pede. Séries e janelas em HISTORY. */
   'GET machine/history': { series: Series; range: Range; project?: string }
@@ -645,6 +651,7 @@ export interface HostInput {
     | { action: 'link'; project: string; machine: string; other: string | null }
     /** Tira do painel; não apaga arquivo. */
     | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' } | { action: 'test'; project: string }
+  'POST resources': ResourcesInput
   'POST ops': OpsInput
   'POST tasks/:id': TaskInput
   'POST terminal': TerminalInput
@@ -655,6 +662,8 @@ export interface HostInput {
 export interface HostReply {
   'POST session': { card: { id: string; number: number; title: string } }
   'GET devices': { items: PairedDevice[] }
+  'GET resources': ResourcesReport
+  'POST resources': ResourcesReport
   'GET machine': { machine: MachineInfo; metrics: Metrics; alerts: MachineAlert[] }
   'GET machine/history': History
   'GET machine/consumers': { items: Consumer[] }
@@ -790,6 +799,8 @@ export type HostEventV3 =
   | { type: 'desktop'; desktop: DesktopState }
   /** Um servidor de dev, ou o que faz a máquina voltar sozinha, mudou: a tela lê de novo. */
   | { type: 'dev' } | { type: 'always' }
+  /** A folga da máquina mudou, ou a prioridade de alguém: quem mostra a ordem lê GET resources de novo. */
+  | { type: 'resources'; resources: ResourcesBrief }
   /** Do próprio relay: a contagem da parada sozinha mudou de fase. Sem número nem dados, pois cada pessoa vê uma parte: a tela lê GET machines de novo. */
   | { type: 'machine.power' }
 /** Os que não têm número. Vão fora de items (EventsExtras), porque o relay 0.3.1 recusa o lote inteiro com um item sem seq. */
@@ -803,7 +814,7 @@ export interface EventRule { can: Capability | null; by: 'session' | 'owner' | '
 export const EVENT_RULES: Record<string, EventRule> = {
   session: { can: 'sessions.view', by: 'session' }, 'session.removed': { can: 'sessions.view', by: 'session' },
   message: { can: 'sessions.view', by: 'session' }, 'message.update': { can: 'sessions.view', by: 'session' }, draft: { can: 'sessions.view', by: 'session' },
-  activity: { can: 'sessions.view', by: 'session' }, queue: { can: 'sessions.view', by: 'session' }, usage: { can: 'sessions.view', by: 'session' },
+  activity: { can: 'sessions.view', by: 'session' }, queue: { can: 'sessions.view', by: 'session' }, usage: { can: 'sessions.view', by: 'session' }, aside: { can: 'sessions.view', by: 'session' },
   pending: { can: 'sessions.view', by: 'session' }, 'pending.done': { can: 'sessions.view', by: 'session' },
   upload: { can: 'sessions.write', by: 'owner' },
   terminal: { can: 'terminal.open', by: 'owner' }, 'terminal.closed': { can: 'terminal.open', by: 'owner' }, 'terminal.layout': { can: 'terminal.open', by: 'owner', since: 3 },
@@ -812,6 +823,7 @@ export const EVENT_RULES: Record<string, EventRule> = {
   task: { can: null, by: 'owner', admin: true, since: 3 }, 'task.output': { can: null, by: 'owner', admin: true, since: 3 },
   desktop: { can: 'desktop.open', by: 'machine', since: 3 },
   dev: { can: 'published.view', by: 'machine', since: 3 }, always: { can: 'machines.view', by: 'machine', since: 3 },
+  resources: { can: 'sessions.view', by: 'machine', since: 3 },
   'machine.power': { can: null, by: 'machine', since: 3 },
 }
 

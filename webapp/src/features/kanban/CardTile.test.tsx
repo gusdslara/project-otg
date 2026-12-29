@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import type { Card, TestReport } from '@/lib/types'
 import { card } from '@/test/helpers'
@@ -50,4 +50,22 @@ it('card de conversa leva o selo; o endereço só aparece quando é do card', ()
 })
 it('em review mostra quem revisa', () => {
   expect(tile({ column: 'review', stage: 'reviewing', situation: 'working', coder: { agent: 'claude' }, reviewer: { agent: 'codex' } })).toHaveTextContent('Revisa: Codex')
+})
+it('no card de conversa: abrir, copiar o SSH e concluir ficam à vista, com nome, e o destaque só vem com a prova', () => {
+  const base: Partial<Card> = { origin: 'session', session: { host: 'casa', id: 's1' }, column: 'ready', stage: 'waiting_review', progress: { percent: 95, done: 3, total: 3, label: 'Falta você concluir' } }
+  const ready = tile({ ...base, situation: 'done', situationText: 'Pronto', check: { state: 'complete', items: [], at: 1 } })
+  expect(within(ready).getByRole('link', { name: 'Abrir conversa' })).toHaveAttribute('href', expect.stringContaining('s1'))
+  expect(within(ready).getByRole('button', { name: 'Concluir' })).toHaveClass('bg-accent')
+  expect(ready).toHaveTextContent('Conferido: nada ficou em aberto')
+  expect(ready).not.toHaveTextContent('95%')
+  // Um só lugar para abrir e um só para copiar.
+  expect(within(ready).getAllByText(/conversa/i)).toHaveLength(1)
+  expect(within(ready).getAllByRole('button', { name: /copi/i })).toHaveLength(1)
+  cleanup()
+  const open = tile({ ...base, column: 'coding', situation: 'blocked', situationText: 'Sem commit em loja: a.ts.', check: { state: 'pending', items: ['Sem commit em loja: a.ts.', 'b', 'c', 'd'], at: 1 } })
+  expect(open).toHaveTextContent('Falta terminar')
+  expect(within(open).getAllByRole('listitem')).toHaveLength(3)
+  expect(open).toHaveTextContent('e mais 1')
+  expect(open).not.toHaveTextContent('Impedida')
+  expect(within(open).getByRole('button', { name: 'Concluir' })).not.toHaveClass('bg-accent')
 })

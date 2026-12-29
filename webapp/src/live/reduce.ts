@@ -96,6 +96,7 @@ export function reduceInventory(inventory: Inventory, event: HostEvent): Invento
       if (!row || (row.activity?.phase === event.activity?.phase && row.activity?.label === event.activity?.label && row.activity?.since === event.activity?.since)) return inventory
       return { ...inventory, sessions: inventory.sessions.with(index, { ...row, activity: event.activity }) }
     }
+    case 'resources': return { ...inventory, resources: event.resources }
     case 'usage': {
       const index = inventory.sessions.findIndex(s => s.id === event.session), row = inventory.sessions[index]
       return row ? { ...inventory, sessions: inventory.sessions.with(index, { ...row, usage: event.usage }) } : inventory

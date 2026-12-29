@@ -364,5 +364,7 @@
   "{{index}} de {{total}}": "{{index}} of {{total}}",
   "{{project}} ainda não está no Kanban. Ative o projeto em Projetos.": "{{project}} is not on the Kanban yet. Turn it on in Projects.",
   "Área de trabalho": "Desktop",
-  "Última atividade {{when}}": "Last activity {{when}}"
+  "Última atividade {{when}}": "Last activity {{when}}",
+  "Conversas": "Conversations",
+  "Nada concluído ainda.": "Nothing done yet."
 }

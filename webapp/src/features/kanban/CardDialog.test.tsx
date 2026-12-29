@@ -18,6 +18,7 @@ function open(item: Card) {
   render(<QueryClientProvider client={queries}><MemoryRouter><CardDialog id={item.id} projects={[]} onClose={() => {}} /><Dialogs /></MemoryRouter></QueryClientProvider>)
   return { request, actions: within(screen.getByRole('group', { name: 'Ações do card' })) }
 }
+const checked = { state: 'complete' as const, items: [], at: 1 }
 const talk = (change: Partial<Card>) => card({ id: 'c18', number: 18, title: 'Formato dos relatórios', origin: 'session', column: 'coding', session: { host: 'casa', id: 's-perg' }, ...change })
 
 it('card de conversa com pergunta da IA em aberto: Concluir perde o destaque e pede confirmação antes de concluir', async () => {
@@ -38,7 +39,7 @@ it('card de conversa com pergunta da IA em aberto: Concluir perde o destaque e p
   expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude', force: true }, {})
 })
 it('o servidor recusa concluir por um pedido que a tela não via (409 com force): a recusa vira a pergunta, e confirmar envia force', async () => {
-  const { request, actions } = open(talk({ situation: 'done' }))
+  const { request, actions } = open(talk({ situation: 'done', check: checked }))
   const refusal = 'A conversa ainda espera a resposta de uma pergunta. Responda antes, ou confirme para concluir mesmo assim.'
   request.mockRejectedValueOnce(new api.ApiError(refusal, 409, { error: refusal, force: true }))
   await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
@@ -61,7 +62,7 @@ it('pausar no meio da publicação: o aviso do servidor vira a pergunta, e só p
   expect(request).toHaveBeenLastCalledWith(undefined, 'kanban/cards/c18/action', { action: 'pause', force: true }, {})
 })
 it('recusado pelo servidor e cancelado pelo dono: nada mais é enviado', async () => {
-  const { request, actions } = open(talk({ situation: 'done' }))
+  const { request, actions } = open(talk({ situation: 'done', check: checked }))
   request.mockRejectedValueOnce(new api.ApiError('A conversa ainda espera uma permissão. Responda antes, ou confirme para concluir mesmo assim.', 409, { force: true }))
   await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })).getByRole('button', { name: 'Cancelar' }))
@@ -69,7 +70,7 @@ it('recusado pelo servidor e cancelado pelo dono: nada mais é enviado', async (
   expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude' }, {})
 })
 it('sem pedido em aberto, Concluir é a ação em destaque e conclui direto', async () => {
-  const done = talk({ situation: 'done' })
+  const done = talk({ situation: 'done', check: checked })
   expect(awaitsAnswer(done)).toBe(false)
   const { request, actions } = open(done)
   const conclude = actions.getByRole('button', { name: 'Concluir' })
@@ -103,4 +104,25 @@ it('pausar, retomar, tentar de novo, assumir e publicar chegam ao relay como a a
     expect(request, label).toHaveBeenCalledWith(undefined, 'kanban/cards/c5/action', { action }, {})
     cleanup()
   }
+})
+
+it('a IA parou com coisa em aberto: Concluir não é destaque, mostra o que falta e pede confirmação com o motivo', async () => {
+  const { request, actions } = open(talk({ situation: 'blocked', flag: 'needs_you', check: { state: 'pending', items: ['Sem commit em loja: a.ts, b.ts.', 'Fazer o deploy'], at: 1 } }))
+  expect(within(actions.getByRole('list', { name: 'O que ficou em aberto' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Sem commit em loja: a.ts, b.ts.', 'Fazer o deploy'])
+  expect(actions.getByRole('button', { name: 'Concluir' })).not.toHaveClass('bg-accent')
+  await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
+  const confirm = await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })
+  expect(confirm).toHaveTextContent('Ainda falta: Sem commit em loja: a.ts, b.ts. Fazer o deploy')
+  expect(request).not.toHaveBeenCalled()
+  await userEvent.click(within(confirm).getByRole('button', { name: 'Concluir' }))
+  expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude', force: true }, {})
+})
+it('enquanto confere, Concluir espera; numa máquina que não confere, ele pergunta antes', async () => {
+  const waiting = open(talk({ situation: 'working', check: { state: 'checking', items: [], at: 0 } }))
+  expect(waiting.actions.getByRole('button', { name: 'Concluir' })).toBeDisabled()
+  cleanup()
+  const { request, actions } = open(talk({ situation: 'done', column: 'ready' }))
+  await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
+  expect(await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })).toHaveTextContent('Esta máquina não conferiu se a IA terminou tudo.')
+  expect(request).not.toHaveBeenCalled()
 })

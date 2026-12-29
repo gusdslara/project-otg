@@ -29,7 +29,8 @@ export function install() {
   type Point = { x: number; y: number }
   const CONTROLS = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=switch], [role=checkbox], [role=radio], [role=slider]'
   const COMPOSITE = '[role=tablist], [role=menu], [role=menubar], [role=radiogroup], [role=listbox], [role=toolbar], [role=grid], [role=tree]'
-  const PASSING = '[role=menu], [role=listbox], [role=alert], [role=status], [role=tooltip], [data-radix-popper-content-wrapper]'
+  // [data-over-scroll]: flutua sobre o que rola por baixo, como o botão que leva ao fim da conversa.
+  const PASSING = '[data-over-scroll], [role=menu], [role=listbox], [role=alert], [role=status], [role=tooltip], [data-radix-popper-content-wrapper]'
   const INACTIVE = ':disabled, [aria-disabled=true], [data-disabled]'
 
   // ---------- cor ----------

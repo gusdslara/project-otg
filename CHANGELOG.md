@@ -2,6 +2,40 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.5.0
+
+### Antes de atualizar
+
+- **Atualize o painel antes das máquinas.** Uma máquina ainda não atualizada não confere o fim da conversa: concluir um card dela passa a pedir confirmação.
+- **A conferência usa o Claude Code da máquina**, com o Haiku e, na dúvida, o Sonnet. Sem ele, o card nunca se dá por terminado sozinho.
+- **Para a IA falar, rode `scripts/install-voice.sh` de novo** em pelo menos uma máquina, mesmo se ela já transcreve. São mais 150 MB, e a voz tem [uma licença com restrições de uso](THIRD-PARTY-NOTICES.md).
+- **A IA passa a criar menos subagentes sozinha:** 1 Fable, 3 Opus, 4 Sonnet e 4 Haiku por pedido, até o esforço médio. Um número pedido por você vale. Mude em **Vez e recursos**, **Limites**.
+- **Criar cards de uma conversa pede o painel novo.** Com o painel antigo, a máquina avisa que ele precisa ser atualizado.
+
+### Novo
+
+- **O card só fica pronto quando o trabalho terminou mesmo.** A IA parou sem fazer o commit, o push ou o deploy? O card diz **Falta terminar**, com a lista, e fica pronto sozinho quando o que faltava aparece. [Como ele confere](docs/kanban.md#estado-e-progresso).
+- **Concluir, Abrir conversa e Copiar SSH à vista no card**, no quadro e no card aberto. O SSH copiado já abre aquela conversa.
+- **Conversa que falhou ou parou tem duas saídas:** a IA continua de onde estava, ou **Já terminou**, e ela não aparece mais. Também dá para encerrar todas as que pararam de uma vez. [Como funciona](docs/uso.md#conversa-que-parou-continuar-ou-encerrar).
+- **A fila não para mais por causa de um comando em segundo plano.** Antes ela esperava o comando acabar, e continuar a conversa o encerrava. Agora as mensagens seguem enquanto ele roda. Vale para o Claude Code.
+- **Conversar por voz, de mãos livres, com qualquer agente.** O ícone no campo abre uma conversa falada: você fala, a mensagem vai quando você para, e a resposta é lida em voz alta. Falar por cima cala a IA. O som não sai das suas máquinas. [Como funciona](docs/uso.md#conversar-por-voz).
+- **A Sala:** uma terceira forma de ver o trabalho, além da Lista e do Quadro. Cada conversa é uma pessoa na mesa do projeto dela, e quem terminou descansa na poltrona, com quando e quanto trabalhou. [Como funciona](docs/uso.md#lista-quadro-e-sala).
+- **Enviar agora**, escrito no botão, em cada mensagem da fila e **Continuar a fila** quando ela para. [Como a fila funciona](docs/uso.md#fila-de-mensagens).
+- **O medidor de contexto abre de verdade:** do que ele é feito, compactar na hora dizendo o que guardar, e em que ponto a conversa se compacta sozinha. [O que cada agente permite](docs/uso.md#contexto-ver-compactar-e-escolher-quando).
+- **Todos os comandos de cada agente no campo de mensagem.** `/` mostra os que o Claude Code, o Codex e o Antigravity têm naquela pasta, com busca, e os seus separados. O que só existia na tela do terminal abre a do OTG. [Como funciona](docs/uso.md#comandos-dos-agentes).
+- **Perguntar à parte (`/btw`):** o ícone no campo tira uma dúvida a qualquer hora, sem parar a IA e sem entrar na conversa. [Como funciona](docs/uso.md#perguntar-à-parte).
+- **Revisões viram trabalho.** O que `/code-review` e parecidos acham aparece em um quadro, e cada achado vira card ou pedido de correção. **Procurar bugs e criar cards** deixa a IA criar os cards sozinha. [Como funciona](docs/uso.md#revisões-bugs-e-cards).
+- **Afiar:** a IA confere cada pedido com o projeto antes de trabalhar, e corrige o que a transcrição da voz trocou. A conversa guarda o que você disse. [Como funciona](docs/uso.md#afiar-o-pedido-certo-mesmo-com-a-transcrição-errada).
+- **A máquina não estoura mais.** Perto do limite de memória, processador ou disco, os pedidos novos esperam; no limite, quem tem menos prioridade pausa e depois continua de onde parou. [Como funciona](docs/uso.md#vez-e-recursos).
+- **Máquina cheia manda o pedido novo para outra.** Se outra máquina ligada tem o mesmo repositório, folga e o mesmo agente pronto, a conversa começa lá, com o projeto atualizado. A tela avisa antes de enviar, e **Ficar em…** mantém o pedido na fila. [Como funciona](docs/uso.md#máquina-cheia-o-pedido-vai-para-outra).
+- **Prioridades:** agora, normal, pode esperar ou à noite, por conversa ou projeto. Mudam na tela, por voz ou pedindo na conversa geral.
+- **Sub-sessões:** a IA abre outra conversa quando o pedido é de outra frente, e avisa quando ela termina. [Como funciona](docs/uso.md#sub-sessões).
+- **`/ultrareview` pede confirmação do preço**, de US$ 5 a 25 fora do plano, antes de enviar.
+- **O Painel aproveita melhor a tela.** As máquinas ficam no topo, uma linha para cada, com endereço, medidas e atalhos. O que espera você vem logo abaixo, e o detalhe continua em **Máquinas**.
+- **A conversa que terminou não some mais da barra lateral.** Ela tem agora três grupos que abrem e fecham: **Espera você**, **Em andamento** e **Concluído**, este com há quanto tempo cada uma terminou.
+- **Conversa aberta na pasta pessoal continua pelo OTG.** Quem administra a máquina manda mensagem e usa a fila de uma conversa que começou no terminal, direto em `~`. Se ela ainda está aberta lá, a mensagem segue em uma cópia. Os arquivos e o git dessa pasta continuam fechados.
+- **Subagentes à vista:** peça para dividir o trabalho, uma tarefa por linha, e abra a conversa de cada um enquanto ele trabalha. [O que cada agente permite](docs/uso.md#subagentes).
+
 ## 0.4.1
 
 ### Antes de atualizar

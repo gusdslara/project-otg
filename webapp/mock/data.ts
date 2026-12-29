@@ -34,8 +34,8 @@ export const legacy = (situation: string) => ({ status: LEGACY[situation]![0], s
 /** Uma linha de sessão com todos os campos que a máquina manda no inventário. */
 export function sessionRow(now: number, row: Row): Row {
   const situation: Situation = row.situation ?? 'idle'
-  return { providerId: row.id ? 'cli-' + row.id : null, approval: null, finished: null, answered: null, model: null, effort: null, cwd: null, mode: null, archived: false, pinned: false, card: null, titleBy: 'auto', queued: 0, subagentsCount: 0,
-    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', ...row }
+  return { providerId: row.id ? 'cli-' + row.id : null, approval: null, finished: null, answered: null, model: null, effort: null, cwd: null, mode: null, archived: false, pinned: false, dismissed: false, card: null, titleBy: 'auto', queued: 0, subagentsCount: 0,
+    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, ...row }
 }
 
 export interface Picture { id: string; name: string; caption: string; mime: string; width: number; height: number; data: Buffer; thumb: { data: Buffer; width: number; height: number } }
@@ -90,7 +90,7 @@ export function machineData(id: string, now = Date.now()): Row {
       models: [{ id: 'default', label: 'Padrão' }, ...(notebook ? [] : [{ id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', default: true, contextWindow: 272_000 }])],
       capabilities: able(['default', 'plan'], ['image', 'file'], { coder: false, reviewer: false, reason: 'O isolamento do Codex não funciona nesta máquina, então ele não pode trabalhar sozinho em cards.' }, notebook ? 'Instale o Codex nesta máquina.' : null) },
   ]
-  const settings = { codexPolicy: 'default', permissions: 'skip', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }
+  const settings = { codexPolicy: 'default', permissions: 'skip', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', sharpen: 'all', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }
   const S = (row: Row) => sessionRow(now, row)
   const ref = (n: number, title: string) => ({ id: uid(n), number: n, title })
   if (id === 'vps' || id === 'vazia') return {
@@ -125,12 +125,12 @@ export function machineData(id: string, now = Date.now()): Row {
     projects: [{ id: 'p-otg', name: 'Project OTG', repos: ['exemplo/project-otg'] }, { id: 'p-loja', name: 'LojaModelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos', 'exemplo/precos-robos'] }].map(project => ({ ...project, available: true, reason: null })),
     sessions: [
       S({ id: 's-relay', project: 'p-otg', agent: 'claude', title: 'Corrigir a reconexão do relay', situation: 'done', situationText: 'Reconexão corrigida', updated: now - 6 * MIN, finished: now - 6 * MIN, answered: now - 6 * MIN, model: 'claude-opus-5-6', effort: 'high', mode: 'acceptEdits', pinned: true,
-        cwd: '/home/demo/dev/project-otg', subagentsCount: 1, progress: progressOf(relayTodos), card: uid(7), cardRef: ref(7, 'Reconexão sem perder mensagens'),
+        cwd: '/home/demo/dev/project-otg', subagentsCount: 2, progress: progressOf(relayTodos), card: uid(7), cardRef: ref(7, 'Reconexão sem perder mensagens'),
         tests: tests('passed', now - 8 * MIN, { total: 23, passed: 23, failed: 0, skipped: 0, summary: '23 de 23 testes passaram.', command: 'node --test test/relay.test.ts', startedAt: now - 8 * MIN - 7100, durationMs: 7100 }) }),
       S({ id: 's-perm', project: 'p-loja', agent: 'claude', title: 'Migrar o cadastro de lojas', situation: 'permission', situationText: 'Permissão: bun run migrate --database teste', updated: now - 2 * MIN, model: 'claude-sonnet-5-6', cwd: '/home/demo/dev/lojamodelo',
         activity: { phase: 'thinking', label: '', since: now - 2 * MIN }, progress: progressOf(storeTodos), card: uid(6), cardRef: ref(6, 'Migrar o cadastro de lojas') }),
       S({ id: 's-perg', project: 'p-api', agent: 'codex', title: 'Escolher o formato dos relatórios', situation: 'question', situationText: 'Pergunta: Formato do relatório?', updated: now - 5 * MIN, activity: { phase: 'thinking', label: '', since: now - 5 * MIN }, titleBy: 'ai', cardRef: ref(18, 'Escolher o formato dos relatórios') }),
-      S({ id: 's-fila', project: 'p-otg', agent: 'claude', title: 'Fila de mensagens editável', situation: 'working', situationText: 'Executando bun test', updated: now - 30_000, situationAt: now - 9 * MIN, model: 'claude-opus-5-6', effort: 'high', mode: 'acceptEdits', cwd: '/home/demo/dev/project-otg',
+      S({ id: 's-fila', subagentsCount: 2, project: 'p-otg', agent: 'claude', title: 'Fila de mensagens editável', situation: 'working', situationText: 'Executando bun test', updated: now - 30_000, situationAt: now - 9 * MIN, model: 'claude-opus-5-6', effort: 'high', mode: 'acceptEdits', cwd: '/home/demo/dev/project-otg',
         activity: { phase: 'tool', label: 'Comando: bun test', since: now - 20_000 }, progress: progressOf(queueTodos), tests: tests('running', now - 20_000, { startedAt: now - 20_000 }), card: uid(5), cardRef: ref(5, 'Fila de mensagens editável') }),
       S({ id: 's-direta', project: 'p-loja', agent: 'claude', title: 'Tema escuro nos gráficos do painel', titleBy: 'ai', situation: 'done', situationText: 'Os gráficos agora seguem o tema escuro.', updated: now - 18 * MIN, finished: now - 18 * MIN, answered: now - 18 * MIN, model: 'claude-opus-5-6',
         cwd: '/home/demo/dev/lojamodelo', progress: progressOf(themeTodos), cardRef: ref(10, 'Tema escuro nos gráficos do painel'), tests: tests('passed', now - 20 * MIN, { total: 64, passed: 64, failed: 0, skipped: 0, summary: '64 de 64 testes passaram.', durationMs: 18_400 }) }),
@@ -145,7 +145,17 @@ export function machineData(id: string, now = Date.now()): Row {
         updated: now - (3 + i) * 24 * 60 * MIN, finished: now - (3 + i) * 24 * 60 * MIN, answered: now - (3 + i) * 24 * 60 * MIN })),
     ],
     branches: { 's-relay': 'fix/relay', 's-perm': 'main', 's-fila': 'otg/5-fila', 's-direta': 'main' },
-    subagents: { 's-relay': [{ id: 'a1', name: 'Revisor de testes', status: 'done', model: 'claude-sonnet-5-6', summary: 'Conferiu os testes de queda de conexão.' }] },
+    subagents: { 's-fila': [
+      { id: 'f1', role: 'Testar a fila no celular', status: 'running', model: 'claude-haiku-5-5', summary: 'Comando: bun test fila', startedAt: now - 3 * MIN, actions: 3 },
+      { id: 'f2', role: 'Conferir os textos', status: 'done', model: 'claude-haiku-5-5', summary: 'Os textos estão certos.', startedAt: now - 6 * MIN, endedAt: now - 4 * MIN, actions: 1 },
+    ], 's-relay': [
+      { id: 'a2', role: 'Medir a reconexão em rede lenta', status: 'running', model: 'claude-haiku-5-5', summary: 'Comando: bun test rede-lenta', startedAt: now - 2 * MIN, actions: 2 },
+      { id: 'a1', role: 'Revisor de testes', status: 'done', model: 'claude-sonnet-5-6', summary: 'Conferi os testes de queda de conexão.', startedAt: now - 9 * MIN, endedAt: now - 7 * MIN, actions: 1 },
+    ] },
+    agentTalks: {
+      a1: [{ sequence: 1, role: 'user', text: 'Revise os testes de queda de conexão.', at: now - 9 * MIN }, { sequence: 2, role: 'tool', text: 'bun test queda', at: now - 8 * MIN, tool: { id: 'x1', name: 'Bash', kind: 'command', title: 'bun test queda', input: 'bun test queda', output: '8 testes passaram', state: 'done', startedAt: now - 8 * MIN, endedAt: now - 7.5 * MIN } }, { sequence: 3, role: 'assistant', text: 'Conferi os testes de queda de conexão. **Os 8 passam.**', at: now - 7 * MIN }],
+      a2: [{ sequence: 1, role: 'user', text: 'Meça quanto a reconexão demora numa rede lenta.', at: now - 2 * MIN }, { sequence: 2, role: 'tool', text: 'bun test rede-lenta', at: now - MIN, tool: { id: 'x2', name: 'Bash', kind: 'command', title: 'bun test rede-lenta', input: 'bun test rede-lenta', state: 'running', startedAt: now - MIN } }],
+    },
     messages: {
       's-relay': [
         { sequence: 1, role: 'user', text: 'O celular perde a conversa quando a rede cai. Descubra o motivo e corrija.', at: now - 14 * MIN },
@@ -205,6 +215,7 @@ export function situationOf(card: Row, project: Row, context: { paused: boolean;
   if (card.column === 'delivered') return is('delivered', card.deployment?.healthy ? 'No ar e respondendo.' : null)
   if (card.origin === 'session') {
     if (card.column === 'ready') return is('done', card.signal?.text)
+    if (card.signal?.situation === 'done' && card.check) return card.check.state === 'checking' ? is('working', 'Conferindo se terminou mesmo') : is('blocked', card.check.items.join(' '))
     if (!context.seen(card.session.host) && ['working', 'question', 'permission'].includes(card.signal?.situation ?? 'working')) return is('offline', away)
     return is(card.signal?.situation ?? 'working', card.signal?.text)
   }
@@ -230,7 +241,7 @@ export function cardRow(project: Row, number: number, now: number, change: Row):
   const row: Row = { id: uid(number), number, version: 1, title: '', spec: '', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, hold: null, position: number,
     project: { id: project.id, name: project.name, repo: project.repo, host: project.host, path: project.path }, coder: project.coder, reviewer: project.reviewer, automation: { review: project.autoReview, publish: project.autoPublish },
     inherits: { coder: true, reviewer: true, review: true, publish: true }, attempt: 0, maxAttempts: project.maxAttempts, session: null, reviewSession: null, origin: 'board', titleBy: 'user', environment: 'main', situationAt: now, stoppedBy: null,
-    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
+    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
   const percent = row.column === 'delivered' ? 100 : ['ideas', 'todo'].includes(row.column) ? 0 : STAGE_PERCENT[row.stage] ?? 0
   row.progress ??= { percent, done: row.acceptance.filter((item: Row) => item.done).length, total: row.acceptance.length, label: row.column === 'delivered' ? 'Entregue' : STAGE_LABEL[row.stage] ?? '' }
   return row
@@ -272,7 +283,7 @@ export function boardData(now = Date.now()): Row {
     card(1, 'review', 'waiting_publish', 'Busca de lojas por nome', { pr: pr(17, 'merged'), tests: passed(64, '64 testes passaram', now - 2 * 60 * MIN), review: { state: 'approved', summary: 'Simples e bem testado.' }, docs: { state: 'missing' }, branch: 'otg/8-busca', costUsd: 0.7, environment: 'dev' }),
     card(0, 'delivered', 'done', 'Instalador de uma linha', { pr: pr(38, 'merged'), tests: passed(212, '212 testes passaram em 58 s', now - 5 * 60 * MIN), review: { state: 'approved' }, deployment: { state: 'published', url: 'https://otg.exemplo.com.br/', sha: '89f3e42aa', healthy: true, checkedAt: now - 30 * MIN }, costUsd: 2.4 }),
     // Daqui para baixo: o que entrou no v2.1. Um card criado sozinho de uma conversa, e cada estado que faltava no quadro.
-    card(1, 'ready', 'waiting_review', 'Tema escuro nos gráficos do painel', { ...fromSession('casa', 's-direta', { situation: 'done', text: 'Os gráficos agora seguem o tema escuro.' }), costUsd: 0.64, tests: tests('passed', now - 20 * MIN, { total: 64, passed: 64, failed: 0, skipped: 0, summary: '64 de 64 testes passaram.', durationMs: 18_400 }),
+    card(1, 'ready', 'waiting_review', 'Tema escuro nos gráficos do painel', { ...fromSession('casa', 's-direta', { situation: 'done', text: 'Os gráficos agora seguem o tema escuro.' }), costUsd: 0.64, check: { state: 'complete', items: [], at: now - 19 * MIN }, tests: tests('passed', now - 20 * MIN, { total: 64, passed: 64, failed: 0, skipped: 0, summary: '64 de 64 testes passaram.', durationMs: 18_400 }),
       progress: { percent: 95, done: 4, total: 4, label: 'Falta você concluir' } }),
     card(1, 'coding', 'testing', 'Exportar relatórios em PDF', { flag: 'failed', flagReason: '4 de 131 testes falharam (código 1). Limite de 3 tentativas atingido.', hold: null, branch: 'otg/11-pdf', attempt: 3, costUsd: 3.1, environment: 'dev',
       tests: engine('failed', now - 3 * 60 * MIN, { total: 131, passed: 127, failed: 4, skipped: 0, failures: ['precos > arredonda centavos', 'precos > moeda sem símbolo', 'robos > respeita o intervalo', 'robos > tenta de novo depois de 429'], summary: '4 de 131 testes falharam.', durationMs: 52_000 }),
@@ -286,6 +297,9 @@ export function boardData(now = Date.now()): Row {
     card(1, 'review', 'reviewing', 'Cupom de primeira compra', { lease: 'live', doing: 'Lendo o diff do PR', environment: 'dev', pr: pr(19), branch: 'otg/17-cupom', reviewSession: { host: 'casa', id: 's-antiga-0' }, attempt: 1, costUsd: 1.3, automation: { review: true, publish: false },
       tests: passed(66, '66 testes passaram em 19 s', now - 12 * MIN), acceptance: [{ text: 'O cupom vale só na primeira compra', done: true }] }),
     card(4, 'coding', 'coding', 'Escolher o formato dos relatórios', { ...fromSession('casa', 's-perg', { situation: 'question', text: 'Pergunta: Formato do relatório?' }), coder: { agent: 'codex', model: null, effort: null }, progress: { percent: null, done: 0, total: 0, label: '' } }),
+    // A IA disse que terminou, e a conferência achou o que ela deixou para trás.
+    card(1, 'coding', 'coding', 'Corrigir o frete grátis no carrinho', { ...fromSession('casa', 's-antiga-1', { situation: 'done', text: 'Pronto, corrigido!' }), flag: 'needs_you', flagReason: 'Sem commit em lojamodelo: frete.ts, carrinho.tsx. Nenhum deploy foi visto depois da última mudança.', hold: 'other', costUsd: 0.31,
+      check: { state: 'pending', items: ['Sem commit em lojamodelo: frete.ts, carrinho.tsx.', 'Nenhum deploy foi visto depois da última mudança.'], at: now - 4 * MIN }, progress: { percent: 90, done: 3, total: 3, label: 'Falta terminar' } }),
   ]
   const [, , first, second, gallery] = pictures()
   const image = (picture: Picture) => ({ id: picture.id, mime: picture.mime, width: picture.width, height: picture.height, caption: picture.caption })

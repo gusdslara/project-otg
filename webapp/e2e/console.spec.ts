@@ -66,7 +66,7 @@ test('dentro do app usa as credenciais dele, abre notificações e trata o botã
   await page.evaluate(() => window.otgOpen!('#/ajustes'))
   await expect(page.getByText('Este navegador não oferece notificações.')).toHaveCount(0)
   await page.getByRole('button', { name: 'Avisos do app' }).click()
-  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(expect.arrayContaining(['abrir https://html.spec.whatwg.org/multipage/server-sent-events.html', 'ajustes do app', 'selo 8']))
+  expect(await page.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(expect.arrayContaining(['abrir https://html.spec.whatwg.org/multipage/server-sent-events.html', 'ajustes do app', 'selo 9']))
 })
 
 test('uma conversa aberta por notificação volta para a lista sem laço', async ({ page, isMobile }) => {
@@ -87,17 +87,17 @@ test.describe('com o relógio do navegador no meio do dia', () => {
   test.use({ timezoneId: midday() })
   test('o Painel mostra em uma olhada o que espera a pessoa, o que roda em cada máquina e o que terminou', async ({ page, isMobile }) => {
     await login(page)
-    // O selo do Painel conta tudo o que espera a pessoa: os 6 cards que o Kanban conta e mais 2 conversas sem card.
-    await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('8')
+    // O selo do Painel conta tudo o que espera a pessoa: os 7 cards que o Kanban conta e mais 2 conversas sem card.
+    await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('9')
     const needs = page.getByRole('region', { name: 'Precisa de você' })
-    await expect(needs.getByRole('heading')).toContainText('8')
+    await expect(needs.getByRole('heading')).toContainText('9')
     // O pedido e o card da mesma conversa são um item só, com o card a um toque, e a resposta cabe ali mesmo.
     const permission = needs.getByRole('article', { name: 'Migrar o cadastro de lojas' })
     await expect(permission).toContainText('#6')
     await expect(permission).toContainText('Desktop de casa')
     await expect(needs.getByRole('button', { name: 'Ver o comando' })).toBeVisible()
     // Uma máquina por bloco; no celular, uma de cada vez, escolhida nas pílulas.
-    const home = page.getByRole('article', { name: 'Desktop de casa', exact: true })
+    const home = page.getByRole('region', { name: 'Desktop de casa', exact: true })
     if (isMobile) await page.getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /Desktop de casa/ }).click()
     const working = home.getByRole('region', { name: 'Rodando agora' })
     await expect(working.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toBeVisible()
@@ -106,7 +106,7 @@ test.describe('com o relógio do navegador no meio do dia', () => {
     await expect(page.getByRole('region', { name: 'Terminou hoje' })).toContainText('Corrigir a reconexão do relay')
     await expect(page.getByRole('region', { name: 'Terminou hoje' })).not.toContainText('Atualizar dependências')
     // Os que esperam sem pedido aberto dizem o motivo: publicar, revisar, limite, testes que falharam e agente que fechou.
-    await needs.getByRole('link', { name: 'Ver os 8' }).click()
+    await needs.getByRole('link', { name: 'Ver os 9' }).click()
     const all = page.getByRole('region', { name: 'Precisa de você' })
     for (const [title, why] of [['Busca de lojas por nome', 'Falta publicar'], ['Reconexão sem perder mensagens', 'Pronta para review'], ['Avisar no relógio', 'Limite de uso até 18:00'], ['Trocar o robô de preços por filas', 'Limite de uso até 18:00'], ['Exportar relatórios em PDF', '4 de 131 testes falharam (código 1). Limite de 3 tentativas atingido.'], ['Atualizar dependências', 'O agente foi fechado no meio do trabalho.']] as const)
       await expect(all.locator('[data-need]').filter({ has: page.getByRole('article', { name: title }) }), title).toContainText(why)
@@ -219,18 +219,18 @@ test('o filtro de máquina vale no Painel e em Sessões, e o selo continua conta
   await page.goto('/#/')
   // Escolher a máquina nos Ajustes não filtra o console.
   const needs = page.getByRole('region', { name: 'Precisa de você' })
-  await expect(needs.getByRole('heading')).toContainText('8')
+  await expect(needs.getByRole('heading')).toContainText('9')
   await page.getByRole('button', { name: /^Máquina: todas/ }).filter({ visible: true }).click()
   await page.getByRole('menuitemcheckbox', { name: /Notebook/ }).or(page.getByRole('menuitem', { name: /Notebook/ })).first().click()
   await expect(page.getByRole('article', { name: 'Notebook', exact: true })).toBeVisible()
   await expect(page.getByRole('article', { name: 'Desktop de casa', exact: true })).toHaveCount(0)
   // Os cards são do relay e continuam à vista; as 2 conversas sem card da outra máquina saem da lista, e o selo conta por elas.
-  await expect(needs.getByRole('heading')).toContainText('6')
-  await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('8')
+  await expect(needs.getByRole('heading')).toContainText('7')
+  await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('9')
   if (isMobile) return
   await page.getByRole('button', { name: /^Máquina: Notebook/ }).filter({ visible: true }).click()
   await page.getByRole('menuitemcheckbox', { name: /Todas/ }).or(page.getByRole('menuitem', { name: /Todas/ })).first().click()
-  await expect(needs.getByRole('heading')).toContainText('8')
+  await expect(needs.getByRole('heading')).toContainText('9')
 })
 
 test('#/nova, o atalho "Nova conversa" do app, abre o diálogo de nova sessão sobre o Painel', async ({ page }) => {

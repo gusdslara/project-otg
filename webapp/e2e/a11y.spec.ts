@@ -63,6 +63,8 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
     const show = async (screen: Screen, width: number) => {
       for (let press = 0; press < 4 && await page.locator(layers).count(); press++) await page.keyboard.press('Escape')
       await page.goto('/' + screen.hash)
+      // O mesmo endereço não recarrega: o foco que o percurso anterior deixou no atalho "Ir para o conteúdo" cobriria o topo da tela.
+      await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
       await screen.open?.(page, view(width))
     }
     /** Uma tela aberta, em cada largura do grupo e nos dois temas; por último o teclado, que fecha a camada com o Escape. */
@@ -72,7 +74,9 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
         if (screen?.only && !screen.only(view(width))) continue
         await page.setViewportSize({ width, height })
         // Mudar de largura troca o desenho da tela e pode fechar o menu ou o diálogo aberto: aí ele é aberto de novo nesta largura.
-        if (screen?.layer && !await screen.layer(page).isVisible()) await show(screen, width)
+        // Também quando a linha que o abriu saiu da tela e o levou junto: ninguém abre um menu por um botão que não vê.
+        const whole = async () => { const box = await screen!.layer!(page).boundingBox(); return Boolean(box && box.y >= 0 && box.y + box.height <= height) }
+        if (screen?.layer && !(await screen.layer(page).isVisible() && await whole())) await show(screen, width)
         for (const scheme of ['dark', 'light'] as const) {
           await theme(scheme)
           const visual = await page.evaluate(() => window.otgA11y.visual())

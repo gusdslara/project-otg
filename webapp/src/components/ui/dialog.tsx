@@ -25,6 +25,10 @@ export function useReturnFocus(open: boolean | string) {
     if (!target) return
     event.preventDefault()
     target.focus()
+    if (document.activeElement === target) return
+    // Quem abriu ficou desabilitado, como o Enviar com o campo já vazio. No celular o campo não ganha o foco: abriria o teclado.
+    const field = window.matchMedia('(pointer: fine)').matches ? target.closest('form')?.querySelector('textarea') : null
+    ;(field ?? document.getElementById('conteudo'))?.focus()
   }
 }
 

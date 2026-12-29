@@ -136,8 +136,9 @@ test('o serviço conta o que cada IA pode fazer, cria o card da conversa e retom
     assert.deepEqual(Object.keys(body.agents).sort(), ['antigravity', 'claude', 'codex'])
     assert.equal(typeof body.agents.codex.coder, 'boolean')
     const { id } = await app.start('uma conversa')
-    const card = await until(async () => (await kanban.handleClient({ method: 'GET', path: '/v1/kanban/board', token: '' })).body.cards.find((item: Data) => item.situation === 'done'))
-    assert.deepEqual([card.origin, card.session.id], ['session', id])
+    const card = await until(async () => (await kanban.handleClient({ method: 'GET', path: '/v1/kanban/board', token: '' })).body.cards.find((item: Data) => item.check?.state === 'unsure'))
+    // The Claude of this machine does not answer, so nobody can say that it finished.
+    assert.deepEqual([card.origin, card.session.id, card.situation, card.check.items], ['session', id, 'blocked', ['Nenhuma IA conseguiu conferir a última resposta.']])
     // The diary as an interruption by the owner leaves it.
     const stopped = app.store.create('otg', 'antigravity', 'Card 9')
     app.store.patch(stopped.id, { card: 'c9' })

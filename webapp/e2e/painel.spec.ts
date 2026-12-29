@@ -4,32 +4,38 @@ import { expect, login, mock, PASSWORD, sideways, test } from './helpers'
 
 const LANGUAGES = ['pt-BR', 'es', 'en', 'fr'] as const
 const go = (page: Page, hash: string) => page.evaluate(to => { location.hash = to }, hash)
+/** A linha da máquina, no topo; e o trabalho dela, mais abaixo. */
 const home = (page: Page) => page.getByRole('article', { name: 'Desktop de casa', exact: true })
+const work = (page: Page, name = 'Desktop de casa') => page.getByRole('region', { name, exact: true })
 
-test('em 390 px, com 8 pedidos abertos, o primeiro diz de que máquina é e o bloco da máquina começa na primeira tela', async ({ page, isMobile }) => {
+test('em 390 px, com 9 pedidos abertos, a máquina vem no topo e o primeiro pedido cabe inteiro na primeira tela', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'É da tela estreita.')
   await login(page)
   const needs = page.getByRole('region', { name: 'Precisa de você' })
-  await expect(needs.getByRole('heading')).toContainText('8')
+  await expect(needs.getByRole('heading')).toContainText('9')
   const first = needs.locator('[data-need]').filter({ visible: true })
   await expect(first).toHaveCount(1)
   await expect(first).toContainText('Desktop de casa')
   await expect(first.locator('[data-copy="devops@203.0.113.20"]')).toBeVisible()
   // O fim da primeira tela é o topo da barra de baixo.
   const floor = (await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).boundingBox())!.y
-  expect((await first.boundingBox())!.y).toBeLessThan(floor)
-  const block = (await home(page).boundingBox())!
-  expect(block.y).toBeLessThan(floor - 120)
+  const need = (await first.boundingBox())!, strip = (await home(page).boundingBox())!
+  expect(strip.y + strip.height).toBeLessThan(need.y)
+  expect(need.y + need.height).toBeLessThanOrEqual(floor)
   await expect(home(page).getByRole('heading', { name: 'Desktop de casa' })).toBeInViewport()
 })
 
-test('em tela estreita, uma máquina por vez nas abas, e a última escolhida volta; em tela larga, duas lado a lado', async ({ page, isMobile }) => {
+test('em tela estreita, uma máquina por vez nas abas, e a última escolhida volta; em tela larga, todas no topo, uma linha cada, e o trabalho lado a lado', async ({ page, isMobile }) => {
   await login(page)
   const tabs = page.getByRole('main').getByRole('group', { name: 'Máquinas' }), vps = page.getByRole('article', { name: 'VPS de produção', exact: true })
   if (!isMobile) {
     await expect(tabs).toBeHidden()
     await page.setViewportSize({ width: 1440, height: 900 })
-    const [one, two] = [(await home(page).boundingBox())!, (await vps.boundingBox())!]
+    // A linha é baixa: com aviso e custo, não chega a 90 px. As quatro ficam acima do que espera a pessoa.
+    for (const strip of await page.locator('[data-machine]').all()) expect((await strip.boundingBox())!.height).toBeLessThan(90)
+    const last = (await page.locator('[data-machine]').last().boundingBox())!
+    expect(last.y + last.height).toBeLessThan((await page.getByRole('region', { name: 'Precisa de você' }).boundingBox())!.y)
+    const [one, two] = [(await work(page).boundingBox())!, (await work(page, 'VPS de produção').boundingBox())!]
     expect(two.x).toBeGreaterThan(one.x + one.width - 1)
     expect(Math.abs(one.y - two.y)).toBeLessThan(2)
     return
@@ -50,7 +56,7 @@ test('o bloco: seis medidas na ordem fixa, o que está no ar com endereço copi�
   await expect(vps.locator('button[data-measure]')).toHaveCount(6)
   expect(await vps.locator('button[data-measure]').evaluateAll(list => list.map(item => item.getAttribute('data-measure')))).toEqual(['load', 'cpu', 'ram', 'swap', 'disk', 'net'])
   await expect(vps.locator('[data-measure=swap]')).toContainText('Sem swap')
-  const live = vps.getByRole('region', { name: 'No ar' })
+  const live = work(page, 'VPS de produção').getByRole('region', { name: 'No ar' })
   await live.locator('[data-copy="https://loja.exemplo.com/"]').first().click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://loja.exemplo.com/')
   // O endereço da máquina também se copia, e é o usuário@IP, não o nome dela.
@@ -66,7 +72,7 @@ test('o bloco: seis medidas na ordem fixa, o que está no ar com endereço copi�
 
 test('a linha do projeto abre no lugar e fecha a outra; o nome abre o projeto ao lado', async ({ page }) => {
   await login(page)
-  const projects = home(page).getByRole('region', { name: 'Projetos' })
+  const projects = work(page).getByRole('region', { name: 'Projetos' })
   await projects.getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click()
   await expect(projects.getByText('Next.js 16')).toBeVisible()
   await expect(projects.getByRole('list', { name: 'Serviços de LojaModelo' })).toContainText('lojamodelo-db')
@@ -137,7 +143,7 @@ test('o Painel nos quatro idiomas: nada sobra em português e nada passa da larg
 /** Contraste, alvos e rolagem de cada estado, nas cinco larguras e nos dois temas. */
 const STATES: [name: string, hash: string, open?: (page: Page) => Promise<void>][] = [
   ['painel', '#/'],
-  ['projeto aberto', '#/', async page => { await home(page).getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click() }],
+  ['projeto aberto', '#/', async page => { await work(page).getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click() }],
   ['máquina sem conexão', '#/', async page => { await mock(page, 'online', { pc: 'casa', online: false }); await expect(home(page)).toContainText('Últimos valores', { timeout: 15_000 }) }],
 ]
 test('sem achados de acessibilidade em 360, 390, 768, 1280 e 1440 px, no claro e no escuro', async ({ page, isMobile }) => {

@@ -1,6 +1,9 @@
+import { Gauge } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Tabs } from '@/components/ui/basics'
+import { Button } from '@/components/ui/button'
+import { openSheet } from '@/features/shell/sheets'
 import { ReturnLine } from '@/features/always/ReturnLine'
 import { isResting } from '@/features/cloud/moment'
 import { useInbox } from '@/features/inbox/useInbox'
@@ -42,7 +45,7 @@ export function Overview({ machine }: MachineTabProps) {
   return (
     <div className={view ? 'grid items-start gap-6 @min-[62rem]/page:grid-cols-[minmax(0,1fr)_22rem]' : 'grid gap-6'}>
       <div className="grid gap-5">
-        {view && v3 ? <><section aria-label={t('Medidas')} className="grid gap-2 rounded-xl border bg-surface p-3"><MachineMeters machine={machine} wide /><Holding machine={machine} /></section><RunningTasks pc={machine.id} /></> : null}
+        {view && v3 ? <><section aria-label={t('Medidas')} className="grid gap-2 rounded-xl border bg-surface p-3"><MachineMeters machine={machine} wide /><Holding machine={machine} />{fleet.inventories.get(machine.id)?.resources && machine.can.includes('sessions.view') ? <Button size="sm" variant="ghost" icon={Gauge} className="justify-self-start" onClick={() => openSheet('recursos', machine.id)}>{t('Vez e recursos')}</Button> : null}</section><RunningTasks pc={machine.id} /></> : null}
         {v3 ? <ReturnLine machine={machine} /> : null}
         {view ? <Alerts machine={machine} /> : null}
         {needs ? <p className="text-sm"><Link to={'/sessoes?situacao=voce&maquina=' + encodeURIComponent(machine.id)} className="hit font-medium text-warn hover:underline">{t('{{count}} precisam de você', { count: needs })}</Link></p> : null}

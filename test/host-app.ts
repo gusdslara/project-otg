@@ -91,12 +91,12 @@ export function pretendAgy(path: string) {
   writeFileSync(join(path, 'agy'), `#!/bin/sh\ncase "$1" in models|--version) echo 1.0.0; exit 0;; esac\nexec "${process.execPath}" "${join(path, 'mock.cjs')}" "$@"\n`, { mode: 0o700 })
 }
 
-type Options = { config?: Data; timing?: Parameters<typeof createHost>[2]; before?: (path: string) => void }
+type Options = { config?: Data; timing?: Parameters<typeof createHost>[2]; before?: (path: string) => void; /** As it comes: the requests go with the instruction to sharpen them. */ sharpen?: boolean }
 
 /** A host with a pretend Antigravity and a pretend "claude agents", in a home folder of its own. */
-export function hostApp({ config: more = {}, timing: times = {}, before }: Options = {}) {
+export function hostApp({ config: more = {}, timing: times = {}, before, sharpen = false }: Options = {}) {
   // Nothing here looks at the real services: a test that needs them away says so.
-  const timing = { observe: 60, resume: 30, retries: [40, 40], look: 40, online: async () => undefined, ...times }
+  const timing = { observe: 60, resume: 30, retries: [40, 40], look: 40, online: async () => undefined, machine: () => ({ at: 0 }), ...times }
   const path = temporaryFolder('otg-host-'), saved = { PATH: process.env.PATH, HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR }
   pretendAgy(path)
   writeFileSync(join(path, 'claude'), `#!/bin/sh\n[ "$1" = agents ] && { [ -f "${path}/claude-lento" ] && sleep 1; [ -f "${path}/claude-falha" ] && exit 1; cat "${path}/claude.json"; exit 0; }\necho 2.1.0\n`, { mode: 0o700 })
@@ -111,6 +111,8 @@ export function hostApp({ config: more = {}, timing: times = {}, before }: Optio
   let store = new Store(file), host = createHost(config, store, timing)
   // The pretend agent asks for permissions because these tests look at what a request does. The usual, not asking, has a test of its own.
   store.configure('permissions', 'ask')
+  // And it answers with what it heard, which these tests compare with what was written.
+  if (!sharpen) store.configure('sharpen', 'off')
   const token = store.pair(store.issuePairing(), 'Web')
   const items: Data[] = []
   const listen = () => host.hub.subscribe(item => { if (item) items.push(item) })

@@ -28,6 +28,21 @@ export function report(pc: Pc): Row {
     ],
   }
 }
+/** Os pontos que o Claude Code aceita. */
+const COMPACT = { min: 67_000, reserve: 33_000 }
+/** GET sessions/:id?context=1 */
+export function sessionContext(pc: Pc, row: Row): Row {
+  const usage = pc.data.usage?.[row.id] ?? {}, total = usage.contextTokens ?? 0, window = usage.contextWindow ?? 0, chosen = row.compactAt ?? null
+  const base = { known: false, total, window, parts: [], auto: chosen, chosen, ...(usage.compactedAt ? { compactedAt: usage.compactedAt } : {}), can: { now: false, keep: false, off: false } }
+  if (row.agent === 'antigravity') return { ...base, can: { ...base.can, now: true, why: { text: 'O Antigravity não deixa escolher quando a conversa se compacta sozinha.' } }, why: { text: 'O Antigravity não conta do que o contexto é feito.' } }
+  const claude = row.agent === 'claude', max = (window || 200_000) - COMPACT.reserve
+  const can = { now: total > 0, keep: claude, off: claude, at: { min: COMPACT.min, max } }
+  if (!claude) return { ...base, can, why: { text: 'O Codex não conta do que o contexto é feito.' } }
+  if (!total) return { ...base, can, why: { text: 'A conversa ainda não começou.' } }
+  const fixed = [{ id: 'system', tokens: 11_400 }, { id: 'mcp', tokens: 6200, items: [{ name: 'navegador', tokens: 4100 }, { name: 'banco', tokens: 2100 }] }, { id: 'memory', tokens: 8300, items: [{ name: '/home/demo/dev/CLAUDE.md', tokens: 6100 }, { name: '/home/demo/dev/otg/AGENTS.md', tokens: 2200 }] }, { id: 'skills', tokens: 3400, items: [{ name: 'revisar', tokens: 1900 }, { name: 'publicar', tokens: 1500 }] }]
+  const talk = Math.max(0, total - fixed.reduce((sum, item) => sum + item.tokens, 0)), of = (part: number) => Math.round(talk * part)
+  return { ...base, can, known: true, auto: chosen ?? max, later: 14_200, parts: [{ id: 'messages', tokens: talk, items: [{ name: 'results', tokens: of(0.61) }, { name: 'calls', tokens: of(0.17) }, { name: 'assistant', tokens: of(0.13) }, { name: 'user', tokens: of(0.04) }] }, ...fixed] }
+}
 /** GET sessions/:id?usage=1 */
 export function sessionUsage(pc: Pc, row: Row): Row {
   const usage = pc.data.usage?.[row.id]

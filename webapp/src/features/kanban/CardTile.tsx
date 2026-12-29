@@ -13,7 +13,8 @@ import { percentOf } from '@/lib/situations'
 import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
 import { cardMachine, useCardState } from './away'
-import { columnLabel, moveHint, moveTargets, orderMoves, ownUrl, priorityLabel } from './model'
+import { TileActions } from './CardActions'
+import { columnLabel, moveHint, moveTargets, orderMoves, ownUrl, priorityLabel, proofOf } from './model'
 
 const orderIcon = { top: ArrowUpToLine, up: ArrowUp, down: ArrowDown }
 /** lane: a coluna inteira, quando a tela não deixa arrastar; o menu passa a mudar também a ordem. */
@@ -46,6 +47,8 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const pr = safeUrl(card.pr?.url)
   // Trabalhando, a linha é a tarefa atual, ao vivo; parado, é o motivo que o relay deu.
   const line = working ? heard(card.now || card.progress?.label || '') : situation === 'idle' || situation === 'delivered' ? '' : text
+  // Com a IA parada, a lista do que falta e a barra de ações dizem mais que a frase e o percentual.
+  const proof = proofOf(card), listed = proof === 'pending' || proof === 'unsure'
   const started = card.column !== 'ideas' && card.column !== 'todo'
   const percent = percentOf(card.progress)
   const reviewing = card.stage === 'reviewing'
@@ -54,28 +57,28 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
     <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
-      className={cn('group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors xl:max-2xl:p-2 hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
+      className={cn('@container group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors xl:max-2xl:p-2 hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
       <div className="flex min-w-0 items-center gap-1.5">
         {/* O estado fica sozinho na linha: com o número ao lado, "Interrompida" e "Sem conexão" eram cortados nas seis colunas de 1280 a 1440 px. */}
         <SituationChip value={situation} info={info} short solid={info.needsYou} detail={text} className="min-w-0 shrink" />
         {handle ? <button type="button" {...handle} aria-label={t('Arrastar card {{number}}', { number: card.number })} className="absolute right-1 top-1.5 z-1 hidden size-7 cursor-grab place-items-center rounded-lg bg-surface text-muted opacity-0 hover:bg-surface-2 focus-visible:opacity-100 group-hover:opacity-100 sm:grid"><GripVertical className="size-4" aria-hidden /></button> : null}
       </div>
       <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl pointer-coarse:min-h-11">{card.title}</button>
-      {line && line !== t(info.label) ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
-      {started && (percent !== null || working) ? (
+      {!listed && line && line !== t(info.label) ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
+      {started && !(proof && proof !== 'checking') && (percent !== null || working) ? (
         <div className="flex min-w-0 items-center gap-2">
           <ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={t('Progresso do card {{number}}', { number: card.number })} />
           {percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}
         </div>
       ) : null}
-      {machine ? <Origin pc={machine} className="relative z-1" /> : null}
+      {machine ? <Origin pc={machine} still={Boolean(card.session)} className="relative z-1" /> : null}
       {card.tests ? <TestsChip tests={card.tests} short className="xl:max-2xl:gap-1 xl:max-2xl:px-1.5" /> : null}
       <div className="flex min-w-0 items-end gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-muted">
           <span className="shrink-0 font-mono">#{card.number}</span>
           <span className="min-w-0 truncate font-mono">{card.project.name}</span>
           {agent ? <span className={mark} title={reviewing ? t('Quem revisa') : t('Quem programa')}>{reviewing ? <Eye aria-hidden /> : <Bot aria-hidden />}<span className="sr-only">{reviewing ? t('Revisa') : t('Programa')}: </span>{agentNames[agent] ?? agent}</span> : null}
-          {card.origin === 'session' ? <span className={mark} title={t('Card criado sozinho a partir de uma conversa')}><MessagesSquare aria-hidden />{t('Conversa')}</span> : null}
+          {card.origin === 'session' && !card.session ? <span className={mark} title={t('Card criado sozinho a partir de uma conversa')}><MessagesSquare aria-hidden />{t('Conversa')}</span> : null}
           {card.docs?.state === 'missing' ? <span data-tone="warn" className={cn(mark, 'shrink-0 whitespace-nowrap font-medium text-tone-ink')}><FileWarning aria-hidden />{t('Sem documentação')}</span> : null}
           {card.environment === 'dev' ? <span className="rounded border px-1 font-mono text-[0.7rem]" title={t('Ambiente de dev')}>{card.environment}</span> : null}
           {card.priority !== 'normal' ? <span className={cn(mark, card.priority === 'high' && 'font-medium text-ink')}><Priority aria-hidden /><span className="sr-only">{t('Prioridade')}: </span>{t(priorityLabel[card.priority])}</span> : null}
@@ -84,6 +87,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
         </div>
         <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} lane={lane} trigger={<IconButton icon={ArrowRightLeft} label={t('Mover para… (está em {{column}})', { column: columnLabel(card.column) })} className="size-8" />} /></span>
       </div>
+      {overlay ? null : <TileActions card={card} />}
     </article>
   )
 }

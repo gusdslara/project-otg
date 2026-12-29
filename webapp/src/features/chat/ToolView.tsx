@@ -1,5 +1,6 @@
 import { Bot, ChevronRight, CircleAlert, CircleStop, FilePen, FileText, Globe, ListChecks, LoaderCircle, Search, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { createContext, lazy, Suspense, use, useMemo, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { liveFor } from '@/features/auth/access'
 import { Elapsed } from '@/components/ui/basics'
 import { duration } from '@/lib/time'
@@ -9,6 +10,9 @@ import { cn } from '@/lib/utils'
 import { Attachments } from './AttachmentView'
 import { Counts } from './Counts'
 import { CopyButton } from './CodeBlock'
+
+/** Abre a conversa do subagente que uma ação criou. Falta onde não há painel para mostrá-la. */
+export const OpenAgent = createContext<((tool: string) => void) | null>(null)
 
 const DiffView = lazy(() => import('./DiffView'))
 const icons: Record<ToolKind, LucideIcon> = { read: FileText, edit: FilePen, command: SquareTerminal, search: Search, web: Globe, agent: Bot, plan: ListChecks, other: Wrench }
@@ -42,7 +46,7 @@ export function TodoList({ todos }: { todos: Todo[] }) {
 export function ToolRow({ message, nested = [], pc, live }: { message: Message; nested?: Message[]; pc: string; live: boolean }) {
   const t = useT()
   const tool = message.tool
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false), openAgent = use(OpenAgent)
   // Uma máquina com OTG antigo só manda o resumo em texto.
   if (!tool) return <p className="flex min-h-8 items-center gap-2.5 px-2 text-sm text-muted"><Wrench className="size-4 shrink-0" aria-hidden /><span className="min-w-0 truncate">{message.text}</span></p>
   const Icon = icons[tool.kind] ?? Wrench
@@ -63,6 +67,7 @@ export function ToolRow({ message, nested = [], pc, live }: { message: Message; 
       </button>
       {open ? (
         <div className="mb-2 ml-4 mt-1 grid min-w-0 gap-3 border-l pl-4">
+          {tool.kind === 'agent' && openAgent ? <Button size="sm" icon={Bot} className="justify-self-start" onClick={() => openAgent(tool.id)}>{t('Ver o que este subagente faz')}</Button> : null}
           {tool.todos?.length ? <TodoList todos={tool.todos} /> : null}
           {tool.diff?.length ? <Suspense fallback={<div className="skeleton h-20" />}><DiffView files={tool.diff} /></Suspense> : null}
           {input && !tool.todos?.length && !tool.diff?.length ? <Block label={tool.kind === 'command' ? t('Comando') : t('Entrada')} copy={tool.kind === 'command' ? t('Copiar comando') : t('Copiar entrada')} text={input} /> : null}

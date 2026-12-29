@@ -22,6 +22,7 @@ O primeiro item é `{"type":"hello","epoch","seq"}`. Se a época mudou ou o hist
 | activity | session, activity ou null |
 | queue | session, queue |
 | usage | session, usage |
+| aside | session, aside (uma pergunta à parte: feita, respondida ou com erro) |
 | upload | id, received, size, state |
 | terminal | id, offset, data (base64) |
 | terminal.closed | id |
@@ -30,7 +31,9 @@ O primeiro item é `{"type":"hello","epoch","seq"}`. Se a época mudou ou o hist
 
 ## Mensagens
 `{sequence, role: user|assistant|tool|system, text, at, tool?, attachments?}`
+- `cards`, numa mensagem `system`: `[{id, number, title}]`, os cards que saíram da conversa ali.
 - `tool`: `{id, name, kind: read|edit|command|search|web|agent|plan|other, title, input, output, state: running|done|error, startedAt, endedAt, truncated, diff?, todos?, parent?}`
+  - `review`, no resultado de uma revisão: `{level?, findings: [{title, detail?, file?, line?, scenario?, category?, severity?: important|pre_existing|nit, verdict?: CONFIRMED|PLAUSIBLE, outcome?: fixed|skipped|no_change_needed, card?: {id, number}}]}`. `card` aparece quando o achado virou card.
   - `diff`: `[{path, added, removed, patch}]` (patch unificado). `todos`: `[{text, state: pending|in_progress|completed}]`.
 - `attachments`: `[{id, name, mime, size, kind: image|audio|video|pdf|file}]`
 
@@ -43,8 +46,23 @@ Com `full=1`, a resposta ganha `queue`, `usage`, `mode`, `todos`, `cwd`, `branch
 ## Sessões
 - `POST /v1/start` e `/v1/message` aceitam `attachments: [id]`, `mode: default|acceptEdits|plan|auto|bypassPermissions` (sem `mode`, vale o `usualMode` das capacidades do agente), `model`, `effort`.
 - `POST /v1/message` com o agente ocupado entra na fila (202, `queued: true`). `now: true` interrompe e envia antes da fila.
-- `POST /v1/queue {session, action: remove|move|edit, id, text?, before?}`
-- `POST /v1/session {session, action: rename|archive|unarchive|pin|unpin, title?}`
+- `POST /v1/queue {session, action: remove|move|edit|send|continue, id, text?, before?}`
+  - `send`: a mensagem `id` passa na frente das outras e vai agora, também com a IA trabalhando (o turno para, e o resto da fila segue depois dela). `continue`, sem `id`: solta a fila que parou com um erro ou com a pessoa. Os dois devolvem `{queue, session}`; com a fila vazia, ou a mensagem já fora dela, 409.
+  - Quando a IA do Claude Code já respondeu e só espera o que deixou em segundo plano (`activity.phase: "waiting"`), a fila segue no mesmo programa, sem encerrar o que roda. A conversa só fica concluída quando isso termina.
+- `POST /v1/session {session, action: rename|archive|unarchive|pin|unpin|dismiss|restore, title?}`
+  - `dismiss`: o dono diz que a conversa já terminou. Ela passa a `situation: "idle"` com `dismissed: true`, desiste de continuar sozinha e deixa de pedir atenção, até a IA trabalhar de novo ou vir um `restore`. Vale também para conversa de terminal. Trabalhando, responde 409.
+  - `compact {keep?}`: a IA troca a conversa por um resumo, guardando o que `keep` pede (só o Claude Code). Trabalhando, entra na fila (202, `queued: true`), uma vez só (409).
+  - `compact-at {at}`: em quantos tokens a conversa se compacta sozinha. Um número a partir de 67000, `"off"` para nunca (só o Claude Code), ou `null` para o padrão do agente. Vale já no turno aberto. O Antigravity compacta, mas responde 409 a este.
+  - `ask {question, after?}`: pergunta à parte, respondida por quem conhece a conversa sem entrar nela, também com a IA trabalhando. Responde 202 com `{aside}`, e a resposta chega pelo evento `aside`. `after` é o `id` de uma pergunta anterior: a nova leva as respostas daquele assunto. Até 3 ao mesmo tempo (409).
+  - `forget-asides {thread}`: apaga um assunto inteiro.
+  - `suggest-cards {message}`: separa as tarefas em aberto de uma resposta da IA, com um modelo pequeno do Claude Code da máquina. Devolve `{cards: [{title, spec, acceptance?, priority?}]}` e não cria nada. Exige `cards.create`.
+  - `make-cards {message?, project?, cards: [{title, spec, acceptance?, priority?: low|normal|high, finding?}]}`: cria até 30 cards em Ideias e devolve `{cards: [{id, number, title}]}`. `finding` é a posição do achado na revisão de `message`; o que já tem card é pulado, e repetir o pedido não duplica. Numa conversa geral `project` é obrigatório. Exige `cards.create`.
+- `start`, `resume` e `message` com uma revisão cobrada fora do plano (`/ultrareview` ou `/code-review ultra`, no Claude Code) respondem 409 sem `paid: true`, que a tela só manda depois de mostrar o preço.
+- `GET /v1/sessions/:id?context=1` → `SessionContext` (`shared/usage.ts`): `{known, why?, total, window, parts: [{id: messages|system|mcp|memory|skills, tokens, items?}], later?, auto, chosen, compactedAt?, can: {now, keep, off, at?: {min, max}, why?}}`. A conta não gasta resposta nem muda a conversa. `known: false` quando o agente não conta do que o contexto é feito; o que não dá para fazer vem em `can.why`. Uma máquina anterior ignora a consulta e responde com a conversa.
+- `GET /v1/sessions/:id?commands=1` e `GET /v1/sessions/commands?agent=&project=` → `SlashReport` (`shared/slash.ts`): `{agent, known, items: [{name, description?, hint?, aliases?, own?}]}`. São os comandos de barra que o agente diz ter naquela pasta; `own` marca os da pessoa ou do projeto. `known: false`: ele não respondeu, e a lista é a que o OTG conhece.
+- `GET /v1/sessions/:id?asides=1` → `{items: [{id, session, thread, question, answer, state: asking|done|error, reason?, at, endedAt?}]}`. Uma máquina anterior ignora as três consultas e responde outra coisa.
+- `GET /v1/sessions/:id?agents=1` → `{known, items: [{id, role, type?, model?, status: running|done|stopped, summary?, tool?, startedAt?, endedAt?, actions}], now}`. `known: false` quando o agente não guarda a conversa de cada subagente (só o Claude Code guarda).
+- `GET /v1/sessions/:id?agent=<id>` → `{agent, messages, cut, now}`, com as mensagens no formato acima. `cut: true` quando parte do meio não coube. Uma máquina anterior ignora as duas consultas e responde com a conversa.
 - `GET /v1/search?q=` → `{items:[{session, title, project, agent, at, snippet}]}`
 
 ## Anexos (partes de 1 MiB, até 4 em paralelo, retomável)
@@ -144,7 +162,7 @@ Lote reenviado ou reinício não toca de novo. Máquina fora do ar por mais de 5
 Cada item de `inventory.agents` ganha `capabilities`: `{ready, reason, modes: [], attachments: [], questions, plan, cards: {coder, reviewer, reason}}`.
 O inventário ganha `capabilities`: `{command, transcription, terminal, images}`, cada um `{ready, reason}`. As telas mostram desabilitado com o motivo.
 `inventory.projects[]` ganha `available` e `reason`: uma pasta ruim nunca derruba o host.
-Conversas abertas na própria pasta pessoal da máquina (`~`), fora de qualquer projeto, vêm com `project: "pasta-pessoal"`, um projeto com `available: false`: dá para ler, ver o card e responder pedidos do hook; arquivos, git e terminal dessa pasta respondem 403, e continuar a conversa, 409. Quem quiser trabalhar nela inclui a pasta em `projects` no `host.json`.
+Conversas abertas na própria pasta pessoal da máquina (`~`), fora de qualquer projeto, vêm com `project: "pasta-pessoal"`, um projeto com `available: false`: dá para ler, ver o card e responder pedidos do hook; quem alcança a máquina inteira e pode abrir conversa geral também continua a conversa e usa a fila dela, e os outros recebem 403. Arquivos, git e terminal dessa pasta respondem 403 para todos. Quem quiser abri-los inclui a pasta em `projects` no `host.json`.
 
 ## Imagens
 - Imagens que a IA abre ou produz em ferramentas viram `attachments` da mensagem da ferramenta.
@@ -167,11 +185,16 @@ Campos novos em todo card: `situation`, `situationText`, `situationAt` (mesma ta
 Sessão sem card vira card na hora, com título provisório e depois com o título feito por IA. O motor **nunca** assume esses cards.
 - máquina → relay: `POST /host/:pc/kanban/session {session, path, title, titleBy: 'auto'|'ai', agent, situation, situationText, progress, tests, now, costUsd, startedAt,
   events: [{key, author, kind, text, important, images?}]}` → `{card: CardRef, archived}`. Repetível: a chave é a sessão.
-- Colunas: trabalhando, pergunta, permissão, impedida, falha → `coding`; terminou → `ready` com `situation: done`; `delivered` só com a ação `conclude`. Nova mensagem na
-  conversa volta para `coding`. Progresso até 95 enquanto não for concluído.
-- Ações aceitas: `conclude`, `reopen`, `archive`. As outras respondem 409. `conclude` com a IA trabalhando responde 409; com pergunta ou permissão aberta responde
+- Colunas: trabalhando, pergunta, permissão, impedida, falha → `coding`; terminou, com o fim provado → `ready` com `situation: done`; terminou sem a prova → `coding`, `situation: blocked`; `delivered` só com a ação `conclude`. Nova mensagem na
+  conversa volta para `coding`. Progresso até 90 sem a prova e 95 com ela, enquanto não for concluído.
+- `check: {state: 'checking' | 'complete' | 'pending' | 'unsure', items: string[], at}` vai com `situation: done`, da máquina ao relay e no card. `items` diz, em português, o que
+  ficou em aberto (até 6). `checking` aparece como trabalhando. Máquina que não manda `check` segue indo para `ready`, mas concluir pede confirmação.
+- Ações aceitas: `conclude`, `reopen`, `archive`. As outras respondem 409. `conclude` com a IA trabalhando responde 409; com pergunta ou permissão aberta, ou sem `check.state: 'complete'` numa conversa que terminou, responde
   `409 {error, force: true}`, e a tela pode repetir com `{action: 'conclude', force: true}` depois de o dono confirmar. Concluir não responde o pedido. Comentário vira mensagem para a sessão. Editar título ou descrição é do dono e vale para sempre.
 - Título: `summary` do Claude, título do agy, nome do Codex; sem isso, uma chamada curta e barata; sempre em português, até 60 caracteres, dizendo o que está sendo feito.
+- `POST /v1/start` e `/v1/message` aceitam `voice: true` (o texto é uma transcrição); a mensagem fica com `how: "voice"`. `start` aceita também `parent` (a conversa que a abriu) e `priority`.
+- `GET /v1/resources`: medidas, nível (`ok | tight | critical`), regras e quem trabalha ou espera, na ordem. `POST /v1/resources {action: priority | pause | continue | rules}`; `rules` pede `machines.manage`. A forma está em `shared/resources.ts`, e o evento `resources` traz o resumo que vai no inventário.
+- Ajuste por máquina em `/v1/settings`: `sharpen: all | voice | off` (padrão `all`).
 - Ajuste por máquina em `/v1/settings`: `autoCards: all | otg | off` (padrão `all`: também as abertas no terminal, só as que trabalharem depois da ativação).
 - Parado em `ready` por 7 dias: arquiva sozinho, com registro.
 
@@ -193,8 +216,13 @@ mistura com a do mesmo comando dentro do isolamento. “Permitir sempre” grava
   `~/.local/share/otg-voz`: sem chave, o áudio não sai da máquina, roda em processo separado, um por vez, com até 30 minutos de som. Sem escolha salva, o motor local, quando instalado, atende o ditado
   e os anexos de áudio e vídeo; sem ele, o ditado usa a primeira chave salva e os anexos não são transcritos. `off` desliga tudo.
 - `settings.voiceKind`: `gemini | openai | claude`. `claude` usa sempre o Claude da máquina. Gemini e OpenAI só valem com chave e modelo; sem um dos dois, responde o Claude.
-- O inventário traz `settings.effective: {local, transcription, dictation, command}`, o que vale de verdade agora, já descontado o que falta. `local`: o motor de voz da máquina está instalado (`true | false`). `transcription`: quem transcreve os áudios anexados
-  (`local | gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, o motor local ou a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`).
+- `POST /v1/voice {action}`: a conversa por voz, uma frase por pedido. Pede `sessions.write`. Corpo de até 1,5 MB.
+  - `open`: abre o motor antes da primeira frase, que assim não espera os modelos. Responde `{ok: true}` na hora.
+  - `hear {audio}`: PCM de 16 bits, 16 kHz, mono, sem cabeçalho, em base64, com até 30 s (413 acima disso) → `{text}`; vazio quando ninguém falou. Quem ouve é quem faz o ditado.
+  - `say {text, lang?, voice?}`: até 600 letras; `lang` é `pt | en | es | fr`; `voice` vai de 0 a 9 → `{audio, mime}`, um MP3 em base64. Só o motor da máquina fala: sem ele, 503 com `setup: true`.
+  - O som nunca fica no disco além do tempo do pedido. Uma máquina sem `settings.effective.speech` não conhece a rota.
+- O inventário traz `settings.effective: {local, transcription, dictation, command, speech}`, o que vale de verdade agora, já descontado o que falta. `local`: o motor de voz da máquina está instalado (`true | false`). `transcription`: quem transcreve os áudios anexados
+  (`local | gemini | openai | null`); `dictation`: quem transcreve a fala do dono (sem escolha salva, o motor local ou a primeira chave que houver); `command`: quem interpreta o comando (`gemini | openai | claude | null`); `speech`: quem fala em voz alta (`local | null`).
   `settings.transcription` e `settings.voiceKind` continuam sendo a escolha salva.
 - `POST /v1/command {text, names?: {projects?, sessions?, cards?}}` sem Gemini nem OpenAI usa o Claude Haiku da própria máquina. `names` são os nomes que a tela conhece (até 60 por lista, 100 letras cada):
   com eles, um nome dito pela metade ou mal ouvido volta como está na tela. Só o Claude da máquina os recebe; Gemini e OpenAI recebem apenas a frase. A resposta é sempre uma proposta; quem executa é a tela, depois de confirmar.

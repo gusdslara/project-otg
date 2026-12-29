@@ -223,6 +223,11 @@ test('interpretador recebe apenas a transcrição e devolve uma intenção valid
   assert.deepEqual(await interpret({ kind: 'gemini', model: 'teste' }, text, undefined, names), intent)
   assert.deepEqual(await interpret({ kind: 'openai', model: 'teste' }, text, undefined, names), intent)
   assert.equal(calls.mock.callCount(), 2)
+  // "Quero este projeto agora" and "pausa isso" are commands too.
+  for (const change of [{ action: 'prioritize', text: 'now' }, { action: 'pause', project: null, session: 'Fila', text: null }]) {
+    Object.assign(intent, change)
+    assert.deepEqual(await interpret({ kind: 'gemini', model: 'teste' }, text), intent)
+  }
 })
 
 test('configuração compartilhada exige pareamento e mantém o segredo fora das respostas',async()=>{

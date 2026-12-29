@@ -30,13 +30,131 @@ Uma conversa do Claude Code **aberta no terminal da máquina** não é retomada 
 
 ## Como saber o que está acontecendo
 
-Toda conversa, no OTG ou aberta no terminal da máquina, traz uma situação só: trabalhando, pergunta, permissão, impedida (limite de uso, login vencido ou recusa), interrompida (com quem parou), erro, concluída ou parada. Rótulo, cor e ícone vêm de [`shared/situations.json`](../shared/situations.json), lido pelo servidor, pelo web e pelos apps. **Concluída** só aparece quando a IA respondeu até o fim e não há mais nada na fila. A linha também mostra o progresso da lista de tarefas da IA, o último resultado de testes visto na conversa e o card ligado.
+Toda conversa, no OTG ou aberta no terminal da máquina, traz uma situação só: trabalhando, pergunta, permissão, impedida (limite de uso, login vencido ou recusa), interrompida (com quem parou), erro, concluída ou parada. Rótulo, cor e ícone vêm de [`shared/situations.json`](../shared/situations.json), lido pelo servidor, pelo web e pelos apps. **Concluída** só aparece quando a IA respondeu até o fim e não há mais nada na fila. Isso diz que ela parou, não que o trabalho acabou: no Kanban, o card confere commit, push, deploy, tarefas e testes, e uma IA lê a última resposta, antes de oferecer **Concluir** ([como](kanban.md#estado-e-progresso)). A linha também mostra o progresso da lista de tarefas da IA, o último resultado de testes visto na conversa e o card ligado.
 
 Uma conversa que começa a trabalhar sem card ganha um sozinha, com nome dado pela IA, e o card acompanha a conversa: pedidos, plano, testes, imagens e progresso. O ajuste `autoCards` de cada máquina define quais: `all` (padrão, inclui as abertas no terminal), `otg` ou `off`.
 
 A máquina confere os terminais a cada 12 segundos, mesmo sem nenhuma tela aberta. O Claude Code informa trabalho, espera e fim; com `claudeHooks` ligado, o próprio Claude conta cada mudança na hora. Do Antigravity e do Codex abertos no terminal o OTG lê o que cada um grava na máquina: o Antigravity não diz se a espera é pergunta ou permissão, e o Codex não registra a espera. Tarefas e testes de uma conversa de terminal aparecem só para o Claude Code, lidos do histórico que ele grava.
 
 Os avisos no navegador tocam quando a situação muda para algo que precisa de você, para concluída ou para interrompida por outro motivo que não você. Um lote reenviado ou um reinício não toca de novo. Uma máquina fora do ar por mais de cinco minutos gera um único aviso.
+
+### Conversa que parou: continuar ou encerrar
+
+Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, no Painel, em Sessões, no card e dentro dela:
+
+- **Continuar**, **Tentar de novo** ou **Terminar o que falta**: a IA segue de onde parou. Quando a conferência achou algo em aberto, o pedido já leva a lista.
+- **Já terminou**: a conversa deixa de pedir atenção e o card dela é concluído. Se a conferência achou algo em aberto, a tela mostra o que é e pede confirmação. Dá para desfazer no aviso ou, depois, em **Voltar a avisar desta conversa**, no menu dela. Se a IA voltar a trabalhar, ela reaparece sozinha.
+
+Em Sessões, **Encerrar as que pararam** faz isso com todas de uma vez. As que têm algo em aberto ficam de fora.
+
+### Lista, Quadro e Sala
+
+O seletor no topo de **Sessões** e do **Kanban** mostra o mesmo trabalho de três formas. No celular, **Sessões** abre na última que você usou.
+
+- **Lista**: todas as conversas, com busca e filtros.
+- **Quadro**: os cards, por coluna.
+- **Sala**: quem está trabalhando agora. Cada conversa é uma pessoa na mesa do projeto dela, com a marca do agente no notebook e um balão que diz o que ela faz. Mão levantada é quem espera você; os menores ao lado da mesa são os subagentes.
+
+Na Sala, as pessoas chegam quando um pedido começa e vão para **Terminaram há pouco** quando ele acaba, com há quanto tempo foi e quanto trabalharam no último pedido. Ali você escolhe ver 30 minutos, 2 horas ou o dia de hoje. Quem espera resposta fica por um dia. O que é mais antigo, foi arquivado ou encerrado está na Lista. Toque numa pessoa para ver os detalhes, continuar o que parou ou abrir a conversa.
+
+### Fila de mensagens
+
+Uma mensagem enviada com a IA trabalhando entra na fila, e a próxima sai sozinha quando a IA responde.
+
+- **Enviar agora**, em cada mensagem da fila, passa essa na frente: a IA para o que faz, lê a escolhida, e o resto da fila segue depois.
+- **Parar**, ou um erro, segura a fila sem perder nada. Ela mostra **Fila parada** e segue com **Continuar a fila**, ou depois da próxima mensagem que você enviar.
+- No Claude Code, um comando deixado em segundo plano não segura a fila: as mensagens seguem enquanto ele roda, e ele não é encerrado. A conversa só aparece como concluída quando ele termina. **Parar** encerra também o que roda em segundo plano.
+
+### Contexto: ver, compactar e escolher quando
+
+Toque no medidor ao lado do modelo. No Claude Code ele mostra do que o contexto é feito (a conversa, as instruções, as ferramentas MCP, os arquivos de memória e as skills), quanto está livre e, com um risco na barra, onde ele se compacta sozinho.
+
+- **Compactar agora** troca a conversa por um resumo e libera espaço. Escreva antes o que não pode ser esquecido, se quiser. Com a IA ocupada, o pedido espera na fila. As mensagens continuam na tela.
+- **Compactar sozinho** vale para esta conversa, a partir de já: **Padrão** deixa o agente decidir, **Escolher** marca em quantos tokens, a partir de 67 mil, e **Nunca** só compacta quando você pedir. Com **Nunca**, a IA para quando o espaço acaba.
+
+O Codex aceita compactar e escolher o ponto, mas não conta do que o contexto é feito. O Antigravity compacta na hora, mas não conta do que o contexto é feito nem deixa escolher o ponto.
+
+### Comandos dos agentes
+
+Digite `/` no campo de mensagem, ou abra **Comandos** no botão de anexar. A lista vem do próprio agente, naquela pasta, e inclui as skills e os comandos seus e do projeto. Três coisas podem acontecer ao escolher um:
+
+- **Vai para a IA**, como no terminal: `/code-review`, `/big-bets`, `/goal`, `/loop`, `/deep-research`, os seus e quase todos os outros.
+- **Abre a tela do OTG que faz o mesmo**, marcada com uma seta: `/model`, `/context`, `/usage`, `/plan`, `/btw`, `/diff`, `/agents`, `/rename`, `/clear` e parecidos.
+- **Só existe no terminal**, como `/theme` e `/login`: a tela avisa e oferece continuar a mesma conversa lá.
+
+Com `/loop`, a conversa continua aberta, diz o que se repete e aceita mensagens. **Parar** encerra a repetição.
+
+O Antigravity só diz os comandos dele depois que uma conversa começa; antes disso aparece a lista que o OTG conhece. No Codex aparecem `/review`, `/compact` e as skills; o resto dele fica no terminal.
+
+### Perguntar à parte
+
+O balão com interrogação, no canto do campo de mensagem, faz uma pergunta sem interromper a IA. Serve também com ela trabalhando. `/btw` seguido da pergunta faz o mesmo.
+
+A IA responde com o que já sabe da conversa, sem usar ferramentas, e nada disso entra na conversa nem na fila. Dá para continuar o assunto, copiar, apagar ou **Levar para a conversa**, que põe a pergunta e a resposta no campo para você completar. Cada pergunta gasta do plano como uma mensagem curta.
+
+### Revisões, bugs e cards
+
+`/code-review`, `/security-review` e `/big-bets` pedem uma revisão. Quando ela devolve uma lista de achados, a conversa mostra um quadro com cada problema: onde está, como acontece, a gravidade e se foi confirmado. Marque os que interessam, ou nenhum para valer todos:
+
+- **Criar cards** abre os cards prontos para você acertar o texto. Eles entram em **Ideias**, com o endereço da conversa, e nada começa a ser executado. O achado passa a mostrar o card dele.
+- **Pedir correção** escreve o pedido no campo, para você revisar e enviar.
+
+Há mais dois caminhos para criar cards:
+
+- **Procurar bugs e criar cards**, no menu da conversa ou com `/bugs`: a IA procura, confirma cada um no código e cria os cards sozinha. Também vale pedir com as suas palavras, em qualquer conversa de projeto.
+- **Criar cards desta resposta**, embaixo de uma resposta da IA: separa as tarefas que ficaram em aberto no texto. Usa o Claude Code da máquina.
+
+`/ultrareview` roda na nuvem do Claude, leva de 5 a 15 minutos e custa de US$ 5 a 25 **fora do plano**. O OTG mostra o preço e só envia depois que você aceitar.
+
+### Subagentes
+
+**Dividir entre subagentes**, no menu da conversa, na lateral ou com `/dividir`, recebe uma tarefa por linha e pede à IA um subagente para cada uma, ao mesmo tempo. Com a IA ocupada, o pedido espera na fila.
+
+A lateral **Subagentes** mostra quem trabalha, há quanto tempo e o que faz agora. Um toque abre a conversa inteira de um deles, ao vivo. Isso vale para o Claude Code, no OTG ou no terminal; os outros agentes não guardam a conversa de cada um, e aparece só o que a principal conta. Os subagentes pertencem à conversa principal: para mudar o rumo de um, fale com ela; interrompê-la para todos.
+
+### Sub-sessões
+
+Quando um pedido é do mesmo projeto mas de outra frente, a IA pode abrir uma sub-sessão: outra conversa, com a própria IA, ligada à primeira. A conversa de origem mostra as que saíram dela e avisa quando cada uma termina ou para. Na fila, o ícone **Abrir em uma sub-sessão** faz o mesmo com um pedido que está esperando.
+
+As duas trabalham na mesma pasta. Para partes do mesmo trabalho, peça subagentes.
+
+## Vez e recursos
+
+O OTG olha a memória, o processador e o disco da máquina a cada 3 segundos:
+
+| Situação | O que acontece |
+|---|---|
+| Com folga | Tudo pode trabalhar. |
+| Apertada | Quem trabalha continua, e nada novo começa: o pedido espera na fila e começa sozinho. |
+| No limite | Quem tem menos prioridade pausa no fim do passo, uma de cada vez, e continua de onde parou. A última nunca pausa. |
+
+O botão do medidor, em **Sessões** e na **Sala**, abre **Vez e recursos**: as medidas, quem trabalha e quem espera, na ordem.
+
+**Prioridade.** Cada conversa segue a do projeto, ou a que você escolher para ela, no menu da conversa ou ao criar o pedido:
+
+- **Agora:** não espera a vez e é a última a pausar.
+- **Normal:** começa quando há folga.
+- **Pode esperar:** começa depois das outras e é a primeira a pausar.
+- **À noite:** só trabalha na janela da noite, de 22h às 7h até você mudar.
+
+Por voz ou no comando rápido, diga “quero o projeto Loja agora” ou “pausa a conversa da fila”, e confirme. Na conversa geral, peça com as suas palavras: “dê prioridade a quem está trabalhando”.
+
+Não são pausados: um card já em andamento e uma conversa aberta no terminal.
+
+**Limites**, no mesmo painel, muda os pontos em que a máquina segura e pausa, e quantos subagentes a IA cria sozinha em cada pedido. De fábrica são 1 Fable, 3 Opus, 4 Sonnet e 4 Haiku, até o esforço médio. Se você pedir “crie 10 subagentes”, são 10. No Codex vale um número só, e o Antigravity não deixa limitar.
+
+Para desligar o controle em um host inteiro, por exemplo onde outra ferramenta já cuida disso, defina `OTG_RESOURCES=off`.
+
+### Máquina cheia: o pedido vai para outra
+
+Quando uma máquina está perto do limite, ou já tem o máximo de conversas trabalhando, uma conversa nova começa sozinha em outra. A outra precisa estar ligada, ter folga, o mesmo repositório nos projetos dela e o mesmo agente pronto para usar. Sem nenhuma assim, o pedido espera a vez onde está.
+
+- **Antes de enviar, a tela diz para onde vai.** **Ficar em…** mantém o pedido na máquina escolhida.
+- **O projeto é atualizado lá antes de começar**, com um `git pull` que só avança. Se houver mudanças nele, ou outra conversa trabalhando na pasta, ele fica como está, e a conversa diz isso.
+- **O que não foi enviado ao repositório não vai junto.** A tela avisa quando há mudanças assim na máquina de origem.
+- Para desligar: **Vez e recursos**, **Limites**, **Mandar pedidos novos para outra máquina**.
+
+Vale para conversas novas começadas no console. Cards, conversas em andamento e o aplicativo Android ficam na máquina escolhida.
 
 ## GitHub
 
@@ -50,11 +168,33 @@ O host consulta `claude agents --json` uma única vez para todos os projetos e i
 
 O ditado no campo **Mensagem** chega ao agente como texto. **Comando** é outra coisa: a frase vira uma ação do OTG ("abra o projeto da loja no notebook", "responda opção dois"), que aparece na tela para você confirmar antes de iniciar, enviar, decidir uma permissão ou parar uma sessão. Os botões fazem o mesmo e não dependem de chave nenhuma.
 
+### Conversar por voz
+
+O ícone de onda no campo de mensagem abre uma conversa de mãos livres, com qualquer agente. Fale normalmente: cerca de um segundo depois que você para, a mensagem vai, e a resposta é lida em voz alta enquanto é escrita. Tudo aparece também na conversa escrita.
+
+- **Falar por cima** da IA a pausa. Se for um pedido, ela se cala e ele é enviado; "pare" só a cala; um barulho a deixa continuar.
+- **Com a IA trabalhando**, você escolhe nos ajustes da conversa por voz se o que disser espera a vez, interrompe ou é perguntado à parte.
+- **O que é lido:** a resposta sem código, tabelas nem endereços. Uma resposta longa para depois de cerca de um minuto, e o resto fica na tela.
+- **Permissões e perguntas** são avisadas em voz, mas respondidas na tela: uma palavra mal ouvida não autoriza nada.
+
+Quem ouve e fala é a máquina da conversa ou, se ela não souber, outra ligada; o som não vai para fora delas quando o motor local é quem transcreve. Para isso, rode `scripts/install-voice.sh` nela. O motor ocupa perto de 1 GB de memória durante a conversa e fecha depois de 5 minutos sem ninguém falar. Sem a voz da máquina, a resposta é lida pela voz do próprio navegador, quando ele tem uma. Use fones se o aparelho não cancelar o eco.
+
+O `/voice` do Claude Code é outra coisa: um [ditado no terminal](https://code.claude.com/docs/en/voice-dictation), que não fala as respostas.
+
+### Afiar: o pedido certo mesmo com a transcrição errada
+
+Todo pedido enviado pelo OTG vai para a IA com uma instrução: antes de trabalhar, conferir no projeto o que você quis dizer, trocar nomes errados pelos reais e não perder nenhum item. O que foi falado vai marcado como transcrição, e a IA lê pelo som: “xeque alto” vira checkout. Ela começa dizendo o que entendeu e só pergunta quando a dúvida muda o trabalho ou é difícil de desfazer.
+
+A conversa guarda o que você disse, sem mudança, com a marca **Falado**. Comandos de barra e respostas de até três palavras digitadas vão como estão.
+
+- Em **Ajustes** da máquina, **Afiar os pedidos**: todos, só os falados ou nenhum.
+- Se você tem uma skill chamada `afiar`, no projeto ou na máquina (`.claude/skills`, `.agents/skills`, `.gemini/skills` ou `~/.gemini/config/skills`), as instruções dela valem no lugar das do OTG.
+
 ### Provedor de voz
 
 Defina `voice.kind` como `gemini` ou `openai` e `voice.model` como o nome de um modelo com suporte a saída estruturada. Configure `OTG_GEMINI_API_KEY` ou `OTG_OPENAI_API_KEY` no ambiente do processo OTG. O serviço de usuário pode ler `~/.config/project-otg/voice.env` com modo `600`. Mensagens redigidas ou ditadas no campo **Mensagem** seguem para o agente selecionado. Só **Comando de voz** passa pelo interpretador. O interpretador propõe uma operação e o usuário confirma no app. Sem chave ou sem modelo do Gemini e da OpenAI, ou com o provedor `claude` escolhido em Ajustes, o comando é interpretado pelo Claude Code da própria máquina. O inventário diz quem está valendo de verdade em `settings.effective`.
 
-Para transcrever a fala sem chave e sem mandar o áudio para fora, rode `scripts/install-voice.sh` na máquina (Linux x86_64, com `ffmpeg` e cerca de 700 MB livres). Ele baixa o [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo Parakeet Ultra (Moondream, sobre o parakeet-tdt-0.6b-v3 da NVIDIA, licença CC-BY-4.0) para `~/.local/share/otg-voz`, confere o SHA-256 de cada arquivo e pode ser repetido. Depois disso o ditado e os áudios e vídeos anexados são transcritos na própria máquina. Sem o motor, a transcrição usa uma chave do Gemini ou da OpenAI; sem nenhum dos dois, o inventário informa o que fazer.
+Para transcrever a fala sem chave e sem mandar o áudio para fora, rode `scripts/install-voice.sh` na máquina (Linux x86_64, com `ffmpeg` e cerca de 850 MB livres). Ele baixa o [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo Parakeet Ultra (Moondream, sobre o parakeet-tdt-0.6b-v3 da NVIDIA, licença CC-BY-4.0) e a voz Supertonic 3 (licença OpenRAIL-M, com restrições de uso) para `~/.local/share/otg-voz`, confere o SHA-256 de cada arquivo e pode ser repetido. Depois disso o ditado e os áudios e vídeos anexados são transcritos na própria máquina. Sem o motor, a transcrição usa uma chave do Gemini ou da OpenAI; sem nenhum dos dois, o inventário informa o que fazer.
 
 ## Ir e voltar do terminal
 

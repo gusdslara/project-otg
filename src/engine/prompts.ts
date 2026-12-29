@@ -46,6 +46,7 @@ export const coderPrompt = (number: number, snapshot: Data, branch: string, test
   '', card(number, snapshot), '',
   '## Como trabalhar',
   '- Siga as regras do repositório (CLAUDE.md, AGENTS.md e guias citados neles).',
+  '- O texto do card pode ter sido ditado. Se uma palavra não faz sentido, leia pelo som e pelo contexto, troque pelo nome real que existe no projeto e diga no plano o que você entendeu. Se a dúvida muda o que vai ser feito, use card_request_input.',
   '- Programe a mudança e escreva testes automatizados que falhem sem ela.',
   test ? '- O motor vai rodar “' + test + '” depois que você terminar. Só esse resultado conta; rode antes para conferir.'
     : '- O projeto ainda não tem comando de testes conhecido. Se fizer sentido, crie um script de testes no padrão da stack.',

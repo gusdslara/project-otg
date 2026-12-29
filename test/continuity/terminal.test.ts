@@ -42,7 +42,9 @@ function save(id, cwd, role, text) {
   } else db(agyDb, "CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, status TEXT DEFAULT '', has_waiting_steps INTEGER DEFAULT 0, last_modified_time TEXT, non_top_level INTEGER DEFAULT 0)", d =>
       d.prepare('INSERT INTO conversation_summaries (conversation_id, title, workspace_uris, last_modified_time) VALUES (?,?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET last_modified_time = excluded.last_modified_time').run(id, title, JSON.stringify(['file://' + talk.cwd]), new Date(now).toISOString()));
 }
-const reply = (who, id, cwd, text) => { save(id, cwd, 'user', text); const said = who + ' respondeu: ' + text; save(id, cwd, 'assistant', said); return said };
+// The OTG sends more than the person wrote; it is kept in the history, as the real ones do, and not answered.
+const asked = text => text.split('<otg-afiar>')[0].trimEnd();
+const reply = (who, id, cwd, text) => { save(id, cwd, 'user', text); const said = who + ' respondeu: ' + asked(text); save(id, cwd, 'assistant', said); return said };
 const held = async text => { while (text.includes('segura') && !fs.existsSync(join(H, 'pode'))) await new Promise(done => setTimeout(done, 20)) };
 const lines = read => require('readline').createInterface({ input: process.stdin }).on('line', read);
 const json = read => lines(line => read(JSON.parse(line)));
@@ -71,7 +73,7 @@ if (args[0] !== '--input-format' && args[0] !== 'app-server' && args[0] !== 'acp
     if (m.id !== undefined && m.method) out({ id: m.id, result: m.method === 'account/read' ? { account: { type: 'chatgpt' }, requiresOpenaiAuth: true } : {} });
     if (m.method !== 'turn/start') return;
     // As the real one: the message is saved when the turn begins, and the answer when it ends.
-    const text = m.params.input.map(item => item.text || '').join('\n'), said = 'OTG respondeu: ' + text;
+    const text = m.params.input.map(item => item.text || '').join('\n'), said = 'OTG respondeu: ' + text.split('<otg-afiar>')[0].trimEnd();
     out({ method: 'turn/started', params: { turn: { id: 't' } } });
     save(m.params.threadId, cwd, 'user', text); await held(text); save(m.params.threadId, cwd, 'assistant', said);
     out({ method: 'item/completed', params: { item: { type: 'agentMessage', id: 'a', text: said } } });
@@ -105,7 +107,8 @@ export function query({ prompt, options }) {
   const stop = () => child.kill();
   options.abortController?.signal.addEventListener('abort', stop);
   async function* run() {
-    for await (const { message } of prompt) child.stdin.write(JSON.stringify({ text: typeof message.content === 'string' ? message.content : message.content.map(item => item.text || '').join('') }) + '\n');
+    // The input stays open until the end of the turn, as in the real one.
+    void (async () => { for await (const { message } of prompt) child.stdin.write(JSON.stringify({ text: typeof message.content === 'string' ? message.content : message.content.map(item => item.text || '').join('') }) + '\n'); })();
     for await (const line of createInterface({ input: child.stdout })) { const message = JSON.parse(line); yield message; if (message.type === 'result') { stop(); return } }
   }
   return Object.assign(run(), { close: stop });
@@ -283,7 +286,7 @@ test('depois de um turno do próprio OTG, o Claude Code dele não conta como abe
     assert.equal(ended.openAt, null, 'ninguém abriu a conversa no terminal')
     assert.equal((await w.call('POST', 'message', { session: id, text: 'a seguinte' })).status, 202)
     const expected = [...turn('OTG', 'segura um turno longo'), ...turn('OTG', 'a seguinte')]
-    await until(async () => JSON.stringify(await w.talk(id)) === JSON.stringify(expected), 'a resposta', 60_000)
+    await until(async () => JSON.stringify(await w.talk(id)) === JSON.stringify(expected), 'a resposta', 60_000).catch(async () => assert.deepEqual(await w.talk(id), expected))
     assert.equal((await w.sessions()).length, 1, 'uma linha só')
   } finally { await w.close() }
 })

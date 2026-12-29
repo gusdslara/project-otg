@@ -16,7 +16,7 @@ import { listMachines, machine } from '@/test/machines'
 import { mount } from '@/test/render'
 import { AlertItem } from './AlertItem'
 import { Consumers } from './Consumers'
-import { MachineBlock } from './MachineBlock'
+import { MachineStrip, MachineWork } from './MachineBlock'
 import { Overview } from './Overview'
 import AlertsSheet from './sheets/AlertsSheet'
 import LogsSheet from './sheets/LogsSheet'
@@ -54,7 +54,7 @@ afterEach(async () => {
 
 const link = (state: 'live' | 'offline') => vi.spyOn(access, 'liveFor').mockImplementation(id => { const device = access.access.get().devices.find(item => item.id === id); return device && ({ device, skew: 0, status: createStore({ link: state, lastSync: 0 }), live: createStore(undefined), on: () => () => {}, fetchInventory: async () => inventory({ protocol: 3 }) }) as never })
 const none = { needs: [], working: [], stuck: [], finished: [], waiting: [] } as unknown as Inbox
-const Block = () => <MachineBlock machine={useMachine('casa')} fleet={useFleet(true)} inbox={none} />
+const Block = () => { const own = useMachine('casa'), fleet = useFleet(true); return <><MachineStrip machine={own} known={fleet.inventories.has('casa')} /><MachineWork machine={own} fleet={fleet} inbox={none} /></> }
 const Whole = () => <Overview machine={useMachine('casa')} />
 const Where = () => <output data-testid="where">{useLocation().pathname + useLocation().search}</output>
 /** protocol: o que a máquina disse ser; null, ainda não se apresentou. */

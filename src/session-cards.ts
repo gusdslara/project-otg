@@ -1,9 +1,11 @@
 import { generateTitle, type Project } from './agents.ts'
 import { digest, HttpError, publicUrl, type Data, type Reply } from './common.ts'
-import type { CardRef, SessionChange } from './contract.ts'
+import type { CardRef, Check, SessionChange } from './contract.ts'
 import { pack } from './engine/prints.ts'
 import type { Api } from './engine/ports.ts'
-import type { createHost } from './host.ts'
+import { conclusion, factsOf, modelJudge, outside, workOf, type Judge, type Work } from './finish.ts'
+import type { CardsMaker, ConversationTools, createHost } from './host.ts'
+import type { CardDraft } from '../shared/slash.ts'
 import { clip, mask, plainLinks } from './kanban/text.ts'
 import type { Store } from './store.ts'
 
@@ -12,7 +14,11 @@ type Options = {
   host: Host; store: Store; api: Api
   /** Writes a title from the first request; null when it cannot. */
   title?: (request: string, options: { apiKey?: string }) => Promise<string | null>
-  delayMs?: number; pollMs?: number; retryMs?: number
+  /** Reads the last answer and says whether it leaves something open. */
+  judge?: Judge
+  /** Lets the AI of a conversation create cards when the person asks. */
+  tools?: ConversationTools
+  delayMs?: number; pollMs?: number; retryMs?: number; recheckMs?: number
   onError?: (error: unknown) => void
 }
 /** What this machine remembers about the card of a conversation. */
@@ -26,6 +32,8 @@ type Memory = {
   named?: boolean
   /** The card already has the request as its description. */
   described?: boolean
+  /** Whether the last turn left something open. "key" is the turn, "facts" what the machine showed then and "blind" how many times no model answered. */
+  check?: { key: string; facts: string; blind: number; value: Check }
 }
 
 /** "queued" is a turn that waits to go on by itself; the board knows it as work. */
@@ -98,6 +106,9 @@ export function startSessionCards(options: Options) {
   const sent = new Map<string, string>()
   const failures = new Map<string, number>()
   const naming = new Set<string>()
+  const judge = options.judge ?? modelJudge(() => store.setting('claudeKey') ?? undefined)
+  const checking = new Map<string, string>()
+  const works = new Map<string, { key: string; work: Work }>()
   let closed = false
 
   const mode = () => store.setting('autoCards') || 'all'
@@ -159,6 +170,9 @@ export function startSessionCards(options: Options) {
     const path = session.cwd ?? host.projects.get(session.project)?.cwd
     const described = known?.described || !request.trim()
     const events = activities(rows, change, known?.mine)
+    const turn = turnOf(change), told = known?.check?.key === turn ? known?.check?.value : undefined
+    // What ended long ago, before there was this check, is not worth a model for each one: the board asks the owner to look.
+    const check: Check | undefined = turn ? told ?? (Date.now() - Number(session.situationAt ?? 0) < DAY ? { state: 'checking', items: [], at: 0 } : undefined) : undefined
     const body = {
       session: id, card: session.cardRef?.id, path, extern: change.extern,
       title: own ? clip(mask(String(own)), TITLE) : request.trim() ? provisionalTitle(request) : clip('Conversa em ' + String(path).split('/').at(-1), TITLE), titleBy: own ? 'ai' : 'auto',
@@ -166,10 +180,10 @@ export function startSessionCards(options: Options) {
       agent: session.agent, model: session.model ?? null, effort: session.effort ?? null,
       situation: session.situation === 'queued' ? 'working' : session.situation, situationText: mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
       progress: session.progress, tests, now: ['working', 'queued'].includes(session.situation) ? mask(String(session.situationText ?? '')) : null,
-      costUsd: typeof usage.costUsd === 'number' ? usage.costUsd : null, startedAt: session.situationAt ?? null, events,
+      costUsd: typeof usage.costUsd === 'number' ? usage.costUsd : null, startedAt: session.situationAt ?? null, events, ...(check ? { check } : {}),
     }
     const signature = digest(JSON.stringify(body))
-    if (sent.get(id) === signature) return
+    if (sent.get(id) === signature) { if (check?.state === 'checking') verify(id, turn!); return }
     const answer = await api.call('session', body)
     if (answer.status >= 500 || answer.status === 429 || answer.status === 404) throw new Error('O Kanban não respondeu sobre a conversa.')
     failures.delete(id)
@@ -182,8 +196,67 @@ export function startSessionCards(options: Options) {
     const ended = !ACTIVE.includes(session.situation)
     // Read again: a name or a message may have been noted while the relay answered.
     remember(id, { mine: [], ...memory(id), described: known?.described || Boolean(request.trim()), sequence: ended ? Number(rows.at(-1)?.sequence ?? first) : first })
+    if (check?.state === 'checking' && !answer.body.archived) verify(id, turn!)
     if (ended && !answer.body.archived) await pictures(card.id, rows).catch(report)
     if (!own && !answer.body.archived) name(id, request)
+  }
+
+  /** The turn that ended, or undefined while the conversation is not at rest. */
+  const turnOf = ({ session, extern, lastText }: SessionChange): string | undefined => session.situation !== 'done' ? undefined
+    : digest(JSON.stringify([session.situationAt, extern ? lastText : store.page(session.id, undefined, 1)[0]?.sequence ?? 0]))
+
+  /** A few at a time: each one opens git and a model. */
+  let free = 3
+  const line: (() => void)[] = []
+  async function oneOfFew<T>(run: () => Promise<T>): Promise<T> {
+    if (free > 0) free--
+    else await new Promise<void>(go => line.push(go))
+    try { return await run() } finally { const next = line.shift(); if (next) next(); else free++ }
+  }
+
+  async function factsNow(id: string, turn: string, change: SessionChange) {
+    const cwd = String(change.session.cwd ?? host.projects.get(change.session.project)?.cwd)
+    let kept = works.get(id)
+    if (works.size > 300) works.clear()
+    if (kept?.key !== turn) works.set(id, kept = { key: turn, work: change.extern ? outside(change) : workOf(before => store.page(id, before, 400), cwd) })
+    return { work: kept.work, facts: await factsOf(kept.work, change, cwd) }
+  }
+
+  /** Looks at what is really there when a turn ends, and tells the board. An answer about a turn that is no longer the last one is dropped. */
+  function verify(id: string, turn: string) {
+    if (closed || checking.get(id) === turn) return
+    checking.set(id, turn)
+    const keep = (check: Memory['check']) => { const known = memory(id); if (known) remember(id, { ...known, check }) }
+    void oneOfFew(async () => {
+      const change = latest.get(id)
+      if (closed || !change || turnOf(change) !== turn) return
+      const { work, facts } = await factsNow(id, turn, change)
+      // What is open is open: no model is asked to confirm it.
+      const verdict = facts.pending.length ? null : await judge({ requests: work.requests, answer: change.lastText, facts, published: work.published }).catch(error => { report(error); return null })
+      const now = latest.get(id)
+      if (closed || !now || turnOf(now) !== turn) return
+      const saved = memory(id)?.check, before = saved?.key === turn ? saved : undefined
+      const blind = facts.pending.length || verdict ? 0 : (before?.blind ?? 0) + 1
+      keep({ key: turn, facts: digest(JSON.stringify(facts)), blind, value: conclusion(facts, verdict) })
+    }).catch(error => {
+      report(error)
+      // What could not be looked at is not finished, and is looked at again later.
+      if (!closed) keep({ key: turn, facts: '', blind: (memory(id)?.check?.blind ?? 0) + 1, value: conclusion({ pending: [], doubts: [] }, null) })
+    }).finally(() => {
+      if (checking.get(id) === turn) checking.delete(id)
+      if (!closed) schedule(id, 0, true)
+    })
+  }
+
+  /** The person may commit, push or change a file after the turn: the answer follows what is there now. */
+  async function recheck() {
+    for (const [id, change] of latest) {
+      const turn = turnOf(change), known = turn && memory(id)?.check
+      if (!turn || !known || known.key !== turn || checking.has(id) || Date.now() - Number(change.session.situationAt ?? 0) > DAY) continue
+      const { facts } = await factsNow(id, turn, change)
+      if (closed) return
+      if (digest(JSON.stringify(facts)) !== known.facts || (known.blind > 0 && known.blind < 5)) verify(id, turn)
+    }
   }
 
   /** Screens the agent opened or produced in this turn. */
@@ -286,15 +359,34 @@ export function startSessionCards(options: Options) {
     return answer.body.card as CardRef
   }
 
+  /** One request for each card, so that a lost answer repeats only what was not made. The same card asked for again, in the same conversation, is the one that is there. */
+  async function makeCards(id: string, project: Project, drafts: CardDraft[], from: Parameters<CardsMaker>[3]): Promise<CardRef[]> {
+    const link = address(id), made: CardRef[] = []
+    for (const draft of drafts) {
+      const body = { path: project.cwd, title: clip(mask(draft.title), 200), spec: [mask(draft.spec), link && '[Conversa de origem](' + link + ')'].filter(Boolean).join('\n\n'), from,
+        ...(draft.acceptance ? { acceptance: draft.acceptance.map(item => mask(item)) } : {}), ...(draft.priority ? { priority: draft.priority } : {}) }
+      const answer = await api.call('card', body, 'cards-' + digest(JSON.stringify([id, body])).slice(0, 48)).catch(error => { report(error); return undefined })
+      if (answer && answer.status < 300) { made.push(answer.body.card as CardRef); continue }
+      if (!answer || answer.status >= 500 || answer.status === 429) throw new HttpError(503, 'O Kanban não respondeu. Tente de novo: o card não sai repetido.')
+      if (answer.status === 404) throw new HttpError(409, 'O console ainda não sabe criar cards de uma conversa. Atualize o OTG do servidor do console.')
+      throw new HttpError(409, String(answer.body.error ?? 'O Kanban recusou o card.'))
+    }
+    return made
+  }
+
+  function address(id: string): string {
+    const { relay, id: machine } = host.context.config
+    return relay?.url ? publicUrl(relay.url) + '/#/s/' + encodeURIComponent(machine) + '/' + encodeURIComponent(id) : ''
+  }
+
   function summary(id: string, project: Project): Data {
-    const session = store.get(id), last = store.lastText(id), { relay, id: machine } = host.context.config
+    const session = store.get(id), last = store.lastText(id), link = address(id)
     const request = String(store.messages(id).find(row => row.role === 'user')?.text ?? '')
-    const link = relay?.url ? publicUrl(relay.url) + '/#/s/' + encodeURIComponent(machine) + '/' + encodeURIComponent(id) : ''
     const spec = [request, last ? '## O que a IA respondeu por último\n\n' + clip(plainLinks(last), MAX_TEXT) : '', link ? '[Conversa de origem](' + link + '), aberta só para quem a começou.' : '']
     return { path: project.cwd, title: session.titleBy === 'auto' && request.trim() ? provisionalTitle(request) : clip(mask(String(session.title)), TITLE), spec: spec.filter(part => part.trim()).map(part => clip(mask(part), 16_000)).join('\n\n') }
   }
 
-  const forget = host.automation.onToCard(toCard)
+  const forgetOne = host.automation.onToCard(toCard), forgetMany = host.automation.onCards(makeCards, options.tools), forget = () => { forgetOne(); forgetMany() }
   const stop = host.automation.onSession(heard)
   // Conversations that were still waiting for the relay when the service stopped.
   for (const session of waiting) store.onSession(session)
@@ -305,6 +397,8 @@ export function startSessionCards(options: Options) {
     busy = true
     round = deliver().catch(report).finally(() => { busy = false })
   }, options.pollMs ?? 5000).unref()
+  let looking: Promise<void> | undefined
+  const rechecks = setInterval(() => { looking ??= recheck().catch(report).finally(() => { looking = undefined }) }, options.recheckMs ?? 60_000).unref()
 
   return {
     deliver,
@@ -313,6 +407,7 @@ export function startSessionCards(options: Options) {
       stop()
       forget()
       clearInterval(poll)
+      clearInterval(rechecks)
       for (const timer of timers.values()) clearTimeout(timer)
       await Promise.all([round, ...working.values()])
     },

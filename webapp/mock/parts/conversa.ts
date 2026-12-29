@@ -2,8 +2,9 @@
 import { CHUNK, Fail, type Part, type Pc, Reply, STEP, isOld, sleep, world } from '../core'
 import { type Row, type Situation, pictures, progressOf, tests } from '../data'
 import { pictureSize } from '../png'
+import { asides, commands, priced, reviewTool } from './comandos'
 import { line, session, situate } from './sessoes'
-import { report, sessionUsage } from './uso'
+import { report, sessionContext, sessionUsage } from './uso'
 
 export const history = (pc: Pc, id: string): Row[] => pc.data.messages[id] ??= []
 export function append(pc: Pc, id: string, message: Row) { const list = history(pc, id); const row: Row = { sequence: (list.at(-1)?.sequence ?? 0) + 1, at: Date.now(), ...message }; list.push(row); pc.hub.publish('message', { session: id, message: row }); return row }
@@ -16,18 +17,28 @@ function standard(pc: Pc, row: Row, model: string): string {
   if (!known) throw new Fail(409, 'O agente não disse qual é o modelo padrão dele. Escolha o modelo pelo nome.')
   return known
 }
+class Compacted extends Error {}
 export const STEPS = ['Entender o pedido', 'Rodar os testes', 'Responder']
-export async function run(pc: Pc, row: Row, text: string, attachments: Row[]) {
+export async function run(pc: Pc, row: Row, text: string, attachments: Row[], voice = false) {
   const stop = new AbortController()
   pc.stops.set(row.id, stop)
   const activity = (value: Row | null) => { if (value) row.activity = value; else delete row.activity; pc.hub.publish('activity', { session: row.id, activity: value }) }
   const step = async (times = 1) => { await sleep(STEP * times); if (stop.signal.aborted) throw new Error('parado') }
   // O progresso vem da lista de tarefas da própria IA, como na máquina.
   const plan = (doing: number) => progressOf((pc.data.todos ??= {})[row.id] = STEPS.map((item, at) => ({ text: item, state: at < doing ? 'completed' : at === doing ? 'in_progress' : 'pending' })))
-  append(pc, row.id, { role: 'user', text, ...(attachments.length ? { attachments } : {}) })
+  append(pc, row.id, { role: 'user', text, ...(attachments.length ? { attachments } : {}), ...(voice ? { how: 'voice' } : {}) })
   situate(pc, row, 'working', 'Pensando', { finished: null, stoppedBy: null, reason: null, progress: plan(0), tests: null })
   let end: [Situation, string, Row]
   try {
+    if (/^\/compact(\s|$)/.test(text)) {
+      activity({ phase: 'compacting', label: '', since: Date.now() })
+      situate(pc, row, 'working', 'Compactando o contexto')
+      await step(20)
+      const before = pc.data.usage?.[row.id]?.contextTokens ?? 91_000, usage = (pc.data.usage ??= {})[row.id] = { contextWindow: 1_000_000, ...pc.data.usage[row.id], contextTokens: 38_000, compactedAt: Date.now() }
+      append(pc, row.id, { role: 'system', compacted: true, text: 'Contexto compactado: de ' + Math.round(before / 1000) + ' para 38 mil tokens.' })
+      pc.hub.publish('usage', { session: row.id, usage })
+      throw new Compacted()
+    }
     activity({ phase: 'thinking', label: '', since: Date.now() })
     await step(4)
     const started = Date.now()
@@ -38,6 +49,7 @@ export async function run(pc: Pc, row: Row, text: string, attachments: Row[]) {
     await step(/devagar/i.test(text) ? 90 : 6)
     // Para o teste que precisa da IA trabalhando, por mais lento que o navegador esteja: só acaba quando a pessoa interrompe.
     while (/sem parar/i.test(text)) await step(10)
+    if (/^\/(code-review|review|ultrareview|security-review|big-bets)\b/.test(text)) append(pc, row.id, { role: 'tool', text: 'ReportFindings', tool: reviewTool() })
     message.tool = { ...tool, output: '12 testes passaram', state: 'done', endedAt: Date.now() }
     pc.hub.publish('message.update', { session: row.id, message })
     activity({ phase: 'writing', label: '', since: Date.now() })
@@ -49,14 +61,14 @@ export async function run(pc: Pc, row: Row, text: string, attachments: Row[]) {
     pc.hub.publish('usage', { session: row.id, usage })
     if (row.model && row.model !== 'default') row.used = { model: row.model, label: null, effort: row.effort, at: Date.now() }
     end = ['done', 'Recebi: ' + (text || 'anexos') + '.', { progress: plan(3), answered: Date.now() }]
-  } catch { end = ['interrupted', 'Você interrompeu a IA.', { stoppedBy: 'user', reason: 'Você interrompeu a IA.', tests: row.tests?.state === 'running' ? null : row.tests }] }
+  } catch (error) { end = error instanceof Compacted ? ['done', 'Contexto compactado.', { progress: null, answered: Date.now() }] : ['interrupted', 'Você interrompeu a IA.', { stoppedBy: 'user', reason: 'Você interrompeu a IA.', tests: row.tests?.state === 'running' ? null : row.tests }] }
   delete row.draft
   pc.hub.publish('draft', { session: row.id, offset: 0, text: '' })
   activity(null)
   pc.stops.delete(row.id)
   situate(pc, row, end[0], end[1], { finished: Date.now(), ...end[2] })
-  const next = pc.queue.get(row.id)?.[0]
-  if (next) { setQueue(pc, row.id, pc.queue.get(row.id)!.slice(1)); Object.assign(row, next.run); void run(pc, row, next.text, next.attachments) }
+  const next = pc.queue.get(row.id)?.[0], forced = pc.forced.delete(row.id)
+  if (next && (forced || end[0] !== 'interrupted')) { setQueue(pc, row.id, pc.queue.get(row.id)!.slice(1)); Object.assign(row, next.run); void run(pc, row, next.text, next.attachments) }
 }
 export function detail(pc: Pc, id: string, before?: string | null): Row {
   const row = session(pc, id)
@@ -81,9 +93,17 @@ export function inEffect(pc: Pc): Row {
   const { configured, voiceKind, voiceModel } = pc.data.settings
   return {
     local: pc.data.localVoice, transcription: transcriber(pc, false), dictation: transcriber(pc, true),
+    ...(isOld(pc) ? {} : { speech: pc.data.localVoice ? 'local' : null }),
     command: ['gemini', 'openai'].includes(voiceKind) && voiceModel && configured.includes(voiceKind + 'Key') ? voiceKind : 'claude',
   }
 }
+const beep = (() => {
+  const samples = 12_000, sound = Buffer.alloc(44 + samples * 2)
+  sound.write('RIFF'); sound.writeUInt32LE(36 + samples * 2, 4); sound.write('WAVEfmt ', 8); sound.writeUInt32LE(16, 16); sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22)
+  sound.writeUInt32LE(24_000, 24); sound.writeUInt32LE(48_000, 28); sound.writeUInt16LE(2, 32); sound.writeUInt16LE(16, 34); sound.write('data', 36); sound.writeUInt32LE(samples * 2, 40)
+  for (let at = 0; at < samples; at++) sound.writeInt16LE(Math.round(4000 * Math.sin(at / 12)), 44 + at * 2)
+  return sound
+})()
 export const hash = (text: string) => new Bun.CryptoHasher('sha256').update(text).digest('hex')
 export function files(pc: Pc, data: Row): Row {
   const path = String(data.path ?? '').replace(/^\.\/?/, '')
@@ -119,24 +139,38 @@ export function git(pc: Pc, data: Row): Row {
 
 export const conversa: Part = {
   host: {
-    'GET sessions/:id': ({ pc, id, url }) => { if (id === 'usage') return report(pc); if (url.searchParams.get('usage') === '1' && !isOld(pc)) return sessionUsage(pc, session(pc, id)); if (url.searchParams.get('full') !== '1') throw new Fail(400, 'O console novo deve usar full=1.'); return detail(pc, id, url.searchParams.get('before')) },
+    'GET sessions/:id': ({ pc, id, url }) => { if (id === 'usage') return report(pc); if (id === 'commands' && !isOld(pc)) return commands(url.searchParams.get('agent')!); if (url.searchParams.get('commands') === '1' && !isOld(pc)) return commands(session(pc, id).agent); if (url.searchParams.get('asides') === '1' && !isOld(pc)) return { items: asides(pc, id) }; if (url.searchParams.get('usage') === '1' && !isOld(pc)) return sessionUsage(pc, session(pc, id)); if (url.searchParams.get('context') === '1' && !isOld(pc)) return sessionContext(pc, session(pc, id))
+      if (!isOld(pc) && url.searchParams.has('agents')) { session(pc, id); const items = pc.data.subagents?.[id] ?? []; return { known: session(pc, id).agent === 'claude', items, now: Date.now() } }
+      if (!isOld(pc) && url.searchParams.has('agent')) { const wanted = url.searchParams.get('agent')!, agent = pc.data.subagents?.[id]?.find((item: Row) => item.id === wanted); if (!agent) throw new Fail(404, 'Subagente não encontrado nesta conversa.'); return { agent, messages: pc.data.agentTalks[wanted], cut: false, now: Date.now() } }
+      if (url.searchParams.get('full') !== '1') throw new Fail(400, 'O console novo deve usar full=1.'); return detail(pc, id, url.searchParams.get('before')) },
     'GET sessions/:id/before/:cursor': ({ pc, id, second }) => detail(pc, id, second),
     'POST message': ({ pc, body }) => {
       const row = session(pc, body.session)
+      priced(row.agent, body)
       const attachments = attached(body.attachments)
       const stop = pc.stops.get(row.id), now = (stop && pc.queue.get(row.id)?.findLast(item => item.run)?.run) ?? row
       const chosen = { model: body.model === undefined ? now.model ?? null : standard(pc, row, body.model), effort: body.effort === undefined ? now.effort ?? null : body.effort }
       if (body.mode) row.mode = body.mode
       if (!stop || isOld(pc)) Object.assign(row, chosen)
-      if (!stop) { void run(pc, row, body.text ?? '', attachments); return new Reply(202, { session: line(row) }) }
+      if (!stop) { void run(pc, row, body.text ?? '', attachments, body.voice); return new Reply(202, { session: line(row) }) }
       const item = { id: crypto.randomUUID(), text: body.text ?? '', attachments, created: Date.now(), ...(isOld(pc) ? {} : { run: chosen }) }
       setQueue(pc, row.id, body.now ? [item, ...(pc.queue.get(row.id) ?? [])] : [...(pc.queue.get(row.id) ?? []), item])
-      if (body.now) stop.abort()
+      if (body.now) { pc.forced.add(row.id); stop.abort() }
       return new Reply(202, { session: line(row), queued: true })
     },
     'POST queue': ({ pc, body }) => {
-      const list = [...(pc.queue.get(body.session) ?? [])], index = list.findIndex(i => i.id === body.id)
+      const list = [...(pc.queue.get(body.session) ?? [])], index = body.action === 'continue' ? list.length - 1 : list.findIndex(i => i.id === body.id)
       if (index < 0) throw new Fail(409, 'Esta mensagem já saiu da fila.')
+      if (body.action === 'send') { list.unshift(...list.splice(index, 1)); setQueue(pc, body.session, list); pc.forced.add(body.session) }
+      const row = session(pc, body.session), stop = pc.stops.get(row.id)
+      if (body.action === 'send' && stop) { stop.abort(); return { queue: list, session: line(row) } }
+      if (body.action === 'send' || body.action === 'continue') {
+        pc.forced.delete(row.id)
+        const [first] = list.splice(0, 1)
+        setQueue(pc, row.id, list)
+        void run(pc, Object.assign(row, first!.run), first!.text, first!.attachments)
+        return { queue: list, session: line(row) }
+      }
       const [item] = list.splice(index, 1)
       if (body.action === 'edit') list.splice(index, 0, { ...item, text: body.text })
       if (body.action === 'move') { const at = body.before ? list.findIndex(i => i.id === body.before) : list.length; list.splice(at, 0, item!) }
@@ -157,6 +191,22 @@ export const conversa: Part = {
       if (!row || row.state !== 'ready') throw new Fail(404, 'Anexo não encontrado ou expirado.')
       if (!['audio', 'video'].includes(row.kind)) throw new Fail(415, 'Este anexo não tem som para transcrever.')
       if (!able.ready) throw new Fail(503, able.reason, { setup: true })
+      return { text: world.speech }
+    },
+    // A conversa por voz: ouvir devolve a fala combinada (__mock/speech) e falar devolve um som de meio segundo.
+    'POST voice': ({ pc, body }) => {
+      if (isOld(pc)) throw new Fail(404, 'Operação inexistente.')
+      if (body.action === 'say') {
+        if (typeof body.text !== 'string' || !/[\p{L}\p{N}]/u.test(body.text) || body.text.length > 600) throw new Fail(400, 'Texto inválido para falar.')
+        if (!pc.data.localVoice) throw new Fail(503, 'Esta máquina ainda não tem voz. Rode scripts/install-voice.sh de novo na pasta do OTG.', { setup: true })
+        return { audio: beep.toString('base64'), mime: 'audio/wav' }
+      }
+      const able = capabilities(pc).transcription
+      if (!able.ready) throw new Fail(503, able.reason, { setup: true })
+      if (body.action === 'open') return { ok: true }
+      if (body.action !== 'hear') throw new Fail(400, 'Ação inválida.')
+      const sound = Buffer.from(String(body.audio ?? ''), 'base64')
+      if (!sound.length || sound.length % 2) throw new Fail(400, 'Áudio inválido.')
       return { text: world.speech }
     },
     'POST files': ({ pc, body }) => files(pc, body),

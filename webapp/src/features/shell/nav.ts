@@ -22,7 +22,7 @@ export function sectionOf(pathname: string, mobile = false): Section | undefined
   const first = pathname.split('/')[1] ?? ''
   switch (first) {
     case '': case 'nova': return '/'
-    case 'sessoes': case 's': return '/sessoes'
+    case 'sessoes': case 's': case 'sala': return '/sessoes'
     case 'kanban': return mobile ? '/sessoes' : '/kanban'
     case 'projetos': case 'issues': case 'quadro': return '/projetos'
     case 'maquinas': case 'terminal': return '/maquinas'
@@ -38,10 +38,12 @@ export type MachineTab = 'visao' | 'ferramentas' | 'seguranca' | 'rede' | 'ajust
 export const machinePath = (pc: string, tab?: MachineTab) => '/maquinas/' + encodeURIComponent(pc) + (tab && tab !== 'visao' ? '?aba=' + tab : '')
 export const terminalPath = (pc: string) => '/terminal/' + encodeURIComponent(pc)
 
-/** Sessões em lista ou em quadro, no celular: abre como ficou da última vez. */
+/** Sessões em lista, em quadro ou na sala, no celular: abre como ficou da última vez. */
+export type SessionsView = 'lista' | 'quadro' | 'sala'
+export const viewPath: Record<SessionsView, string> = { lista: '/sessoes', quadro: '/kanban', sala: '/sala' }
 const VIEW = 'otg-sessions-view'
-export const sessionsHome = () => saved.get(VIEW) === 'quadro' ? '/kanban' : '/sessoes'
-export const keepSessionsView = (view: 'lista' | 'quadro') => saved.set(VIEW, view)
+export const sessionsHome = () => viewPath[saved.get(VIEW) as SessionsView] ?? '/sessoes'
+export const keepSessionsView = (view: SessionsView) => saved.set(VIEW, view)
 const LAST = 'otg-last-machine'
 export const lastMachine = () => saved.get(LAST) ?? ''
 export const keepMachine = (pc: string) => saved.set(LAST, pc)

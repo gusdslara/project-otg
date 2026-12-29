@@ -38,7 +38,7 @@ export async function world({ agents = false } = {}) {
   const main = (version: Version) => join(version === 'nova' ? REPO : before, 'src/main.ts'), running: Partial<Record<'relay' | 'host', { stop(): Promise<void> }>> = {}
   async function start(mode: 'relay' | 'host', version: Version, config: string, env: Record<string, string>, ready: string) {
     await running[mode]?.stop()
-    const child = spawn(process.execPath, [main(version), mode, config], { env: { PATH: process.env.PATH, HOME: base, ...env }, stdio: 'pipe' })
+    const child = spawn(process.execPath, [main(version), mode, config], { env: { PATH: process.env.PATH, HOME: base, OTG_RESOURCES: 'off', ...env }, stdio: 'pipe' })
     let output = ''
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { output += text })
     const ended = once(child, 'close')
@@ -49,6 +49,8 @@ export async function world({ agents = false } = {}) {
   const machine = join(base, 'host.json'), tools = join(base, 'bin')
   mkdirSync(tools)
   for (const name of ['claude', 'codex', 'agy', 'systemctl', 'systemd-run', 'docker', 'podman', 'sudo', 'crontab', 'tmux', 'avahi-publish-service']) writeFileSync(join(tools, name), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  // Who is asked whether a conversation finished says that it did.
+  writeFileSync(join(tools, 'claude'), '#!/bin/sh\ncase "$*" in *--json-schema*) echo \'{"structured_output":{"finished":true,"certain":true,"missing":[]}}\'; exit 0;; esac\nexit 1\n', { mode: 0o700 })
   if (agents) {
     pretendAgy(tools)
     // A repository, because the board only has cards of repositories.

@@ -108,8 +108,8 @@ test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos camp
     const sim = (await pc('inventory')).body
     const other = (await pc('inventory', undefined, 'notebook')).body
     // Uma 0.3.1 não diz de quem é a conversa, se ela é geral, se espera para continuar nem se está aberta na CLI; o resto das linhas tem de ser igual ao de uma v3.
-    assert.ok(other.sessions.every((row: Json) => ['kind', 'owner', 'retry', 'silentSince', 'openAt'].every(field => !(field in row))))
-    other.sessions = other.sessions.map((row: Json) => ({ ...row, kind: 'project', owner: null, used: null, retry: null, silentSince: null, openAt: null }))
+    assert.ok(other.sessions.every((row: Json) => ['kind', 'owner', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent'].every(field => !(field in row))))
+    other.sessions = other.sessions.map((row: Json) => ({ ...row, kind: 'project', owner: null, used: null, retry: null, silentSince: null, askedAt: null, openAt: null, dismissed: false, priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null }))
     const chat = (await pc('sessions/s-direta?full=1')).body, busy = (await pc('sessions/s-fila?full=1')).body, old = (await pc('sessions/s-relay?full=1')).body
     // Da máquina, o que muda de uma para outra fica de fora: o motivo de cada recurso só vem quando ele falta, e o endereço só quando ela tem um público.
     const apart = (from: Json) => ({ ...from, sessions: [], pending: [], agents: [], projects: [], machine: { ...from.machine, address: undefined, addresses: undefined, bootedAt: undefined } })
@@ -208,6 +208,12 @@ test('voz: transcrever sem som é recusado do mesmo jeito, e o simulador transcr
     assert.deepEqual(Object.keys((await pc('transcribe', { upload: id })).body), ['text'])
     const silent = await pc('transcribe', { upload: id }, 'notebook')
     assert.deepEqual([silent.status, silent.body.setup, typeof silent.body.error], [503, true, 'string'], 'sem chave na máquina: 503 com setup, como o servidor')
+    // A conversa por voz: as mesmas recusas, com as mesmas palavras.
+    const talk = async (body: object, host?: string) => { const { status, body: answer } = await pc('voice', body, host); return [status, answer] }
+    const truth = async (body: object) => { const { status, body: answer } = await app.call('POST', 'voice', body as Json); return [status, answer] }
+    assert.deepEqual([(await truth({ action: 'open' }))[0], (await talk({ action: 'open' }))[0]], [503, 200], 'a de teste não tem o motor; a do simulador tem')
+    assert.deepEqual(await talk({ action: 'say', text: '...' }), await truth({ action: 'say', text: '...' }))
+    assert.deepEqual((await talk({ action: 'say', text: 'Oi' }, 'notebook'))[0], 404, 'a máquina antiga não conhece a conversa por voz')
   } finally { app.close() }
 })
 
@@ -222,11 +228,14 @@ test('Kanban: quadro, card, card de conversa, prints, comentário e ações têm
   const own = (await world.host('session', report)).body.card.id as string
   const posted = await world.client('POST', '/cards/' + own + '/evidence', { name: 'tela.png', mime: 'image/png', data: picture.toString('base64'), caption: 'Tela de login' })
   const answer = await world.client('POST', '/cards/' + own + '/comment', { text: 'Use o tema escuro.', toSession: true })
+  // Outra conversa, cuja IA parou deixando algo para trás: é o card 19 do simulador.
+  const left = (await world.host('session', { ...report, session: 's2', situation: 'working' })).body.card.id as string
+  await world.host('session', { ...report, session: 's2', situation: 'done', tests: null, now: null, check: { state: 'pending', items: ['Sem commit em app: a.ts.'], at } })
   const board = (await world.client('GET', '/board')).body
   const full = (await world.client('GET', '/cards/' + own)).body
   const [live] = await world.service.live()
   const refused = await world.act(own, 'start').catch(error => ({ status: error.status, body: { error: error.message } }))
-  await world.host('session', { ...report, situation: 'done', situationText: 'Login ajustado.', now: null, progress: { percent: 100, done: 5, total: 5, label: '' }, tests: { ...report.tests, state: 'passed', total: 12, passed: 12, failed: 0, skipped: 0, summary: '12 passaram', durationMs: 1200 } })
+  await world.host('session', { ...report, situation: 'done', situationText: 'Login ajustado.', check: { state: 'complete', items: [], at }, now: null, progress: { percent: 100, done: 5, total: 5, label: '' }, tests: { ...report.tests, state: 'passed', total: 12, passed: 12, failed: 0, skipped: 0, summary: '12 passaram', durationMs: 1200 } })
   const finished = (await world.client('GET', '/cards/' + own)).body.card
   const concluded = await world.act(own, 'conclude')
   const again = await world.act(own, 'reopen')
@@ -256,6 +265,9 @@ test('Kanban: quadro, card, card de conversa, prints, comentário e ações têm
   assert.deepEqual([simRefused.status, simRefused.body.error], [refused.status, refused.body.error])
   const simWrong = await relay('cards/' + number(3).id + '/action', { action: 'conclude' })
   assert.deepEqual([simWrong.status, simWrong.body.error], [wrong.status, wrong.body.error])
+  // Sem a prova de que terminou, concluir é 409 com force nos dois.
+  const open = await world.act(left, 'conclude').catch(error => ({ status: error.status, body: { error: error.message, ...error.extra } })), simOpen = await relay('cards/' + number(19).id + '/action', { action: 'conclude' })
+  assert.deepEqual([open.status, open.body.force, simOpen.status, simOpen.body.force], [409, true, 409, true])
   // Card de conversa pronto: 95% até o dono concluir, 100% depois, e reabrir volta aos 95%.
   const ready = (card: Json) => [card.column, card.stage, card.situation, card.progress.percent, card.progress.label]
   assert.deepEqual(ready(number(10)), ready(finished))

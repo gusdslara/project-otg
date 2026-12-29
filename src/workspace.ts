@@ -94,6 +94,17 @@ export function parseStatus(output: string) {
   return result
 }
 
+/** Brings what others already sent to the repository, only where nothing done here could be lost or mixed. */
+export async function syncDown(cwd: string): Promise<'updated' | 'same' | 'kept'> {
+  try {
+    const { files, upstream, ahead } = parseStatus(await git(cwd, ['status', '--porcelain=v2', '--branch', '-z']))
+    if (files.length || !upstream || ahead) return 'kept'
+    const before = await git(cwd, ['rev-parse', 'HEAD'])
+    await git(cwd, ['pull', '--ff-only', '--no-recurse-submodules'], { timeout: 30_000 })
+    return before === await git(cwd, ['rev-parse', 'HEAD']) ? 'same' : 'updated'
+  } catch { return 'kept' }
+}
+
 export function parseDiff(output: string): FileDiff[] {
   return output.split(/^(?=diff --git )/m).filter(block => block.startsWith('diff --git ')).map(block => {
     const lines = block.split('\n')

@@ -41,6 +41,8 @@ export interface UsedModel { model: string; label: string | null; effort: string
 /** O uso de uma conversa. inputTokens é tudo o que o modelo leu, com o cache dentro; os dois do cache são partes dele. */
 export interface SessionUsage {
   contextTokens?: number; contextWindow?: number; inputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; outputTokens?: number
+  /** Última vez que o contexto foi compactado por aqui. */
+  compactedAt?: number
   /** null ou ausente: o agente não informa. */
   costUsd?: number | null
 }
@@ -51,4 +53,21 @@ export interface SessionUsageDetail {
   turns: UsageTurn[]; turnsTotal: number
   models: { model: string | null; label: string | null; tokens: Tokens }[]
   why?: Text
+}
+
+/** Do que o contexto da conversa é feito. "system": instruções e ferramentas do agente. */
+export interface ContextPart { id: 'messages' | 'system' | 'mcp' | 'memory' | 'skills'; tokens: number; /** Os maiores. Em "messages" o nome é user, assistant, calls ou results. */ items?: { name: string; tokens: number }[] }
+export interface SessionContext {
+  /** O agente conta do que o contexto é feito. */
+  known: boolean; why?: Text
+  total: number; window: number; parts: ContextPart[]
+  /** Tokens de ferramentas que só entram quando a IA precisa delas. */
+  later?: number
+  /** Quando compacta sozinho, em tokens; null: o agente não diz. */
+  auto: number | 'off' | null
+  compactedAt?: number
+  /** O que a pessoa escolheu nesta conversa; null: o padrão do agente. */
+  chosen: number | 'off' | null
+  /** keep: aceita dizer o que guardar. at: menor e maior ponto. off: aceita nunca compactar sozinho. */
+  can: { now: boolean; keep: boolean; at?: { min: number; max: number }; off: boolean; why?: Text }
 }

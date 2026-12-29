@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { test } from 'node:test'
+import type { Data } from '../src/common.ts'
+import { conclusion, factsOf, workOf, type Facts } from '../src/finish.ts'
+import { temporaryFolder } from './temporary.ts'
+
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@exemplo.com', '-c', 'commit.gpgSign=false', ...args], { cwd, stdio: 'pipe' }).toString()
+/** A clone with one commit already sent, made before the conversation. */
+function clone() {
+  const root = temporaryFolder('otg-fim-'), dir = join(root, 'loja')
+  git(root, 'init', '-q', '--bare', 'origem.git'); git(root, 'clone', '-q', join(root, 'origem.git'), 'loja')
+  writeFileSync(join(dir, 'a.ts'), '1'); git(dir, 'add', '.')
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@exemplo.com', 'commit', '-qm', 'começo'], { cwd: dir, env: { ...process.env, GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' } })
+  git(dir, 'push', '-q', 'origin', 'HEAD')
+  return { root, dir }
+}
+const start = Date.now() - 1000
+let at = 0
+const row = (role: string, text: string, tool?: Data): Data => ({ sequence: ++at, role, text, at: start, ...(tool ? { tool } : {}) })
+const edit = (path: string) => row('tool', '', { name: 'Edit', kind: 'edit', state: 'done', diff: [{ path }] })
+const run = (input: string, output = '', state = 'done') => row('tool', '', { name: 'Bash', kind: 'command', state, input, output })
+/** Two rows in each page, so the walk back is also tested. */
+const pages = (rows: Data[]) => (before = Infinity) => rows.filter(item => item.sequence < before).slice(-2)
+const see = async (rows: Data[], cwd: string, change: Data = {}): Promise<Facts> => factsOf(workOf(pages(rows), cwd), { todos: [], tests: null, ...change } as any, cwd)
+
+test('arquivo sem commit, commit sem push e, depois de enviado, nada em aberto', async () => {
+  const { dir } = clone(), rows = [row('user', 'mude a loja'), edit('a.ts'), row('assistant', 'Pronto!')]
+  writeFileSync(join(dir, 'a.ts'), '2')
+  assert.deepEqual(await see(rows, dir), { pending: ['Sem commit em loja: a.ts.'], doubts: [] })
+  git(dir, 'commit', '-qam', 'muda')
+  assert.deepEqual(await see(rows, dir), { pending: ['Commits sem push em loja: 1.'], doubts: [] })
+  git(dir, 'push', '-q', 'origin', 'HEAD')
+  assert.deepEqual(await see(rows, dir), { pending: [], doubts: [] })
+})
+
+test('o que mudou por comando também conta, e em outra pasta para onde a conversa foi', async () => {
+  const { root, dir } = clone()
+  mkdirSync(join(root, 'outra'))
+  writeFileSync(join(dir, 'novo.ts'), 'x')
+  const rows = [row('user', 'crie o arquivo'), run('cd ' + dir + ' && printf x > novo.ts'), row('assistant', 'Feito')]
+  assert.deepEqual(await see(rows, join(root, 'outra')), { pending: [], doubts: ['Mudou durante a conversa e está sem commit em ' + basename(dir) + ': novo.ts.'] })
+  // A conversation that only answered did not leave it there.
+  assert.deepEqual(await see([row('user', 'o que é isto?'), row('assistant', 'Uma loja.')], dir), { pending: [], doubts: [] })
+})
+
+test('deploy pedido só conta quando rodou depois da última mudança e deu certo', async () => {
+  const { dir } = clone(), ask = row('user', 'corrija e faça o deploy'), missing = 'Nenhum deploy foi visto depois da última mudança.'
+  const doubts = async (...rows: Data[]) => (await see([ask, ...rows], dir)).doubts
+  assert.deepEqual(await doubts(edit('a.ts')), [missing])
+  assert.deepEqual(await doubts(edit('a.ts'), run('deployer up', 'No ar.')), [])
+  for (const wrong of [run('cat deploy/compose.yaml'), run('deployer up --dry-run'), run('deployer up | tail', 'Error: sem conexão'), run('deployer up', '', 'error'), run('git commit -m "deploy"')]) assert.deepEqual(await doubts(edit('a.ts'), wrong), [missing], wrong.tool.input)
+  assert.deepEqual(await doubts(run('deployer up', 'No ar.'), edit('a.ts')), [missing], 'mudou depois de publicar')
+  assert.deepEqual(await doubts(edit('a.ts'), run('deployer up', 'Command running in background with ID: 1')), ['Um comando ficou em segundo plano, sem resultado.', missing])
+  assert.deepEqual((await see([row('user', 'corrija, mas não faça deploy'), edit('a.ts')], dir)).doubts, [])
+  // A project that is published this way is asked about even when nobody spoke of it.
+  writeFileSync(join(dir, 'vps-deploy.json'), '{}'); git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'x'); git(dir, 'push', '-q', 'origin', 'HEAD')
+  assert.deepEqual((await see([row('user', 'corrija'), edit('a.ts')], dir)).doubts, [missing])
+})
+
+test('tarefa aberta e teste vermelho seguram; a IA que confere só tira, nunca dá por feito o que está aberto', async () => {
+  const facts = await see([row('user', 'faça')], '/', { todos: [{ text: 'a', state: 'completed' }, { text: 'b', state: 'pending' }], tests: { state: 'failed' } })
+  assert.deepEqual(facts.pending, ['Tarefas da lista ainda abertas: 1.', 'Os últimos testes falharam.'])
+  const clear: Facts = { pending: [], doubts: [] }, yes = { finished: true, certain: true, missing: [] }
+  const state = (...input: Parameters<typeof conclusion>) => conclusion(...input).state
+  assert.equal(state(clear, yes), 'complete')
+  assert.equal(state(facts, yes), 'pending')
+  assert.equal(state({ pending: [], doubts: ['x'] }, yes), 'unsure')
+  assert.equal(state(clear, null), 'unsure')
+  assert.equal(state(clear, { ...yes, certain: false }), 'unsure')
+  assert.equal(state(clear, { ...yes, finished: false }), 'unsure')
+  assert.deepEqual(conclusion(clear, { finished: false, certain: true, missing: ['Fazer o commit'] }, 5), { state: 'pending', items: ['Fazer o commit'], at: 5 })
+  for (const item of [conclusion(clear, null), conclusion(clear, { ...yes, certain: false })]) assert.ok(item.items.length, 'sempre diz por quê')
+})

@@ -57,6 +57,9 @@ export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe' | 'live
   }
 }
 
+/** A conversation that stopped with something open is not "Impedida": the notice says what to do about it. */
+const titleOf = (card: Data): string => card.situation === 'blocked' && card.check ? card.check.state === 'pending' ? 'Falta terminar' : 'Confira antes de concluir' : SITUATIONS[card.situation as Situation].label
+
 /**
  * Rings when a card enters a state the owner should know about; never twice for the same state. An open request is told by the
  * session that made it, and so is everything a conversation asks before it ends.
@@ -92,7 +95,7 @@ export async function kanbanNotices(kanban: Pick<Kanban, 'subscribe' | 'handleCl
     push.cancel(tag)
     // A provisional title is a piece of what the owner wrote, and a notice shows on a locked screen.
     const name = card.titleBy === 'auto' ? `Card #${card.number}` : `#${card.number} ${card.title}`
-    if (now) push.notify({ title: { text: SITUATIONS[card.situation as Situation].label }, body: { text: name.slice(0, 200) }, tag, hash: '#/kanban/' + card.id, to: { project: { host: card.project.host, path: card.project.path }, card: card.id } }, now)
+    if (now) push.notify({ title: { text: titleOf(card) }, body: { text: name.slice(0, 200) }, tag, hash: '#/kanban/' + card.id, to: { project: { host: card.project.host, path: card.project.path }, card: card.id } }, now)
   })
 }
 

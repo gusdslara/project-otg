@@ -1,7 +1,6 @@
 import { Archive, CircleAlert, CircleCheck, Circle, CircleStop, Ellipsis, ExternalLink, Eye, GitPullRequest, GitPullRequestArrow, Hand, MessageSquareReply, MoveRight, PackageCheck, Pause, Pencil, Play, Power, Rocket, RotateCcw, SquareTerminal, Undo2, type LucideIcon } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { SessionLink } from '@/components/CardLink'
 import { Origin } from '@/components/Origin'
 import { Badge, Empty, Mono, Skeletons } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
@@ -23,10 +22,11 @@ import { cn, safeUrl } from '@/lib/utils'
 import { useMachine } from '@/live/machines'
 import { needsForce, useCard, useKanban } from './api'
 import { cardMachine } from './away'
+import { Conclusion, SessionBar, useConclude } from './CardActions'
 import { CardForm } from './CardForm'
 import { CardRequests, CardSummary } from './CardSummary'
 import { MoveMenu } from './CardTile'
-import { actionsFor, awaitsAnswer, columnLabel, ownUrl, priorityLabel, type ActionId } from './model'
+import { actionsFor, columnLabel, ownUrl, priorityLabel, proofOf, type ActionId } from './model'
 import { Timeline } from './Timeline'
 
 export function CardDialog({ id, projects, onClose }: { id: string; projects: KanbanProject[]; onClose(): void }) {
@@ -87,32 +87,27 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
   const follows = card.origin === 'session'
   const { main, more } = actionsFor(card, project)
   const table = acts(card)
-  const asking = awaitsAnswer(card)
   const machine = cardMachine(card)
   const place = useMachine(card.session?.host ?? '')
-  const run = (id: Exclude<ActionId, 'answer' | 'review'>) => attempt(async () => {
-    const { done } = table[id]
-    // Concluir com um pedido da IA em aberto pede uma confirmação: o pedido ficaria sem resposta.
-    const ask: Act['ask'] = id === 'conclude' && asking ? [tr('Concluir mesmo assim?'), tr('A IA ainda espera sua resposta nesta conversa. Concluir o card não responde o pedido.'), tr('Concluir')] : table[id].ask
+  const { conclude, concluding } = useConclude(card)
+  const run = (id: Exclude<ActionId, 'answer' | 'review'>) => id === 'conclude' ? conclude() : attempt(async () => {
+    const { done, ask } = table[id]
     if (ask && !await confirmDialog(...ask)) return
     setBusy(id)
     const action = sent[id] ?? id as CardAction
-    // O servidor recusa concluir com pedido aberto e pausar no meio da publicação, que ficaria pela metade (409 com force). Quem já confirmou aqui vai com force;
-    // se a tela não sabia do pedido, a recusa vira a mesma pergunta, com o motivo que o servidor deu.
+    // O servidor recusa pausar no meio da publicação, que ficaria pela metade (409 com force): a recusa vira uma pergunta, com o motivo que ele deu.
     const send = async (force: boolean): Promise<boolean> => {
       try { await actions.action(card, action, force); return true }
       catch (error) {
-        const question = id === 'conclude' ? [tr('Concluir mesmo assim?'), tr('Concluir')] as const : id === 'pause' ? [tr('Parar a publicação no meio?'), tr('Parar no meio')] as const : undefined
-        if (force || !question || !needsForce(error)) throw error
-        return await confirmDialog(question[0], errorText(error), question[1]) && send(true)
+        if (force || id !== 'pause' || !needsForce(error)) throw error
+        return await confirmDialog(tr('Parar a publicação no meio?'), errorText(error), tr('Parar no meio')) && send(true)
       }
     }
-    try { if (await send(id === 'conclude' && asking)) { toast(done); if (id === 'archive') onClose() } } finally { setBusy('') }
+    try { if (await send(false)) { toast(done); if (id === 'archive') onClose() } } finally { setBusy('') }
   })
   const button = (id: ActionId, first: boolean) => {
     // Pausar e assumir tiram o card da IA: nunca são o botão em destaque.
-    // Nem concluir enquanto a IA espera uma resposta: o destaque fica com o pedido.
-    const variant = first && id !== 'pause' && id !== 'take_over' && !(id === 'conclude' && asking) ? 'primary' : 'outline'
+    const variant = first && id !== 'pause' && id !== 'take_over' ? 'primary' : 'outline'
     if (id === 'answer') return <Button key={id} size="sm" variant={variant} icon={MessageSquareReply} onClick={() => { comment.current?.scrollIntoView({ block: 'center' }); comment.current?.focus() }}>{t('Responder')}</Button>
     if (id === 'review') return <Button key={id} size="sm" variant={variant} icon={GitPullRequestArrow} onClick={() => actions.move(card, 'review')}>{t('Autorizar review e merge')}</Button>
     return <Button key={id} size="sm" variant={variant} icon={table[id].icon} busy={busy === id} onClick={() => void run(id)}>{table[id].label}</Button>
@@ -123,9 +118,11 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
       <CardRequests card={card} />
       <CardAddress card={card} pc={machine} />
       {project && !project.enabled && !follows && ['todo', 'coding', 'ready', 'review'].includes(card.column) ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm"><span className="min-w-0 flex-1">{project.pausedReason ? t('A automação de {{project}} está desligada. {{reason}}', { project: project.name, reason: heard(project.pausedReason) }) : t('A automação de {{project}} está desligada, então a IA não pega este card.', { project: project.name })}</span><Button size="sm" icon={Power} onClick={() => void attempt(async () => { await actions.project(project.id, { enabled: true }); toast(tr('Automação ligada em {{project}}.', { project: project.name })) })}>{t('Ligar automação')}</Button></div> : null}
-      <div role="group" aria-label={t('Ações do card')} className="flex flex-wrap items-center gap-2">
-        {main.map((id, index) => button(id, index === 0))}
-        {card.session ? <SessionLink pc={card.session.host} session={card.session.id} className="border border-line-strong text-[0.82rem]" /> : null}
+      <div role="group" aria-label={t('Ações do card')} className="grid gap-3">
+        {card.session ? <SessionBar card={card} roomy /> : null}
+        {main.includes('conclude') || concluding || proofOf(card) === 'checking' ? <Conclusion card={card} conclude={conclude} busy={concluding} roomy /> : null}
+        <div className="flex flex-wrap items-center gap-2">
+        {main.filter(id => id !== 'conclude').map((id, index) => button(id, index === 0))}
         {follows ? null : <MoveMenu card={card} onMove={to => actions.move(card, to)} trigger={<Button size="sm" icon={MoveRight}>{t('Mover para')}</Button>} />}
         <Button size="sm" icon={Pencil} onClick={onEdit}>{t('Editar')}</Button>
         <Menu label={t('Mais ações')} trigger={<IconButton icon={Ellipsis} label={t('Mais ações')} />}>
@@ -133,6 +130,7 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
           {card.reviewSession ? <MenuItem icon={Eye} onSelect={() => void navigate(chatPath(card.reviewSession!.host, card.reviewSession!.id))}>{t('Abrir conversa da revisão')}</MenuItem> : null}
           {more.map(id => id === 'cancel' || id === 'archive' ? <MenuItem key={id} icon={table[id].icon} danger={id === 'cancel'} onSelect={() => void run(id)}>{table[id].label}</MenuItem> : null)}
         </Menu>
+        </div>
       </div>
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem] lg:gap-8">
         <div className="grid min-w-0 content-start gap-6">

@@ -19,6 +19,7 @@ const kind = (load: Load, scope: 'machine' | 'id' | 'none' = 'machine') => ({ vi
 export const sheetKinds = {
   medida: kind(() => import('@/features/machines/sheets/MeasureSheet')),
   avisos: kind(() => import('@/features/machines/sheets/AlertsSheet')),
+  recursos: kind(() => import('@/features/resources/ResourcesSheet')),
   logs: kind(() => import('@/features/machines/sheets/LogsSheet')),
   projeto: kind(() => import('@/features/projects/ProjectSheet')),
   conversa: kind(() => import('@/features/chat/ChatSheet')),

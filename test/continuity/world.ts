@@ -97,7 +97,8 @@ export function query({ prompt, options }) {
   const stop = () => child.kill();
   options.abortController?.signal.addEventListener('abort', stop);
   async function* run() {
-    for await (const { message } of prompt) child.stdin.write(JSON.stringify({ text: typeof message.content === 'string' ? message.content : message.content.map(item => item.text || '').join('') }) + '\n');
+    // The input stays open until the end of the turn, as in the real one.
+    void (async () => { for await (const { message } of prompt) child.stdin.write(JSON.stringify({ text: typeof message.content === 'string' ? message.content : message.content.map(item => item.text || '').join('') }) + '\n'); })();
     for await (const line of createInterface({ input: child.stdout })) { const message = JSON.parse(line); yield message; if (message.type === 'result') return }
     throw new Error('Claude Code process exited: ' + said.trim());
   }
@@ -180,7 +181,7 @@ export function home({ systemd = false, config = {} }: Options = {}) {
   for (const name of ['systemctl', 'loginctl', 'docker', 'sudo']) program(name, 'exit 1\n')
   program('systemd-run', systemd ? 'printf "%s\\n" "$*" >> "' + path + '/unidades"\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n' : 'exit 1\n')
   writeFileSync(boot, randomUUID() + '\n')
-  const env: NodeJS.ProcessEnv = { HOME: path, PATH: bin + ':/usr/bin:/bin', LANG: 'C.UTF-8', TMPDIR: join(path, 'tmp'), TMUX_TMPDIR: join(path, 'tmux'), USER: 'teste', SHELL: '/bin/sh', OTG_BOOT_ID_FILE: boot }
+  const env: NodeJS.ProcessEnv = { HOME: path, PATH: bin + ':/usr/bin:/bin', LANG: 'C.UTF-8', TMPDIR: join(path, 'tmp'), TMUX_TMPDIR: join(path, 'tmux'), USER: 'teste', SHELL: '/bin/sh', OTG_BOOT_ID_FILE: boot, OTG_RESOURCES: 'off' }
   const lines = (name: string): string[] => existsSync(join(path, name)) ? readFileSync(join(path, name), 'utf8').trim().split('\n').filter(Boolean) : []
   let host: ChildProcess | undefined, port = 0
   const others = new Set<ChildProcess>()

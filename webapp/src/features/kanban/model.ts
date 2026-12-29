@@ -1,3 +1,4 @@
+import { heard } from '@/lib/heard'
 import { msg, tr } from '@/lib/i18n'
 import { cardSituation, needsYou } from '@/lib/situations'
 import type { Card, CardEvent, Column, CommentReply, KanbanProject, Situation, Stage } from '@/lib/types'
@@ -127,6 +128,22 @@ export function actionsFor(card: Card, project?: Pick<KanbanProject, 'enabled'>)
 
 /** A conversa do card ainda espera o dono (pergunta ou permissão): concluir agora deixaria o pedido sem resposta. */
 export const awaitsAnswer = (card: Card) => { const situation = cardSituation(card); return situation === 'question' || situation === 'permission' }
+
+/** A IA parou: o que se sabe sobre ter terminado mesmo. undefined enquanto ela trabalha, espera resposta ou foi interrompida, e depois de concluído. */
+export function proofOf(card: Card): 'checking' | 'complete' | 'pending' | 'unsure' | undefined {
+  if (card.origin !== 'session' || card.column === 'delivered' || !(card.check || cardSituation(card) === 'done')) return
+  return card.check?.state ?? 'unsure'
+}
+/** O que dizer antes de concluir sem prova; undefined quando dá para concluir direto. */
+export function doubtOf(card: Card): string | undefined {
+  if (awaitsAnswer(card)) return tr('A IA ainda espera sua resposta nesta conversa. Concluir o card não responde o pedido.')
+  const proof = proofOf(card), items = (card.check?.items ?? []).map(heard).join(' ')
+  if (proof === 'complete') return
+  if (proof === 'checking') return tr('O OTG ainda confere se a IA terminou tudo. Espere alguns segundos.')
+  if (proof === 'pending') return tr('Ainda falta: {{text}}', { text: items })
+  if (proof === 'unsure') return items ? tr('Não dá para garantir que terminou: {{text}}', { text: items }) : tr('Esta máquina não conferiu se a IA terminou tudo.')
+  return tr('A conversa parou antes do fim. Olhe o que ficou pronto antes de concluir.')
+}
 
 // ---------- progresso ----------
 /** De onde vem o percentual: etapa, tarefas da IA, critérios e tentativa. */

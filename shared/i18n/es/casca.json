@@ -364,5 +364,7 @@
   "{{index}} de {{total}}": "{{index}} de {{total}}",
   "{{project}} ainda não está no Kanban. Ative o projeto em Projetos.": "{{project}} aún no está en el Kanban. Activa el proyecto en Proyectos.",
   "Área de trabalho": "Escritorio",
-  "Última atividade {{when}}": "Última actividad {{when}}"
+  "Última atividade {{when}}": "Última actividad {{when}}",
+  "Conversas": "Conversaciones",
+  "Nada concluído ainda.": "Nada completado todavía."
 }
