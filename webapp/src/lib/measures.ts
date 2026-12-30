@@ -41,9 +41,9 @@ export function reading(kind: Measure, metrics: Partial<Metrics> | undefined, li
       return load ? { label, value: short(load.one), unit: tr('de {{count}} núcleos', { count: load.cores }), percent: clamp(part(load.one, load.cores)), tone: levelOf(load.five / Math.max(1, load.cores), limits?.load) } : missing
     }
     case 'cpu': {
-      const cpu = known(metrics?.cpu)
+      const cpu = known(metrics?.cpu), cores = known(metrics?.load)?.cores
       // CPU nunca é alarme: compilar a 100% é normal.
-      return cpu === undefined ? missing : { label, value: percent(cpu), percent: clamp(cpu), tone: 'muted' }
+      return cpu === undefined ? missing : { label, value: percent(cpu), ...(cores ? { unit: tr('de {{count}} núcleos', { count: cores }) } : {}), percent: clamp(cpu), tone: 'muted' }
     }
     case 'ram': {
       const ram = known(metrics?.ram)

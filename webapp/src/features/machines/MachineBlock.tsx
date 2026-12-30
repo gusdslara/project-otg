@@ -96,7 +96,7 @@ export function MachineMeters({ machine, wide, compact, ready = true }: { machin
   const { metrics, loading, error, retry } = useNowMetrics(machine, ready)
   const now = useMachineClock(machine.id, 5)
   if (machine.features?.metrics.ready === false && !metrics) return <Quiet>{heard(machine.features.metrics.reason ?? '') || t('Só terminal nesta máquina: este sistema não deixa o OTG medir.')}</Quiet>
-  if (!metrics) return error && !loading ? <Trouble error={error} pc={machine.id} what={t('Não deu para ler as medidas.')} retry={retry} /> : <Waiting count={1} className={compact ? 'h-24' : wide ? 'h-16' : 'h-32'} />
+  if (!metrics) return error && !loading ? <Trouble error={error} pc={machine.id} what={t('Não deu para ler as medidas.')} retry={retry} /> : <Waiting count={1} className={compact ? 'h-32' : wide ? 'h-16' : 'h-32'} />
   const late = now - metrics.at > LATE
   const reasons = missingReasons(metrics)
   return (

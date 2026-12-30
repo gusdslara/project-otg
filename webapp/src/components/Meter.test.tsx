@@ -28,6 +28,13 @@ it('o que a máquina não informa aparece como "–", nunca como zero', () => {
   expect(screen.getByRole('button')).toHaveTextContent('–')
   expect(screen.getByRole('button', { name: 'RAM: não informado' })).toBeVisible()
 })
+it('no cartão do Painel, embaixo da porcentagem vem a quantidade: quantos núcleos e quantos GB', () => {
+  const metrics = { ...ram(8.5), cpu: { value: 24 }, load: { value: { one: 3.3, five: 3, fifteen: 3, cores: 12 } } } as unknown as Partial<Metrics>
+  const shows = (kind: 'load' | 'cpu' | 'ram') => { const { container, unmount } = render(<Meter compact kind={kind} metrics={metrics} limits={limits} />); const text = [container.querySelector('strong')?.textContent, container.querySelector('[data-amount]')?.textContent]; unmount(); return text }
+  expect([shows('load'), shows('cpu'), shows('ram')]).toEqual([['3,3', 'de 12 núcleos'], ['24%', 'de 12 núcleos'], ['85%', '8,5 de 10 GB']])
+  render(<Meter compact kind="cpu" metrics={{ cpu: { value: 24 } } as unknown as Partial<Metrics>} />)
+  expect(screen.getByRole('button', { name: 'CPU: 24%' })).toBeVisible()
+})
 it('os números seguem o idioma', async () => {
   await setLanguage('en', false)
   render(<Meter kind="ram" metrics={ram(8.5)} limits={limits} />)

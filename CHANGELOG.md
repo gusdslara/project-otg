@@ -8,6 +8,10 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 
 - **Atualize o painel e as máquinas:** trazer uma conversa do terminal e encerrar a que tem pergunta aberta dependem da versão nova na máquina.
 
+### Novo
+
+- **Quantos núcleos e quantos GB, no Painel:** embaixo de cada porcentagem da máquina aparece a quantidade: a carga e a CPU dizem de quantos núcleos, e RAM, swap e disco, quanto está em uso e o total.
+
 ### Mudou
 
 - **A mesma conversa no terminal e aqui, sem cópia:** começou no Claude Code, no Codex ou no Antigravity, é só enviar pelo OTG. O programa de lá fecha e a conversa segue nela mesma; para voltar, copie o comando e continue no terminal. Se a IA estiver trabalhando lá, o OTG pergunta antes de interromper. O `/fork` continua criando uma cópia quando você quiser.
