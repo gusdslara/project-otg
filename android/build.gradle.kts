@@ -186,8 +186,8 @@ android {
         applicationId = "otg.project"
         minSdk = 30
         targetSdk = 35
-        versionCode = 802
-        versionName = "0.8.2"
+        versionCode = 900
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         buildConfigField("String", "DEFAULT_SERVER", quoted(defaultServer))

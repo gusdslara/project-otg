@@ -1,4 +1,5 @@
 // Máquina: quem é, medidas, avisos, o que está no ar, logs, histórico, operações e tarefas.
+import { driveEffect, drivePlan } from './drive'
 import { HISTORY, OPERATIONS, type Consumer, type MachineAlert, type MachineInfo, type Metrics, type OpId, type Task, type Text, type Unit } from '../../../shared/contract.ts'
 import { Fail, isOld, Reply, sleep, STEP, world, type Part, type Pc } from '../core'
 import type { Row } from '../data'
@@ -101,6 +102,8 @@ function preview(pc: Pc, op: OpId, params: Row): Row {
   if (own.title) return { ...base, ...own }
   const always = alwaysPlan(pc, op, params)
   if (always) return { ...base, ...always }
+  const moved = drivePlan(pc, op, params)
+  if (moved) return { ...base, ...moved, effects: { ...base.effects, ...moved.effects } }
   if (op === 'agent.connect') return { ...base, title: text('Conectar {{name}}', { name: params.agent }), steps: [text('Pedir o endereço e esperar você entrar'), text('Conferir a conta')] }
   if (op === 'desktop.install') return { ...base, title: text('Instalar a área de trabalho'), steps: [text('Baixar e instalar o TigerVNC e o XFCE')], effects: { ...base.effects, downloadBytes: 540 * MB, diskBytes: 1.6 * GB } }
   return base
@@ -130,6 +133,7 @@ function ops(pc: Pc, body: Row): Row | Reply {
 function effect(pc: Pc, { op, params }: Row) {
   toolEffect(pc, op, params)
   alwaysEffect(pc, op, params)
+  driveEffect(pc, op, params)
   if (['unit.start', 'unit.stop', 'unit.restart'].includes(op)) { const found = unitsOf(pc).find(item => item.id === params.unit); if (found) { const stopped = op === 'unit.stop'; Object.assign(found, { state: stopped ? 'stopped' : 'running', since: Date.now(), ...(stopped ? { cpu: null, ram: null } : {}), actions: stopped ? ['logs', 'start'] : ['logs', 'stop', 'restart'] }); pc.hub.publish('machine.units', { units: unitsOf(pc) }) } }
   if (op === 'swap.create') { pc.data.load.swap = [0, params.sizeMb / 1024]; pc.data.alerts = alertsOf(pc).filter(item => item.id !== 'swap'); pc.hub.publish('machine.alerts', { alerts: pc.data.alerts }) }
   if (op === 'space.free') for (const item of pc.data.space ?? []) if (params.what.includes(item.id)) Object.assign(item, { bytes: item.bytes - item.freeable, freeable: 0 })

@@ -12,6 +12,7 @@ import { CONFIRM_LIMIT_MS, confirmedWithin, FRESH_MS, HOUR_MS, matchRoute, needs
 import { alwaysModule } from './always/index.ts'
 import { desktopModule } from './desktop/index.ts'
 import { devModule } from './dev/index.ts'
+import { driveModule } from './drive/index.ts'
 import { machineModule } from './machine/index.ts'
 import { projectsModule } from './projects/index.ts'
 import { systemModule } from './system/index.ts'
@@ -140,7 +141,7 @@ export interface HostContext {
 export type ModuleFactory = (context: HostContext) => HostModule
 
 /** Everything besides the conversations, which live in host.ts. */
-export const moduleFactories: ModuleFactory[] = [machineModule, projectsModule, systemModule, toolsModule, terminalModule, desktopModule, workModule, alwaysModule, devModule]
+export const moduleFactories: ModuleFactory[] = [machineModule, projectsModule, systemModule, toolsModule, terminalModule, desktopModule, workModule, alwaysModule, devModule, driveModule]
 
 /** Joins the routes of the modules. Two owners for the same route, or one that is not in the contract, stop the service at the start. */
 export function routesOf(modules: HostModule[]): Map<string, Handler> {

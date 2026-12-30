@@ -344,6 +344,9 @@ export interface OpParams {
   'unit.always': { unit: string; on: boolean }
   /** O bloco dos endereços de dev no servidor web da máquina. zone: "dev.exemplo.com". */
   'dev.site': { zone: string; on: boolean }
+  /** Leva um arquivo ou uma pasta desta máquina para o Google Drive, e o traz de volta. */
+  'drive.offload': { path: string }
+  'drive.recall': { path: string }
 }
 /** O ajudante com root: nenhum, só a leitura, ou também os verbos que mudam a máquina. São duas regras de sudoers separadas. */
 export type Helper = 'none' | 'read' | 'full'
@@ -390,6 +393,8 @@ export const OPERATIONS: Record<OpId, OpRule> = {
   'always.fix': { can: 'machines.manage', level: 2, root: false },
   'unit.always': { can: 'services.control', level: 2, root: false },
   'dev.site': { can: 'settings.manage', level: 2, root: true },
+  'drive.offload': { can: 'machines.manage', level: 2, root: false },
+  'drive.recall': { can: 'machines.manage', level: 2, root: false },
 }
 /** O que vai acontecer, calculado no host sem mudar nada. Vale 5 min e um uso. */
 export interface Plan<Id extends OpId = OpId> {
@@ -413,7 +418,7 @@ export type OpsInput =
   | { [Id in OpId]: { action: 'plan'; op: Id; params: PublicParams<Id> } }[OpId]
   | ({ action: 'run'; plan: string; confirm?: string } & Partial<Record<SecretParam, string>>)
 export interface Task {
-  id: string; op: OpId | 'project.clone' | 'project.test'; machine: string; owner: string | null; title: Text
+  id: string; op: OpId | 'project.clone' | 'project.test' | 'drive.setup'; machine: string; owner: string | null; title: Text
   state: 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
   steps: { what: Text; state: 'pending' | 'running' | 'done' | 'failed' }[]
   /** A tarefa espera a pessoa: abrir um link e digitar o código, colar um código, ou confirmar que ainda alcança a máquina. */
@@ -579,6 +584,9 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
   'GET tools': added('machines.view'),
   // A operação pedida traz a própria permissão e o próprio nível em OPERATIONS; relay e host conferem os dois. Com a trava, plan ainda responde, com blocked.
   'POST ops': { actions: { plan: added(null), run: added(null, { elevate: 'fresh', audit: true, lock: 'ops' }) } },
+  // O acesso ao Google Drive nesta máquina. use traz a chave que o painel fez para ela; app entrega ao painel um app do Google que já está no rclone.
+  'GET storage': added('machines.manage'),
+  'POST storage': { actions: { use: added('machines.manage', { audit: true, lock: 'ops' }), forget: added('machines.manage', { audit: true }), app: added('machines.manage', { elevate: 'hour', audit: true }), space: added('machines.manage') } },
   'GET tasks': added(null),
   'GET tasks/:id': added(null),
   'POST tasks/:id': { actions: { cancel: added(null, { audit: true }), answer: added(null), keep: added(null, { audit: true }), undo: added(null, { audit: true }) } },

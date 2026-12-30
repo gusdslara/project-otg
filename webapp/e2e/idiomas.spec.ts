@@ -24,7 +24,7 @@ const seen = (page: Page) => page.evaluate(() => {
 })
 const card = (n: number) => '#/kanban/00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const SCREENS = ['#/', '#/sessoes', '#/s/casa/s-perm', '#/s/casa/s-limite', '#/s/casa/s-erro', '#/kanban', card(6), card(11), card(12), '#/projetos', '#/maquinas', '#/maquinas/vps', '#/maquinas/casa',
-  ...['ferramentas', 'seguranca', 'rede', 'ajustes'].flatMap(tab => ['#/maquinas/vps?aba=' + tab, '#/maquinas/casa?aba=' + tab]), '#/?lado=avisos~vps', '#/ajustes', '#/ajustes/maquinas', '#/ajustes/registro', '#/financeiro']
+  ...['ferramentas', 'seguranca', 'rede', 'ajustes'].flatMap(tab => ['#/maquinas/vps?aba=' + tab, '#/maquinas/casa?aba=' + tab]), '#/?lado=avisos~vps', '#/ajustes', '#/ajustes/maquinas', '#/ajustes/contas', '#/ajustes/registro', '#/financeiro']
 
 test('em inglês, nenhuma frase do OTG aparece em português', async ({ page }) => {
   test.setTimeout(180_000)

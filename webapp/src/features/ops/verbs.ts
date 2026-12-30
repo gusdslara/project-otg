@@ -12,4 +12,5 @@ export const opVerb: Record<OpId, string> = {
   'machine.reboot': msg('Reiniciar'), 'machine.user': msg('Criar usuário'),
   'desktop.install': msg('Instalar'), 'desktop.remove': msg('Remover'), 'otg.update': msg('Atualizar'), 'remote.install': msg('Instalar'),
   'always.fix': msg('Corrigir'), 'unit.always': msg('Mudar'), 'dev.site': msg('Mudar'),
+  'drive.offload': msg('Levar'), 'drive.recall': msg('Trazer de volta'),
 }

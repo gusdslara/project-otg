@@ -41,13 +41,27 @@ export function slashOf(text: string): { name: string; args: string } | undefine
   return found ? { name: found[1]!.toLowerCase(), args: (found[2] ?? '').trim() } : undefined
 }
 
+/** Com a barra digitada só valem as formas exatas; dita por extenso, também o que o reconhecedor costuma escrever no lugar. */
+const HEARD = new RegExp('^\\s*(?:\\/\\s*(?:btw|by[\\s-]*the[\\s-]*way)|(?:barras?|bara|parra|barba|slash)[\\s,.:;-]+(?:' + [
+  // btw, letra por letra.
+  'b\\.?\\s?t\\.?\\s?w\\.?',
+  // by the way, bai de uei, baidaway, by de oi.
+  'b\\s?(?:ye?|i[ey]?|a[iy]?|uy|ea?)[\\s-]*(?:the|d[aeiyâã]?)[\\s-]*(?:w[ae]y|we?i|u[eê]?i|uai|ei|oi)',
+  // Com V: vai de way.
+  'vai[\\s-]*d[aeiyâã]?[\\s-]*(?:w[ae]y|wei|u[eê]i)',
+  // As mesmas sílabas coladas, sem o "the": beway, bieway.
+  'b\\s?(?:ye?|i[ey]?|a[iy]?|uy|ea?)[\\s-]*(?:w[ae]y|wei|u[eê]i)',
+  // Cortado no meio: "barra by, ...", "barra by joy". Nenhuma frase em português começa assim.
+  'by(?:\\s+joy)?',
+].join('|') + ')|barb[eê]\\s?t\\.?\\s?w|barrab[aá]s?\\s+d[aeo]\\s+(?:way|wei|uei|rio))(?![\\p{L}\\p{N}])[\\s,.:;–-]*([\\s\\S]*)$', 'iu')
+
 /**
- * O pedido de pergunta à parte, escrito (/btw) ou falado. Quem dita diz "barra by the way", e o reconhecedor escreve o que ouviu: "Barra By The Way",
- * "barra btw", "barra bai de uei". Dá a pergunta, vazia quando só veio o comando; undefined quando o texto é outra coisa. Sem a barra, "by the way" é
- * uma frase comum.
+ * O pedido de pergunta à parte, escrito (/btw) ou falado. Quem dita diz "barra by the way", e cada reconhecedor escreve o que ouviu: "Barra By The Way",
+ * "barra btw", "Barra Bideway", "Barrabás do Rio". Dá a pergunta, vazia quando só veio o comando; undefined quando o texto é outra coisa. Sem a barra,
+ * "by the way" é uma frase comum.
  */
 export function asideOf(text: string): string | undefined {
-  const found = /^\s*(?:(?:\/|(?:barra|slash)[\s,.:-]+)\s*(?:b\.?\s?t\.?\s?w\b\.?|b(?:y|ye|ai|uy)[\s-]*(?:the|de|da|di|dã)[\s-]*(?:way|wei|uei|uai|ei)\b)|barrab[aá]s? d[aeo] (?:way|wei|uei|rio)\b)[\s,.:;–-]*([\s\S]*)$/i.exec(text)
+  const found = HEARD.exec(text)
   return found?.[1]!.trim()
 }
 

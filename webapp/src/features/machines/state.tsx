@@ -19,7 +19,7 @@ export function Waiting({ count = 2, className = 'h-16' }: { count?: number; cla
  * Uma parte da máquina que não deu para ler, numa linha: o resto da tela continua. O que tem outro próximo passo (senha, acesso,
  * conexão) é do <Problem>. Uma máquina v3 que responde "não faço isto" não é OTG antigo: a parte não está ativa nela.
  */
-export function Trouble({ error, pc, what, retry }: { error: unknown; pc: string; /** "Não deu para ler os contêineres." */ what: string; retry(): unknown }) {
+export function Trouble({ error, pc, what, retry }: { error: unknown; pc?: string; /** "Não deu para ler os contêineres." */ what: string; retry(): unknown }) {
   const t = useT()
   const kind = problemOf(error)
   if (kind !== 'other' && kind !== 'missing' && kind !== 'outdated') return <Problem error={error} pc={pc} retry={retry} />

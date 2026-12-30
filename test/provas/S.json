@@ -1652,6 +1652,14 @@
       "put": "if (question === '') return reply({ aside:"
     },
     {
+      "req": "R86",
+      "test": "test/slash.test.ts",
+      "name": "pergunta à parte falada: valem as grafias que o transcritor dá a \"barra by the way\", e nenhuma frase comum com \"barra\"",
+      "file": "shared/slash.ts",
+      "remove": "  'vai[\\\\s-]*d[aeiyâã]?[\\\\s-]*(?:w[ae]y|wei|u[eê]i)',\n",
+      "put": ""
+    },
+    {
       "req": "R107",
       "test": "test/projects/projects.test.ts",
       "name": "começar num projeto que esta máquina não tem: baixa ao lado dos do mesmo dono, instala e a conversa começa sozinha",
@@ -1666,6 +1674,62 @@
       "file": "src/relay.ts",
       "remove": "if (['GET inventory', 'GET machine'].includes(key) && ",
       "put": "if (false && "
+    },
+    {
+      "req": "R108",
+      "test": "test/storage/panel.test.ts",
+      "name": "chave errada não abre nada; desconectar vale na hora, também para a chave que a máquina ainda tem",
+      "file": "src/storage/index.ts",
+      "remove": "await change(({ app }) => app ? { app } : {})",
+      "put": "await change(kept => kept)"
+    },
+    {
+      "req": "R108",
+      "test": "test/storage/panel.test.ts",
+      "name": "máquina ocupada não perde a chave que já funciona",
+      "file": "src/storage/index.ts",
+      "remove": "if (answer.status !== 202) await change(",
+      "put": "if (false) await change("
+    },
+    {
+      "req": "R108",
+      "test": "test/storage/panel.test.ts",
+      "name": "os lançamentos só têm endereço público com a chave ligada, e nada fora daquela pasta sai",
+      "file": "src/storage/index.ts",
+      "remove": "|| !now().public || !now().grant) throw none",
+      "put": "|| !now().grant) throw none"
+    },
+    {
+      "req": "R108",
+      "test": "test/storage/panel.test.ts",
+      "name": "a cópia diária do painel vai para o Drive",
+      "file": "src/storage/index.ts",
+      "remove": "await noted(() => drive.send([...place, name], join(dumps.folder, name)))",
+      "put": "await noted(async () => {})"
+    },
+    {
+      "req": "R108",
+      "test": "test/storage/machine.test.ts",
+      "name": "cópia que não ficou igual: nada é apagado",
+      "file": "src/drive/move.ts",
+      "remove": "    else await follow(task, folder ? { file, args: ['check', path, to, '--one-way'] }",
+      "put": "    else if (false) await follow(task, folder ? { file, args: ['check', path, to, '--one-way'] }"
+    },
+    {
+      "req": "R108",
+      "test": "test/storage/machine.test.ts",
+      "name": "o que não pode sair do disco é recusado antes, com o motivo",
+      "file": "src/drive/move.ts",
+      "remove": "if (relative(home, path).startsWith('.')) return",
+      "put": "if (false) return"
+    },
+    {
+      "req": "R108",
+      "test": "test/storage/machine.test.ts",
+      "name": "a cópia diária leva as conversas e deixa as chaves de fora",
+      "file": "src/drive/index.ts",
+      "remove": "if (SECRET.test(name)) other",
+      "put": "if (false) other"
     }
   ]
 }

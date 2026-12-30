@@ -18,6 +18,8 @@ const INVENTED = ['meudominio.com', 'meusite.com.br', 'projeto.com', 'no-ar.com'
 const SERVICES = [
   // agents and models
   'claude.ai', 'claude.com', 'anthropic.com', 'chatgpt.com', 'openai.com', 'antigravity.google', 'google.com', 'googleapis.com', 'google.dev', 'huggingface.co',
+  // the Google Drive: the names Google gives to an app, and who publishes rclone
+  'apps.googleusercontent.com', 'rclone.org',
   // code, packages and what they know of each version
   'github.com', 'githubusercontent.com', 'nodejs.org', 'npmjs.org', 'yarnpkg.com', 'pypi.org', 'python.org', 'pythonhosted.org', 'crates.io', 'rubygems.org', 'packagist.org', 'pub.dev', 'dartlang.org', 'golang.org',
   'apache.org', 'maven.org', 'gradle.org', 'spring.io', 'sonatype.org', 'sonatype.com', 'jitpack.io', 'nuget.org', 'sdkman.io', 'docker.io', 'docker.com', 'deps.dev', 'osv.dev', 'endoflife.date', 'hex.pm', 'bun.sh', 'bun.com',
