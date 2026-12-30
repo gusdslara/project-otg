@@ -77,7 +77,9 @@ test('pergunta à parte com a IA trabalhando: responde sem entrar na conversa ne
   // /btw faz o mesmo, com a pergunta já escrita.
   await field(page).fill('/btw o que falta?')
   await page.getByRole('button', { name: /^(Enviar|Pôr na fila|Colocar na fila)/ }).first().click()
-  await expect(dialog.getByRole('textbox', { name: 'Pergunta' })).toHaveValue('o que falta?')
+  // A pergunta que já veio escrita vai direto: o campo abre vazio, pronto para a próxima.
+  await expect(dialog.getByText('o que falta?', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'Pergunta' })).toHaveValue('')
   await dialog.getByRole('button', { name: 'Apagar' }).click()
   await expect(dialog.getByText('Nenhuma pergunta ainda')).toBeVisible()
 })

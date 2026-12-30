@@ -31,8 +31,8 @@ test('em tela estreita, uma máquina por vez nas abas, e a última escolhida vol
   if (!isMobile) {
     await expect(tabs).toBeHidden()
     await page.setViewportSize({ width: 1440, height: 900 })
-    // O cartão é baixo mesmo com aviso e custo, e o de quem não é medida é menor ainda. Os quatro ficam acima do que espera a pessoa.
-    for (const strip of await page.locator('[data-machine]').all()) expect((await strip.boundingBox())!.height).toBeLessThan(220)
+    // O cartão é baixo mesmo com aviso, custo e a linha de núcleos e GB sob as medidas, e o de quem não é medida é menor ainda. Os quatro ficam acima do que espera a pessoa.
+    for (const strip of await page.locator('[data-machine]').all()) expect((await strip.boundingBox())!.height).toBeLessThan(250)
     expect((await page.locator('[data-machine=termux]').boundingBox())!.height).toBeLessThan(140)
     const last = (await page.locator('[data-machine]').last().boundingBox())!
     expect(last.y + last.height).toBeLessThan((await page.getByRole('region', { name: 'Precisa de você' }).boundingBox())!.y)
