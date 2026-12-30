@@ -130,6 +130,14 @@ test('pergunta à parte: no meio do trabalho, no mesmo programa, sem parar nada 
   } finally { w.a.close() }
 })
 
+test('pergunta à parte falada: valem as grafias que o transcritor dá a "barra by the way", e nenhuma frase comum com "barra"', () => {
+  // O que o transcritor desta máquina escreveu ao ouvir vozes brasileiras dizendo o comando.
+  for (const heard of ['Barra Bideway,', 'Barra, bideway,', 'Barra Baidway', 'Barra Badway,', 'Barra Badaway,', 'Barra Baidaway,', 'Barra Bieway,', 'Barra Beway,', 'Barra B yeway,', 'Barra by de oi', 'Barra bai de oi', 'Barra BtW', 'Parra BTW.', 'Barbe TW,', 'Barra by Joy,', 'Barra by,', 'Barra, vai deway,', 'Barra Baidawi,', 'Barra Baidaui,'])
+    assert.equal(asideOf(heard + ' que arquivo é esse?'), 'que arquivo é esse?', heard)
+  for (const text of ['Barra baixa demais', 'Barra bem fina no topo', 'Barra B da tabela', 'Barra beta', 'Barba feita', 'barra de oito pixels', 'Barra byte a byte', 'barra vai de um lado ao outro', 'barra vai dar problema', '/bypass oi', '/by'])
+    assert.equal(asideOf(text), undefined, text)
+})
+
 test('pergunta à parte pedida na mensagem, escrita ou falada: não entra na fila nem na conversa, venha de que tela vier', async () => {
   for (const text of ['/btw que arquivo é esse?', '/BTW: que arquivo é esse?', 'Barra By The Way que arquivo é esse?', 'barra by the way, que arquivo é esse?', 'barra btw que arquivo é esse?', 'Barra b t w que arquivo é esse?', 'barra bai de uei que arquivo é esse?', 'Slash by the way que arquivo é esse?', 'Barrabás do Rio que arquivo é esse?'])
     assert.equal(asideOf(text), 'que arquivo é esse?', text)
