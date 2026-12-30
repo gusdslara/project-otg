@@ -152,10 +152,10 @@ async function work(pc: Pc, item: Row, reverts: boolean, after = () => {}) {
   Object.assign(item, { state: 'done', endedAt: Date.now() }); say('pronto'); tell(pc, item)
 }
 /** Uma tarefa que não vem de uma operação: clonar um projeto, rodar os testes. */
-export function startTask(pc: Pc, op: Task['op'], title: Text, steps: Text[]): Row {
+export function startTask(pc: Pc, op: Task['op'], title: Text, steps: Text[], after?: (item: Row) => void): Row {
   const item: Row = { id: 't-' + crypto.randomUUID().slice(0, 8), op, machine: pc.id, owner: person().id, title, state: 'running', startedAt: Date.now(), output: '', steps: steps.map(what => ({ what, state: 'pending' })) }
   tasksOf(pc).unshift(item)
-  void work(pc, item, false)
+  void work(pc, item, false, () => after?.(item))
   return bare(item)
 }
 

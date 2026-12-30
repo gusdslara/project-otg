@@ -18,7 +18,6 @@
   "Carregando projetos…": "Cargando proyectos…",
   "Configurar swap": "Configurar swap",
   "Conversa arquivada.": "Conversación archivada.",
-  "Conversa geral em {{machine}}": "Conversación general en {{machine}}",
   "Conversa geral: não vira card. Fica em Sessões, em Gerais.": "Conversación general: no crea tarjeta. Queda en Sesiones, en Generales.",
   "Desafixar": "Desfijar",
   "Desarquivar": "Desarchivar",
@@ -275,5 +274,16 @@
   "{{count}} subagentes na conversa_one": "{{count}} subagente en la conversación",
   "{{count}} subagentes na conversa_other": "{{count}} subagentes en la conversación",
   "Raiz": "Raíz",
-  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Carpeta raíz: contiene otros proyectos. Sirve para trabajar en varios a la vez o crear uno nuevo, que entra en la lista cuando la IA termina."
+  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Carpeta raíz: contiene otros proyectos. Sirve para trabajar en varios a la vez o crear uno nuevo, que entra en la lista cuando la IA termina.",
+  "A conversa não começou.": "La conversación no empezó.",
+  "Baixa o projeto aqui antes de começar.": "Descarga el proyecto aquí antes de empezar.",
+  "Buscar máquina": "Buscar máquina",
+  "Esta máquina não baixa projetos.": "Esta máquina no descarga proyectos.",
+  "Esta pasta só existe na máquina dela.": "Esta carpeta solo existe en su máquina.",
+  "Ligue a máquina para baixar o projeto nela.": "Enciende la máquina para descargar el proyecto en ella.",
+  "Nenhuma máquina com “{{term}}”.": "Ninguna máquina con “{{term}}”.",
+  "O projeto não está aqui e não tem repositório no GitHub para baixar.": "El proyecto no está aquí y no tiene un repositorio en GitHub para descargar.",
+  "Ver a saída": "Ver la salida",
+  "Você não pode pôr projetos nesta máquina.": "No puedes poner proyectos en esta máquina.",
+  "{{name}} ainda não está em {{machine}}. O OTG baixa o repositório, instala as dependências e começa a conversa lá. O que não foi enviado ao GitHub não vai junto.": "{{name}} todavía no está en {{machine}}. OTG descarga el repositorio, instala las dependencias y empieza la conversación allí. Lo que no se envió a GitHub no va incluido."
 }

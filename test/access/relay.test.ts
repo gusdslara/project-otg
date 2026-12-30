@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { mkdtempSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { HOST_ROUTES, RELAY_ROUTES, type Principal } from '../../shared/contract.ts'
+import { HOST_ROUTES, PROTOCOL, RELAY_ROUTES, type Principal } from '../../shared/contract.ts'
 import { digest, serve, type Data } from '../../src/common.ts'
 import { channelModule } from '../../src/channel/index.ts'
 import { relayModuleFactories, type RelayContext, type RelayModule } from '../../src/relay-modules.ts'
@@ -104,6 +107,23 @@ test('sem Postgres há uma pessoa só: entra com a senha e as rotas de hoje func
     assert.equal((await a.call('POST', '/v1/logout', {}, web)).status, 200)
     assert.equal((await a.call('GET', '/v1/me', undefined, web)).status, 401)
   } finally { await a.close(); app.close() }
+})
+
+test('o nome dado no painel é o que aparece em toda parte, mesmo que a máquina se chame de outro jeito', { skip }, async () => {
+  const a = await world({ registry: join(mkdtempSync(join(tmpdir(), 'otg-nome-')), 'hosts.json') })
+  try {
+    const admin = await a.login()
+    const asked = async (path: string) => {
+      const waiting = a.poll('casa', { name: 'Casa VPS (Dev)', protocol: PROTOCOL }), reply = a.call('GET', '/pc/casa/v1/' + path, undefined, admin), { job } = (await waiting).body
+      await a.call('POST', '/host/casa/result', { id: job.id, result: { status: 200, body: { machine: { id: 'casa', name: 'Casa VPS (Dev)' }, sessions: [] } } }, 'pc-casa')
+      return (await reply).body.machine
+    }
+    assert.equal((await asked('inventory')).name, 'Casa VPS (Dev)')
+    a.machines.update('casa', { name: 'VPS (Dev)' })
+    for (const path of ['inventory', 'machine']) assert.deepEqual(await asked(path), { id: 'casa', name: 'VPS (Dev)' }, path)
+    const { items } = (await a.call('GET', '/v1/machines', undefined, admin)).body
+    assert.equal(items.find((item: Data) => item.id === 'casa').name, 'VPS (Dev)')
+  } finally { await a.close() }
 })
 
 test('host sem o protocolo novo: igual a hoje para o administrador, e não existe para os outros papéis', { skip }, async () => {

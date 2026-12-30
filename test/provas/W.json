@@ -1576,16 +1576,16 @@
       "test": "webapp/src/features/sessions/StartComposer.cheia.test.tsx",
       "name": "com a máquina cheia, o pedido vai sozinho para outra que tem o mesmo projeto, e a tela avisa antes",
       "file": "webapp/src/features/sessions/StartComposer.tsx",
-      "remove": "const project = moved ?? wanted",
-      "put": "const project = wanted"
+      "remove": "const project = there ?? moved ?? wanted",
+      "put": "const project = there ?? wanted"
     },
     {
       "req": "R96",
       "test": "webapp/e2e/recursos.spec.ts",
       "name": "com a máquina cheia, a conversa nova começa em outra que tem o projeto",
       "file": "webapp/src/features/sessions/StartComposer.tsx",
-      "remove": "const project = moved ?? wanted",
-      "put": "const project = wanted"
+      "remove": "const project = there ?? moved ?? wanted",
+      "put": "const project = there ?? wanted"
     },
     {
       "req": "R98",
@@ -1688,8 +1688,8 @@
       "test": "webapp/src/features/sessions/StartComposer.test.tsx",
       "name": "a pasta raiz vem marcada na lista, explica para que serve e envia o pedido como qualquer projeto",
       "file": "webapp/src/features/sessions/StartComposer.tsx",
-      "remove": "name: p.name, root: p.root, reason:",
-      "put": "name: p.name, reason:"
+      "remove": "badge: item.root ? t('Raiz') : undefined, ",
+      "put": ""
     },
     {
       "req": "R86",
@@ -1698,6 +1698,22 @@
       "file": "webapp/src/features/chat/ChatView.tsx",
       "remove": "    if (question !== undefined) return setAsking('')\n",
       "put": ""
+    },
+    {
+      "req": "R107",
+      "test": "webapp/src/features/sessions/StartComposer.maquina.test.tsx",
+      "name": "na máquina que não tem o projeto, ele é baixado e a conversa abre quando a máquina a começa",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "          if (cloning) {",
+      "put": "          if (false) {"
+    },
+    {
+      "req": "R107",
+      "test": "webapp/src/features/sessions/StartComposer.maquina.test.tsx",
+      "name": "o mesmo repositório em duas máquinas é um projeto só, com um nome só, e a máquina se escolhe à parte",
+      "file": "webapp/src/features/sessions/places.ts",
+      "remove": "if (same) same.places.push(project)",
+      "put": "if (false) {}"
     }
   ]
 }

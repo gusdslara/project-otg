@@ -1676,6 +1676,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
         : 'Para falar sem chave, rode scripts/install-voice.sh na pasta do OTG desta máquina. Ou salve uma chave do Gemini ou da OpenAI em Ajustes.'),
       terminal: locks().terminal ? when(installed('tmux'), 'Instale o tmux nesta máquina para usar o terminal.') : when(false, LOCKED_HERE),
       images: when(ffmpeg, 'Instale o ffmpeg nesta máquina para ver miniaturas.'),
+      // A project of another machine may begin here: it is cloned first.
+      cloneStart: locks().ops ? when(installed('git'), 'O git não está instalado nesta máquina.') : when(false, LOCKED_HERE),
     }
   }
 
@@ -2947,6 +2949,21 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     activity: activityOf,
     save() { if (!closed) for (const [session, timer] of keeping) { clearTimeout(timer); keeping.delete(session); store.keepDraft(session, drafts.get(session) ?? null) } },
     services: {
+      talks: {
+        check(body, who) {
+          refuseStopping()
+          if (!['claude', 'codex', 'antigravity'].includes(string(body.agent, 'Agente'))) throw new HttpError(400, 'Agente desconhecido.')
+          const input = body.text ? string(body.text, 'Mensagem', 32_000) : ''
+          if (body.agent === 'claude') paid(input, body)
+          attachmentsOf(body.attachments, who); parseMode(body); parseExecutionOptions(body)
+          if (body.priority !== undefined && !isPriority(body.priority)) throw new HttpError(400, 'Prioridade inválida.')
+        },
+        async start(call, { kind: _kind, moved: _moved, parent: _parent, ...body }, note) {
+          const { body: { session } } = await mutate({ ...call, path: '/v1/start', body })
+          store.append(session.id, 'system', note)
+          return String(session.id)
+        },
+      },
       board: { async card(project, draft) { const at = projects.get(project); return at && cardsMaker ? (await cardsMaker('', at, [draft], 'ai'))[0]?.number : undefined } },
     },
   }

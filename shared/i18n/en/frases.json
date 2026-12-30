@@ -887,5 +887,10 @@
   "Esta conversa é do terminal da máquina. Abra a conversa para continuar por aqui.": "This conversation is from the machine's terminal. Open the conversation to continue here.",
   "A IA ainda trabalha nesta conversa no terminal da máquina. Continuar aqui interrompe o que ela faz lá.": "The AI is still working in this conversation in the machine's terminal. Continuing here interrupts what it is doing there.",
   "A IA ainda trabalha nesta conversa. Encerrar agora interrompe o que ela faz.": "The AI is still working in this conversation. Ending now interrupts what it is doing.",
-  "A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.": "The last news of this conversation is that the AI was working. Wait for it to finish, or confirm to complete anyway."
+  "A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.": "The last news of this conversation is that the AI was working. Wait for it to finish, or confirm to complete anyway.",
+  "Entre no Claude nesta máquina, em Ferramentas: sem ele o OTG não corrige avisos aqui.": "Sign in to Claude on this machine, in Tools: without it OTG does not fix alerts here.",
+  "Você não tem permissão para isto nesta máquina.": "You do not have permission for this on this machine.",
+  "Esta máquina ainda não terminou de ligar. Tente de novo.": "This machine has not finished starting. Try again.",
+  "O projeto foi baixado agora nesta máquina. Nem toda dependência foi instalada: {{motivo}}": "The project was just downloaded to this machine. Not every dependency was installed: {{motivo}}",
+  "O projeto foi baixado agora nesta máquina, com as dependências instaladas.": "The project was just downloaded to this machine, with its dependencies installed."
 }

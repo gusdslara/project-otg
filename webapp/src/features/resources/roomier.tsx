@@ -5,11 +5,11 @@ import { agentIn } from '@/features/chat/model'
 import { request } from '@/lib/api'
 import { agentChoice, resolveAgents } from '@/lib/agents'
 import { useT } from '@/lib/i18n'
+import { repoOf } from '@/lib/sameProject'
 import type { Device, GitStatus, Inventory } from '@/lib/types'
 import type { ProjectRow } from '@/live/hooks'
 import type { MachineView } from '@/live/machines'
 
-const repoOf = (project: { repos?: string[] }) => project.repos?.length === 1 ? project.repos[0]!.toLowerCase() : undefined
 /** Um pedido novo esperaria nesta máquina, e ela aceita que ele vá para outra. */
 export const isFull = (inventory: Inventory | undefined) => Boolean(inventory?.resources?.full && inventory.resources.move !== false)
 

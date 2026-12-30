@@ -1480,8 +1480,8 @@
       "test": "test/mender.test.ts",
       "name": "IA que não responde não conta como tentativa: nada roda e ela é chamada de novo depois",
       "file": "src/system/mender.ts",
-      "remove": "note.next = Date.now() + mending.againMs * 2",
-      "put": "note.next = 0"
+      "remove": "      note.next = Date.now() + mending.againMs * 2\n",
+      "put": "      note.next = 0\n"
     },
     {
       "req": "R104",
@@ -1650,6 +1650,22 @@
       "file": "src/host.ts",
       "remove": "if (question !== undefined) return reply({ aside:",
       "put": "if (question === '') return reply({ aside:"
+    },
+    {
+      "req": "R107",
+      "test": "test/projects/projects.test.ts",
+      "name": "começar num projeto que esta máquina não tem: baixa ao lado dos do mesmo dono, instala e a conversa começa sozinha",
+      "file": "src/projects/index.ts",
+      "remove": "const missed = await install(task, project.path)",
+      "put": "const missed: string[] = []"
+    },
+    {
+      "req": "R107",
+      "test": "test/access/relay.test.ts",
+      "name": "o nome dado no painel é o que aparece em toda parte, mesmo que a máquina se chame de outro jeito",
+      "file": "src/relay.ts",
+      "remove": "if (['GET inventory', 'GET machine'].includes(key) && ",
+      "put": "if (false && "
     }
   ]
 }

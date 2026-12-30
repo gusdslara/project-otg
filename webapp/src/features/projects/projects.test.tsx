@@ -32,7 +32,7 @@ describe('o mesmo projeto em duas máquinas', () => {
   it('o repositório junta, com o que está no ar na frente; uma pasta com vários repositórios não é o projeto de nenhum', () => {
     const entries = joined(all())
     expect(entries.map(entry => entry.places.map(place => place.machine + '/' + place.id))).toEqual([['vps/p9', 'casa/p1'], ['casa/p2'], ['vps/p3']])
-    expect(entries[0]!.name).toBe('loja-web')
+    expect(entries[0]!.name).toBe('Loja')
   })
   it('a pasta com vários repositórios não aparece com o nome de um deles', () => {
     const [folder] = projectsOf('vps', [{ id: 'p3', name: 'pasta', repos: ['exemplo/api', 'exemplo/outro'] }], [info({ id: 'p3', name: 'pasta', repo: undefined })], new Map())

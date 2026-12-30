@@ -168,5 +168,8 @@
   "{{name}} está no painel.": "{{name}} est sur le tableau de bord.",
   "{{name}} é o mesmo projeto que…": "{{name}} est le même projet que…",
   "{{projects}} em {{machines}}": "{{projects}} sur {{machines}}",
-  "É o mesmo projeto que…": "C'est le même projet que…"
+  "É o mesmo projeto que…": "C'est le même projet que…",
+  "Preparar {{name}} e começar": "Préparer {{name}} et commencer",
+  "Instalar as dependências": "Installer les dépendances",
+  "Começar a conversa": "Commencer la conversation"
 }

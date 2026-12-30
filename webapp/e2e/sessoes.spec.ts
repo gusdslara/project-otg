@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { composer, expect, login, mock, test } from './helpers'
+import { composer, confirmPassword, expect, login, mock, test } from './helpers'
 
 const sent = async (page: Page, path: string) => (await mock(page, 'log')).items!.filter(item => item.path.endsWith(path)).map(item => item.body)
 const start = async (page: Page) => { await page.goto('/#/nova'); return page.getByRole('dialog', { name: 'Nova sessão' }) }
@@ -53,9 +53,9 @@ test('conversa geral: começa na máquina escolhida, não vira card sozinha e vi
   await login(page)
   const dialog = await start(page)
   await dialog.getByRole('tab', { name: 'Geral' }).click()
-  await dialog.getByRole('combobox', { name: 'Onde' }).click()
-  await dialog.getByRole('group', { name: /VPS de produção/ }).getByRole('option', { name: 'Conversa geral' }).click()
-  await expect(dialog.getByRole('combobox', { name: 'Onde' })).toHaveValue('Conversa geral em VPS de produção')
+  await dialog.getByRole('combobox', { name: 'Máquina' }).click()
+  await dialog.getByRole('option', { name: 'VPS de produção' }).click()
+  await expect(dialog.getByRole('combobox', { name: 'Máquina' })).toHaveValue('VPS de produção')
   await expect(dialog.getByText('Conversa geral: não vira card. Fica em Sessões, em Gerais.')).toBeVisible()
   await dialog.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('Confira se há swap')
   await dialog.getByRole('button', { name: 'Iniciar conversa' }).click()
@@ -98,38 +98,59 @@ test('o último destino é lembrado separado, e a máquina sem conexão diz isso
   await login(page)
   for (const pc of ['casa', 'notebook']) await mock(page, 'online', { pc, online: false })
   let dialog = await start(page)
-  const where = () => dialog.getByRole('combobox', { name: 'Onde' })
+  const project = () => dialog.getByRole('combobox', { name: 'Projeto' }), where = () => dialog.getByRole('combobox', { name: 'Máquina' })
+  // A máquina sem conexão pode receber o pedido quando voltar, e a escolha é de quem o escreve: nada começa nela agora.
+  await project().click()
+  await dialog.getByRole('option', { name: 'Project OTG' }).click()
   await where().click()
   // O OTG do Notebook é antigo: um pedido guardado nunca chegaria nele.
-  await expect(dialog.getByRole('group', { name: /Notebook sem conexão/ }).getByRole('option')).toHaveText(['Sem conexão com esta máquina agora.'])
-  // A outra pode receber o pedido quando voltar, e a escolha é de quem o escreve: nada começa nela agora.
-  await dialog.getByRole('group', { name: /Desktop de casa sem conexão/ }).getByRole('option', { name: 'Project OTG' }).click()
+  await expect(dialog.getByRole('option', { name: 'Notebook' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(dialog.getByRole('option', { name: 'Notebook' })).toContainText('Sem conexão com esta máquina agora.')
+  await dialog.getByRole('option', { name: 'Desktop de casa' }).click()
   await expect(dialog.getByRole('button', { name: 'Enviar quando voltar' })).toBeDisabled()
   await expect(dialog.getByRole('button', { name: 'Iniciar conversa' })).toHaveCount(0)
-  await where().click()
-  await dialog.getByRole('group', { name: /VPS de produção/ }).getByRole('option', { name: 'API de preços' }).click()
+  await project().click()
+  await dialog.getByRole('option', { name: 'Página inicial' }).click()
+  await expect(where()).toHaveValue('VPS de produção')
   await dialog.getByRole('tab', { name: 'Geral' }).click()
   await where().click()
-  const home = dialog.getByRole('option', { name: 'Conversa geral' }).first()
-  await home.click()
-  const general = await where().inputValue()
-  expect(general).toMatch(/^Conversa geral em /)
+  await dialog.getByRole('option', { name: 'VPS de produção' }).click()
   await page.goto('about:blank')
   await login(page)
   dialog = await start(page)
-  await expect(where()).toHaveValue(/^API de preços/)
+  await expect(project()).toHaveValue('Página inicial')
   await dialog.getByRole('tab', { name: 'Geral' }).click()
-  await expect(where()).toHaveValue(general)
+  await expect(where()).toHaveValue('VPS de produção')
+})
+
+test('projeto e máquina são escolhas separadas: na máquina que não tem o projeto, ele é baixado e a conversa abre sozinha', async ({ page }) => {
+  await login(page)
+  const dialog = await start(page)
+  await dialog.getByRole('combobox', { name: 'Projeto' }).click()
+  // O mesmo repositório em duas máquinas aparece uma vez só.
+  await expect(dialog.getByRole('option', { name: 'LojaModelo' })).toHaveCount(1)
+  await dialog.getByRole('option', { name: 'Project OTG' }).click()
+  await dialog.getByRole('combobox', { name: 'Máquina' }).click()
+  await expect(dialog.getByRole('option', { name: 'VPS de produção' })).toContainText('Baixa o projeto aqui antes de começar.')
+  await dialog.getByRole('option', { name: 'VPS de produção' }).click()
+  await expect(dialog.locator('[data-clone-note]')).toContainText('Project OTG ainda não está em VPS de produção.')
+  await dialog.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('Ajuste o rodapé')
+  await dialog.getByRole('button', { name: 'Iniciar conversa' }).click()
+  await confirmPassword(page)
+  await expect(dialog.getByText('Instalar as dependências')).toBeVisible()
+  await expect(page).toHaveURL(/#\/s\/vps\/s-/, { timeout: 20_000 })
+  await expect(page.getByRole('log')).toContainText('Recebi: Ajuste o rodapé')
+  expect(await sent(page, '/start')).toEqual([])
 })
 
 test('Esc fecha a lista de destinos sem fechar a Nova, e o rascunho sobrevive', async ({ page }) => {
   await login(page)
   const dialog = await start(page)
   await dialog.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('ideia pela metade')
-  await dialog.getByRole('combobox', { name: 'Onde' }).click()
-  await expect(dialog.getByRole('listbox', { name: 'Onde' })).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Projeto' }).click()
+  await expect(dialog.getByRole('listbox', { name: 'Projeto' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(dialog.getByRole('listbox', { name: 'Onde' })).toHaveCount(0)
+  await expect(dialog.getByRole('listbox', { name: 'Projeto' })).toHaveCount(0)
   await expect(dialog.getByRole('textbox', { name: 'O que você quer fazer?' })).toHaveValue('ideia pela metade')
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
@@ -161,9 +182,9 @@ test('fechar a Nova e reabrir, ou sair por um link dela, mantém os anexos junto
 
 for (const type of ['projeto', 'geral'] as const) test('a máquina do destino (' + type + ') cai no meio da digitação: a Nova não troca de máquina sozinha', async ({ page }) => {
   await login(page)
-  const dialog = await start(page), where = dialog.getByRole('combobox', { name: 'Onde' }), go = dialog.getByRole('button', { name: 'Iniciar conversa' })
+  const dialog = await start(page), where = dialog.getByRole('combobox', { name: 'Máquina' }), go = dialog.getByRole('button', { name: 'Iniciar conversa' })
   if (type === 'geral') await dialog.getByRole('tab', { name: 'Geral' }).click()
-  else { await where.click(); await dialog.getByRole('option').filter({ hasText: 'Project OTG' }).first().click() }
+  else { await dialog.getByRole('combobox', { name: 'Projeto' }).click(); await dialog.getByRole('option', { name: 'Project OTG' }).click() }
   await expect(where).toHaveValue(/Desktop de casa$/)
   const place = await where.inputValue()
   await dialog.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('apague o banco de testes e recrie')

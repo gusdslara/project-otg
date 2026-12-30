@@ -16,7 +16,7 @@ export const situate = (pc: Pc, row: Row, situation: Situation, text: string, mo
   touch(pc, row, { ...legacy(situation), situation, situationText: text, ...(row.situation === situation ? {} : { situationAt: Date.now() }), ...more })
 
 /** Uma conversa nova: num projeto ou, com kind general, solta na máquina. */
-function begin(pc: Pc, body: Row, source?: Row): Reply {
+export function begin(pc: Pc, body: Row, source?: Row): Reply {
   const attachments = attached(body.attachments)
   const general = body.kind === 'general' || source?.kind === 'general'
   if (general && isOld(pc)) throw new Fail(400, 'Projeto inválido.')

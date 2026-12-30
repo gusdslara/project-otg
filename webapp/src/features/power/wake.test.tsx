@@ -157,7 +157,7 @@ it('o anexo em espera sobe sozinho quando a máquina volta', async () => {
 it('nova conversa numa máquina parada: os projetos do retrato, e a tela abre a conversa quando ela começa', async () => {
   const onStarted = vi.fn(), { queries } = mount(<StartComposer pc="casa" onStarted={onStarted} />, '/', listed())
   await userEvent.type(await screen.findByRole('textbox', { name: 'O que você quer fazer?' }), TEXT)
-  expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Onde' }).value).toContain('Loja')
+  expect(screen.getByRole<HTMLInputElement>('combobox', { name: 'Projeto' }).value).toContain('Loja')
   await userEvent.click(screen.getByRole('button', { name: 'Ligar e começar' }))
   expect(sent).toMatchObject([{ path: 'machines/casa/wake', body: { start: true, call: { route: 'POST start', body: { project: 'p1', agent: 'claude', text: TEXT } } } }])
   expect(await screen.findByText('Ligando a máquina para começar')).toBeVisible()

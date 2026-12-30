@@ -106,13 +106,13 @@ describe('endereços', () => {
     const { at } = open('/nova?pc=casa&projeto=p1')
     const dialog = await screen.findByRole('dialog', { name: 'Nova sessão' })
     expect(at()).toBe('/')
-    expect(within(dialog).getByRole('combobox', { name: 'Onde' })).toHaveDisplayValue(/^Loja/)
+    expect(within(dialog).getByRole('combobox', { name: 'Projeto' })).toHaveDisplayValue('Loja')
     await userEvent.keyboard('{Escape}')
   })
   it('#/nova?tipo=geral começa uma conversa geral', async () => {
     open('/nova?pc=casa&tipo=geral')
     const dialog = await screen.findByRole('dialog', { name: 'Pedir algo' })
-    expect(within(dialog).getByRole('combobox', { name: 'Onde' })).toHaveDisplayValue('Conversa geral em Casa')
+    expect(within(dialog).getByRole('combobox', { name: 'Máquina' })).toHaveDisplayValue('Notebook de casa')
     await userEvent.keyboard('{Escape}')
   })
   it('#/maquinas volta à última máquina vista', async () => {

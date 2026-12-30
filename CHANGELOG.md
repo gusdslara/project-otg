@@ -2,6 +2,22 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.7.6
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas:** começar um projeto numa máquina que ainda não o tem depende da versão nova nela. O nome certo das máquinas já vem com a do painel.
+
+### Novo
+
+- **Projeto e máquina são escolhas separadas na Nova sessão:** escolha o projeto e depois onde trabalhar nele. Se a máquina ainda não o tem, o OTG baixa o repositório, instala as dependências e começa a conversa lá, mesmo com a tela fechada. Pede a senha do site, porque roda comandos do projeto. O que não foi enviado ao GitHub não vai junto, e repositório privado precisa do GitHub conectado naquela máquina.
+
+### Corrigido
+
+- **O nome que você dá à máquina vale em toda parte:** a Nova sessão e outras telas mostravam o nome da configuração dela, e parecia que o antigo tinha voltado.
+- **O mesmo projeto tem um nome só em todas as máquinas**, reconhecido pelo repositório.
+- **Corrigir avisos sozinho diz por que não corrigiu:** sem o ajudante do sistema ou sem o Claude conectado na máquina, o aviso explica isso, sem gastar tentativa nem consultar a IA à toa.
+
 ## 0.7.5
 
 ### Antes de atualizar

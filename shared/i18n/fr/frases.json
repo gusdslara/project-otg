@@ -887,5 +887,10 @@
   "Esta conversa é do terminal da máquina. Abra a conversa para continuar por aqui.": "Cette conversation vient du terminal de la machine. Ouvrez-la pour continuer ici.",
   "A IA ainda trabalha nesta conversa no terminal da máquina. Continuar aqui interrompe o que ela faz lá.": "L’IA travaille encore dans cette conversation dans le terminal de la machine. Continuer ici interrompt ce qu’elle y fait.",
   "A IA ainda trabalha nesta conversa. Encerrar agora interrompe o que ela faz.": "L’IA travaille encore dans cette conversation. Terminer maintenant interrompt ce qu’elle fait.",
-  "A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.": "Aux dernières nouvelles, l’IA travaillait dans cette conversation. Attendez qu’elle finisse, ou confirmez pour terminer quand même."
+  "A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.": "Aux dernières nouvelles, l’IA travaillait dans cette conversation. Attendez qu’elle finisse, ou confirmez pour terminer quand même.",
+  "Entre no Claude nesta máquina, em Ferramentas: sem ele o OTG não corrige avisos aqui.": "Connectez-vous à Claude sur cette machine, dans Outils : sans lui, OTG ne corrige pas les alertes ici.",
+  "Você não tem permissão para isto nesta máquina.": "Vous n'avez pas l'autorisation de faire cela sur cette machine.",
+  "Esta máquina ainda não terminou de ligar. Tente de novo.": "Cette machine n'a pas fini de démarrer. Réessayez.",
+  "O projeto foi baixado agora nesta máquina. Nem toda dependência foi instalada: {{motivo}}": "Le projet vient d'être téléchargé sur cette machine. Toutes les dépendances n'ont pas été installées : {{motivo}}",
+  "O projeto foi baixado agora nesta máquina, com as dependências instaladas.": "Le projet vient d'être téléchargé sur cette machine, avec ses dépendances installées."
 }

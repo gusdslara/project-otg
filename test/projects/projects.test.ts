@@ -146,6 +146,42 @@ test('clonar é uma tarefa: baixa numa pasta de lado, coloca no painel e não de
   assert.deepEqual(readdirSync(parent), ['precos'])
 })
 
+test('começar num projeto que esta máquina não tem: baixa ao lado dos do mesmo dono, instala e a conversa começa sozinha', async t => {
+  const a = place(t), parent = join(a.app.path, 'codigo/exemplo')
+  mkdirSync(join(parent, 'loja'), { recursive: true })
+  a.tool('git', `case "$PWD $*" in *"/loja remote get-url origin"|*"/precos remote get-url origin") echo "https://github.com/exemplo/$(basename "$PWD").git"; exit 0 ;; *"rev-parse --show-prefix") exit 0 ;; esac
+for one in "$@"; do :; done; case "$*" in *recusado*) echo "remote: Repository not found." >&2; exit 128 ;; *" clone "*) mkdir -p "$one/.git" "$one/api"; echo '{}' >"$one/package.json"; echo '{}' >"$one/bun.lock"; echo "module exemplo.com/x" >"$one/api/go.mod" ;; esac`)
+  a.tool('bun', 'pwd > "$PWD/instalado"')
+  a.tool('go', 'echo "sem rede" >&2; exit 1')
+  writeFileSync(join(parent, 'loja/README.md'), 'loja')
+  mkdirSync(join(parent, 'loja/.git')); writeFileSync(join(parent, 'loja/.git/config'), '[remote "origin"]\n\turl = https://github.com/exemplo/loja.git\n')
+  assert.equal((await a.post({ action: 'add', path: join(parent, 'loja') })).status, 200)
+  const start = { agent: 'antigravity', text: 'Corrija o frete' }
+  const { status, body } = await a.post({ action: 'clone', repo: 'exemplo/precos', start })
+  assert.equal(status, 202, JSON.stringify(body))
+  assert.equal(body.task.steps.length, 4)
+  const done = await a.ended(body.task.id)
+  assert.equal(done.state, 'done', JSON.stringify(done.error))
+  assert.ok(existsSync(join(parent, 'precos/instalado')), 'ao lado do outro do mesmo dono, com as dependências')
+  const { body: kept } = await a.app.call('GET', 'tasks/' + body.task.id, {}, a.as())
+  assert.ok(kept.session)
+  const { body: talk } = await a.app.call('GET', 'sessions/' + kept.session, {}, a.as()), project = (await a.list()).find(item => item.name === 'precos')!
+  assert.equal(talk.session.project, project.id)
+  // What could not be installed is said in the conversation, and did not stop it.
+  assert.ok(talk.messages.some((item: Data) => item.role === 'system' && /go mod download \(api\): sem rede/.test(item.text)), JSON.stringify(talk.messages))
+  // Asked again, by a screen that did not know: the folder that is already there is used.
+  const again = await a.ended((await a.post({ action: 'clone', repo: 'exemplo/precos', start })).body.task.id)
+  assert.equal(again.state, 'done', JSON.stringify(again.error))
+  assert.equal(a.calls('git').filter(call => call.args.includes('clone')).length, 1)
+
+  const bad = await a.ended((await a.post({ action: 'clone', repo: 'exemplo/recusado', start })).body.task.id)
+  assert.deepEqual([bad.state, existsSync(join(parent, 'recusado'))], ['failed', false])
+  // Refused before anything is downloaded.
+  const reader = person('dev', { can: ['projects.manage', 'published.view'] })
+  assert.equal((await a.post({ action: 'clone', repo: 'exemplo/outro', start }, reader)).status, 403)
+  assert.equal((await a.post({ action: 'clone', repo: 'exemplo/outro', start: { agent: 'nenhum' } })).status, 400)
+})
+
 test('o endereço para clonar: nada de senha, de opção do git nem de outro protocolo', () => {
   assert.equal(source('exemplo/loja').url, 'https://github.com/exemplo/loja.git')
   assert.deepEqual(source('https://git.exemplo.com/time/loja.git'), { url: 'https://git.exemplo.com/time/loja.git', name: 'loja', shown: 'git.exemplo.com/time/loja' })

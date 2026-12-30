@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { reaches, type Known, type Principal, type ProjectDetail, type ProjectInfo, type ProjectUsage, type Ready, type Tech, type Text, type Unit } from '../../shared/contract.ts'
 import { HttpError, id, object, reply, string, type Data } from '../common.ts'
 import { detectTest } from '../engine/discover.ts'
+import { repositories } from '../integrations.ts'
 import { parseCommand } from '../kanban/command.ts'
 import type { MachineMeasures } from '../machine/index.ts'
 import { reachOf, unitFor } from '../machine/view.ts'
@@ -13,6 +14,7 @@ import { follow, OpError, which } from '../system/exec.ts'
 import type { OpHandle } from '../system/operation.ts'
 import { canScan, checkDependencies, createNewest, worstOf, type Report } from './dependencies.ts'
 import { readProject } from './files.ts'
+import { installsOf } from './install.ts'
 import { createReader, TOO_HEAVY } from './reader.ts'
 import { languagesOf } from './stack.ts'
 import { createTraffic } from './traffic.ts'
@@ -21,7 +23,7 @@ import { createTraffic } from './traffic.ts'
 interface Read { at: number; mark: string; stack: Tech[]; repo?: string; canTest: boolean; packages: number; manifest?: string; /** Why its files could not be read. */ trouble?: Text }
 type Link = { machine: string; project: string }
 
-const AGAIN_MS = 20_000, HEAVY_MS = 10 * 60_000, LANGUAGES_MS = 10 * 60_000, BEAT_MS = 15 * 60_000, DAY = 86_400_000, HOUR = 3_600_000, TEST_MS = 60 * 60_000
+const AGAIN_MS = 20_000, HEAVY_MS = 10 * 60_000, LANGUAGES_MS = 10 * 60_000, BEAT_MS = 15 * 60_000, DAY = 86_400_000, HOUR = 3_600_000, TEST_MS = 60 * 60_000, START_MS = 60 * 60_000
 const NOT_HERE = 'Projeto não encontrado nesta máquina.', OFF = 'A consulta de dependências está desligada no host.json desta máquina.'
 const lacking = (unknown: 'unsupported' | 'denied' | 'error' | 'pending', text?: string): { unknown: typeof unknown; why?: Text } => ({ unknown, ...(text ? { why: { text } } : {}) })
 
@@ -191,21 +193,82 @@ export function createProjects(context: HostContext): HostModule {
     return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? homedir()
   }
 
+  /** Beside the other projects of the same owner, so a machine keeps the folders of the others. */
+  async function beside(call: Call, owner: string): Promise<string | undefined> {
+    const count = new Map<string, number>(), all = await Promise.all(mine(call).map(async place => ({ folder: dirname(place.path), repo: (await known(place)).repo })))
+    for (const { folder, repo } of all) if (repo?.toLowerCase().startsWith(owner.toLowerCase() + '/')) count.set(folder, (count.get(folder) ?? 0) + 1)
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0]
+  }
+  /** Brings the dependencies. What cannot be installed is said and does not stop the rest: the AI that begins now can solve it. */
+  async function install(task: OpHandle, path: string): Promise<string[]> {
+    const missed: string[] = []
+    for (const { folder, ...command } of installsOf(path, which)) {
+      const shown = [command.file, ...command.args].join(' ') + (folder ? ' (' + folder + ')' : '')
+      task.output('$ ' + shown + '\n')
+      try { await follow(task, command) } catch (error) {
+        if (task.signal.aborted) throw error
+        const why = error instanceof Error ? error.message : 'falhou'
+        task.output(why + '\n')
+        missed.push(shown + ': ' + why)
+      }
+    }
+    return missed
+  }
+  /** The project is not on this machine yet, and a conversation is to begin in it: clones, installs and begins, also with nobody watching. */
+  async function cloneAndStart(call: Call, body: Data) {
+    const start = object(body.start), { talks, tasks } = context.services
+    if (!call.principal.can.includes('sessions.write')) throw new HttpError(403, 'Você não tem permissão para isto nesta máquina.')
+    if (!talks) throw new HttpError(503, 'Esta máquina ainda não terminou de ligar. Tente de novo.')
+    talks.check(start, call.principal)
+    const { shown, name } = source(body.repo), parent = body.parent ?? await beside(call, shown.split('/').at(-2) ?? '')
+    const at = download(call, { repo: body.repo, ...(parent === undefined ? {} : { parent }) }, true)
+    try {
+      return tasks!.start({ op: 'project.clone', title: { text: 'Preparar {{name}} e começar', params: { name } }, steps: [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }, { text: 'Instalar as dependências' }, { text: 'Começar a conversa' }],
+        who: call.principal, ip: call.ip, params: { repo: shown, path: at.path }, commands: ['git clone ' + at.url + ' ' + at.path], limitMs: START_MS }, async handle => {
+        const task = handle as OpHandle, project = await at.run(task)
+        task.step(2, 'running')
+        const missed = await install(task, project.path)
+        if (task.signal.aborted) throw new OpError('Cancelada.')
+        task.step(3, 'running')
+        const session = await task.firm(() => talks.start(call, { ...start, project: project.id }, missed.length
+          ? 'O projeto foi baixado agora nesta máquina. Nem toda dependência foi instalada: ' + missed.join(' · ').slice(0, 1500)
+          : 'O projeto foi baixado agora nesta máquina, com as dependências instaladas.'))
+        task.began(session)
+      })
+    } catch (error) { at.release(); throw error }
+  }
+
   function clone(call: Call, body: Data) {
+    const at = download(call, body)
+    try {
+      return context.services.tasks!.start({ op: 'project.clone', title: { text: 'Clonar {{name}}', params: { name: at.shown } }, steps: [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }], who: call.principal, ip: call.ip, params: { repo: at.shown, path: at.path }, commands: ['git clone ' + at.url + ' ' + at.path] },
+        async handle => { await at.run(handle as OpHandle) })
+    } catch (error) { at.release(); throw error }
+  }
+  /** Checks and keeps the place of a clone. `run` does it, in the first two steps of a task. reuse: the same repository already in that folder is used as it is. */
+  function download(call: Call, body: Data, reuse = false) {
     const { url, name, shown } = source(body.repo), parent = folderFor(call.principal, body.parent ?? usual(call), 'Pasta', name), path = join(parent, name)
-    if (existsSync(path) || cloning.has(path)) throw new HttpError(409, 'Já existe uma pasta com este nome ali. Use a opção de pasta que já existe.')
+    if ((existsSync(path) && !reuse) || cloning.has(path)) throw new HttpError(409, 'Já existe uma pasta com este nome ali. Use a opção de pasta que já existe.')
     if (!which('git')) throw new HttpError(409, 'O git não está instalado nesta máquina.')
     const github = /^https:\/\/github\.com\//.test(url) && which('gh')
+    const token = github ? (db.prepare("SELECT value FROM settings WHERE name = 'githubToken'").get() as { value: string } | undefined)?.value : undefined
     cloning.add(path)
-    try {
-      return context.services.tasks!.start({ op: 'project.clone', title: { text: 'Clonar {{name}}', params: { name: shown } }, steps: [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }], who: call.principal, ip: call.ip, params: { repo: shown, path }, commands: ['git clone ' + url + ' ' + path] }, async handle => {
-        const task = handle as OpHandle, part = join(parent, '.' + name + '.otg-' + task.id)
+    return {
+      url, shown, path, release: () => { cloning.delete(path) },
+      async run(task: OpHandle): Promise<ProjectPlace> {
+        const part = join(parent, '.' + name + '.otg-' + task.id)
         try {
           task.step(0, 'running')
+          if (existsSync(path)) {
+            const [repo] = isFolder(path) ? await repositories(path) : []
+            if (!reuse || repo?.toLowerCase() !== shown.toLowerCase()) throw new OpError('Já existe uma pasta com este nome ali. Use a opção de pasta que já existe.')
+            task.step(1, 'running')
+            return context.addProject({ path })
+          }
           mkdirSync(part, { mode: 0o755 })
           await follow(task, {
             file: 'git', args: ['-c', 'core.hooksPath=/dev/null', ...(github ? ['-c', 'credential.https://github.com.helper=!gh auth git-credential'] : []), 'clone', '--no-recurse-submodules', '--', url, part],
-            env: { GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:ssh', GIT_SSH_COMMAND: 'ssh -oBatchMode=yes', ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}) },
+            env: { GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:ssh', GIT_SSH_COMMAND: 'ssh -oBatchMode=yes', ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}), ...(token ? { GH_TOKEN: token } : {}) },
           }).catch(error => {
             if (error instanceof OpError && /could not read Username|Authentication failed|not found|Permission denied|access rights/i.test(error.message)) throw new OpError('Não achei este repositório, ou esta máquina não tem acesso a ele. Confira o nome e a conta do GitHub em Ferramentas.')
             throw error
@@ -214,10 +277,12 @@ export function createProjects(context: HostContext): HostModule {
           task.step(1, 'running')
           if (existsSync(path)) throw new OpError('Já existe uma pasta com este nome ali. Use a opção de pasta que já existe.')
           renameSync(part, path)
-          weigh(context.addProject({ path }))
+          const project = context.addProject({ path })
+          weigh(project)
+          return project
         } finally { cloning.delete(path); rmSync(part, { recursive: true, force: true }) }
-      })
-    } catch (error) { cloning.delete(path); throw error }
+      },
+    }
   }
 
   function test(call: Call, place: ProjectPlace) {
@@ -261,7 +326,7 @@ export function createProjects(context: HostContext): HostModule {
           if (!measures()?.disk?.(place.id)) weigh(place)
           return reply({ project: await one(place, who) })
         }
-        if (body.action === 'clone') return reply({ task: clone(call, body) }, 202)
+        if (body.action === 'clone') return reply({ task: body.start === undefined ? clone(call, body) : await cloneAndStart(call, body) }, 202)
         const place = find(call, body.project)
         if (body.action === 'test') return reply({ task: test(call, place) }, 202)
         if (body.action === 'remove') { context.removeProject(place.id); reads.delete(place.id); spoken.delete(place.id); failed.delete(place.id); return reply({}) }

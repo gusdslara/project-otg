@@ -2,6 +2,7 @@ import { useQueries } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { request } from '@/lib/api'
 import type { HostReply, ProjectInfo } from '@/lib/contract'
+import { commonNames } from '@/lib/sameProject'
 import type { Inventory } from '@/lib/types'
 import type { Fleet } from '@/live/hooks'
 import { keys } from '@/live/live'
@@ -25,9 +26,10 @@ function linksOf(pc: string, repo: string | undefined, info: ProjectInfo | undef
 /** Junta o que a máquina conta na v3 com a lista do inventário. Rodando primeiro, depois por nome. */
 export function projectsOf(pc: string, listed: Listed[] | undefined, items: ProjectInfo[] | undefined, inventories: Fleet['inventories']): ProjectView[] {
   const known = new Map(items?.map(item => [item.id, item])), named = new Map(listed?.map(item => [item.id, item]))
+  const names = commonNames(inventories)
   const view = (id: string): ProjectView => {
     const project = named.get(id), info = known.get(id)
-    return { name: project?.name ?? id, repo: project?.repos?.length === 1 ? project.repos[0] : undefined, available: project?.available, reason: project?.reason, ...info, id, machine: pc, links: linksOf(pc, repoOf(project, info), info, inventories) }
+    return { name: project?.name ?? id, repo: project?.repos?.length === 1 ? project.repos[0] : undefined, available: project?.available, reason: project?.reason, ...info, ...(names[pc + '|' + id] ? { name: names[pc + '|' + id]! } : {}), id, machine: pc, links: linksOf(pc, repoOf(project, info), info, inventories) }
   }
   return [...new Set([...named.keys(), ...known.keys()])].map(view).sort((a, b) => weight[a.state ?? 'stopped'] - weight[b.state ?? 'stopped'] || a.name.localeCompare(b.name))
 }

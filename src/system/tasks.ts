@@ -39,9 +39,11 @@ export function createTasks({ db, machine, publish, services }: Pick<HostContext
   let line: Promise<unknown> = Promise.resolve(), waiting = 0, closed = false
 
   const save = db.prepare('UPDATE tasks SET state = ?, steps = ?, output = ?, error = ?, ended = ? WHERE id = ?')
+  /** Kept among the parameters, so an older version still opens the same database. */
+  const sessionOf = (row: Data): string | undefined => row.op === 'project.clone' ? JSON.parse(row.params).session : undefined
   const read = (row: Data): Task => ({
     id: row.id, op: row.op, machine: machine().id, owner: row.owner ?? null, title: JSON.parse(row.title), state: row.state, steps: JSON.parse(row.steps),
-    startedAt: row.started, ...(row.ended ? { endedAt: row.ended } : {}), ...(row.error ? { error: JSON.parse(row.error) } : {}),
+    startedAt: row.started, ...(row.ended ? { endedAt: row.ended } : {}), ...(row.error ? { error: JSON.parse(row.error) } : {}), ...(sessionOf(row) ? { session: sessionOf(row) } : {}),
   })
   const shown = (task: Task): Task => structuredClone(task)
   const outputOf = (one: Live) => one.lines.join('\n') + (one.lines.length ? '\n' : '')
@@ -107,6 +109,7 @@ export function createTasks({ db, machine, publish, services }: Pick<HostContext
         tell(one)
       },
       output: value => hear(one, value),
+      began(session) { task.session = session; db.prepare("UPDATE tasks SET params = json_set(params, '$.session', ?) WHERE id = ?").run(session, task.id); tell(one) },
       async ask(asks: Asks) {
         if (one.over || one.cancel.signal.aborted) return undefined
         const reply = Promise.withResolvers<string | undefined>()

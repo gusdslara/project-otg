@@ -105,6 +105,14 @@ export interface BoardService { card(project: string, draft: CardDraft): Promise
 /** The dev servers of the machine, whole, like the units. */
 export interface DevService { list(): DevServer[] }
 
+/** Conversations, for a module that prepares the place of one. */
+export interface TalkService {
+  /** Throws what the start would refuse and can already be told, before anything is made. */
+  check(body: Data, who: Principal): void
+  /** The same as "POST start", in the name of who called. `note` is written in the conversation. The id of it. */
+  start(call: Call, body: Data, note: string): Promise<string>
+}
+
 export type ProjectPlace = { id: string; name: string; path: string }
 export interface HostContext {
   config: Data; stateDir: string; db: DatabaseSync
@@ -127,7 +135,7 @@ export interface HostContext {
   /** Writes now what is still only in memory, such as the answer that the AI is giving. */
   save(): void
   /** What one module offers to the others. It starts empty: whoever uses it handles the absence. */
-  services: { units?: UnitService; metrics?: MetricService; tasks?: TaskService; terminals?: TerminalService; helper?: HelperService; work?: WorkService; cards?: CardService; always?: AlwaysService; dev?: DevService; employees?: EmployeeService; care?: CareService; board?: BoardService }
+  services: { units?: UnitService; metrics?: MetricService; tasks?: TaskService; terminals?: TerminalService; helper?: HelperService; work?: WorkService; cards?: CardService; always?: AlwaysService; dev?: DevService; employees?: EmployeeService; care?: CareService; board?: BoardService; talks?: TalkService }
 }
 export type ModuleFactory = (context: HostContext) => HostModule
 

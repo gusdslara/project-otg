@@ -12,12 +12,13 @@ const down = (more: Partial<MachineAlert> = {}): MachineAlert => ({ id: 'down:do
 const swap: MachineAlert = { id: 'no-swap', level: 'warn', what: { text: 'Sem swap: se a RAM acabar, programas fecham.' }, fix: { op: 'swap.create', params: { sizeMb: 2048 } } }
 const updates: MachineAlert = { id: 'updates', level: 'warn', what: { text: 'Correções de segurança esperando: {{count}}.', params: { count: 7 } }, fix: { op: 'updates.install', params: { only: 'security' } } }
 
-type Setup = { alerts?: MachineAlert[]; choice?: Choice | Error; verdict?: Verdict; units?: Unit[]; on?: boolean; config?: Record<string, unknown>; level?: 'none' | 'full' }
-function setup(t: TestContext, { alerts = [down()], choice = { move: 0, why: 'Caiu por falta de memória.' }, verdict = { approved: true, why: 'Só religa o que caiu.' }, units = [container('web', { state: 'failed' })], on = true, config, level }: Setup = {}) {
+type Setup = { alerts?: MachineAlert[]; choice?: Choice | Error; verdict?: Verdict; units?: Unit[]; on?: boolean; config?: Record<string, unknown>; level?: 'none' | 'full'; ready?: boolean }
+function setup(t: TestContext, { alerts = [down()], choice = { move: 0, why: 'Caiu por falta de memória.' }, verdict = { approved: true, why: 'Só religa o que caiu.' }, units = [container('web', { state: 'failed' })], on = true, config, level, ready = true }: Setup = {}) {
   const a = world(t, { units, config, ...(level ? { level } : {}) }), { context } = a.app.host, asked = { choose: [] as string[][], review: [] as string[] }
   let now = Date.now()
   const list = [...alerts], published: AlertCare[] = [], cards: { project: string; title: string; spec: string }[] = []
   const minds: Minds = {
+    ready: async () => ready,
     async choose(alert, moves, facts) { asked.choose.push([alert, moves.join('|'), facts]); if (choice instanceof Error) throw choice; return choice },
     async review(_alert, plan) { asked.review.push(plan); return verdict },
   }
@@ -91,7 +92,15 @@ test('o que derruba outro, o que a máquina não deixa e o que só a pessoa reso
   await t.test('sem o ajudante com root', async t => {
     const a = setup(t, { alerts: [swap], level: 'none' })
     await a.pass(0); await a.pass(4)
-    assert.deepEqual([a.ran(), a.care()?.state], [[], 'person'])
+    // Said by the reason that counts, without asking an AI about what the machine will not let happen.
+    assert.deepEqual([a.ran(), a.care()?.state, a.asked.choose.length], [[], 'person', 0])
+    assert.match(a.care()!.why!.text, /ajudante com root/)
+  })
+  await t.test('o Claude sem ninguém dentro', async t => {
+    const a = setup(t, { alerts: [swap], ready: false })
+    await a.pass(0); await a.pass(4)
+    assert.deepEqual([a.ran(), a.care()?.state, a.asked.choose.length], [[], 'person', 0])
+    assert.match(a.care()!.why!.text, /^Entre no Claude nesta máquina/)
   })
   await t.test('o Caddy da frente', async t => {
     const door = container('caddy', { brand: 'caddy', ports: [{ port: '443/tcp', bind: '0.0.0.0' }] as unknown as Unit['ports'] })

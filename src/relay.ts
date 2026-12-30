@@ -1068,6 +1068,8 @@ export function createRelay(
       }
       const through = joined.through[key]
       let answer = await (through ? inRoute(() => through({ ...request, params, who, can: principal.can, machine: hostId, principal }, next)) : next())
+      // Everybody reads the name given on the panel. The machine only knows the one of its own configuration, which does not change with it.
+      if (['GET inventory', 'GET machine'].includes(key) && answer.status === 200 && machine.entry.name !== undefined && answer.body.machine) answer = { ...answer, body: { ...answer.body, machine: { ...answer.body.machine, name: machine.entry.name } } }
       if (leaves && answer.status === 200) {
         machine.production = false
         keepMark(machine)

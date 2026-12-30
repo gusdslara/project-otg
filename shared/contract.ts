@@ -419,6 +419,8 @@ export interface Task {
   /** A tarefa espera a pessoa: abrir um link e digitar o código, colar um código, ou confirmar que ainda alcança a máquina. */
   asks?: { kind: 'link'; url: string; code?: string } | { kind: 'input'; label: Text } | { kind: 'keep'; until: number }
   startedAt: number; endedAt?: number; error?: Text
+  /** A conversa que a tarefa preparou e começou. */
+  session?: string
 }
 /** Saída já sem segredos, das últimas 400 linhas. */
 export interface TaskDetail extends Task { output: string }
@@ -657,7 +659,7 @@ export interface HostInput {
     | { action: 'dismiss-alert'; id: string; until?: number } | { action: 'measure-space' } | PrepareStop | CancelStop
   'POST projects':
     /** Só pasta dentro do alcance de quem pede; fora dele, só o administrador. */
-    | { action: 'add'; path: string; name?: string } | { action: 'clone'; repo: string; parent?: string }
+    | { action: 'add'; path: string; name?: string } | { action: 'clone'; repo: string; parent?: string; /** Depois de baixar, instala as dependências e começa esta conversa no projeto: o corpo de POST start, sem project. */ start?: object }
     | { action: 'link'; project: string; machine: string; other: string | null }
     /** Tira do painel; não apaga arquivo. */
     | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' } | { action: 'test'; project: string }
