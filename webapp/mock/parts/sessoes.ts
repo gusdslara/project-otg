@@ -88,7 +88,7 @@ export const sessoes: Part = {
       if (body.action === 'dismiss' || body.action === 'restore') {
         if (isOld(pc)) throw new Fail(400, 'Ação de sessão desconhecida.')
         if (body.action === 'restore') { const was = row.was; delete row.was; if (was) situate(pc, row, was.situation, was.situationText, { situationAt: was.situationAt, dismissed: false }); return { session: line(row) } }
-        if (row.situation === 'working') throw new Fail(409, 'A IA ainda está trabalhando nesta conversa. Interrompa antes.')
+        if (row.situation === 'working' && body.interrupt !== true) throw new Fail(409, 'A IA ainda trabalha nesta conversa. Encerrar agora interrompe o que ela faz.', { force: true })
         const was = { situation: row.situation, situationText: row.situationText, situationAt: row.situationAt }
         situate(pc, row, 'idle', 'Você disse que já terminou.', { dismissed: true, retry: null, situationAt: was.situationAt })
         row.was = was
