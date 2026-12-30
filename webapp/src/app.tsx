@@ -110,7 +110,8 @@ const onHash = (listener: () => void) => { addEventListener('hashchange', listen
 export function App() {
   const state = useStore(access)
   // Um link público abre sem conta, e sem carregar nada do console: nem as máquinas de quem por acaso já entrou neste navegador.
-  const shared = sharedToken(useSyncExternalStore(onHash, () => location.hash))
+  // Lê só o endereço do link: o console não se desenha de novo a cada troca de tela.
+  const shared = useSyncExternalStore(onHash, () => sharedToken(location.hash) ?? '')
   useEffect(() => { if (!shared) void loadAccess() }, [shared])
   if (shared) return <><Suspense fallback={<div className="mx-auto grid h-full max-w-sm content-center px-4"><Skeletons count={2} /></div>}><SharedPage token={shared} /></Suspense><Dialogs /><Toasts /></>
   if (!state.ready) return <div className="mx-auto grid h-full max-w-sm content-center px-4"><Skeletons count={2} /></div>
