@@ -177,7 +177,7 @@ export async function desk(address: string, password: string): Promise<Round> {
   await git('branches')
   const id = (await pc('start', 'start', { project: 'otg', agent: 'antigravity', text: 'olá' })).body.session.id
   await until(async () => ((await pc('inventory with a conversation', 'inventory')).body.sessions as Data[]).some(item => item.id === id && item.situation === 'done' && item.cardRef))
-  await until(async () => ((await site('board', '/v1/kanban/board', token)).body.cards as Data[]).some(item => item.session?.id === id && item.situation === 'done'))
+  await until(async () => ((await site('board', '/v1/kanban/board', token)).body.cards as Data[]).some(item => item.session?.id === id && ['done', 'delivered'].includes(item.situation)))
   for (const [action, more] of [['rename', { title: 'Outro nome' }], ['pin', {}], ['unpin', {}], ['archive', {}], ['unarchive', {}]] as [string, Data][]) await pc('session ' + action, 'session', { session: id, action, ...more })
   await pc('search', 'search?q=Outro')
   await pc('settings', 'settings', { key: 'autoCards', value: 'all' })

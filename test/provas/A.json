@@ -304,8 +304,8 @@
       "test": "android/src/test/kotlin/otg/ModelTest.kt",
       "name": "sessão traz estado, progresso, testes e card",
       "file": "android/src/main/kotlin/otg/Model.kt",
-      "remove": "Situation.of(row.text(\"situation\")) ?: legacy(row), row.text(\"situationText\"), row.optLong(\"situationAt\")",
-      "put": "legacy(row), row.text(\"situationText\"), row.optLong(\"situationAt\")"
+      "remove": "Situation.of(row.text(\"situation\")) ?: legacy(row)",
+      "put": "legacy(row)"
     },
     {
       "req": "R10",

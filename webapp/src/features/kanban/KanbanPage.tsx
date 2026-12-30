@@ -160,10 +160,10 @@ export default function KanbanPage() {
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={event => setDragged(byId.get(String(event.active.id)) ?? null)} onDragCancel={() => setDragged(null)} onDragEnd={onDragEnd}
         accessibility={{ announcements, screenReaderInstructions: { draggable: t('Aperte espaço para pegar o card, use as setas para mover e espaço para soltar. Esc cancela. O botão Mover para faz o mesmo sem arrastar.') } }}>
         {/* Tablet: duas ou três colunas por vez; esta faixa leva direto a qualquer uma. As sete só cabem juntas de 1680 px para cima. */}
-        <nav aria-label={t('Ir para a coluna')} className="hidden shrink-0 gap-1 overflow-x-auto border-b px-2 sm:flex min-[1680px]:hidden">
+        <nav aria-label={t('Ir para a coluna')} className="hidden shrink-0 gap-1 overflow-x-auto border-b px-2 sm:flex min-[105rem]:hidden">
           {boardColumns.map(c => <button key={c.id} type="button" className={cn(jump, 'border-transparent text-muted hover:text-ink')} onClick={() => lanes.current?.querySelector('[data-column="' + c.id + '"]')?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'smooth' })}>{t(c.label)}<Counts cards={byColumn(c.id)} /></button>)}
         </nav>
-        <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 min-[1680px]:overflow-x-hidden">{boardColumns.map(c => column(c.id, true))}</div>
+        <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 min-[105rem]:overflow-x-hidden">{boardColumns.map(c => column(c.id, true))}</div>
         <div className="flex min-h-0 flex-1 flex-col sm:hidden">
           <div ref={tabs} role="tablist" aria-label={t('Colunas')} className="flex shrink-0 gap-1 overflow-x-auto border-b px-2">
             {boardColumns.map(c => (
@@ -194,7 +194,7 @@ function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { i
   const refused = dragged ? !canDrop(dragged, id) : false
   return (
     <section ref={setNodeRef} aria-label={t(info.label)} data-column={sortable ? id : undefined}
-      className={cn('flex min-h-0 min-w-0 flex-col transition-opacity', sortable ? 'shrink-0 snap-start basis-[calc((100%-0.5rem)/2)] md:basis-[calc((100%-1rem)/3)] xl:basis-[calc((100%-2rem)/5)] min-[1680px]:shrink min-[1680px]:grow min-[1680px]:basis-0' : 'flex-1', refused && 'opacity-45')}>
+      className={cn('flex min-h-0 min-w-0 flex-col transition-opacity', sortable ? 'shrink-0 snap-start basis-[calc((100%-0.5rem)/2)] md:basis-[calc((100%-1rem)/3)] xl:basis-[calc((100%-2rem)/5)] min-[105rem]:shrink min-[105rem]:grow min-[105rem]:basis-0' : 'flex-1', refused && 'opacity-45')}>
       {sortable ? <header className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{t(info.label)}</h2><Counts cards={cards} /></header> : null}
       <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
         <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy} disabled={!sortable}>

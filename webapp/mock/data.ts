@@ -35,7 +35,7 @@ export const legacy = (situation: string) => ({ status: LEGACY[situation]![0], s
 export function sessionRow(now: number, row: Row): Row {
   const situation: Situation = row.situation ?? 'idle'
   return { providerId: row.id ? 'cli-' + row.id : null, approval: null, finished: null, answered: null, model: null, effort: null, cwd: null, mode: null, archived: false, pinned: false, dismissed: false, card: null, titleBy: 'auto', queued: 0, subagentsCount: 0,
-    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, ...row }
+    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, check: null, ...row }
 }
 
 export interface Picture { id: string; name: string; caption: string; mime: string; width: number; height: number; data: Buffer; thumb: { data: Buffer; width: number; height: number } }
@@ -141,7 +141,7 @@ export function machineData(id: string, now = Date.now()): Row {
       S({ id: 's-erro', project: 'p-api', agent: 'antigravity', title: 'Atualizar dependências', situation: 'error', situationText: 'O agente foi fechado no meio do trabalho.', reason: 'O agente foi fechado no meio do trabalho.', updated: now - 3 * 60 * MIN, finished: now - 3 * 60 * MIN,
         tests: tests('failed', now - 3 * 60 * MIN, { total: 131, passed: 127, failed: 4, skipped: 0, failures, summary: '4 de 131 testes falharam.', durationMs: 52_000 }) }),
       S({ id: 's-hist', project: 'p-otg', agent: 'claude', title: 'Estudo do onboarding no Termux', status: 'histórico local', state: 'idle', external: true, situation: 'idle', situationText: labelOf('idle'), updated: now - 50 * 60 * MIN, used: { model: 'claude-haiku-4-5', label: null, effort: null, at: now - 50 * 60 * MIN } }),
-      ...Array.from({ length: 24 }, (_, i) => S({ id: 's-antiga-' + i, project: ['p-otg', 'p-loja', 'p-api'][i % 3], agent: ['claude', 'antigravity', 'codex'][i % 3], title: 'Tarefa antiga número ' + (i + 1), ...(i === 2 ? { openAt: { tty: 'pts/3' } } : {}), situation: 'done', situationText: 'Terminou.',
+      ...Array.from({ length: 24 }, (_, i) => S({ id: 's-antiga-' + i, project: ['p-otg', 'p-loja', 'p-api'][i % 3], agent: ['claude', 'antigravity', 'codex'][i % 3], title: 'Tarefa antiga número ' + (i + 1), ...(i === 2 ? { openAt: { tty: 'pts/3' } } : {}), ...(i === 1 ? { check: { state: 'pending', items: ['Sem commit em lojamodelo: frete.ts, carrinho.tsx.', 'Nenhum deploy foi visto depois da última mudança.'], at: now - 4 * MIN } } : {}), situation: 'done', situationText: 'Terminou.',
         updated: now - (3 + i) * 24 * 60 * MIN, finished: now - (3 + i) * 24 * 60 * MIN, answered: now - (3 + i) * 24 * 60 * MIN })),
     ],
     branches: { 's-relay': 'fix/relay', 's-perm': 'main', 's-fila': 'otg/5-fila', 's-direta': 'main' },

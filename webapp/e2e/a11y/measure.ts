@@ -241,6 +241,9 @@ export function install() {
         // Numa barra de progresso o que informa é a parte cheia contra o trilho; num interruptor, o botão contra o trilho.
         if (el.getAttribute('role') === 'progressbar') {
           if (!part || part.getBoundingClientRect().width <= 2) continue
+          // Um menu aberto pode cobrir só a parte cheia: ali a cor medida seria a dele.
+          const middle = part.getBoundingClientRect(), top = document.elementFromPoint(middle.x + middle.width / 2, middle.y + middle.height / 2)
+          if (top && !el.contains(top) && !top.contains(el)) continue
           const full = contrast(seen(part, center(part.getBoundingClientRect()), null).rgb, edge.fill)
           if (full < 3) fail('marca de estado', el, 'parte cheia da barra ' + fixed(full) + ':1 contra o trilho (pede 3:1)')
           continue
