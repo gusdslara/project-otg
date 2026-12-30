@@ -178,7 +178,7 @@ async function fits(page: Page, isMobile: boolean, prefix: string, screens: read
     if (shots) await page.screenshot({ path: shots + '/' + prefix + name + '.png' })
   }
   for (language of ['pt-BR', 'es', 'en', 'fr']) {
-    await page.goto('about:blank'); await page.goto('/#/financeiro')
+    await page.goto('about:blank'); await page.context().clearCookies(); await page.goto('/#/financeiro')
     await page.locator('input[type=password]').fill(PASSWORD); await page.keyboard.press('Enter')
     await expect(page.locator('html')).toHaveAttribute('lang', language)
     for (const [screen, hash] of screens) {

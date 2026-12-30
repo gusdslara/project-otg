@@ -170,7 +170,7 @@ test('o Painel nos quatro idiomas: nada sobra em português e nada passa da larg
   await page.route(/\/v1\/me$/, async route => { const response = await route.fetch(), json = await response.json() as { user?: { language: string } }; if (json.user) json.user.language = language; await route.fulfill({ response, json }) })
   const titles: Record<string, string> = {}
   for (language of LANGUAGES) {
-    await page.goto('about:blank'); await page.goto('/#/')
+    await page.goto('about:blank'); await page.context().clearCookies(); await page.goto('/#/')
     await page.locator('input[type=password]').fill(PASSWORD); await page.keyboard.press('Enter')
     await expect(page.locator('html')).toHaveAttribute('lang', language)
     await expect(page.locator('main button[data-measure]').filter({ visible: true }).first()).toBeVisible()

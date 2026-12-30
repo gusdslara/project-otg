@@ -32,7 +32,7 @@ for (const [device, viewport, list] of [['desktop', { width: 1440, height: 900 }
       const id = device + '-' + name + '-' + colorScheme
       if (only && !only.some(item => id.includes(item))) continue
       await page.request.post(base + '/__mock/reset')
-      await page.goto('about:blank'); await page.goto(base + '/' + hash)
+      await page.goto('about:blank'); await page.context().clearCookies(); await page.goto(base + '/' + hash)
       if (name === 'painel') await page.screenshot({ path: out + '/' + device + '-login-' + colorScheme + '.png' })
       await page.locator('input[type=password]').first().fill('otg-demo-1234'); await page.keyboard.press('Enter')
       await page.waitForTimeout(900)
