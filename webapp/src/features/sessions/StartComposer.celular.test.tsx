@@ -23,6 +23,6 @@ it('começa a conversa no projeto, com o agente, o modelo e o esforço escolhido
   await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Low' }))
   await userEvent.type(screen.getByRole('textbox', { name: 'O que você quer fazer?' }), 'Corrija o frete')
   await userEvent.click(screen.getByRole('button', { name: 'Iniciar conversa' }))
-  expect(request).toHaveBeenCalledWith(pc(), 'start', { project: 'p2', agent: 'antigravity', text: 'Corrija o frete', model: 'carbon', effort: 'low' })
+  expect(request).toHaveBeenCalledWith(pc(), 'start', { project: 'p2', agent: 'antigravity', text: 'Corrija o frete', model: 'carbon', effort: 'low' }, { patience: 120_000 })
   expect(onStarted).toHaveBeenCalledWith('casa', 'nova')
 })

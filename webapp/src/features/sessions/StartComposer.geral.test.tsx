@@ -45,7 +45,7 @@ it('conversa geral vai para a máquina escolhida, sem projeto, e a tela diz que 
   await userEvent.type(screen.getByRole('textbox', { name: 'O que você quer fazer?' }), 'Confira o swap')
   await userEvent.click(screen.getByRole('button', { name: 'Iniciar conversa' }))
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith('vps', 'nova'))
-  expect(request).toHaveBeenCalledWith(vps, 'start', expect.objectContaining({ kind: 'general', text: 'Confira o swap' }))
+  expect(request).toHaveBeenCalledWith(vps, 'start', expect.objectContaining({ kind: 'general', text: 'Confira o swap' }), { patience: 120_000 })
   expect(request.mock.calls.find(call => call[1] === 'start')![2]).not.toHaveProperty('project')
 })
 it('o último destino é lembrado separado para geral e para projeto', async () => {
@@ -88,7 +88,7 @@ it('sem conversa geral ainda há três sugestões, que só preenchem o campo', a
   const first = mount(<StartComposer general onStarted={vi.fn()} />, '/', seed())
   await userEvent.click(within(screen.getByRole('group', { name: 'Sugestões' })).getByRole('button', { name: 'Configurar swap' }))
   expect(screen.getByRole('textbox', { name: 'O que você quer fazer?' })).toHaveValue('Configurar swap')
-  expect(request).not.toHaveBeenCalledWith(expect.anything(), 'start', expect.anything())
+  expect(request).not.toHaveBeenCalledWith(expect.anything(), 'start', expect.anything(), expect.anything())
   first.unmount()
   mount(<StartComposer general onStarted={vi.fn()} />, '/', seed({ sessions: [session({ id: 'g', kind: 'general' })] }))
   expect(screen.queryByRole('group', { name: 'Sugestões' })).toBeNull()
@@ -127,11 +127,11 @@ it.each<[string, () => Promise<void>]>([
   expect(screen.getByText('Casa: Sem conexão com esta máquina agora.')).toBeVisible()
   expect(send()).toBeDisabled()
   await userEvent.type(field(), ' e recrie{Control>}{Enter}{/Control}')
-  expect(request).not.toHaveBeenCalledWith(expect.anything(), 'start', expect.anything())
+  expect(request).not.toHaveBeenCalledWith(expect.anything(), 'start', expect.anything(), expect.anything())
   // Voltou: segue para onde ia, com o texto inteiro.
   await link('casa', up)
   await userEvent.click(send())
-  await waitFor(() => expect(request).toHaveBeenCalledWith(casa, 'start', expect.objectContaining({ project: 'p1', text: 'apague o banco de testes e recrie' })))
+  await waitFor(() => expect(request).toHaveBeenCalledWith(casa, 'start', expect.objectContaining({ project: 'p1', text: 'apague o banco de testes e recrie' }), { patience: 120_000 }))
 })
 it('a máquina da conversa geral automática cai no meio da digitação: o destino fica, e outra só por escolha', async () => {
   const request = vi.spyOn(api, 'request').mockResolvedValue({ session: { id: 'nova' } } as never)
@@ -144,7 +144,7 @@ it('a máquina da conversa geral automática cai no meio da digitação: o desti
   expect(send()).toBeDisabled()
   await choose('Conversa geral', /vps-dev/)
   await userEvent.click(send())
-  await waitFor(() => expect(request).toHaveBeenCalledWith(vps, 'start', expect.objectContaining({ kind: 'general', text: 'limpe o disco' })))
+  await waitFor(() => expect(request).toHaveBeenCalledWith(vps, 'start', expect.objectContaining({ kind: 'general', text: 'limpe o disco' }), { patience: 120_000 }))
 })
 it('sem nenhum outro projeto no ar, a queda não troca o projeto por conversa geral', async () => {
   mount(<StartComposer onStarted={vi.fn()} />, '/', queries => { seed()(queries); queries.setQueryData(keys.inventory('vps'), inventory({ protocol: 3, agents: agents(), projects: [] }, vps)) })

@@ -40,7 +40,7 @@ it('com a máquina cheia, o pedido vai sozinho para outra que tem o mesmo projet
   expect(await screen.findByText(/ainda não foram enviadas ao repositório não vão junto/)).toBeVisible()
   await send()
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith('vps', 'nova'))
-  expect(request).toHaveBeenCalledWith(vps, 'start', expect.objectContaining({ project: 'p9', text: 'Corrija o frete', moved: expect.any(String) }))
+  expect(request).toHaveBeenCalledWith(vps, 'start', expect.objectContaining({ project: 'p9', text: 'Corrija o frete', moved: expect.any(String) }), { patience: 120_000 })
   // O lugar de costume continua sendo o de antes.
   expect(localStorage.getItem('otg-last-project')).toBe('casa|p1')
 })

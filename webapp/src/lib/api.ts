@@ -84,7 +84,8 @@ async function once<T>(device: Pick<Device, 'prefix' | 'token'>, path: string, b
   if (method !== 'GET' && (!response || response.status === 504)) do {
     await wait(800)
     response = await send() ?? response
-  } while (response?.status === 504 && Date.now() < until)
+  // Sem resposta ou 504 não dizem se a máquina fez: a mesma chave é repetida, e ela devolve a primeira resposta sem fazer de novo.
+  } while ((!response || response.status === 504) && Date.now() < until)
   if (!response) throw new ApiError(tr('Sem conexão com o OTG.'), 0)
   const json = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {

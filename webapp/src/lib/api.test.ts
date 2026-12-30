@@ -16,6 +16,19 @@ it('repete com a mesma chave quando a resposta se perde', async () => {
   expect(key(0)).toBeTruthy()
   expect(key(1)).toBe(key(0))
 })
+it('com paciência, a resposta que demora é esperada com a mesma chave em vez de virar erro; sem ela, é uma repetição só', async () => {
+  fetcher.mockRejectedValueOnce(new TypeError('rede')).mockRejectedValueOnce(new TypeError('rede')).mockResolvedValueOnce(json({}, 504)).mockResolvedValueOnce(json({ session: { id: 's1' } }))
+  const result = request(device, 'start', { prompt: 'oi' }, { patience: 60_000 })
+  await settle(4000)
+  await expect(result).resolves.toEqual({ session: { id: 's1' } })
+  expect(fetcher).toHaveBeenCalledTimes(4)
+  expect(new Set([0, 1, 2, 3].map(key)).size).toBe(1)
+  fetcher.mockReset(); fetcher.mockRejectedValue(new TypeError('rede'))
+  const lost = request(device, 'start', { prompt: 'oi' }); lost.catch(() => {})
+  await settle(4000)
+  await expect(lost).rejects.toThrow('Sem conexão com o OTG.')
+  expect(fetcher).toHaveBeenCalledTimes(2)
+})
 it('uma leitura não é repetida e o erro do servidor chega inteiro', async () => {
   fetcher.mockResolvedValueOnce(json({ error: 'O card mudou.', card: { id: 1 } }, 409))
   const error = await request(device, 'x').catch((e: unknown) => e) as ApiError

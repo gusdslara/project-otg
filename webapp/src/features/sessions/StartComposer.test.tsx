@@ -29,5 +29,5 @@ it('começa a conversa com o projeto, o agente, o modelo e o esforço escolhidos
   await userEvent.type(await screen.findByRole('textbox', { name: 'O que você quer fazer?' }), 'Crie a página de preços')
   await userEvent.click(screen.getByRole('button', { name: 'Iniciar conversa' }))
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith('casa', 'nova'))
-  expect(request).toHaveBeenCalledWith(expect.objectContaining({ id: 'casa' }), 'start', { project: 'p2', agent: 'antigravity', text: 'Crie a página de preços', model: 'carbon', effort: 'low' })
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ id: 'casa' }), 'start', { project: 'p2', agent: 'antigravity', text: 'Crie a página de preços', model: 'carbon', effort: 'low' }, { patience: 120_000 })
 })

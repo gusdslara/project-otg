@@ -38,6 +38,8 @@ const GENERAL = '~geral'
 /** O último destino, um para cada tipo: quem alterna entre os dois volta ao lugar de antes em cada um. */
 const LAST_PROJECT = 'otg-last-project', LAST_GENERAL = 'otg-last-general'
 /** Até a 0.3.1 havia um destino só, e ele era de projeto. */
+/** Máquina ocupada demora a responder que a conversa começou. Desistir cedo devolvia o pedido ao rascunho com a conversa já criada. */
+const START_PATIENCE = 120_000
 const lastProject = () => saved.get(LAST_PROJECT) ?? saved.get('otg-last-target') ?? ''
 const SUGGESTIONS = [msg('Verificar se o Java está instalado'), msg('Configurar swap'), msg('Ver o que ocupa o disco')]
 
@@ -183,7 +185,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
         onSend={async ({ text: prompt, attachments }) => {
           const price = await payFor(agent!.id, prompt)
           if (!price) throw new Error(t('Envio cancelado.'))
-          const result = await request<{ session: Session }>(device!, 'start', { ...body(prompt), ...(moved && wanted ? { moved: wanted.pcName } : {}), ...(wasSpoken(prompt) ? { voice: true } : {}), ...price, ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}) })
+          const result = await request<{ session: Session }>(device!, 'start', { ...body(prompt), ...(moved && wanted ? { moved: wanted.pcName } : {}), ...(wasSpoken(prompt) ? { voice: true } : {}), ...price, ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}) }, { patience: START_PATIENCE })
           keepPlace()
           void queries.invalidateQueries({ queryKey: keys.inventory(device!.id) })
           onStarted(device!.id, result.session.id)
