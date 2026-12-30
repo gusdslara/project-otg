@@ -62,9 +62,8 @@ test('Google Drive: libera espaço de uma máquina pela prévia e traz de volta'
   await ask.getByRole('button', { name: 'Levar', exact: true }).click()
   await confirmPassword(page)
   await expect(page.locator('[data-sheet]')).toContainText('pronto', { timeout: 15_000 })
-  await page.goto('/' + SCREEN)
-  await machine.getByRole('button', { name: 'Liberar espaço' }).click().catch(() => {})
-  await machine.getByRole('button', { name: /^Procurar/ }).click()
+  await page.evaluate(to => { location.hash = to }, SCREEN)
+  // A lista se refaz sozinha quando a tarefa termina.
   await expect(machine.getByRole('button', { name: 'Trazer /home/demo/dev/antigo de volta' })).toBeVisible()
 })
 

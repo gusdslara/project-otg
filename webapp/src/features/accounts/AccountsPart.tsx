@@ -26,7 +26,7 @@ export function AccountsPart() {
       <Hint>{t('Entre pelo navegador deste aparelho, em qualquer máquina. A conta fica guardada só nela.')}</Hint>
       {shown.length ? <ul className="divide-y border-y">{shown.map(machine => <MachineAccounts key={machine.id} machine={machine} />)}</ul> : <Empty icon={KeyRound} title={t('Nenhuma máquina para conectar contas')} />}
     </Section>
-    {person.me && person.can('machines.manage') ? <DriveSection /> : null}
+    {person.me && !person.me.limited && person.role === 'admin' ? <DriveSection /> : null}
   </>
 }
 
@@ -45,7 +45,7 @@ function AccountRow({ name, tool, machine, lock }: { name: string; tool: Tool; m
   const t = useT(), location = useLocation(), agent = tool.id as AgentId, label = { name, machine: machine.name }
   const run = (op: 'tool.install' | 'agent.connect') => void runOp(machine, op, op === 'tool.install' ? { tool: agent } : { agent, method: 'account' })
   return (
-    <li className="flex min-h-11 items-center gap-2.5 text-sm" data-account={agent}>
+    <li className="flex min-h-11 items-center gap-2.5 py-1 text-sm" data-account={agent}>
       <Brand id={tool.id} name={name} className="size-4 shrink-0" />
       <span className="grid min-w-0 flex-1 @sm:flex @sm:gap-3"><Link {...sheetLink(location, 'ferramenta', machine.id + '/' + tool.id)} className="hit w-fit shrink-0 font-medium sm:w-28">{name}</Link>
         <span className="flex min-w-0 items-center gap-1.5 text-muted">{tool.installed && !needsLogin(tool) ? <CircleCheck className="size-3.5 shrink-0 text-accent" aria-hidden /> : null}<span className="truncate">{!tool.installed ? t('não instalada') : tool.login ? loginText(tool.login) : ''}</span></span></span>

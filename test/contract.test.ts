@@ -37,7 +37,7 @@ test('cada trava cobre todas as rotas que fazem o mesmo', () => {
   assert.deepEqual(locked('ops'), [
     'POST dev configure', 'POST dev down', 'POST dev restart', 'POST dev up', 'POST dns local-expose', 'POST dns local-unexpose', 'POST files write',
     'POST git commit', 'POST git discard', 'POST git pull', 'POST git push', 'POST git stage', 'POST git unstage', 'POST machine prepare-stop', 'POST ops run', 'POST projects clone', 'POST projects test',
-    'POST runtime container', 'POST runtime start-dev', 'POST runtime stop-process', 'POST runtime tunnel-open', 'POST settings',
+    'POST runtime container', 'POST runtime start-dev', 'POST runtime stop-process', 'POST runtime tunnel-open', 'POST settings', 'POST storage use',
   ])
   assert.deepEqual(locked('desktop'), ['POST desktop open'])
   assert.ok(rules(HOST_ROUTES).filter(([name]) => name.startsWith('POST terminal ')).every(([, rule]) => rule.lock === 'terminal' && rule.elevate === 'hour'))

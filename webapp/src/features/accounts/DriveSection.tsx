@@ -1,5 +1,5 @@
 import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, CircleAlert, CircleCheck, Copy, ExternalLink, File, Folder, FolderOpen, HardDrive, LoaderCircle, Plus, RefreshCw, Unplug } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Bar } from '@/components/Meter'
 import { Facts, Field, Hint, Input, Section, Select, Skeletons, Toggle } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
@@ -26,6 +26,8 @@ export function DriveSection() {
   )
 }
 
+/** Exemplos do formato, iguais em todo idioma. */
+const SAMPLES = { back: 'http://127.0.0.1:53682/?state=…', client: '….apps.googleusercontent.com', path: '/home/…' }
 const NEW_APP = 'novo', KEPT = 'guardado'
 /** Dois passos: escolher o app do Google e entrar. O Google volta para um endereço que não abre, e ele é colado aqui. */
 function Connect({ report, onDone, onCancel }: { report: StorageReport; onDone(): void; onCancel?: () => void }) {
@@ -47,7 +49,7 @@ function Connect({ report, onDone, onCancel }: { report: StorageReport; onDone()
           <ol className="grid list-decimal gap-3 pl-5 text-sm">
             <li><span className="grid justify-items-start gap-1.5">{t('Abra a página do Google, escolha a conta e aceite o acesso ao Drive.')}<LinkButton href={url} target="_blank" rel="noreferrer" variant="tonal" icon={ExternalLink}>{t('Entrar no Google')}</LinkButton></span></li>
             <li>{t('No fim o navegador mostra uma página que não abre, em 127.0.0.1. É assim mesmo: copie o endereço inteiro dela.')}</li>
-            <li><Field label={t('Endereço da página que não abriu')}><Input value={answer} onChange={event => setAnswer(event.target.value)} placeholder="http://127.0.0.1:53682/?state=…" autoComplete="off" spellCheck={false} required /></Field></li>
+            <li><Field label={t('Endereço da página que não abriu')}><Input value={answer} onChange={event => setAnswer(event.target.value)} placeholder={SAMPLES.back} autoComplete="off" spellCheck={false} required /></Field></li>
           </ol>
           <div className="flex flex-wrap gap-2"><Button type="submit" variant="primary" busy={busy} disabled={!answer.trim()}>{t('Conectar')}</Button><Button variant="ghost" onClick={() => setUrl('')}>{t('Voltar')}</Button></div>
         </form>
@@ -65,7 +67,7 @@ function Connect({ report, onDone, onCancel }: { report: StorageReport; onDone()
                 <li>{t('Em Público-alvo, publique o app. Em teste, o acesso vence a cada 7 dias.')} <a className="hit underline" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">{t('Abrir')}</a></li>
                 <li>{t('Em Clientes, crie um do tipo App para computador e copie o ID e a chave secreta.')} <a className="hit underline" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">{t('Abrir')}</a></li>
               </ol></details>
-            <Field label={t('ID do cliente')}><Input value={id} onChange={event => setId(event.target.value)} placeholder="….apps.googleusercontent.com" autoComplete="off" spellCheck={false} required /></Field>
+            <Field label={t('ID do cliente')}><Input value={id} onChange={event => setId(event.target.value)} placeholder={SAMPLES.client} autoComplete="off" spellCheck={false} required /></Field>
             <Field label={t('Chave secreta do cliente')} hint={t('Fica fechada no cofre do painel e não aparece de novo.')}><Input type="password" value={secret} onChange={event => setSecret(event.target.value)} autoComplete="off" required /></Field>
           </> : null}
           <div className="flex flex-wrap gap-2"><Button type="submit" variant="primary" busy={busy}>{t('Conectar o Google Drive')}</Button>{onCancel ? <Button variant="ghost" onClick={onCancel}>{t('Cancelar')}</Button> : null}</div>
@@ -124,10 +126,12 @@ interface Found { items: { path: string; bytes: number }[]; moved: { path: strin
 /** O que é grande nesta máquina e pode ir para o Drive, e o que já foi. */
 function Room({ machine }: { machine: MachineView }) {
   const t = useT(), [found, setFound] = useState<Found>(), [busy, setBusy] = useState(false), [path, setPath] = useState('')
-  const look = async () => { setBusy(true); try { await attempt(async () => { const device = liveFor(machine.id)?.device; if (!device) throw new Error(tr('Máquina sem conexão.')); setFound(await request<Found>(device, 'storage', { action: 'space' }, { timeout: 100_000 })) }) } finally { setBusy(false) } }
+  const look = useCallback(async () => { setBusy(true); try { await attempt(async () => { const device = liveFor(machine.id)?.device; if (!device) throw new Error(tr('Máquina sem conexão.')); setFound(await request<Found>(device, 'storage', { action: 'space' }, { timeout: 100_000 })) }) } finally { setBusy(false) } }, [machine.id])
+  // O que terminou de ir ou de voltar muda a lista que está na tela.
+  useEffect(() => liveFor(machine.id)?.on(event => { if (event.type === 'task' && event.task.op.startsWith('drive.') && event.task.state === 'done') void look() }), [machine.id, look])
   const take = (path: string) => void runOp(machine, 'drive.offload', { path }), bring = (path: string) => void runOp(machine, 'drive.recall', { path })
   const row = (item: { path: string; bytes: number }, back?: boolean) => (
-    <li key={item.path} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm"><span className="min-w-0 flex-1 basis-48 font-mono text-[0.8rem] [overflow-wrap:anywhere]">{item.path}</span><span className="tabular-nums text-muted">{bytes(item.bytes)}</span>
+    <li key={item.path} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm"><span className="min-w-0 flex-1 basis-32 font-mono text-[0.8rem] [overflow-wrap:anywhere]">{item.path}</span><span className="tabular-nums text-muted">{bytes(item.bytes)}</span>
       <Button size="sm" icon={back ? ArrowDownToLine : ArrowUpFromLine} aria-label={back ? t('Trazer {{path}} de volta', { path: item.path }) : t('Levar {{path}} para o Drive', { path: item.path })} onClick={() => back ? bring(item.path) : take(item.path)}>{back ? t('Trazer de volta') : t('Levar')}</Button></li>)
   return (
     <div className="grid gap-4 rounded-lg bg-surface-2/60 p-3">
@@ -137,7 +141,7 @@ function Room({ machine }: { machine: MachineView }) {
         {found.moved.length ? <section aria-label={t('Já no Drive')}><h4 className="text-sm font-medium">{t('Já no Drive')}</h4><ul className="divide-y">{found.moved.map(item => row(item, true))}</ul></section> : null}
       </> : null}
       <div className="flex flex-wrap items-end gap-2"><Button size="sm" busy={busy} onClick={() => void look()}>{found ? t('Procurar de novo') : t('Procurar o que é grande')}</Button></div>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); take(path.trim()) }}><Field label={t('Ou diga a pasta ou o arquivo')} className="min-w-0 flex-1 basis-60"><Input value={path} onChange={event => setPath(event.target.value)} placeholder="/home/…" autoComplete="off" spellCheck={false} required /></Field><Button type="submit" icon={Plus}>{t('Levar')}</Button></form>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); take(path.trim()) }}><Field label={t('Ou diga a pasta ou o arquivo')} className="min-w-0 flex-1 basis-60"><Input value={path} onChange={event => setPath(event.target.value)} placeholder={SAMPLES.path} autoComplete="off" spellCheck={false} required /></Field><Button type="submit" icon={Plus}>{t('Levar')}</Button></form>
     </div>
   )
 }
