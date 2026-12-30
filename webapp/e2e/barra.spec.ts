@@ -80,7 +80,12 @@ test('pergunta à parte com a IA trabalhando: responde sem entrar na conversa ne
   // A pergunta que já veio escrita vai direto: o campo abre vazio, pronto para a próxima.
   await expect(dialog.getByText('o que falta?', { exact: true })).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Pergunta' })).toHaveValue('')
-  await dialog.getByRole('button', { name: 'Apagar' }).click()
+  // Cada conversa à parte se apaga sozinha: a de antes e a do /btw.
+  const drop = dialog.getByRole('button', { name: 'Apagar' })
+  await expect(drop).toHaveCount(2)
+  await drop.first().click()
+  await expect(drop).toHaveCount(1)
+  await drop.click()
   await expect(dialog.getByText('Nenhuma pergunta ainda')).toBeVisible()
 })
 
