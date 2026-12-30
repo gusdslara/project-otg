@@ -153,9 +153,9 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
   - Situação: provado em emulador com 192 e 227 dp e letra 1,0 e 1,3. O gesto de voltar falhou em algumas tentativas com a máquina carregada; conferir em relógio físico.
 - [x] R103 (W) O Escritório separa cada sala de projeto em cubículos: a líder, quem ela abriu e, fora deles, quem só está no mesmo projeto. Na barra lateral, nos cartões e na conversa aberta, a subagente leva à líder e a líder lista cada subagente, a um toque.
 - [x] R104 (S W) A conversa reúne o que gerou, as imagens das ferramentas e os arquivos que escreveu e ainda existem, para ver, passar de um a outro e baixar, com as mesmas travas do painel de Arquivos.
-- [x] R106 (S W) Cada conversa aparece uma vez e termina: responder de novo não cria outra cópia, a que foi arquivada ou encerrada não pede atenção nem pelo card, e o que já foi entregue numa resposta anterior não conta como falta.
+- [x] R106 (S W) Cada conversa aparece uma vez e termina: responder de novo não cria outra cópia, a que foi arquivada ou encerrada não pede atenção nem pelo card, e o que já foi entregue numa resposta anterior não conta como falta. O comando em segundo plano recebe o resultado quando termina, e um reinício no meio dele retoma a conversa em vez de concluí-la.
 - [x] R105 (S W) A pasta que guarda outros projetos é um destino como os outros, marcado como Raiz na Nova sessão; o repositório que uma conversa cria dentro dela vira projeto ao fim do turno, sem reiniciar.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 640 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 645 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

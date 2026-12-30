@@ -8,6 +8,7 @@ import type { Data } from './common.ts'
 import type { Check, SessionChange } from './contract.ts'
 import { agentEnv } from './engine/guard.ts'
 import { clip, mask } from './kanban/text.ts'
+import { inBackground } from './messages.ts'
 
 /**
  * The end of a turn is not the end of the work: the agent may have stopped before the commit, the push or the deploy. This looks at what is
@@ -62,7 +63,6 @@ export const REFUSED = /\b(não|nao|sem|nunca)\b[^.;,\n]{0,25}(deploy|publi)/i
 export const WRITES = /[^2&]>|\b(tee|patch|mv|cp|rm|python3?|node|perl|touch|write)\b|\bsed\s+-i|\bgit\s+(apply|restore|checkout|mv|rm)\b/
 const COMMIT = /\bgit\b[^;&|]*\bcommit\b/
 const MATTERS = /\b(deploy\w*|publish|push|commit|build|test\w*|check|release|migrat\w*)\b/i
-const LEFT = /running in (the )?background/i
 
 const unquoted = (text: string) => text.replace(/^(["'])(.*)\1$/, '$2').replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, () => homedir())
 const isFolder = (path: string) => { try { return statSync(path).isDirectory() } catch { return false } }
@@ -71,7 +71,8 @@ const isFolder = (path: string) => { try { return statSync(path).isDirectory() }
 export function workOf(page: (before?: number) => Data[], cwd: string): Work {
   const work = { edited: new Set<string>(), folders: new Set<string>(), worked: false, since: Date.now(), requests: [] as string[], answers: [] as string[], deployed: false, published: '', background: false, committed: false, typed: [] as string[], made: [] as string[] }
   let changed = -1, edited = -1, published = -1, released = -1, before: number | undefined, last = Infinity, told = ''
-  const left: { sequence: number }[] = []
+  /** The last request, or the last time the OTG told the AI to go on: what was cut before that was already said to it. */
+  let asked = 0, left = 0
   for (;;) {
     const rows = page(before)
     if (!rows.length || rows[0]!.sequence >= last) break
@@ -80,6 +81,7 @@ export function workOf(page: (before?: number) => Data[], cwd: string): Work {
     // From the last to the first, as the pages come: what the AI said last belongs to the request found next.
     for (const row of rows.toReversed()) {
       const text = String(row.text ?? '').trim()
+      if (row.role === 'user' || row.resumed) asked = Math.max(asked, row.sequence)
       if (row.role === 'assistant') told ||= text.length > MAX_TOLD ? text.slice(0, MAX_TOLD / 2) + '…' + text.slice(-MAX_TOLD / 2) : text
       else if (row.role === 'user') { work.requests.unshift(String(row.text)); work.answers.unshift(told); told = '' }
     }
@@ -89,7 +91,7 @@ export function workOf(page: (before?: number) => Data[], cwd: string): Work {
       if (tool.kind === 'edit' || tool.diff?.length) { work.worked = true; changed = Math.max(changed, sequence); edited = Math.max(edited, sequence) }
       if (tool.kind !== 'command') continue
       work.worked = true
-      const command = String(tool.input ?? tool.title ?? ''), hanging = LEFT.test(String(tool.output ?? ''))
+      const command = String(tool.input ?? tool.title ?? ''), hanging = inBackground(tool)
       for (const [, path] of command.matchAll(/(?:\bcd|\s-C|^\s*\w+=|[;&\n]\s*\w+=)\s*("[^"\n]+"|'[^'\n]+'|[^\s;&|)]+)/g)) {
         const folder = resolve(cwd, unquoted(path!))
         if (work.folders.size < 200 && isFolder(folder)) work.folders.add(folder)
@@ -101,11 +103,10 @@ export function workOf(page: (before?: number) => Data[], cwd: string): Work {
       const went = !REHEARSAL.test(command) && tool.state === 'done' && !hanging && !BROKEN.test(output)
       if (went && RELEASE.test(command)) released = Math.max(released, sequence)
       if (went && DEPLOY.test(command) && sequence > published) { published = sequence; work.published = output.slice(-800) }
-      if (hanging && MATTERS.test(command)) left.push({ sequence })
+      if (hanging && MATTERS.test(command)) left = Math.max(left, sequence)
     }
   }
-  const asked = page().findLast(row => row.role === 'user')?.sequence ?? 0
-  return { ...work, deployed: published >= 0 && published >= changed, shipped: published >= 0 && published >= (edited < 0 ? changed : edited), released: released >= 0 && released >= (edited < 0 ? changed : edited), background: left.some(item => item.sequence > asked) }
+  return { ...work, deployed: published >= 0 && published >= changed, shipped: published >= 0 && published >= (edited < 0 ? changed : edited), released: released >= 0 && released >= (edited < 0 ? changed : edited), background: left > asked }
 }
 
 /** The same for a conversation of the terminal, of which only the request, the tasks and the folder are known. */

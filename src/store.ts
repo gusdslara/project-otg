@@ -252,6 +252,10 @@ export class Store {
   /** What the AI is writing, kept now and then: a service that is killed has no time to do it. It goes with the request that it answers. */
   keepDraft(session: string, text: string | null) { this.configure('draft:' + session, text ? JSON.stringify({ asked: this.lastAsked(session), text }) : '') }
 
+  /** What the AI left in background, and only that keeps the turn open. */
+  keepRest(session: string, tasks: string[] | null) { this.configure('rest:' + session, tasks?.length ? JSON.stringify(tasks) : '') }
+  restOf(session: string): string[] { return parsed<string[]>(this.setting('rest:' + session), []) }
+
   /** On start each one becomes a message that was cut, unless the whole of it had already arrived or it answered an earlier request. */
   recoverDrafts() {
     this.atomic(() => {

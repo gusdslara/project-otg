@@ -184,6 +184,17 @@ export function finishTool(tool: Tool, block: Data, detail?: unknown): Tool {
   }
 }
 
+/** What Claude Code itself answers for a command that goes on without the AI. Only at the start: a file that was read may have the same words. */
+const WENT_BACK = /^\s*Command (?:running in (?:the )?background|was (?:moved to the|manually) background|did not complete within [^\n]{0,80}? moved to the background)/i
+export const inBackground = (tool: Tool) => tool.kind === 'command' && tool.state === 'done' && WENT_BACK.test(tool.output ?? '')
+
+/** The command that was in background ended: what it wrote takes the place of the notice, as if the AI had waited for it. */
+export function endBackground(tool: Tool, status: string, summary: string, wrote: string): Tool {
+  const code = status === 'failed' ? 'Exit code ' + (/exit code (\d+)/i.exec(summary)?.[1] ?? 1) : ''
+  const output = clip([code, wrote.trim()].filter(Boolean).join('\n'))
+  return { ...tool, output: output.text, state: status === 'completed' ? 'done' : 'error', endedAt: Date.now(), ...(status === 'stopped' ? { unfinished: true } : {}), ...(output.truncated ? { truncated: true } : {}) }
+}
+
 const acpKinds: Record<string, ToolKind> = { read: 'read', edit: 'edit', delete: 'edit', move: 'edit', search: 'search', execute: 'command', fetch: 'web', think: 'other' }
 
 /** The title of a question of any agent: the name of the tool says nothing to the owner. */

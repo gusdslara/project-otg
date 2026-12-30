@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import type { Data } from '../src/common.ts'
 import { conclusion, factsOf, workOf, type Facts } from '../src/finish.ts'
+import { endBackground } from '../src/messages.ts'
 import { temporaryFolder } from './temporary.ts'
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@exemplo.com', '-c', 'commit.gpgSign=false', ...args], { cwd, stdio: 'pipe' }).toString()
@@ -57,6 +58,27 @@ test('commit e arquivo de outra conversa na mesma pasta não são cobrados desta
   other('a.ts', 'preço'); assert.deepEqual((await see(rows, dir)).pending, ['Commits sem push em loja: 1.'])
   other('b.ts', 'estoque novo'); rows.push(run('node gera.js; git add -A; git commit -qm "estoque novo"')); assert.deepEqual((await see(rows, dir)).pending, ['Commits sem push em loja: 2.'])
   other('c.ts', 'pelo editor'); rows.push(run('git commit', '[main ' + git(dir, 'rev-parse', '--short', 'HEAD').trim() + '] pelo editor\n 1 file changed')); assert.deepEqual((await see(rows, dir)).pending, ['Commits sem push em loja: 3.'])
+})
+
+test('comando em segundo plano só deixa dúvida enquanto o resultado não chegou', async () => {
+  const { dir } = clone(), doubt = 'Um comando ficou em segundo plano, sem resultado.', ask = row('user', 'rode os testes')
+  const doubts = async (...rows: Data[]) => (await see([ask, ...rows], dir)).doubts
+  const forms = ['Command running in background with ID: b1. Output is being written to: /tmp/b1.output.', 'Command was moved to the background (ID: b1) after running for 180s. Output is being written to: /tmp/b1.output.',
+    'Command was manually backgrounded by user with ID: b1.', 'Command did not complete within its 3s timeout and was moved to the background (ID: b1).']
+  for (const text of forms) assert.deepEqual(await doubts(run('bun test', text)), [doubt], text)
+  assert.deepEqual(await doubts(run('sed -n 1,9p finish.test.ts', "run('deployer up', 'Command running in background with ID: 1')")), [], 'ler um arquivo que fala disso')
+  assert.deepEqual(await doubts(run('grep -n test a.ts', '66: running in the background')), [])
+  const left = run('bun test', forms[0]!)
+  for (const [status, summary, state, output] of [['completed', 'completed (exit code 0)', 'done', '12 pass'], ['failed', 'failed with exit code 3', 'error', 'Exit code 3\n12 pass'], ['stopped', 'was stopped', 'error', '12 pass']] as const) {
+    const tool = endBackground(left.tool, status, summary, '12 pass\n')
+    assert.deepEqual([tool.state, tool.output], [state, output])
+    assert.deepEqual(await doubts({ ...left, tool }), [], status)
+  }
+  // Cut by a restart: the AI was told to check it when it went on, so its answer after that is what counts.
+  assert.deepEqual(await doubts(left, { ...row('system', 'O serviço reiniciou. A IA continuou de onde parou.'), resumed: true }, row('assistant', 'Passaram.')), [])
+  // The request is far from the end, in another page.
+  const before = run('bun test', forms[0]!)
+  assert.deepEqual((await see([before, row('user', 'obrigado'), run('ls'), run('ls'), run('ls')], dir)).doubts, [])
 })
 
 test('deploy pedido só conta quando rodou depois da última mudança e deu certo', async () => {

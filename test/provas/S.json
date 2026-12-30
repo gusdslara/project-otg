@@ -1554,6 +1554,46 @@
       "file": "src/host.ts",
       "remove": "(state.live || state.parked) && !blind",
       "put": "state.live && !blind"
+    },
+    {
+      "req": "R106",
+      "test": "test/finish.test.ts",
+      "name": "comando em segundo plano só deixa dúvida enquanto o resultado não chegou",
+      "file": "src/messages.ts",
+      "remove": "/^\\s*Command (?:running",
+      "put": "/Command (?:running"
+    },
+    {
+      "req": "R106",
+      "test": "test/finish.test.ts",
+      "name": "comando em segundo plano só deixa dúvida enquanto o resultado não chegou",
+      "file": "src/finish.ts",
+      "remove": "if (row.role === 'user' || row.resumed) asked",
+      "put": "if (row.role === 'user') asked"
+    },
+    {
+      "req": "R106",
+      "test": "test/continuity/background.test.ts",
+      "name": "o comando que ficou em segundo plano recebe o resultado quando termina, e os testes dele também",
+      "file": "src/agents.ts",
+      "remove": "        behind.delete(message.tool_use_id)\n        extra.onToolUpdate?.(",
+      "put": "        behind.delete(message.tool_use_id)\n        if (false) extra.onToolUpdate?.("
+    },
+    {
+      "req": "R106",
+      "test": "test/continuity/background.test.ts",
+      "name": "queda enquanto a IA só esperava o segundo plano: a conversa não vira concluída, ela volta sabendo o que foi cortado",
+      "file": "src/host.ts",
+      "remove": " && last.final && !store.restOf(row.id).length",
+      "put": " && last.final"
+    },
+    {
+      "req": "R106",
+      "test": "test/continuity/background.test.ts",
+      "name": "queda enquanto a IA só esperava o segundo plano: a conversa não vira concluída, ela volta sabendo o que foi cortado",
+      "file": "src/host.ts",
+      "remove": "      store.keepRest(sessionId, null)\n",
+      "put": ""
     }
   ]
 }

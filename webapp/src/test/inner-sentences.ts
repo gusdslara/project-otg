@@ -178,6 +178,7 @@ export const INNER: Record<string, readonly string[]> = {
     "Nome da peça",
   ],
   "host.ts": [
+    "Isto rodava em segundo plano e pode ter sido cortado antes do fim: {{}",
     "Entrega: {{}}",
     "Esta conversa já tem {{}} sub-sessões abertas, que é o limite. Espere ",
     "Os limites só mudam em Ajustes.",
@@ -257,6 +258,9 @@ export const INNER: Record<string, readonly string[]> = {
   "machine/units.ts": [
     "{{}} down",
     "{{}} up",
+  ],
+  "messages.ts": [
+    "Exit code {{}}",
   ],
   "modules.ts": [
     "Rota fora do contrato: {{}}",
