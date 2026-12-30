@@ -26,6 +26,17 @@ export function roomier(project: ProjectRow, agent: string, projects: ProjectRow
   }).sort((a, b) => held(a.pc) - held(b.pc) || a.pc.localeCompare(b.pc))[0]
 }
 
+/** Sem outra máquina com o projeto: a de mais folga, ligada e com o agente pronto, entre as que podem baixá-lo (fits). */
+export function emptier(from: string, agent: string, machines: MachineView[], inventories: ReadonlyMap<string, Inventory>, fits: (machine: MachineView) => boolean): string | undefined {
+  const held = (pc: string) => inventories.get(pc)?.resources?.held ?? 0
+  return machines.filter(machine => {
+    const inventory = inventories.get(machine.id)
+    if (machine.id === from || machine.state !== 'online' || machine.outdated || machine.role === 'phone' || !machine.can.includes('sessions.write') || !inventory?.resources || inventory.resources.full || inventory.resources.level !== 'ok' || !fits(machine)) return false
+    const found = resolveAgents(inventory).find(choice => choice.id === agent)
+    return Boolean(found && agentChoice(agentIn(found, undefined)).enabled)
+  }).sort((a, b) => held(a.id) - held(b.id) || a.id.localeCompare(b.id))[0]?.id
+}
+
 /** Diz antes de enviar para onde o pedido vai, por quê, e o que não vai junto. */
 export function MovedNotice({ from, to, device, onStay }: { from: ProjectRow; to: ProjectRow; device: Device | undefined; onStay(): void }) {
   const t = useT(), target = { project: from.id }

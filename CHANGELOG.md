@@ -2,6 +2,12 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.8.2
+
+### Novo
+
+- **Máquina cheia, e o projeto só existe nela:** o pedido novo agora vai sozinho para uma máquina com folga que possa baixá-lo. A tela avisa antes, com o **Ficar em…** de sempre, e a máquina baixa o repositório, instala as dependências e começa a conversa lá. Vale para quem pode pôr projetos nela.
+
 ## 0.8.1
 
 ### Corrigido

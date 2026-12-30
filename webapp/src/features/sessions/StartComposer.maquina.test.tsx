@@ -11,6 +11,7 @@ import { keys } from '@/live/live'
 import { enter, inventory, leave, pc } from '@/test/app'
 import { listMachines, machine } from '@/test/machines'
 import { mount } from '@/test/render'
+import type { ResourcesBrief } from '../../../../shared/resources'
 import { StartComposer } from './StartComposer'
 
 const casa = pc('casa', 'VPS (Dev)'), prod = pc('prod', 'VPS (Prod)'), all = [casa, prod]
@@ -22,10 +23,10 @@ beforeEach(() => {
   vi.spyOn(access, 'liveFor').mockImplementation(id => ({ device: all.find(item => item.id === id), skew: 0, on: () => () => {}, status: up }) as never)
 })
 afterEach(() => { leave(); forgetUploads() })
-const seed = (capabilities: Inventory['capabilities'] = able) => (queries: QueryClient) => {
+const seed = (capabilities: Inventory['capabilities'] = able, resources?: { casa: ResourcesBrief; prod: ResourcesBrief }) => (queries: QueryClient) => {
   listMachines(queries, [machine({ id: 'casa', name: 'VPS (Dev)' }), machine({ id: 'prod', name: 'VPS (Prod)' })], ['casa', 'prod'])
-  queries.setQueryData(keys.inventory('casa'), inventory({ protocol: 3, agents, capabilities, projects: [{ id: 'otg', name: 'Project OTG', repos: ['exemplo/project-otg'] }, { id: 'naval', name: 'batalha-naval', repos: ['exemplo/batalha-naval'] }, { id: 'solto', name: 'Rascunhos', repos: [] }] }, casa))
-  queries.setQueryData(keys.inventory('prod'), inventory({ protocol: 3, agents, capabilities, projects: [{ id: 'otg-1', name: 'project-otg', repos: ['Exemplo/project-otg'] }] }, prod))
+  queries.setQueryData(keys.inventory('casa'), inventory({ protocol: 3, agents, capabilities, ...(resources ? { resources: resources.casa } : {}), projects: [{ id: 'otg', name: 'Project OTG', repos: ['exemplo/project-otg'] }, { id: 'naval', name: 'batalha-naval', repos: ['exemplo/batalha-naval'] }, { id: 'solto', name: 'Rascunhos', repos: [] }] }, casa))
+  queries.setQueryData(keys.inventory('prod'), inventory({ protocol: 3, agents, capabilities, ...(resources ? { resources: resources.prod } : {}), projects: [{ id: 'otg-1', name: 'project-otg', repos: ['Exemplo/project-otg'] }] }, prod))
 }
 const field = (name: string) => screen.getByRole('combobox', { name })
 const choose = async (name: 'Projeto' | 'Máquina', option: string) => { await userEvent.click(field(name)); await userEvent.click(within(screen.getByRole('listbox', { name })).getByRole('option', { name: option })) }
@@ -82,4 +83,38 @@ it.each([
   const option = screen.getByRole('option', { name: 'VPS (Prod)' })
   expect(option).toHaveAttribute('aria-disabled', 'true')
   expect(option).toHaveTextContent(reason)
+})
+
+const full: ResourcesBrief = { level: 'tight', why: ['ram'], held: 2, full: true, move: true }, free: ResourcesBrief = { level: 'ok', why: [], held: 0, full: false, move: true }
+it('com a máquina cheia e o projeto só nela, o pedido vai para a que tem folga e pode baixá-lo, a tela avisa, e dá para ficar', async () => {
+  const task = { id: 't-3', op: 'project.clone', machine: 'prod', owner: null, title: { text: 'Preparar {{name}} e começar', params: { name: 'batalha-naval' } }, state: 'running', steps: [{ what: { text: 'Baixar o repositório' }, state: 'running' }], startedAt: 1 }
+  const request = vi.spyOn(api, 'request').mockImplementation((async (_device: unknown, path: string) => path === 'projects' ? { task } : path === 'tasks/t-3' ? { ...task, output: '' } : path === 'git' ? { branch: 'main', ahead: 0, behind: 0, files: [] } : { session: { id: 'nova' } }) as never)
+  mount(<StartComposer onStarted={vi.fn()} />, '/', seed(able, { casa: full, prod: free }))
+  await choose('Projeto', 'batalha-naval')
+  expect(screen.getByText(/VPS \(Dev\) está cheia: este pedido vai para VPS \(Prod\)\./)).toBeVisible()
+  expect(screen.getByText(/^batalha-naval ainda não está em VPS \(Prod\)\./)).toBeVisible()
+  expect(field('Máquina')).toHaveDisplayValue('VPS (Prod)')
+  // Ficar mantém o pedido onde o projeto já está.
+  await userEvent.click(screen.getByRole('button', { name: 'Ficar em VPS (Dev)' }))
+  expect(screen.queryByText(/ainda não está em/)).toBeNull()
+  expect(field('Máquina')).toHaveDisplayValue('VPS (Dev)')
+  await send()
+  await waitFor(() => expect(request.mock.calls.some(call => call[1] === 'start' && call[0] === casa)).toBe(true))
+  expect(request.mock.calls.some(call => call[1] === 'projects')).toBe(false)
+})
+it('levado sozinho, o envio baixa o projeto na outra máquina; sem poder baixar lá, o pedido fica onde está', async () => {
+  const task = { id: 't-4', op: 'project.clone', machine: 'prod', owner: null, title: { text: 'Preparar {{name}} e começar', params: { name: 'batalha-naval' } }, state: 'running', steps: [{ what: { text: 'Baixar o repositório' }, state: 'running' }], startedAt: 1 }
+  const request = vi.spyOn(api, 'request').mockImplementation((async (_device: unknown, path: string) => path === 'projects' ? { task } : path === 'tasks/t-4' ? { ...task, output: '' } : path === 'git' ? { branch: 'main', ahead: 0, behind: 0, files: [] } : { session: { id: 'nova' } }) as never)
+  const first = mount(<StartComposer onStarted={vi.fn()} />, '/', seed(able, { casa: full, prod: free }))
+  await choose('Projeto', 'batalha-naval')
+  await send()
+  expect(await screen.findByText('Baixar o repositório')).toBeVisible()
+  const [device, , body] = request.mock.calls.find(call => call[1] === 'projects')!
+  expect(device).toBe(prod)
+  expect(body).toMatchObject({ action: 'clone', repo: 'exemplo/batalha-naval', start: { text: 'Corrija o som' } })
+  first.unmount(); request.mockClear()
+  mount(<StartComposer onStarted={vi.fn()} />, '/', seed({ cloneStart: { ready: false, reason: 'Sem git nesta máquina.' } } as Inventory['capabilities'], { casa: full, prod: free }))
+  await choose('Projeto', 'batalha-naval')
+  expect(screen.queryByText(/está cheia: este pedido vai para/)).toBeNull()
+  expect(field('Máquina')).toHaveDisplayValue('VPS (Dev)')
 })

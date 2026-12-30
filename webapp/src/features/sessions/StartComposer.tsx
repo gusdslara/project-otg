@@ -13,7 +13,7 @@ import { isAway } from '@/features/cloud/moment'
 import { JobCard, useGiveBack } from '@/features/power/Jobs'
 import { askWake, turnOn, useAsleep, useWaiting, waysOf, type Way } from '@/features/power/wake'
 import { PriorityButton } from '@/features/resources/Priority'
-import { isFull, MovedNotice, roomier } from '@/features/resources/roomier'
+import { emptier, isFull, MovedNotice, roomier } from '@/features/resources/roomier'
 import { terminalPath } from '@/features/shell/nav'
 import { openSheet } from '@/features/shell/sheets'
 import { request } from '@/lib/api'
@@ -110,7 +110,10 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   const wish = agentChoice ?? saved.get('otg-agent') ?? 'claude'
   // O mesmo projeto pode estar em várias máquinas. Na escolhida ele abre onde está ou, se não está, é baixado antes.
   const choices = choicesOf(everywhere), choice = wanted && choices.find(item => item.places.some(at => keyOf(at) === keyOf(wanted)))
-  const aim = wanted && chosenPc !== wanted.pc ? chosenPc : undefined, there = aim ? choice?.places.find(at => at.pc === aim) : undefined, cloning = aim && choice && !there ? aim : undefined
+  // Cheia, e nenhuma outra tem o projeto: vale a de mais folga entre as que podem baixá-lo. Quem escolheu a máquina ou quis ficar não é levado.
+  const spill = wanted && choice && !chosenPc && wanted !== missing && staying !== wanted.pc && priority !== 'night' && isFull(inventories.get(wanted.pc)) && !roomier(wanted, wish, open, machines, fleet.inventories)
+    ? emptier(wanted.pc, wish, machines, fleet.inventories, item => !choice.places.some(at => at.pc === item.id) && !whyNotHere(t, choice, item, inventories.get(item.id))) : undefined
+  const aim = wanted && chosenPc !== wanted.pc ? chosenPc ?? spill : undefined, there = aim ? choice?.places.find(at => at.pc === aim) : undefined, cloning = aim && choice && !there ? aim : undefined
   // Com a máquina cheia, o pedido vai para outra que tenha o projeto, a não ser que a pessoa queira ficar ou o tenha deixado para a noite.
   const moved = wanted && !aim && wanted !== missing && staying !== wanted.pc && priority !== 'night' ? roomier(wanted, wish, open, machines, fleet.inventories) : undefined
   const project = there ?? moved ?? wanted
@@ -118,7 +121,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   // A escolha automática vale até haver conteúdo. Enquanto as máquinas ainda respondem, só a do último destino é definitiva.
   if (filled && kind === 'general' && general && (chosenKind !== kind || generalPc === undefined) && anywhere.includes(general) && (!loading || general === saved.get(LAST_GENERAL))) { setKind(kind); setGeneral(general) }
   if (filled && !asked && wanted && wanted.available !== false && (!loading || find([wanted], projectKey || lastProject()))) { setKind(kind); hold({ id: wanted.id, pc: wanted.pc, name: wanted.name }) }
-  const device = useDevice(place), origin = useDevice(moved ? wanted?.pc : undefined)
+  const device = useDevice(place), origin = useDevice(moved || spill ? wanted?.pc : undefined)
   const machine = machines.find(item => item.id === place)
   const inventory = place === undefined ? undefined : inventories.get(place)
   const agents = resolveAgents(inventory)
@@ -207,6 +210,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
         {project && 'root' in project && project.root && general === undefined ? <Hint data-root-note>{t('Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.')}</Hint> : null}
       </div>
       {moved && wanted ? <MovedNotice from={wanted} to={moved} device={origin} onStay={() => stay(wanted.pc)} /> : null}
+      {spill && cloning === spill && wanted ? <MovedNotice from={wanted} to={{ ...wanted, pc: spill, pcName: machineName(spill) }} device={origin} onStay={() => stay(wanted.pc)} /> : null}
       <Composer key={text ?? ''} draftKey={autoFocus ? 'otg-new-draft' : 'otg-quick-draft'} initialText={text} initialFiles={files} device={device} target={project && !cloning ? { project: project.id } : undefined} slash={slash} autoFocus={autoFocus} minRows={3} onReady={onReady} onFilled={setFilled}
         placeholder={general !== undefined ? t('Pedir algo: instalar, verificar, configurar…') : t('Descreva a tarefa, o erro ou a ideia…')} label={t('O que você quer fazer?')} sendLabel={t('Iniciar conversa')} sendWith="ctrl" blocked={blocked} note={capabilityNote(agent)} accepts={acceptsOf(agent, inventory)}
         controls={agent ? narrow => {
