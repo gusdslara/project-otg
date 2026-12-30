@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { open } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -6,7 +7,7 @@ import { promisify } from 'node:util'
 import { probeCodex, type CodexProbe } from './codex.ts'
 import { HttpError, type Data } from './common.ts'
 import type { Outcome, ToolImage } from './contract.ts'
-import { ASKED, claudeTool, closeTool, finishTool, isTaskTool, ownerText, resultImages, resultText, TodoTracker, unsharpened, type Todo, type Tool } from './messages.ts'
+import { ASKED, claudeTool, closeTool, endBackground, finishTool, inBackground, isTaskTool, ownerText, resultImages, resultText, TodoTracker, unsharpened, type Todo, type Tool } from './messages.ts'
 import type { Policy } from './policy.ts'
 import { passing } from './passing.ts'
 import type { HelperGate } from './helper-limits.ts'
@@ -606,6 +607,17 @@ export function helperHook(gate: HelperGate, call: Data): Data {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', ...('deny' in answer ? { permissionDecision: 'deny', permissionDecisionReason: answer.deny } : { permissionDecision: 'allow', updatedInput: answer.input }) } }
 }
 
+/** The end of what a command in background wrote. Empty when it cannot be read. */
+async function endOf(path: string): Promise<string> {
+  try {
+    const file = await open(path)
+    try {
+      const { size } = await file.stat(), length = Math.min(size, 20_000)
+      return (await file.read(Buffer.alloc(length), 0, length, size - length)).buffer.toString('utf8')
+    } finally { await file.close() }
+  } catch { return '' }
+}
+
 /** How long the AI may take to begin its answer to what ended in background. */
 const SETTLE = 5000
 /** Tools of the task list. Newer models only receive them when they are allowed by name. */
@@ -753,6 +765,8 @@ export async function claudeTurn(
     else if (tool.name === 'ScheduleWakeup') { crons.delete('wakeup'); if (input.stop !== true) crons.set('wakeup', { label: brief('Volta sozinho: ' + (input.reason || input.prompt || '')), once: true }) }
   }
   const tools = new Map<string, { sequence: number | undefined; tool: Tool }>()
+  /** Commands that went on in background, by the call that began each one. */
+  const behind = new Map<string, { sequence: number; tool: Tool }>()
   // The saved conversation is only read when the agent touches its task list.
   let tracker: TodoTracker | undefined
   async function tasks(): Promise<TodoTracker> {
@@ -778,6 +792,11 @@ export async function claudeTurn(
         // It woke up: what was programmed for one time is done.
         for (const [id, cron] of crons) if (cron.once) crons.delete(id)
         working()
+      }
+      if (message.type === 'system' && message.subtype === 'task_notification' && behind.has(message.tool_use_id)) {
+        const { sequence, tool } = behind.get(message.tool_use_id)!
+        behind.delete(message.tool_use_id)
+        extra.onToolUpdate?.(sequence, endBackground(tool, String(message.status), String(message.summary ?? ''), await endOf(String(message.output_file ?? ''))))
       }
       if (message.type === 'system' && message.subtype === 'status' && message.status === 'compacting') extra.activity?.('compacting')
       if (message.type === 'system' && message.compact_result === 'failed') uncompacted = brief(message.compact_error || 'sem motivo informado', 300)
@@ -841,6 +860,7 @@ export async function claudeTurn(
                 const todos = isTaskTool(tool.name) ? (await tasks()).result(tool.id, tool.name, message.tool_use_result, block.is_error) : undefined
                 if (todos) { tool.todos = todos; extra.todos?.(todos) }
                 if (open.sequence !== undefined) extra.onToolUpdate?.(open.sequence, tool)
+                if (open.sequence !== undefined && inBackground(tool)) behind.set(block.tool_use_id, { sequence: open.sequence, tool })
                 const images = resultImages(block.content)
                 if (images.length) extra.onImages?.(tool.id, images)
               }

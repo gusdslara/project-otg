@@ -2,6 +2,14 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.7.3
+
+### Corrigido
+
+- **“Um comando ficou em segundo plano, sem resultado” não aparece mais em conversa concluída:** quando o comando termina, o resultado dele entra na conversa, e testes e deploys feitos assim passam a contar. Ler um arquivo que fala disso também não gera mais o aviso.
+- **Reinício do serviço não encerra pela metade:** se a IA só esperava um comando em segundo plano, a conversa volta sozinha e confere o que foi cortado, em vez de aparecer como concluída.
+- **Comando demorado que o Claude Code passou para segundo plano** não conta mais como terminado antes da hora.
+
 ## 0.7.2
 
 ### Corrigido

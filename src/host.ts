@@ -40,7 +40,7 @@ import { createRuntime } from './runtime.ts'
 import { createDns } from './dns.ts'
 import { alsoSent, isForeign, openPrograms, saidElsewhere, sentAs, stampOf, ttyOf, type Known, type Open } from './elsewhere.ts'
 import { EventHub, eventStream } from './events.ts'
-import { unsharpened, type Todo, type Tool } from './messages.ts'
+import { inBackground, unsharpened, type Todo, type Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
 import { createUsage, type SessionSummary } from './usage/index.ts'
 import { claudeKnown, defaultModel, ownDefaults, planOf } from './usage/plan.ts'
@@ -1323,7 +1323,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (tool.state === 'running' && held.has(tool.id)) return void held.set(tool.id, tool)
       const own = testing?.id === tool.id ? testing : undefined
       if (tool.unfinished) { if (own) forgetTests(); return }
-      const going = tool.state === 'running' || /running in (the )?background/i.test(tool.output ?? '')
+      const going = tool.state === 'running' || inBackground(tool)
       const tests = parseTests(tool.input, tool.output ?? '', going ? null : tool.state === 'error' ? 1 : 0, { startedAt: own?.startedAt ?? tool.startedAt, at: tool.endedAt })
       // The result cannot be told: what was known before stands, instead of "running" forever.
       if (!tests) { if (own) forgetTests(); return }
@@ -1437,6 +1437,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
             onMode: next => store.patch(session.id, { mode: next }),
             onRest: rest => {
               active.rest = rest ?? undefined
+              // Kept until the turn ends: a service that falls meanwhile takes these with it, and the answer before them was not the end.
+              if (rest?.tasks.length && !closed) store.keepRest(session.id, rest.tasks)
               if (rest) void handOver(session.id)
             },
             disallowedTools: extra.disallowedTools,
@@ -1536,6 +1538,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     let next = false
     await persist(() => store.atomic(() => {
       store.keepDraft(sessionId, null)
+      store.keepRest(sessionId, null)
       store.noteStop(sessionId, null)
       next = (outcome.situation === 'done' || forced) && store.queue(sessionId).length > 0
       if (next || !cause) retries.cancel(sessionId)
@@ -1841,7 +1844,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (row.card) return
     // The answer was complete and only the end of the process was missing: asking again would repeat the work.
     const last = store.page(row.id, undefined, 10).findLast(message => message.role !== 'system')
-    if (last?.role === 'assistant' && last.final) {
+    if (last?.role === 'assistant' && last.final && !store.restOf(row.id).length) {
       retries.cancel(row.id)
       store.settle(row.id, 'pronta', { situation: 'done' }, doneText(last.text))
       return later(timing.resume, () => { void pumpIfIdle(row.id) })
@@ -1859,7 +1862,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (!asked) throw new HttpError(409, 'a IA ainda não tinha começado')
       return run(row, asked.text, 'normal', filesOf(asked.attachments), { note: '', how: asked.how })
     }
-    const text = [GO_ON[cause], open ? 'O pedido que estava aberto se perdeu; faça de novo se ainda precisar da resposta.' : '',
+    const behind = store.restOf(sessionId)
+    const text = [GO_ON[cause], behind.length ? 'Isto rodava em segundo plano e pode ter sido cortado antes do fim: ' + behind.join(' · ') + '. Confira o resultado e rode de novo só o que faltou.' : '', open ? 'O pedido que estava aberto se perdeu; faça de novo se ainda precisar da resposta.' : '',
       asked && !asked.begun ? 'O pedido que estava começando, se ainda não chegou a você, era este:\n\n' + asked.text + (asked.over === undefined ? '' : unfinishedNote(leftBefore(sessionId, asked.over, asked.since), 'next')) : ''].filter(Boolean).join('\n\n')
     await run(row, text, 'normal', asked && !asked.begun ? filesOf(asked.attachments) : [], { note: WENT_ON[cause] })
   }

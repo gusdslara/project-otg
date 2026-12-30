@@ -23,13 +23,17 @@ const fake: { programs: Program[]; query: (call: { prompt: AsyncIterable<Data>; 
       // The notice about what was interrupted has a test of its own.
       const text = unsharpened(message.content)
       program.heard.push(text)
+      if (/roda os testes/.test(text)) {
+        say({ type: 'assistant', message: { model: 'falso', content: [{ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: 'bun test', run_in_background: true } }] } },
+          { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Command running in background with ID: t1. Output is being written to: ' + join(options.cwd, 'saida') }] } })
+      }
       if (/fundo/.test(text)) { background = true; inBackground([{ task_id: 't1', task_type: 'local_bash', description: 'Rodar as suítes' }]) }
       if (/demora/.test(text)) continue
       answer('Ouvi: ' + text)
     }
     open = false; wake()
   })()
-  const timer = setInterval(() => { if (!background || !existsSync(file)) return; background = false; program.ended = true; inBackground([]); answer('As suítes passaram.') }, 20)
+  const timer = setInterval(() => { if (!background || !existsSync(file)) return; background = false; program.ended = true; say({ type: 'system', subtype: 'task_notification', task_id: 't1', tool_use_id: 'u1', status: 'completed', output_file: join(options.cwd, 'saida'), summary: 'completed (exit code 0)' }); inBackground([]); answer('As suítes passaram.') }, 20)
   options.abortController.signal.addEventListener('abort', () => { program.closed = true; wake() })
   async function* run() {
     while (!program.closed) {
@@ -70,6 +74,36 @@ test('com um comando em segundo plano, a fila segue na hora, em ordem, sem encer
     await w.a.line(w.id, 'done')
     assert.equal(w.said().at(-1), 'assistant: As suítes passaram.')
     assert.deepEqual(w.said().filter(row => row.startsWith('user')), ['user: deixe em fundo', 'user: primeira', 'user: segunda', 'user: terceira'])
+  } finally { w.a.close() }
+})
+
+test('o comando que ficou em segundo plano recebe o resultado quando termina, e os testes dele também', async () => {
+  const w = await world('roda os testes em fundo')
+  try {
+    await resting(w)
+    const tool = () => w.a.store.page(w.id).find(row => row.role === 'tool')!.tool
+    assert.match(tool().output, /^Command running in background/)
+    writeFileSync(join(w.a.project, 'saida'), ' 12 pass\n 0 fail\nRan 12 tests across 2 files. [1.2s]\n')
+    w.end()
+    const line = await w.a.line(w.id, 'done')
+    assert.deepEqual([tool().state, /^12 pass/.test(tool().output), line.tests?.state], ['done', true, 'passed'])
+  } finally { w.a.close() }
+})
+
+test('queda enquanto a IA só esperava o segundo plano: a conversa não vira concluída, ela volta sabendo o que foi cortado', async () => {
+  const w = await world('deixe em fundo')
+  try {
+    await resting(w)
+    w.a.restart()
+    await until(() => fake.programs.length === 2 && fake.programs[1]!.heard.length)
+    assert.match(fake.programs[1]!.heard[0]!, /segundo plano e pode ter sido cortado antes do fim: Rodar as suítes\./)
+    await until(() => w.said().at(-1)?.startsWith('assistant: Ouvi:'))
+    await w.a.line(w.id, 'done')
+    assert.deepEqual(w.a.store.restOf(w.id), [], 'terminou, não resta nada')
+    // One that ended for real stays as it is after a fall.
+    w.a.restart()
+    await wait(150)
+    assert.deepEqual([(await w.a.line(w.id)).situation, fake.programs.length], ['done', 2])
   } finally { w.a.close() }
 })
 
