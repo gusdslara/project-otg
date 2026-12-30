@@ -456,7 +456,7 @@
       "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
       "name": "a conversa mostra quanto falta, a tarefa de agora e o resultado dos testes",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "<Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} onHelpers={() => { setHelper(null); setPanel('agents') }} />",
+      "remove": "<Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} team={open => <Team id={open} pc={pc} agents={agents} known={session.subagents ?? []} opened={opened} onPick={pick => { setHelper(pick); setPanel('agents') }} />} />",
       "put": ""
     },
     {

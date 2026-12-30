@@ -11,7 +11,7 @@ test('a conversa diz o projeto antes da máquina e de qual conversa ela saiu, na
     expect(project!.x).toBeLessThan(origin!.x)
   }
   await page.goto('#/s/casa/s-fila')
-  await expect(page.getByRole('navigation', { name: 'Líder e subagentes' })).toContainText('Subagente de Corrigir a reconexão do relay')
+  await expect(page.getByRole('navigation', { name: 'Líder', exact: true })).toContainText('Subagente de Corrigir a reconexão do relay')
 })
 
 test('da barra lateral se vê quem é subagente de quem e se abre cada um; a conversa aberta também lista a equipe', async ({ page, isMobile }) => {
@@ -26,9 +26,10 @@ test('da barra lateral se vê quem é subagente de quem e se abre cada um; a con
   await team.getByRole('link', { name: /Revisor de testes/ }).click()
   await expect(page).toHaveURL(/#\/s\/casa\/s-relay\?agente=a1$/)
   await expect(page.getByRole('region', { name: 'Revisor de testes' })).toContainText('Revise os testes de queda de conexão.')
-  // Na conversa aberta, a faixa da equipe tem a conversa que ela abriu e os subagentes pelo nome.
-  const family = page.getByRole('navigation', { name: 'Líder e subagentes' })
-  await expect(family.getByRole('button', { name: 'Medir a reconexão em rede lenta' })).toBeVisible()
+  // Na conversa aberta, o botão de subagentes tem a conversa que ela abriu e os subagentes pelo nome.
+  await page.getByRole('button', { name: '2 de 3 subagentes trabalhando' }).click()
+  const family = page.getByRole('region', { name: 'Subagentes', exact: true })
+  await expect(family.getByRole('button', { name: /Medir a reconexão em rede lenta/ })).toBeVisible()
   await family.getByRole('link', { name: /Fila de mensagens editável/ }).click()
   await expect(page).toHaveURL(/#\/s\/casa\/s-fila$/)
   // E da subagente se volta à líder com um toque, na barra lateral.

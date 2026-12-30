@@ -8,6 +8,7 @@ import { request } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import type { Device, QueueItem, Session, SessionDetail } from '@/lib/types'
 import { keys } from '@/live/live'
+import { Attachments } from './AttachmentView'
 import { changeQueue, type QueueChange } from './queue'
 
 export function QueueList({ pc, device, session, items, stopped, runOf, onBranch }: { /** Tira o pedido da fila e o abre em outra conversa, ligada a esta. */ onBranch?(item: QueueItem): Promise<unknown>; pc: string; device: Device; session: string; items: QueueItem[]; /** Ninguém trabalha: a fila só anda quando a pessoa manda. */ stopped?: boolean; /** O modelo da mensagem, quando não é o da resposta em andamento. */ runOf?(item: QueueItem): string | undefined }) {
@@ -46,7 +47,7 @@ export function QueueList({ pc, device, session, items, stopped, runOf, onBranch
           <IconButton type="submit" icon={Check} variant="primary" label={t('Salvar')} /><IconButton icon={X} label={t('Cancelar')} onClick={() => setEditing(null)} /></form></li>
       ) : (
         <li key={item.id} className="flex flex-wrap items-center gap-x-0.5 rounded-lg pl-2 hover:bg-surface-2">
-          <span className="min-w-0 flex-1 basis-56 text-sm max-sm:pt-1.5"><span className="block truncate">{item.text}{item.attachments?.length ? <span className="text-muted"> · {t('{{count}} anexos', { count: item.attachments.length })}</span> : null}</span>{run ? <span className="block truncate text-xs text-muted">{run}</span> : null}</span>
+          <span className="min-w-0 flex-1 basis-56 text-sm max-sm:pt-1.5"><span className="block truncate">{item.text}</span>{item.attachments?.length ? <Attachments items={item.attachments} device={device} label={t('Anexos')} className="py-1" /> : null}{run ? <span className="block truncate text-xs text-muted">{run}</span> : null}</span>
           {/* Numa largura pequena os botões descem inteiros para a linha de baixo, e o texto fica com a largura toda. */}
           <span className="ml-auto flex shrink-0 items-center gap-0.5 max-sm:py-1.5">
           <Button size="sm" variant="outline" icon={SendHorizontal} busy={sending === item.id} disabled={sending !== null} aria-label={t('Enviar agora: {{text}}', { text: item.text })} title={stopped ? undefined : t('Interrompe o que a IA está fazendo e manda esta mensagem')} onClick={() => release(item.id)}>{t('Enviar agora')}</Button>

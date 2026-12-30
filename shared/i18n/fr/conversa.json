@@ -138,7 +138,6 @@
   "Estes cards já existiam.": "Ces cartes existaient déjà.",
   "Ex.: as decisões sobre o banco e o que falta testar": "Ex. : les décisions sur la base de données et ce qu’il reste à tester",
   "Executa um fluxo de trabalho salvo": "Exécute un flux de travail enregistré",
-  "Falhou. Toque para tentar de novo": "Échec. Touchez pour réessayer",
   "Fazer a revisão profunda?": "Lancer la revue approfondie ?",
   "Fazer e aceitar o custo": "Lancer et accepter le coût",
   "Fazer push": "Faire le push",
@@ -287,7 +286,6 @@
   "Roda na máquina e continua aberto quando você sai desta tela.": "Il tourne sur la machine et reste ouvert quand vous quittez cet écran.",
   "Sair sem salvar": "Quitter sans enregistrer",
   "Sair sem salvar?": "Quitter sans enregistrer ?",
-  "Salvar · {{size}}": "Enregistrer · {{size}}",
   "Saída cortada pela máquina por ser muito longa.": "Sortie coupée par la machine car trop longue.",
   "Sem conexão com a máquina. Tentando de novo…": "Pas de connexion avec la machine. Nouvelle tentative…",
   "Sem descrição": "Sans description",
@@ -350,8 +348,6 @@
   "{{agent}} recebe {{list}}": "{{agent}} reçoit {{list}}",
   "{{busy}} de {{total}} subagentes trabalhando": "{{busy}} sous-agents sur {{total}} au travail",
   "{{busy}} de {{total}} trabalhando": "{{busy}} sur {{total}} au travail",
-  "{{count}} anexos_one": "{{count}} pièce jointe",
-  "{{count}} anexos_other": "{{count}} pièces jointes",
   "{{count}} ações_one": "{{count}} action",
   "{{count}} ações_other": "{{count}} actions",
   "{{count}} cards criados em Ideias._one": "{{count}} carte créée dans Idées.",
@@ -420,5 +416,7 @@
   "Arquivos gerados": "Fichiers générés",
   "A conversa gerou mais do que cabe aqui: aparecem os 500 mais recentes.": "La conversation a généré plus que ce qui tient ici : les 500 plus récents s’affichent.",
   "A IA ainda trabalha: a lista se atualiza sozinha.": "L’IA travaille encore : la liste se met à jour toute seule.",
-  "Gerados": "Générés"
+  "Gerados": "Générés",
+  "Ver {{name}}": "Voir {{name}}",
+  "{{busy}}/{{total}} subagentes": "{{busy}}/{{total}} sous-agents"
 }

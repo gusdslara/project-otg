@@ -261,7 +261,6 @@
   "Depois volta ao pedido anterior": "Then back to the previous request",
   "A IA foi avisada de que o pedido anterior ficou pela metade, e volta a ele depois deste.": "The AI was told that the previous request was left half done, and goes back to it after this one.",
   "Quando um agente começar a trabalhar, ele aparece aqui na mesa do projeto dele.": "When an agent starts working, it shows up here at its project’s desk.",
-  "Líder e subagentes": "Lead and subagents",
   "Subagente de {{title}}": "Subagent of {{title}}",
   "Novo agente": "New agent",
   "Líder": "Lead",
