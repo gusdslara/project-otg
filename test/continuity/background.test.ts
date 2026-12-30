@@ -15,7 +15,7 @@ const fake: { programs: Program[]; query: (call: { prompt: AsyncIterable<Data>; 
   fake.programs.push(program)
   let wake = () => {}, open = true, background = false
   const say = (...rows: Data[]) => { out.push(...rows.map(row => ({ session_id: 'claude-1', ...row }))); wake() }
-  const answer = (text: string) => say({ type: 'system', subtype: 'init' }, { type: 'assistant', message: { model: 'falso', content: [{ type: 'text', text }] } }, { type: 'result', subtype: 'success', stop_reason: 'end_turn' })
+  const answer = (text: string) => say({ type: 'system', subtype: 'init' }, { type: 'assistant', message: { model: 'falso', content: [{ type: 'text', text }] } }, { type: 'stream_event', event: { type: 'message_delta', delta: { stop_reason: 'end_turn' } } }, { type: 'result', subtype: 'success', stop_reason: 'end_turn' })
   const inBackground = (tasks: Data[]) => say({ type: 'system', subtype: 'background_tasks_changed', tasks })
   const file = join(options.cwd, 'acabou')
   void (async () => {
