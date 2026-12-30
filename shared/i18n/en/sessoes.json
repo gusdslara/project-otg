@@ -274,5 +274,7 @@
   "Subagentes de {{title}}: {{count}}_one": "Subagents of {{title}}: {{count}}",
   "Subagentes de {{title}}: {{count}}_other": "Subagents of {{title}}: {{count}}",
   "{{count}} subagentes na conversa_one": "{{count}} subagent in the conversation",
-  "{{count}} subagentes na conversa_other": "{{count}} subagents in the conversation"
+  "{{count}} subagentes na conversa_other": "{{count}} subagents in the conversation",
+  "Raiz": "Root",
+  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Root folder: it holds other projects. Use it to work on several at once or to create a new one, which joins the list when the AI finishes."
 }

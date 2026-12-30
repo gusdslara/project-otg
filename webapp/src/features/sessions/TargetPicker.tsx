@@ -1,4 +1,4 @@
-import { Check, ChevronDown, FolderGit2, MessageCircle } from 'lucide-react'
+import { Check, ChevronDown, FolderGit2, FolderTree, MessageCircle } from 'lucide-react'
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Address, MachineName } from '@/components/Origin'
 import { useTopLayer } from '@/components/ui/dialog'
@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { MachineView } from '@/live/machines'
 
 /** Um lugar onde a conversa pode começar: um projeto ou a própria máquina (general). reason: por que não dá agora. */
-export interface Target { key: string; name: string; general?: boolean; reason?: string }
+export interface Target { key: string; name: string; general?: boolean; reason?: string; /** A pasta raiz, que guarda outros projetos. */ root?: boolean }
 export interface TargetGroup { machine: MachineView; /** O nome que a própria máquina dá. */ name: string; /** A máquina inteira fora de alcance: aparece uma linha só, desligada. */ reason?: string; items: Target[] }
 
 /** A partir de quantos projetos a lista ganha busca. Com menos, o campo não abre o teclado do celular. */
@@ -53,7 +53,7 @@ export function TargetPicker({ groups, value, onPick, empty }: { groups: TargetG
     <div className="grid min-w-0 gap-1">
       <label htmlFor={id} className="text-sm font-medium text-muted">{t('Onde')}</label>
       <div className="relative">
-        {current?.item.general ? <MessageCircle className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /> : <FolderGit2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />}
+        {current?.item.general ? <MessageCircle className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /> : current?.item.root ? <FolderTree className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /> : <FolderGit2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />}
         <input id={id} role="combobox" autoComplete="off" className="field w-full cursor-default truncate pl-9 pr-9" disabled={none} readOnly={!search || !open}
           aria-expanded={open} aria-controls={open ? id + 'l' : undefined} aria-haspopup="listbox" aria-autocomplete={search ? 'list' : 'none'} aria-activedescendant={open && free[at] ? id + free[at].key : undefined}
           placeholder={open ? t('Buscar projeto') : undefined} value={open && search ? term : current ? label(current.group, current.item) : empty}
@@ -70,12 +70,12 @@ export function TargetPicker({ groups, value, onPick, empty }: { groups: TargetG
                 <div id={head} className={cn('flex min-w-0 flex-wrap items-center gap-x-2 px-2.5 pb-1 pt-2 text-xs', group.reason && 'text-muted')}><MachineName machine={group.machine} /><Address machine={group.machine} className="pointer-events-none" /></div>
                 {group.reason ? <div role="option" aria-selected={false} aria-disabled className="px-2.5 pb-2 text-sm text-muted">{group.reason}</div>
                   : group.items.map(item => {
-                    const Icon = item.general ? MessageCircle : FolderGit2
+                    const Icon = item.general ? MessageCircle : item.root ? FolderTree : FolderGit2
                     const on = item.key === value
                     return (
                       <div key={item.key} id={id + item.key} data-key={item.key} role="option" aria-selected={on} aria-disabled={item.reason ? true : undefined} onClick={() => { if (!item.reason) pick(item.key) }}
                         className={cn('flex min-h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm hover:bg-surface-2 pointer-coarse:min-h-11', free[at]?.key === item.key && 'bg-surface-2', on && 'font-medium text-accent-deep', item.reason && 'text-muted hover:bg-transparent')}>
-                        <Icon className="size-4 shrink-0 opacity-80" aria-hidden /><span className="min-w-0 flex-1"><span className="block truncate">{item.general ? t('Conversa geral') : item.name}</span>{item.reason ? <span className="block text-xs">{item.reason}</span> : null}</span>
+                        <Icon className="size-4 shrink-0 opacity-80" aria-hidden /><span className="min-w-0 flex-1"><span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate">{item.general ? t('Conversa geral') : item.name}</span>{item.root ? <span data-root className="shrink-0 rounded-full border px-1.5 text-xs font-medium text-muted">{t('Raiz')}</span> : null}</span>{item.reason ? <span className="block text-xs">{item.reason}</span> : null}</span>
                         {on ? <Check className="size-4 shrink-0" aria-hidden /> : null}
                       </div>
                     )

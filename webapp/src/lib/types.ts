@@ -101,7 +101,7 @@ export interface AgentInfo {
   switching?: 'next' | 'none'
 }
 /** available false: a pasta sumiu ou não pode ser lida; o projeto aparece desligado, com o motivo. */
-export interface Project { id: string; name: string; repos?: string[]; available?: boolean; reason?: string | null; /** Agentes em que o próprio repositório escolhe o modelo: neles o padrão da máquina não vale. */ ownDefault?: string[] }
+export interface Project { id: string; name: string; repos?: string[]; available?: boolean; reason?: string | null; /** A pasta guarda outros projetos: serve para trabalhar em vários ou criar um novo. */ root?: boolean; /** Agentes em que o próprio repositório escolhe o modelo: neles o padrão da máquina não vale. */ ownDefault?: string[] }
 export interface Inventory {
   /** Só id e nome em uma máquina 0.3.1; id, nome e papel para quem não tem machines.view. */
   machine: { id: string; name: string } & Partial<MachineInfo>

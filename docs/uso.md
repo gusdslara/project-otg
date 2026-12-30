@@ -67,6 +67,10 @@ Em toda lista, a conversa que foi aberta por outra diz **Subagente de…**, e o 
 
 No painel ao lado da conversa, a aba **Gerados** reúne as imagens que a IA produziu (capturas e provas do trabalho) e os arquivos que ela escreveu e ainda existem na pasta. As imagens abrem na galeria; documentos e arquivos abrem com prévia de texto, passam ao vizinho com as setas e podem ser baixados (até 64 MB). PDF, som e vídeo abrem em outra aba. A lista segue as mesmas regras do painel **Arquivos**: nada fora da pasta da conversa, nenhuma credencial e nada que o `.otgignore` esconde.
 
+### Pasta raiz: vários projetos ou um projeto novo
+
+A pasta que guarda outros projetos (por exemplo `~/dev`) pode ser um projeto da máquina, e na **Nova sessão** ela aparece marcada como **Raiz**. Comece nela a conversa que mexe em vários projetos de uma vez, ou a que cria um projeto novo: quando a IA termina, o repositório Git que ela criou ali dentro entra sozinho na lista de projetos, sem reiniciar o OTG. Para a raiz aparecer, inclua a pasta nos projetos da máquina.
+
 ### Fila de mensagens
 
 Uma mensagem enviada com a IA trabalhando entra na fila, e a próxima sai sozinha quando a IA responde.

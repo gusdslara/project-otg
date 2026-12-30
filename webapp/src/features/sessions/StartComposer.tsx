@@ -122,7 +122,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   const groups: TargetGroup[] = machines.filter(item => item.role !== 'phone' && item.can.includes('sessions.write')).flatMap((item): TargetGroup[] => {
     const reason = away(item.id), name = inventories.get(item.id)?.machine.name ?? item.name
     if (reason) return [{ machine: item, name, reason, items: general === item.id ? [{ key: item.id + '|' + GENERAL, name: '', general: true, reason }] : project?.pc === item.id ? [{ key: item.id + '|' + project.id, name: project.name, reason }] : [] }]
-    const items: Target[] = projects.filter(p => p.pc === item.id).map(p => ({ key: p.pc + '|' + p.id, name: p.name, reason: p.available === false ? heard(p.reason ?? '') || t('a pasta deste projeto não está disponível nesta máquina.') : undefined }))
+    const items: Target[] = projects.filter(p => p.pc === item.id).map(p => ({ key: p.pc + '|' + p.id, name: p.name, root: p.root, reason: p.available === false ? heard(p.reason ?? '') || t('a pasta deste projeto não está disponível nesta máquina.') : undefined }))
     if (project && project === missing && project.pc === item.id) items.push({ key: item.id + '|' + project.id, name: project.name, reason: heard(project.reason ?? '') || undefined })
     if (allowed.includes(item) && inventories.has(item.id)) items.unshift({ key: item.id + '|' + GENERAL, name: '', general: true, reason: item.outdated ? t('Atualize o OTG desta máquina para usar.') : undefined })
     return items.length ? [{ machine: item, name, items }] : []
@@ -166,6 +166,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
       <div className="grid gap-1.5">
         <TargetPicker groups={groups} value={general !== undefined ? general + '|' + GENERAL : project ? project.pc + '|' + project.id : undefined} onPick={pick} empty={loading ? t('Carregando projetos…') : t('Nenhum destino disponível')} />
         {place === undefined ? null : <Origin pc={place} />}
+        {project && 'root' in project && project.root && general === undefined ? <Hint data-root-note>{t('Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.')}</Hint> : null}
       </div>
       {moved && wanted ? <MovedNotice from={wanted} to={moved} device={origin} onStay={() => stay(wanted.pc)} /> : null}
       <Composer key={text ?? ''} draftKey={autoFocus ? 'otg-new-draft' : 'otg-quick-draft'} initialText={text} initialFiles={files} device={device} target={project ? { project: project.id } : undefined} slash={slash} autoFocus={autoFocus} minRows={3} onReady={onReady} onFilled={setFilled}

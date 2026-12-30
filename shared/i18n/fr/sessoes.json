@@ -274,5 +274,7 @@
   "Subagentes de {{title}}: {{count}}_one": "Sous-agents de {{title}} : {{count}}",
   "Subagentes de {{title}}: {{count}}_other": "Sous-agents de {{title}} : {{count}}",
   "{{count}} subagentes na conversa_one": "{{count}} sous-agent dans la conversation",
-  "{{count}} subagentes na conversa_other": "{{count}} sous-agents dans la conversation"
+  "{{count}} subagentes na conversa_other": "{{count}} sous-agents dans la conversation",
+  "Raiz": "Racine",
+  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Dossier racine : il contient d’autres projets. Il sert à travailler sur plusieurs à la fois ou à en créer un nouveau, qui rejoint la liste quand l’IA a terminé."
 }
