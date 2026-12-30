@@ -1652,6 +1652,14 @@
       "put": "if (question === '') return reply({ aside:"
     },
     {
+      "req": "R86",
+      "test": "test/slash.test.ts",
+      "name": "pergunta à parte falada: valem as grafias que o transcritor dá a \"barra by the way\", e nenhuma frase comum com \"barra\"",
+      "file": "shared/slash.ts",
+      "remove": "  'vai[\\\\s-]*d[aeiyâã]?[\\\\s-]*(?:w[ae]y|wei|u[eê]i)',\n",
+      "put": ""
+    },
+    {
       "req": "R107",
       "test": "test/projects/projects.test.ts",
       "name": "começar num projeto que esta máquina não tem: baixa ao lado dos do mesmo dono, instala e a conversa começa sozinha",
