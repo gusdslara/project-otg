@@ -214,12 +214,25 @@ export function startSessionCards(options: Options) {
     try { return await run() } finally { const next = line.shift(); if (next) next(); else free++ }
   }
 
+  /** What the other conversations of this machine did since then. One that said nothing new is not read again. */
+  const read = new Map<string, { key: string; work: Work }>()
+  function neighbours(id: string, since: number): Work[] {
+    if (read.size > 100) read.clear()
+    return store.list().filter(row => row.id !== id && Number(row.updated) >= since).slice(0, 12).map(row => {
+      const key = since + ':' + (store.page(row.id, undefined, 1)[0]?.sequence ?? 0), known = read.get(row.id)
+      if (known?.key === key) return known.work
+      const work = workOf(before => store.page(row.id, before, 400).filter(message => Number(message.at) >= since), String(row.cwd ?? host.projects.get(row.project)?.cwd ?? '/'))
+      read.set(row.id, { key, work })
+      return work
+    })
+  }
+
   async function factsNow(id: string, turn: string, change: SessionChange) {
     const cwd = String(change.session.cwd ?? host.projects.get(change.session.project)?.cwd)
     let kept = works.get(id)
     if (works.size > 300) works.clear()
     if (kept?.key !== turn) works.set(id, kept = { key: turn, work: change.extern ? outside(change) : workOf(before => store.page(id, before, 400), cwd) })
-    return { work: kept.work, facts: await factsOf(kept.work, change, cwd) }
+    return { work: kept.work, facts: await factsOf(kept.work, change, cwd, () => neighbours(id, kept.work.since)) }
   }
 
   /** Looks at what is really there when a turn ends, and tells the board. An answer about a turn that is no longer the last one is dropped. */

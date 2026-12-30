@@ -2,6 +2,13 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.6.1
+
+### Corrigido
+
+- **Uma conversa não é mais cobrada pelo trabalho de outra.** Com duas conversas na mesma pasta, **Já terminou** e **Terminar a entrega** pediam a uma o commit e o push da outra. Agora cada uma responde só pelos commits e arquivos dela.
+- Publicar por um roteiro no servidor, como `ssh … publicar.sh`, conta como deploy.
+
 ## 0.6.0
 
 ### Novo
