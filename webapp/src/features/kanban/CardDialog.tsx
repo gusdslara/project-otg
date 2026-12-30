@@ -128,7 +128,7 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
         <Menu label={t('Mais ações')} trigger={<IconButton icon={Ellipsis} label={t('Mais ações')} />}>
           {card.session && mayCommand(place) ? <MenuItem icon={SquareTerminal} onSelect={() => void infoDialog(tr('Continuar no terminal'), <CommandsBody pc={place.id} item={'s/' + card.session!.id} />)}>{t('Continuar no terminal')}</MenuItem> : null}
           {card.reviewSession ? <MenuItem icon={Eye} onSelect={() => void navigate(chatPath(card.reviewSession!.host, card.reviewSession!.id))}>{t('Abrir conversa da revisão')}</MenuItem> : null}
-          {more.map(id => id === 'cancel' || id === 'archive' ? <MenuItem key={id} icon={table[id].icon} danger={id === 'cancel'} onSelect={() => void run(id)}>{table[id].label}</MenuItem> : null)}
+          {more.map(id => id === 'cancel' || id === 'archive' || id === 'conclude' ? <MenuItem key={id} icon={table[id].icon} danger={id === 'cancel'} onSelect={() => void run(id)}>{table[id].label}</MenuItem> : null)}
         </Menu>
         </div>
       </div>

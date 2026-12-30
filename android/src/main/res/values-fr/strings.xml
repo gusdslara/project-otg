@@ -13,6 +13,7 @@
     <string name="sent_next_round">Envoyé\u00a0: l\'IA le lira au prochain tour</string>
     <string name="sent_reopened">Envoyé\u00a0: la carte a repris</string>
     <string name="sent_queued">Envoyé\u00a0: placé dans la file</string>
+    <string name="sent_aside">Envoyé\u00a0: question à part</string>
     <string name="machine_gone">Cette machine n\'est plus sur cet appareil.</string>
     <string name="language">fr</string>
     <string name="all_quiet">Rien en cours</string>

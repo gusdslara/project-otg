@@ -187,6 +187,9 @@
     <string name="offline">Hors ligne</string>
     <string name="board_unavailable">Kanban indisponible</string>
     <string name="queued_reads_later">En file\u00a0: l\'IA le lira en terminant</string>
+    <string name="asked_aside">Question posée à part</string>
+    <string name="aside">À part</string>
+    <string name="aside_asking">Réponse en cours…</string>
     <string name="unqueued">Retiré de la file</string>
     <string name="interrupted">Interrompu</string>
     <string name="session_started">Session démarrée</string>

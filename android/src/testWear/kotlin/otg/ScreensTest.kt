@@ -1042,6 +1042,34 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `a pergunta à parte falada não vai para a fila, e a resposta aparece na conversa`() {
+        val busy = json("session" to working, "running" to true, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "Corrija o login")))
+        val aside = json("id" to "a1", "question" to "que arquivo é esse?", "answer" to null, "state" to "asking")
+        desk.sessions = listOf(working)
+        desk.details["s2"] = busy
+        desk.reply = { call ->
+            if (call.path.endsWith("/v1/message")) {
+                desk.details["s2"] = JSONObject(busy.toString()).put("asides", list(json("id" to "a1", "question" to "que arquivo é esse?", "answer" to "É o login.ts.", "state" to "done")))
+                FakeServer.ok(json("aside" to aside), 202)
+            } else {
+                null
+            }
+        }
+        val stage = stage()
+        stage.link.value = Links.session("casa", "s2")
+        stage.until("a conversa abrir") { stage.model.state.value.chat?.loaded == true }
+        stage.tap("Falar", exact = true)
+        stage.say("Barra by the way que arquivo é esse?")
+        stage.tap("Enviar")
+        stage.until("a mensagem chegar à máquina") { server.posts("/v1/message").isNotEmpty() }
+        stage.idle()
+        stage.see("que arquivo é esse?", exact = true)
+        stage.see("É o login.ts.", exact = true)
+        assertFalse(stage.texts().any { "Na fila" in it })
+        assertEquals(emptyList<String>(), stage.broken())
+    }
+
+    @Test
     fun `a mensagem também pode ser digitada`() {
         desk.sessions = listOf(row("s2", "done", 9))
         desk.details["s2"] = talk(1..2)

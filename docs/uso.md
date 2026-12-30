@@ -26,7 +26,7 @@ Quando pedem, os três agentes oferecem **Permitir desta vez**, **Permitir nesta
 | Codex | `acceptForSession`; o host repete a aprovação para o mesmo comando nos próximos turnos. | Emenda de execpolicy proposta pelo Codex. A opção só aparece quando o Codex a propõe. |
 | Antigravity | A opção do próprio agente; se ele não oferecer, o host lembra a aprovação para a mesma ação. | A opção `allow_always` do agente. |
 
-Uma conversa do Claude Code **aberta no terminal da máquina** não é retomada em paralelo: enviar dali cria uma **cópia** (fork) da conversa, que segue pelo OTG sem disputar o processo original. As respostas seguintes vão para a mesma cópia; `/fork` cria outra. A que ficou em segundo plano e já parou, sem programa aberto, continua nela mesma, sem cópia. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
+Uma conversa **aberta no terminal da máquina** continua pelo OTG nela mesma, sem cópia: enviar fecha o programa de lá, como fechar a janela, e a mensagem segue na mesma conversa. Se a IA estiver trabalhando no terminal, o OTG pergunta antes de interromper. O que estava digitado lá e não foi enviado se perde. Para voltar ao terminal, use o comando de [Ir e voltar do terminal](#ir-e-voltar-do-terminal). Quando quiser mesmo uma cópia, use `/fork`, no Claude Code.
 
 ## Como saber o que está acontecendo
 
@@ -135,7 +135,7 @@ O Antigravity só diz os comandos dele depois que uma conversa começa; antes di
 
 ### Perguntar à parte
 
-O balão com interrogação, no canto do campo de mensagem, faz uma pergunta sem interromper a IA. Serve também com ela trabalhando. `/btw` seguido da pergunta faz o mesmo.
+O balão com interrogação, no canto do campo de mensagem, faz uma pergunta sem interromper a IA. Serve também com ela trabalhando. `/btw` seguido da pergunta faz o mesmo, escrito ou falado (“barra by the way, que arquivo é esse?”), em qualquer tela, na notificação e no relógio, que mostra a resposta na própria conversa.
 
 A IA responde com o que já sabe da conversa, sem usar ferramentas, e nada disso entra na conversa nem na fila. Dá para continuar o assunto, copiar, apagar ou **Levar para a conversa**, que põe a pergunta e a resposta no campo para você completar. Cada pergunta gasta do plano como uma mensagem curta.
 

@@ -117,10 +117,20 @@ it('a IA parou com coisa em aberto: Concluir não é destaque, mostra o que falt
   await userEvent.click(within(confirm).getByRole('button', { name: 'Concluir' }))
   expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude', force: true }, {})
 })
-it('enquanto confere, Concluir espera; numa máquina que não confere, ele pergunta antes', async () => {
-  const waiting = open(talk({ situation: 'working', check: { state: 'checking', items: [], at: 0 } }))
-  expect(waiting.actions.getByRole('button', { name: 'Concluir' })).toBeDisabled()
-  cleanup()
+it('conferindo, sem conexão ou numa máquina que não confere, Concluir diz o que não se sabe e conclui com a confirmação', async () => {
+  for (const [change, words] of [
+    [{ situation: 'working', check: { state: 'checking', items: [], at: 0 } }, 'O OTG ainda confere se a IA terminou tudo.'],
+    [{ situation: 'offline' }, 'A máquina está sem conexão, e não dá para saber como a conversa terminou.'],
+  ] as [Partial<Card>, string][]) {
+    const { request, actions } = open(talk(change))
+    await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })
+    expect(confirm).toHaveTextContent(words)
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Concluir' }))
+    expect(request).toHaveBeenCalledWith(undefined, 'kanban/cards/c18/action', { action: 'conclude', force: true }, {})
+    request.mockClear()
+    cleanup()
+  }
   const { request, actions } = open(talk({ situation: 'done', column: 'ready' }))
   await userEvent.click(actions.getByRole('button', { name: 'Concluir' }))
   expect(await screen.findByRole('dialog', { name: 'Concluir mesmo assim?' })).toHaveTextContent('Esta máquina não conferiu se a IA terminou tudo.')

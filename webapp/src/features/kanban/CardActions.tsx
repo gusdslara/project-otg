@@ -39,7 +39,7 @@ export function useConclude(card: Card) {
         return await sure(heard(errorText(error))) && send(true)
       }
     }
-    try { if (await send(Boolean(doubt))) { toast(tr('Card concluído.')); quiet(card) } } finally { setBusy(false) }
+    try { if (await send(Boolean(doubt))) { toast(tr('Card concluído.')); quiet(card, cardSituation(card) === 'working') } } finally { setBusy(false) }
   })
   return { conclude, concluding }
 }
@@ -111,7 +111,7 @@ export function Conclusion({ card, conclude, busy, roomy }: { card: Card; conclu
   const look = { size: roomy ? 'md' as const : 'sm' as const, className: cn('w-full', roomy && 'sm:w-auto sm:min-w-36') }
   const button = <div className={cn('grid gap-2', roomy && 'sm:justify-items-stretch')}>
     {goes ? <Button {...look} variant="primary" icon={Play} busy={going} onClick={() => { setGoing(true); void carryOn(card.session!.host, card.session!.id, goOnText(card)).finally(() => setGoing(false)) }}>{t('Continuar')}</Button> : null}
-    <Button {...look} variant={sure ? 'primary' : 'outline'} icon={PackageCheck} busy={busy} disabled={proof === 'checking'} onClick={conclude}>{t('Concluir')}</Button>
+    <Button {...look} variant={sure ? 'primary' : 'outline'} icon={PackageCheck} busy={busy} onClick={conclude}>{t('Concluir')}</Button>
   </div>
   if (!info) return <div className="relative z-1 grid">{button}</div>
   return (

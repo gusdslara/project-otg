@@ -126,6 +126,7 @@ internal fun ChatScreen(state: WearState, model: WearModel, nav: NavHostControll
         if (session?.running == true && (pace.percent != null || pace.tasks.isNotEmpty() || session.tests != null)) plain("pace") { modifier -> PaceLine(session, pace, modifier.padding(horizontal = 10.dp, vertical = 2.dp)) }
         if (chat.todos.isNotEmpty()) button(tr(R.string.plan), R.drawable.otg_list_checks, chat.todos.count { it.done }.let { done -> chat.todos.firstOrNull { it.doing }?.let { tr(R.string.count_now, done, chat.todos.size, it.text) } ?: trn(R.plurals.tasks_of, chat.todos.size, done, chat.todos.size) }, key = "plan") { nav.to("plan") }
         if (chat.lines.any { it.truncated }) button(tr(R.string.long_message), R.drawable.otg_phone, tr(R.string.rest_on_phone), key = "long") { phone(Links.session(chat.machine.id, chat.id)) }
+        for (aside in chat.asides) plain("aside" + aside.id) { modifier -> Beside(aside, modifier) }
         for (pending in chat.pending) {
             val situation = if (pending.permission) Situation.PERMISSION else Situation.QUESTION
             entry(tr(R.string.answer), said(situation, pending.body), "p" + pending.id, colors = { toned(situation.tone) }, lead = { Sign(situation) }) { nav.ask(model, pending.id) }
@@ -207,6 +208,18 @@ private fun Said(line: Line, modifier: Modifier, load: (Picture) -> Bitmap, chan
             )
         }
     }
+}
+
+/** Uma pergunta à parte e a resposta dela, fora da conversa. */
+@Composable
+private fun Beside(aside: Aside, modifier: Modifier) = Column(modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(3.dp)) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(tr(R.string.aside), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+    Text(aside.question, color = muted, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+    val code = SpanStyle(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.secondary)
+    if (aside.asking) Text(tr(R.string.aside_asking), color = muted, style = MaterialTheme.typography.bodySmall)
+    if (aside.answer.isNotEmpty()) Text(remember(aside.answer) { Markdown.render(aside.answer, code) }, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+    if (aside.reason.isNotEmpty()) Text(aside.reason, color = Tone.WARN.color(), style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable

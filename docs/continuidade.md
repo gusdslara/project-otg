@@ -36,7 +36,7 @@ Uma conversa do Claude Code, do Codex ou do Antigravity é uma só, com o mesmo 
 | Usar a CLI em uma pasta que o OTG não conhece | A pasta vira projeto sozinha: o repositório inteiro ou, sem git, só ela. Um worktree conta como o repositório de onde saiu. |
 | Continuar pela CLI uma conversa do console | O que foi dito lá entra na conversa do console quando a resposta termina, uma vez só. Vale também para o que foi dito com o OTG parado. |
 | Usar a CLI do Codex ou do Antigravity no meio de um turno do OTG, ou quando a leitura do que ela guardou falha | Entra depois, no fim da conversa: cerca de meio minuto depois de o OTG parar de trabalhar nela, ou quando a leitura voltar a funcionar. |
-| Escrever pelo console com a conversa aberta na CLI | O OTG recusa e diz em que terminal ela está. No Claude Code dá para **continuar em cópia**. |
+| Escrever pelo console com a conversa aberta na CLI | O OTG fecha o programa de lá e segue na mesma conversa, sem cópia. Com a IA trabalhando no terminal, pergunta antes. Se não conseguir fechar, recusa e diz em que terminal ela está. |
 | Abrir a CLI com mensagens na fila | O turno em andamento termina, a fila para e diz por quê, e anda sozinha uns segundos depois de a CLI fechar. Quando o Claude Code não responde se está aberto, a fila também espera, e segue quando ele responder. Se o OTG reiniciar nesse meio tempo, ela espera a próxima mensagem da pessoa. |
 | Abrir na CLI uma conversa em que a IA trabalha pelo OTG | O comando copiado avisa e espera um Enter. |
 

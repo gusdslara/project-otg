@@ -55,7 +55,10 @@ export function buildInbox({ sessions, pending, cards, offline, now }: { session
     const group = view.situation === 'queued' && row.retry ? 'stuck' : groupOf(view.situation)
     const at = view.since ?? view.at ?? row.updated ?? 0
     if (!group || (stops(view.situation) && now - at > STUCK_WINDOW)) continue
-    put(group, { kind: 'session', key: 's' + key, situation: view.situation, at, row, view, card: cardOf(row) })
+    const card = cardOf(row)
+    // O card que a pessoa concluiu já disse que acabou, mesmo que a máquina, sem conexão, ainda não saiba.
+    if (card?.origin === 'session' && card.column === 'delivered' && (stops(view.situation) || view.situation === 'offline')) continue
+    put(group, { kind: 'session', key: 's' + key, situation: view.situation, at, row, view, card })
   }
   for (const card of cards) {
     if (card.origin === 'session' && card.session && away.has(card.session.host + '/' + card.session.id) && card.situation !== 'working') continue

@@ -8,7 +8,7 @@ import { heard, tr, trText } from '../src/i18n.ts'
 
 test('o motivo dentro do aviso de fila parada também se traduz, com e sem o ponto que ele perde ali', () => {
   for (const [language, words] of [['en', /The queued message was not sent: This conversation is open in/], ['es', /no se envió: Esta conversación está abierta/], ['fr', /n'a pas été envoyé : Cette conversation est ouverte/]] as const)
-    for (const reason of ['Esta conversa está aberta no terminal pts/3 da máquina. Feche lá, ou use “Continuar em cópia” para seguir daqui', 'Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui', 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui'])
+    for (const reason of ['Esta conversa está aberta no terminal pts/3 da máquina. Feche lá para continuar daqui', 'Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui'])
       for (const end of ['.', '. Ela continua na fila.']) {
         const said = heard(language, 'A mensagem da fila não foi enviada: ' + reason + end)
         assert.match(said, words)

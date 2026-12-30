@@ -41,6 +41,16 @@ export function slashOf(text: string): { name: string; args: string } | undefine
   return found ? { name: found[1]!.toLowerCase(), args: (found[2] ?? '').trim() } : undefined
 }
 
+/**
+ * O pedido de pergunta à parte, escrito (/btw) ou falado. Quem dita diz "barra by the way", e o reconhecedor escreve o que ouviu: "Barra By The Way",
+ * "barra btw", "barra bai de uei". Dá a pergunta, vazia quando só veio o comando; undefined quando o texto é outra coisa. Sem a barra, "by the way" é
+ * uma frase comum.
+ */
+export function asideOf(text: string): string | undefined {
+  const found = /^\s*(?:(?:\/|(?:barra|slash)[\s,.:-]+)\s*(?:b\.?\s?t\.?\s?w\b\.?|b(?:y|ye|ai|uy)[\s-]*(?:the|de|da|di|dã)[\s-]*(?:way|wei|uei|uai|ei)\b)|barrab[aá]s? d[aeo] (?:way|wei|uei|rio)\b)[\s,.:;–-]*([\s\S]*)$/i.exec(text)
+  return found?.[1]!.trim()
+}
+
 export function slashRun(name: string): SlashRun {
   return name in SCREENS ? { by: 'screen', screen: SCREENS[name]! } : TERMINAL.includes(name) ? { by: 'terminal' } : { by: 'agent' }
 }

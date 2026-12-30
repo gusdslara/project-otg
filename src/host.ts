@@ -20,7 +20,7 @@ import type { Extra } from './agents.ts'
 import { createBeside } from './beside.ts'
 import { cardDrafts, suggestCards } from './card-drafts.ts'
 import { createSlash } from './slash.ts'
-import { isPaid, type Aside, type CardDraft, type SlashReport } from '../shared/slash.ts'
+import { asideOf, isPaid, type Aside, type CardDraft, type SlashReport } from '../shared/slash.ts'
 import { COMPACT_MIN, compactOf, contextOf, readContext, RESERVE } from './context.ts'
 import { subagentsOf, subagentTalk } from './subagents.ts'
 import { cloudIdentity } from './cloud/host-id.ts'
@@ -38,7 +38,7 @@ import { antigravitySeen, codexSeen, createTalks, type Seen, type Talk } from '.
 import { parseTests } from './tests-report.ts'
 import { createRuntime } from './runtime.ts'
 import { createDns } from './dns.ts'
-import { alsoSent, isForeign, openPrograms, saidElsewhere, sentAs, stampOf, ttyOf, type Known, type Open } from './elsewhere.ts'
+import { alsoSent, closeProgram, isForeign, openPrograms, saidElsewhere, seesPrograms, sentAs, stampOf, ttyOf, type Known, type Open } from './elsewhere.ts'
 import { EventHub, eventStream } from './events.ts'
 import { inBackground, unsharpened, type Todo, type Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
@@ -792,9 +792,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   /** Conversations whose queue stopped because of that. It goes on by itself when no other program has them. */
   const heldQueues = new Set<string>()
   /** Said to who tries to write where another program is writing. */
-  const heldBy = (agent: string, { tty }: Open) => agent === 'claude'
-    ? tty ? 'Esta conversa está aberta no terminal ' + tty + ' da máquina. Feche lá, ou use “Continuar em cópia” para seguir daqui.' : 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.'
-    : tty ? 'Esta conversa está aberta no terminal ' + tty + ' da máquina. Feche lá para continuar daqui.' : 'Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui.'
+  const heldBy = ({ tty }: Open) => tty ? 'Esta conversa está aberta no terminal ' + tty + ' da máquina. Feche lá para continuar daqui.' : 'Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui.'
 
   function claudeSeen(row: Data): Seen & { ask?: string; parked?: true } {
     // Interactive sessions say "status"; the ones in background say "state".
@@ -1210,19 +1208,49 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   const stopping = () => context.services.work?.quiet() === true
   const refuseStopping = () => { if (stopping()) throw new HttpError(409, STOPPING) }
 
-  /** The same conversation is never written by two programs at once. */
-  async function onlyHere(row: Data, chained = false) {
+  /** The other program that has this conversation open, and whether its AI is working. */
+  async function holderOf(row: Data, chained = false): Promise<{ open: Open; working: boolean } | undefined> {
     const { providerId } = row, agent = String(row.agent)
-    let there: Open | undefined
     if (agent === 'claude') {
       // The person may have opened it during the turn before, so nothing goes without an answer. The queue asks again before it stops, and then goes on by itself.
       const active = await liveClaude(0) ?? (chained ? await liveClaude(0) : null)
       if (!active) throw new Held(503, 'Não foi possível conferir se este Claude Code já está rodando.')
       // The program of the turn before may still be in the list.
       const found = active.find(item => activeId(item) === providerId && !isParked(item) && isForeign(Number(item.pid)))
-      there = found && openAs(found)
-    } else there = openPrograms().get(watchKey({ agent, providerId }))
-    if (there) throw new Held(409, heldBy(agent, there))
+      return found && { open: openAs(found), working: claudeSeen(found).live === 'busy' }
+    }
+    const key = watchKey({ agent, providerId }), open = openPrograms().get(key)
+    return open && { open, working: look(null).seen.some(item => watchKey({ agent: item.agent, providerId: item.id }) === key && item.live === 'busy') }
+  }
+
+  /** The same conversation is never written by two programs at once. */
+  async function onlyHere(row: Data, chained = false) {
+    const there = await holderOf(row, chained)
+    if (there) throw new Held(409, heldBy(there.open))
+  }
+
+  /** What a terminal asks through its hook goes back to be asked there, and is not waited for here any more. */
+  function giveBack(key: string) {
+    const { requests, keys } = hooks()
+    for (const [requestId, of] of keys) if (of === key && requests.has(requestId)) store.resolveHook(requestId, { cancelled: true })
+  }
+
+  /**
+   * The conversation comes from the terminal to here, and it is the same one: the program there is closed, as somebody does before going on in
+   * another window, and nothing is copied. One whose AI works is only cut when the person says so.
+   */
+  async function bringHere(row: Data, interrupt: boolean) {
+    const key = watchKey(row)
+    // The same conversation may be open in more than one window.
+    for (let turn = 0; turn < 4; turn++) {
+      const there = await holderOf(row)
+      if (!there) break
+      if (there.working && !interrupt) throw new HttpError(409, 'A IA ainda trabalha nesta conversa no terminal da máquina. Continuar aqui interrompe o que ela faz lá.', { force: true })
+      if (!await closeProgram(there.open.pid)) throw new Held(409, heldBy(there.open))
+      giveBack(key)
+      watch(key, undefined)
+    }
+    publish(await liveClaude(0))
   }
 
   async function run(session: Data, input: string, mode: 'normal' | 'resume' | 'fork', attachments: LocalAttachment[] = [], delivery: Delivery = {}) {
@@ -1929,15 +1957,28 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     store.configure('copies', JSON.stringify([...copies]))
   }
   const dismissed = new Map<string, number>((() => { try { return JSON.parse(store.setting('dismissed') || '[]') } catch { return [] } })())
-  const RESTING: Situation[] = ['blocked', 'error', 'interrupted', 'done', 'queued']
+  const RESTING: Situation[] = ['blocked', 'error', 'interrupted', 'done', 'queued', 'question', 'permission']
   function resting<T extends { situation: Situation; text: string; at: number; by?: unknown; parked?: true }>(sessionId: string, state: T): T & { dismissed?: true } {
     const at = dismissed.get(sessionId)
     return at === undefined || state.at > at || !(RESTING.includes(state.situation) || state.parked) ? state : { ...state, situation: 'idle', text: 'Você disse que já terminou.', by: undefined, dismissed: true }
   }
-  function dismiss(sessionId: string, on: boolean, who: Principal): Data {
+  /** The person says that a conversation is over. What it asked is not waited for any more, and work that goes on is only cut when they say so. */
+  async function dismiss(sessionId: string, on: boolean, who: Principal, interrupt = false): Promise<Data> {
     const outside = external.get(sessionId) ?? hooks().sessions.get(sessionId), row = outside ?? store.get(sessionId)
     if (!sees(who, row)) throw new HttpError(404, 'Sessão não encontrada.')
-    if (on && (outside ? atWork(watchKey(row)) : busy(row.id) || atWork(watchKey(row)))) throw new HttpError(409, 'A IA ainda está trabalhando nesta conversa. Interrompa antes.')
+    if (on) {
+      const active = outside ? undefined : activeOf(row.id), asks = [...pending.values()].some(item => item.data.session === row.id)
+      if (!interrupt && ((active && !asks) || (!active && terminal.get(watchKey(row))?.live === 'busy'))) throw new HttpError(409, 'A IA ainda trabalha nesta conversa. Encerrar agora interrompe o que ela faz.', { force: true })
+      giveBack(watchKey(row))
+      if (!active && terminal.get(watchKey(row))?.live === 'busy') {
+        mayWork(row, who)
+        await bringHere(row, true)
+      } else if (active) {
+        mayWork(row, who)
+        halt(row.id, active)
+        for (const until = Date.now() + 15_000; busy(row.id) && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    }
     // One that would go on by itself must not come back after this.
     if (on && !outside && governor.drop(row.id)) store.settle(row.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null)
     if (on && !outside && retries.cancel(row.id)) { dropLost(row.id); store.settle(row.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
@@ -2024,6 +2065,13 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return digest(JSON.stringify([request.path, body]))
   }
 
+  /** Stopped by the person. On record before the answer: the program of the AI may take a while to close, and the service may fall before it does. */
+  function halt(sessionId: string, active: Active) {
+    active.paused = undefined
+    governor.drop(sessionId)
+    stop(active, 'user')
+    store.noteStop(sessionId, 'stop')
+  }
   function stop(active: Active, by: Outcome['by']) {
     active.stoppedBy ??= by
     active.cancel.abort()
@@ -2213,15 +2261,18 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (own) original = { ...own, external: true, status: terminal.get(watchKey(own))?.live ? 'ativa fora do OTG' : 'histórico local' }
       if (!original || !sees(who, original)) throw new HttpError(404, 'Histórico local não encontrado.')
       mayWork(original, who)
-      const fork = data.fork === true && original.agent === 'claude'
+      const fork = data.fork === true && original.agent === 'claude', take = data.take === true && !fork
+      if (take) {
+        await bringHere(original, data.interrupt === true)
+        original = { ...original, ...external.get(sessionId), status: original.agent === 'claude' ? 'histórico local' : 'atividade desconhecida' }
+      }
       const liveHere = hooks().sessions.has(original.id) || original.status === 'ativa fora do OTG'
       if (liveHere && !fork) {
-        throw new HttpError(409, original.agent === 'claude'
-          ? 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.'
-          : 'Esta sessão já está rodando fora do OTG.')
+        throw new HttpError(409, heldBy({ pid: 0, tty: opened.get(watchKey(original))?.tty ?? null }))
       }
       if (!fork && original.status === 'atividade desconhecida') {
-        if (data.closedOnPc !== true) throw new HttpError(409, 'Confirme que a sessão original foi encerrada na máquina.')
+        // Where the processes can be seen, the OTG itself finds out whether another program has it.
+        if (data.closedOnPc !== true || (take && !seesPrograms() && data.interrupt !== true)) throw new HttpError(409, 'Confirme que a sessão original foi encerrada na máquina.', { force: true })
         if (original.agent === 'claude' && !(await liveClaude(0))) throw new HttpError(503, 'O Claude Code não conseguiu verificar o estado da sessão.')
       }
       // Before anything is created: a refusal leaves nothing behind.
@@ -2280,10 +2331,14 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (request.path === '/v1/message') {
       const session = mayWork(sessionFor(data.session, who), who)
       // With the AI at work the message waits in the queue, which is kept.
-      if (!busy(session.id)) refuseStopping()
       const attachments = attachmentsOf(data.attachments, who)
       const text = attachments.length && !data.text ? '' : string(data.text, 'Mensagem', 32_000)
+      // Asked at the side, written or spoken, from any screen: a watch, a notification or an app that does not know the command.
+      const question = attachments.length ? undefined : asideOf(text)
+      if (question !== undefined) return reply({ aside: beside.ask(session, string(question, 'Pergunta', 4000).trim()), session: decorate(store.get(session.id)) }, 202)
       if (session.agent === 'claude') paid(text, data)
+      if (data.take === true && session.providerId && !busy(session.id)) await bringHere(session, data.interrupt === true)
+      if (!busy(session.id)) refuseStopping()
       remember(session.id, who)
       // One that was put away and is written to again is in use: it works in sight.
       if (session.archived) store.patch(session.id, { archived: 0 })
@@ -2353,7 +2408,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       return reply({ queue: queueView(session.id) })
     }
     if (request.path === '/v1/session') {
-      if (data.action === 'dismiss' || data.action === 'restore') return reply({ session: dismiss(id(data.session, 'Sessão'), data.action === 'dismiss', who) })
+      if (data.action === 'dismiss' || data.action === 'restore') return reply({ session: await dismiss(id(data.session, 'Sessão'), data.action === 'dismiss', who, data.interrupt === true) })
       const session = mayWork(sessionFor(data.session, who), who)
       if (data.action === 'to-card') return await toCard(session, data, who)
       if (data.action === 'make-cards') return await cardsFrom(session, data, who)
@@ -2440,8 +2495,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (request.path === '/v1/interrupt') {
       const session = mayWork(sessionFor(data.session, who), who)
       const active = activeOf(session.id)
-      // On record before the answer: the program of the AI may take a while to close, and the service may fall before it does.
-      if (active) { active.paused = undefined; governor.drop(session.id); stop(active, 'user'); store.noteStop(session.id, 'stop') }
+      if (active) halt(session.id, active)
       else if (governor.drop(session.id)) { retries.cancel(session.id); dropLost(session.id); store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
       else if (retries.cancel(session.id)) { dropLost(session.id); store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
       else throw new HttpError(409, 'A sessão não está em execução.')
@@ -2515,7 +2569,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       messages, before: older ? messages[0].sequence : null, running: busy(row.id), draft: drafts.get(row.id) ?? null, now: Date.now(),
       epoch: hub.epoch, seq: hub.seq, activity: activity.get(row.id) ?? null, queue: isExternal ? [] : queueView(row.id),
       usage: usageOf(row).usage, todos: isExternal ? talks.get(watchKey(row))?.todos ?? [] : list(row.todos), mode: row.mode ?? usualMode(row.agent),
-      cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null, ...(problem ? { folderProblem: problem } : {}),
+      cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null, asides: isExternal ? [] : beside.list(row.id).filter(item => Date.now() - item.at < 6 * 3_600_000).slice(-3), ...(problem ? { folderProblem: problem } : {}),
       pending: [...allPending().map(item => item.data), ...(lost.get(row.id) ?? [])].filter(data => data.session === row.id).map(data => pendingView(data, false)),
     }
   }

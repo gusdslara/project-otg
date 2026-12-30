@@ -78,10 +78,11 @@ test('o projeto, a máquina e o card também levam ao terminal', async ({ page }
   await expect(page.getByRole('dialog')).toHaveCount(1)
 })
 
-test('aberta na CLI, a conversa diz em que terminal e não envia por cima', async ({ page }) => {
+test('aberta na CLI, a conversa diz em que terminal, e enviar a traz para cá', async ({ page }) => {
   await login(page, '#/s/casa/s-antiga-2')
-  await expect(page.getByText('Aberta no terminal pts/3 da máquina. Feche lá para continuar daqui.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Enviar', exact: true })).toBeDisabled()
+  await expect(page.getByText('Aberta no terminal pts/3 da máquina. Enviar traz a conversa para cá e fecha o programa de lá.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Siga por aqui')
+  await expect(page.getByRole('button', { name: 'Enviar', exact: true })).toBeEnabled()
 })
 
 test('com a IA trabalhando, o comando avisa antes de abrir', async ({ page, isMobile }) => {

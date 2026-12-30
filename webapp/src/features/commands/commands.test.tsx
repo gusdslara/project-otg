@@ -69,9 +69,9 @@ it('o menu da máquina copia o ssh com a porta dela', async () => {
   await waitFor(() => expect(write).toHaveBeenCalledWith('ssh -p 8022 devops@203.0.113.20'))
 })
 
-it('aberta na CLI, a conversa não recebe mensagem por cima: o Claude oferece a cópia, os outros esperam', () => {
+it('aberta na CLI, a conversa vem para cá antes de receber a mensagem, em qualquer agente', () => {
   expect(sendMode(session)).toBe('message')
-  expect(sendMode({ ...session, openAt: { tty: 'pts/3' } })).toBe('fork')
-  expect(sendMode({ ...session, agent: 'codex', openAt: { tty: null } })).toBe('blocked')
-  expect(sendMode({ ...session, agent: 'antigravity', external: true, status: 'atividade desconhecida', openAt: { tty: 'pts/3' } })).toBe('blocked')
+  expect(sendMode({ ...session, openAt: { tty: 'pts/3' } })).toBe('take')
+  expect(sendMode({ ...session, agent: 'codex', openAt: { tty: null } })).toBe('take')
+  expect(sendMode({ ...session, agent: 'antigravity', external: true, status: 'atividade desconhecida', openAt: { tty: 'pts/3' } })).toBe('take')
 })

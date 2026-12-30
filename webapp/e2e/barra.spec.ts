@@ -77,8 +77,15 @@ test('pergunta à parte com a IA trabalhando: responde sem entrar na conversa ne
   // /btw faz o mesmo, com a pergunta já escrita.
   await field(page).fill('/btw o que falta?')
   await page.getByRole('button', { name: /^(Enviar|Pôr na fila|Colocar na fila)/ }).first().click()
-  await expect(dialog.getByRole('textbox', { name: 'Pergunta' })).toHaveValue('o que falta?')
-  await dialog.getByRole('button', { name: 'Apagar' }).click()
+  // A pergunta que já veio escrita vai direto: o campo abre vazio, pronto para a próxima.
+  await expect(dialog.getByText('o que falta?', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('textbox', { name: 'Pergunta' })).toHaveValue('')
+  // Cada conversa à parte se apaga sozinha: a de antes e a do /btw.
+  const drop = dialog.getByRole('button', { name: 'Apagar' })
+  await expect(drop).toHaveCount(2)
+  await drop.first().click()
+  await expect(drop).toHaveCount(1)
+  await drop.click()
   await expect(dialog.getByText('Nenhuma pergunta ainda')).toBeVisible()
 })
 
@@ -145,4 +152,19 @@ test.describe('na tela de 360 px', () => {
     for (const name of ['Perguntar à parte', 'Enviar']) { const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!; expect(box.x + box.width).toBeLessThanOrEqual(360) }
     await shot(page, '360', info.project.name)
   })
+})
+
+test('/btw com a pergunta, escrito ou ditado, já pergunta: não vai para a conversa nem para a fila', async ({ page }) => {
+  await login(page, '#/s/casa/s-relay')
+  for (const text of ['/btw que arquivo é esse?', 'Barra By The Way que arquivo é esse?']) {
+    await field(page).fill(text)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Perguntar à parte' })
+    await expect(dialog.getByText('que arquivo é esse?', { exact: true }).first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
+  expect((await posted(page, 'ask')).map(body => body!.question)).toEqual(['que arquivo é esse?', 'que arquivo é esse?'])
+  expect((await mock(page, 'log')).items!.filter(item => item.path.endsWith('/message'))).toEqual([])
 })

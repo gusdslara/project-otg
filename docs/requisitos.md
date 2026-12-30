@@ -109,7 +109,7 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
   - Situação: provado com o Claude Code de verdade: a composição, o pedido com o que guardar e o ponto escolhido. No Codex, só com um falso. O Antigravity compacta na hora, provado de verdade, mas não conta a composição nem deixa escolher o ponto.
 - [x] R85 (S W) Todos os comandos de barra do Claude Code, do Codex e do Antigravity no OTG: a lista é a do próprio agente, com os da pessoa e do projeto; o que só existe na tela do terminal abre a do OTG, ou diz que é de lá.
   - Situação: a lista e o /loop foram provados com o Claude Code de verdade. No Codex, só com um falso, e o que ele não oferece fora do terminal continua lá.
-- [x] R86 (S W) Perguntar à parte a qualquer hora, por um ícone ou com /btw, sem parar a IA e sem que a pergunta entre na conversa.
+- [x] R86 (S W) Perguntar à parte a qualquer hora, por um ícone ou com /btw, escrito ou falado, também no relógio, sem parar a IA e sem que a pergunta entre na conversa.
   - Situação: provado com o Claude Code e com o Antigravity de verdade. No Codex, só com um falso.
 - [x] R87 (S W) Ver o que uma revisão achou e, dali, criar cards ou pedir a correção; tirar tarefas de uma resposta; e pedir que a IA procure bugs e crie os cards sozinha. A revisão cobrada à parte só vai com o preço aceito.
   - Situação: a criação de cards pela IA e a separação de tarefas foram provadas com o Haiku de verdade. O /ultrareview nunca foi executado, porque cada um custa de US$ 5 a 25.
@@ -158,4 +158,4 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 645 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 653 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

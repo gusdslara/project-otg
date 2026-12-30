@@ -105,7 +105,7 @@ export type ActionId = 'conclude' | 'reopen' | 'start' | 'answer' | 'approve' | 
  */
 export function actionsFor(card: Card, project?: Pick<KanbanProject, 'enabled'>): { main: ActionId[]; more: ActionId[] } {
   const situation = cardSituation(card)
-  if (card.origin === 'session') return { main: card.column === 'delivered' ? ['reopen'] : situation === 'working' ? [] : ['conclude'], more: ['archive'] }
+  if (card.origin === 'session') return { main: card.column === 'delivered' ? ['reopen'] : situation === 'working' ? [] : ['conclude'], more: situation === 'working' ? ['conclude', 'archive'] : ['archive'] }
   const main: ActionId[] = []
   const inWork = card.column === 'coding' || card.column === 'ready' || card.column === 'review'
   const merged = card.pr?.state === 'merged'
@@ -141,6 +141,8 @@ export function doubtOf(card: Card): string | undefined {
   if (proof === 'complete') return
   if (proof === 'checking') return tr('O OTG ainda confere se a IA terminou tudo. Espere alguns segundos.')
   if (proof === 'pending') return tr('Ainda falta: {{text}}', { text: items })
+  if (!proof && cardSituation(card) === 'offline') return tr('A máquina está sem conexão, e não dá para saber como a conversa terminou.')
+  if (!proof && cardSituation(card) === 'working') return tr('A IA ainda trabalha nesta conversa. Concluir agora interrompe o trabalho dela.')
   if (proof === 'unsure') return items ? tr('Não dá para garantir que terminou: {{text}}', { text: items }) : tr('Esta máquina não conferiu se a IA terminou tudo.')
   return tr('A conversa parou antes do fim. Olhe o que ficou pronto antes de concluir.')
 }

@@ -187,6 +187,9 @@
     <string name="offline">Offline</string>
     <string name="board_unavailable">Kanban unavailable</string>
     <string name="queued_reads_later">Queued: the AI reads it when it finishes</string>
+    <string name="asked_aside">Asked on the side</string>
+    <string name="aside">On the side</string>
+    <string name="aside_asking">Answering…</string>
     <string name="unqueued">Removed from the queue</string>
     <string name="interrupted">Interrupted</string>
     <string name="session_started">Session started</string>

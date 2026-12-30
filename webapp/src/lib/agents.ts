@@ -173,16 +173,13 @@ export const busy = (session: Session) => Boolean(session.activity) || session.s
 
 /**
  * Como uma mensagem chega à conversa:
- * - hook: pertence ao terminal; só dá para responder permissões e perguntas;
- * - fork: Claude aberto no terminal; enviar cria uma cópia;
+ * - take: aberta no terminal da máquina; enviar fecha o programa de lá e segue aqui, na mesma conversa;
  * - resume: histórico da máquina; enviar continua pelo OTG;
  * - message: conversa do próprio OTG.
  */
-export type SendMode = 'hook' | 'fork' | 'resume' | 'blocked' | 'message'
+export type SendMode = 'take' | 'resume' | 'message'
 export function sendMode(session: Session): SendMode {
-  if (session.hook) return 'hook'
-  if (!session.external && !session.openAt) return 'message'
-  // Dois programas nunca escrevem na mesma conversa.
-  if (session.openAt || session.status === 'ativa fora do OTG') return session.agent === 'claude' ? 'fork' : 'blocked'
-  return 'resume'
+  // Dois programas nunca escrevem na mesma conversa: ela vem para cá antes de receber a mensagem.
+  if (session.hook || session.openAt || session.status === 'ativa fora do OTG') return 'take'
+  return session.external ? 'resume' : 'message'
 }

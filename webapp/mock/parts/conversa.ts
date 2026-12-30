@@ -76,7 +76,7 @@ export function detail(pc: Pc, id: string, before?: string | null): Row {
   const messages = all.slice(-60)
   return { session: { ...line(row), subagents: pc.data.subagents?.[id] ?? [] }, messages, before: all.length > messages.length ? messages[0]!.sequence : null, running: pc.stops.has(id) || ['working', 'question', 'permission'].includes(row.situation),
     draft: row.draft ?? null, now: Date.now(), epoch: pc.hub.epoch, seq: pc.hub.seq, activity: row.activity ?? null, queue: pc.queue.get(id) ?? [], usage: pc.data.usage?.[id] ?? {}, todos: pc.data.todos?.[id] ?? [], mode: row.mode ?? 'bypassPermissions',
-    cwd: row.cwd ?? '/home/demo/dev/' + row.project.replace(/^p-/, ''), branch: pc.data.branches?.[id] ?? null, card: row.card ?? null, pending: pc.data.pending.filter((p: Row) => p.session === id), ...(row.folderProblem ? { folderProblem: row.folderProblem } : {}) }
+    cwd: row.cwd ?? '/home/demo/dev/' + row.project.replace(/^p-/, ''), branch: pc.data.branches?.[id] ?? null, card: row.card ?? null, asides: isOld(pc) ? [] : asides(pc, id).slice(-3), pending: pc.data.pending.filter((p: Row) => p.session === id), ...(row.folderProblem ? { folderProblem: row.folderProblem } : {}) }
 }
 /** Como a máquina decide quem transcreve: sem escolha, o motor instalado nele e, só para o ditado, a primeira chave salva. */
 export function transcriber(pc: Pc, dictation: boolean): string | null {
