@@ -1676,6 +1676,14 @@
       "put": ""
     },
     {
+      "req": "R106",
+      "test": "webapp/src/features/inbox/model.test.ts",
+      "name": "o card de uma conversa arquivada ou encerrada não pede atenção por ela; o do quadro, sim",
+      "file": "webapp/src/features/inbox/model.ts",
+      "remove": "row.archived || row.dismissed).map",
+      "put": "false).map"
+    },
+    {
       "req": "R105",
       "test": "webapp/src/features/sessions/StartComposer.test.tsx",
       "name": "a pasta raiz vem marcada na lista, explica para que serve e envia o pedido como qualquer projeto",

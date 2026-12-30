@@ -36,6 +36,7 @@
   "A conversa ainda espera a resposta de uma pergunta. Responda antes, ou confirme para concluir mesmo assim.": "The conversation is still waiting for the answer to a question. Answer it first, or confirm to complete anyway.",
   "A conversa ainda espera uma permissão. Responda antes, ou confirme para concluir mesmo assim.": "The conversation is still waiting for a permission. Answer it first, or confirm to complete anyway.",
   "A conversa ainda não trabalhou.": "The conversation has not done any work yet.",
+  "Conversa arquivada: o card foi concluído.": "Conversation archived: the card was completed.",
   "A conversa continuou e o card voltou ao quadro.": "The conversation went on and the card came back to the board.",
   "A conversa continuou.": "The conversation went on.",
   "A conversa passou do limite de tokens. Comece outra.": "The conversation went over the token limit. Start another one.",

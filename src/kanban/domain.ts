@@ -792,6 +792,8 @@ export type SessionReport = {
   stoppedBy?: 'user' | 'other'
   /** Whether what ended is really finished. A machine of an older version does not say. */
   check?: Check
+  /** The person put the conversation away. */
+  archived?: boolean
 }
 
 /** Lets go a card that waited for the owner to say something, when the owner said it in the conversation. An approval is only given in the card. */
@@ -816,6 +818,13 @@ export function follow(before: Card, report: SessionReport): Change {
   // The first real name stays: the owner looks for the card by the name they saw.
   if (card.titleBy === 'auto') Object.assign(card, { title: report.title, titleBy: report.titleBy })
   if (!card.spec && report.spec) card.spec = report.spec
+  if (report.archived && !['working', 'question', 'permission'].includes(report.situation)) {
+    if (card.column === 'delivered') return { card, events }
+    unflag(card)
+    Object.assign(card, { column: 'delivered', stage: 'done', signal, doing: null })
+    card.version++
+    return { card, events: [{ author: 'user', kind: 'state', text: 'Conversa arquivada: o card foi concluído.' }] }
+  }
   if (report.situation === 'idle' || (repeated && card.column === 'delivered')) return { card, events }
   if (report.situation === 'done') {
     // A machine that began again and still checks does not take back what it had already told.
@@ -929,6 +938,7 @@ export function sessionInput(data: Data): SessionReport & { path: string; starte
     title: line(mask(string(data.title, 'Título', 2000))).slice(0, 60).trim() || 'Conversa', titleBy: data.titleBy === 'ai' ? 'ai' : 'auto', spec: text(data.spec, 16_000),
     agent: agentOf({ agent: data.agent, model: data.model, effort: data.effort }, 'Agente'), extern: data.extern === true,
     situation: one(data.situation, ['working', 'question', 'permission', 'blocked', 'interrupted', 'error', 'done', 'idle'] as const, 'Estado'), situationText: line(text(data.situationText, 400)),
+    ...(data.archived === true ? { archived: true } : {}),
     ...(data.situation === 'done' && data.check ? { check: checkInput(data.check) } : {}),
     ...(data.situation === 'interrupted' ? { stoppedBy: data.stoppedBy === 'user' ? 'user' as const : 'other' as const } : {}),
     progress: progressInput(data.progress), tests: data.tests ? testsInput(data.tests, 'agent') : null, now: data.now ? line(text(data.now, 400)) : null,

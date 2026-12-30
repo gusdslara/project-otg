@@ -88,3 +88,9 @@ test('tarefa aberta e teste vermelho seguram; a IA que confere só tira, nunca d
   assert.deepEqual(conclusion(clear, { finished: false, certain: true, missing: ['Fazer o commit'] }, 5), { state: 'pending', items: ['Fazer o commit'], at: 5 })
   for (const item of [conclusion(clear, null), conclusion(clear, { ...yes, certain: false })]) assert.ok(item.items.length, 'sempre diz por quê')
 })
+
+test('quem confere recebe o que foi respondido a cada pedido, também quando a resposta está em outra página', () => {
+  const rows = [row('user', 'planeje o robô'), run('ls'), run('cat a'), row('assistant', 'Começo pelo plano.'), run('ls'), row('assistant', 'O plano está pronto.'), row('user', 'e agora?'), row('user', 'faça o deploy'), run('ls'), row('assistant', 'No ar.')]
+  const work = workOf(pages(rows), '/')
+  assert.deepEqual([work.requests, work.answers], [['planeje o robô', 'e agora?', 'faça o deploy'], ['O plano está pronto.', '', 'No ar.']])
+})

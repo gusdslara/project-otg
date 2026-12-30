@@ -259,7 +259,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
       case 'copy': { const last = data.messages.findLast(message => message.role === 'assistant'); if (last) await copy(last.text, tr('Resposta copiada.')); return true }
       case 'fork': {
         if (session.agent !== 'claude') return false
-        const result = await request<{ session: Session }>(device, 'resume', { session: id, text: args, closedOnPc: true, fork: true })
+        const result = await request<{ session: Session }>(device, 'resume', { session: id, text: args, closedOnPc: true, fork: true, another: true })
         void queries.invalidateQueries({ queryKey: keys.inventory(pc) })
         onReplaced(result.session.id)
         return true

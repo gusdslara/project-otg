@@ -389,10 +389,50 @@ test('conversa do OTG aberta no terminal mostra o que acontece lá', async () =>
     const refused = await a.call('POST', 'message', { session: session.id, text: 'oi' })
     assert.equal(refused.status, 409)
     assert.match(refused.body.error, /Continuar em cópia/)
-    const copy = await a.call('POST', 'resume', { session: session.id, fork: true })
+    // From two screens at once, before there is any copy.
+    const [copy, twin] = await Promise.all([1, 2].map(() => a.call('POST', 'resume', { session: session.id, fork: true }))) as unknown as [Data, Data]
+    assert.equal(twin.body.session?.id, copy.body.session.id, 'as duas telas chegam à mesma cópia')
     assert.equal(copy.status, 200)
     assert.notEqual(copy.body.session.id, session.id)
     assert.match(copy.body.session.title, /^Cópia · Minha/)
+    // Answered again from a screen that still shows the original: the copy that exists goes on.
+    const again = await Promise.all(['sim', 'pode seguir'].map(text => a.call('POST', 'resume', { session: session.id, text, fork: true })))
+    assert.deepEqual(again.map(item => [item.status, item.body.session.id]), again.map(() => [200, copy.body.session.id]))
+    assert.equal(a.store.list().length, 2, 'uma cópia só')
+    const other = await a.call('POST', 'resume', { session: session.id, fork: true, another: true })
+    assert.notEqual(other.body.session.id, copy.body.session.id, 'pedida de propósito, há outra')
+  } finally { a.close() }
+})
+
+test('conversa em segundo plano que parou, sem processo, segue nela mesma: duas respostas não criam cópias, e a pergunta velha não volta', async () => {
+  const a = hostApp()
+  try {
+    a.claude([{ id: 'fundo-2', sessionId: 'fundo-2', cwd: a.project, kind: 'background', startedAt: Date.now() - 9e8, name: 'Estado atual', state: 'blocked' }])
+    const seen = await until(() => a.items.findLast(item => item.type === 'session' && item.session.providerId === 'fundo-2')?.session)
+    assert.deepEqual([seen.situation, seen.openAt, seen.status, seen.live], ['question', null, 'histórico local', undefined])
+    const over = (await a.call('POST', 'session', { session: seen.id, action: 'dismiss' })).body.session
+    assert.deepEqual([over.situation, over.dismissed], ['idle', true])
+    await wait(200)
+    assert.equal((await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.id === seen.id).situation, 'idle', 'encerrada continua encerrada')
+    const answers = await Promise.all(['sim', 'pode seguir'].map(text => a.call('POST', 'resume', { session: seen.id, text, closedOnPc: true })))
+    assert.deepEqual(answers.map(item => item.status), [200, 200])
+    const [own, ...more] = a.store.list()
+    assert.deepEqual([more.length, own!.providerId, own!.title.startsWith('Cópia')], [0, 'fundo-2', false])
+    await until(async () => !['working', 'queued'].includes((await a.line(own!.id)).situation))
+    await wait(250)
+    assert.notEqual((await a.line(own!.id)).situation, 'question')
+  } finally { a.close() }
+})
+
+test('conversa arquivada volta à lista quando alguém escreve nela', async () => {
+  const a = hostApp()
+  try {
+    const { id } = await a.start('comece')
+    await a.line(id, 'done')
+    await a.call('POST', 'session', { session: id, action: 'archive' })
+    assert.equal((await a.line(id)).archived, true)
+    await a.call('POST', 'message', { session: id, text: 'mais' })
+    assert.equal((await a.line(id)).archived, false)
   } finally { a.close() }
 })
 
