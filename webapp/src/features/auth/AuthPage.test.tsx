@@ -10,7 +10,7 @@ it('a tela de parear diz o que o pareamento dá: acesso total aos projetos da m�
   access.set(blank)
   render(<AuthPage />)
   expect(screen.getByRole('heading', { name: 'Parear uma máquina' })).toBeVisible()
-  expect(screen.getByRole('note')).toHaveTextContent('Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o quadro de todas as máquinas, o aparelho entra com a senha do site.')
+  expect(screen.getByRole('note')).toHaveTextContent('Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o Kanban de todas as máquinas, o aparelho entra com a senha do site.')
   expect(PAIRED_ACCESS).toBe(screen.getByRole('note').textContent)
 })
 it('quem entra com a senha do site não vê o aviso de pareamento', () => {

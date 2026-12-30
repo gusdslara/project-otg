@@ -85,7 +85,7 @@ export const spoken = [
   msg('Falta o pedido.'),
   msg('Um aparelho que só alcança uma máquina não liga máquinas. Entre com a sua conta.'),
   msg('Escolha de 1 minuto a 12 horas.'),
-  msg('Solte o card no quadro antes de ligar a máquina para ele.'),
+  msg('Solte o card no Kanban antes de ligar a máquina para ele.'),
   msg('Há pedidos demais esperando esta máquina. Cancele algum.'),
   msg('Este pedido já foi usado em outra máquina.'),
   msg('{{name}} pede para ligar {{machine}}'),

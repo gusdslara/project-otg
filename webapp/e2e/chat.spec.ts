@@ -30,7 +30,7 @@ test('login recusa a senha errada, aceita a certa e não guarda o token', async 
 
 test('responde uma permissão e uma pergunta direto do Painel', async ({ page }) => {
   await login(page)
-  const needs = page.getByRole('region', { name: 'Precisa de você' })
+  const needs = page.getByRole('region', { name: 'Espera você' })
   const permission = needs.locator('[data-need=permission]')
   await expect(permission.locator('[data-command]')).toContainText('bun run migrate')
   // Há mais do que a linha mostra: permitir só aparece depois de abrir o comando.
@@ -265,7 +265,7 @@ test('começa uma conversa nova e @ sugere arquivos do projeto', async ({ page, 
 
 test('a conversa mostra o estado, o progresso com a tarefa atual, os testes e o card, em qualquer largura', async ({ page }) => {
   await login(page, '#/s/casa/s-fila')
-  await expect(page.locator('header span[data-situation=working]')).toHaveText('Trabalhando')
+  await expect(page.locator('header span[data-situation=working]')).toHaveText('Em andamento')
   const progress = page.getByRole('region', { name: 'Andamento' })
   await expect(progress.getByRole('progressbar', { name: 'Progresso da conversa' })).toHaveAttribute('aria-valuenow', /^\d+$/)
   // A conversa é de um card do motor: o percentual é o do card, e as tarefas vão ao lado, em palavras.

@@ -35,7 +35,7 @@ export const legacy = (situation: string) => ({ status: LEGACY[situation]![0], s
 export function sessionRow(now: number, row: Row): Row {
   const situation: Situation = row.situation ?? 'idle'
   return { providerId: row.id ? 'cli-' + row.id : null, approval: null, finished: null, answered: null, model: null, effort: null, cwd: null, mode: null, archived: false, pinned: false, dismissed: false, card: null, titleBy: 'auto', queued: 0, subagentsCount: 0,
-    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, ...row }
+    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, check: null, ...row }
 }
 
 export interface Picture { id: string; name: string; caption: string; mime: string; width: number; height: number; data: Buffer; thumb: { data: Buffer; width: number; height: number } }
@@ -141,7 +141,7 @@ export function machineData(id: string, now = Date.now()): Row {
       S({ id: 's-erro', project: 'p-api', agent: 'antigravity', title: 'Atualizar dependências', situation: 'error', situationText: 'O agente foi fechado no meio do trabalho.', reason: 'O agente foi fechado no meio do trabalho.', updated: now - 3 * 60 * MIN, finished: now - 3 * 60 * MIN,
         tests: tests('failed', now - 3 * 60 * MIN, { total: 131, passed: 127, failed: 4, skipped: 0, failures, summary: '4 de 131 testes falharam.', durationMs: 52_000 }) }),
       S({ id: 's-hist', project: 'p-otg', agent: 'claude', title: 'Estudo do onboarding no Termux', status: 'histórico local', state: 'idle', external: true, situation: 'idle', situationText: labelOf('idle'), updated: now - 50 * 60 * MIN, used: { model: 'claude-haiku-4-5', label: null, effort: null, at: now - 50 * 60 * MIN } }),
-      ...Array.from({ length: 24 }, (_, i) => S({ id: 's-antiga-' + i, project: ['p-otg', 'p-loja', 'p-api'][i % 3], agent: ['claude', 'antigravity', 'codex'][i % 3], title: 'Tarefa antiga número ' + (i + 1), ...(i === 2 ? { openAt: { tty: 'pts/3' } } : {}), situation: 'done', situationText: 'Terminou.',
+      ...Array.from({ length: 24 }, (_, i) => S({ id: 's-antiga-' + i, project: ['p-otg', 'p-loja', 'p-api'][i % 3], agent: ['claude', 'antigravity', 'codex'][i % 3], title: 'Tarefa antiga número ' + (i + 1), ...(i === 2 ? { openAt: { tty: 'pts/3' } } : {}), ...(i === 1 ? { check: { state: 'pending', items: ['Sem commit em lojamodelo: frete.ts, carrinho.tsx.', 'Nenhum deploy foi visto depois da última mudança.'], at: now - 4 * MIN } } : {}), situation: 'done', situationText: 'Terminou.',
         updated: now - (3 + i) * 24 * 60 * MIN, finished: now - (3 + i) * 24 * 60 * MIN, answered: now - (3 + i) * 24 * 60 * MIN })),
     ],
     branches: { 's-relay': 'fix/relay', 's-perm': 'main', 's-fila': 'otg/5-fila', 's-direta': 'main' },
@@ -204,7 +204,7 @@ export function machineData(id: string, now = Date.now()): Row {
   }
 }
 
-const DOING: Record<string, string> = { preparing: 'Preparando a pasta', coding: 'Programando', testing: 'Rodando os testes', opening_pr: 'Abrindo o PR', reviewing: 'Revisando a mudança', merging: 'Fazendo o merge', publishing: 'Publicando', checking: 'Conferindo o endereço' }
+const DOING: Record<string, string> = { preparing: 'Preparando a pasta', coding: 'Em andamento', testing: 'Rodando os testes', opening_pr: 'Abrindo o PR', reviewing: 'Revisando a mudança', merging: 'Fazendo o merge', publishing: 'Publicando', checking: 'Conferindo o endereço' }
 /**
  * O estado de um card a partir dos fatos dele, com as mesmas regras do relay (situationOf em src/kanban/domain.ts).
  * Fatos que só o simulador guarda: signal (o que a conversa de um card de sessão disse), lease ('live' com IA trabalhando, 'lost' quando a máquina sumiu) e released.
@@ -235,7 +235,7 @@ export function situationOf(card: Row, project: Row, context: { paused: boolean;
 }
 
 const STAGE_PERCENT: Record<string, number> = { preparing: 3, coding: 5, testing: 60, opening_pr: 70, waiting_review: 73, reviewing: 80, merging: 88, waiting_publish: 94, publishing: 96, checking: 98 }
-const STAGE_LABEL: Record<string, string> = { ...DOING, waiting_review: 'Esperando review', waiting_publish: 'Esperando publicação', done: 'Entregue' }
+const STAGE_LABEL: Record<string, string> = { ...DOING, waiting_review: 'Esperando review', waiting_publish: 'Esperando publicação', done: 'Concluído' }
 /** Um card com todos os campos que o relay manda. O que não vier em change nasce como uma ideia nova do projeto. */
 export function cardRow(project: Row, number: number, now: number, change: Row): Row {
   const row: Row = { id: uid(number), number, version: 1, title: '', spec: '', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, hold: null, position: number,
@@ -243,7 +243,7 @@ export function cardRow(project: Row, number: number, now: number, change: Row):
     inherits: { coder: true, reviewer: true, review: true, publish: true }, attempt: 0, maxAttempts: project.maxAttempts, session: null, reviewSession: null, origin: 'board', titleBy: 'user', environment: 'main', situationAt: now, stoppedBy: null,
     retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
   const percent = row.column === 'delivered' ? 100 : ['ideas', 'todo'].includes(row.column) ? 0 : STAGE_PERCENT[row.stage] ?? 0
-  row.progress ??= { percent, done: row.acceptance.filter((item: Row) => item.done).length, total: row.acceptance.length, label: row.column === 'delivered' ? 'Entregue' : STAGE_LABEL[row.stage] ?? '' }
+  row.progress ??= { percent, done: row.acceptance.filter((item: Row) => item.done).length, total: row.acceptance.length, label: row.column === 'delivered' ? 'Concluído' : STAGE_LABEL[row.stage] ?? '' }
   return row
 }
 
@@ -288,11 +288,11 @@ export function boardData(now = Date.now()): Row {
     card(1, 'coding', 'testing', 'Exportar relatórios em PDF', { flag: 'failed', flagReason: '4 de 131 testes falharam (código 1). Limite de 3 tentativas atingido.', hold: null, branch: 'otg/11-pdf', attempt: 3, costUsd: 3.1, environment: 'dev',
       tests: engine('failed', now - 3 * 60 * MIN, { total: 131, passed: 127, failed: 4, skipped: 0, failures: ['precos > arredonda centavos', 'precos > moeda sem símbolo', 'robos > respeita o intervalo', 'robos > tenta de novo depois de 429'], summary: '4 de 131 testes falharam.', durationMs: 52_000 }),
       progress: { percent: 60, done: 1, total: 2, label: 'Corrigindo os testes, tentativa 3 de 3' }, acceptance: [{ text: 'Baixa um PDF com os preços do mês', done: true }, { text: 'Os testes passam', done: false }] }),
-    card(0, 'coding', 'coding', 'Avisar no relógio quando a IA terminar', { flag: 'needs_you', flagReason: 'Limite de uso até 18:00', hold: 'limit', branch: 'otg/12-relogio', attempt: 1, costUsd: 0.4, retryAt: now + 95 * MIN, progress: { percent: 31, done: 2, total: 5, label: 'Programando' } }),
+    card(0, 'coding', 'coding', 'Avisar no relógio quando a IA terminar', { flag: 'needs_you', flagReason: 'Limite de uso até 18:00', hold: 'limit', branch: 'otg/12-relogio', attempt: 1, costUsd: 0.4, retryAt: now + 95 * MIN, progress: { percent: 31, done: 2, total: 5, label: 'Em andamento' } }),
     card(1, 'coding', 'coding', 'Cache das imagens de produto', { flag: 'paused', flagReason: 'Você interrompeu a IA.', hold: 'interrupted', stoppedBy: 'user', session: { host: 'casa', id: 's-parada' }, branch: 'otg/13-cache', attempt: 1, costUsd: 0.3, environment: 'dev',
-      progress: { percent: 24, done: 1, total: 4, label: 'Programando' } }),
-    card(3, 'coding', 'coding', 'Backup diário das conversas', { lease: 'lost', branch: 'otg/14-backup', attempt: 1, costUsd: 0.1, progress: { percent: 12, done: 0, total: 0, label: 'Programando' } }),
-    card(0, 'coding', 'coding', 'Atalhos de teclado no quadro', { flag: 'paused', flagReason: 'Pausado por você.', hold: 'paused', branch: 'otg/15-atalhos', attempt: 1, costUsd: 0.2, progress: { percent: 18, done: 1, total: 4, label: 'Programando' } }),
+      progress: { percent: 24, done: 1, total: 4, label: 'Em andamento' } }),
+    card(3, 'coding', 'coding', 'Backup diário das conversas', { lease: 'lost', branch: 'otg/14-backup', attempt: 1, costUsd: 0.1, progress: { percent: 12, done: 0, total: 0, label: 'Em andamento' } }),
+    card(0, 'coding', 'coding', 'Atalhos de teclado no quadro', { flag: 'paused', flagReason: 'Pausado por você.', hold: 'paused', branch: 'otg/15-atalhos', attempt: 1, costUsd: 0.2, progress: { percent: 18, done: 1, total: 4, label: 'Em andamento' } }),
     card(2, 'coding', 'coding', 'Trocar a galeria da página inicial', { ...fromSession('notebook', 's-site', { situation: 'working', text: 'Executando bun run build' }), coder: { agent: 'antigravity', model: 'neon', effort: null }, costUsd: null, progress: { percent: 30, done: 1, total: 5, label: 'Montar a grade' } }),
     card(1, 'review', 'reviewing', 'Cupom de primeira compra', { lease: 'live', doing: 'Lendo o diff do PR', environment: 'dev', pr: pr(19), branch: 'otg/17-cupom', reviewSession: { host: 'casa', id: 's-antiga-0' }, attempt: 1, costUsd: 1.3, automation: { review: true, publish: false },
       tests: passed(66, '66 testes passaram em 19 s', now - 12 * MIN), acceptance: [{ text: 'O cupom vale só na primeira compra', done: true }] }),

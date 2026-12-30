@@ -4,7 +4,7 @@
     <string name="paused_about">Tudo pausado: nenhuma IA pega card.</string>
     <string name="resume_all">Retomar tudo</string>
     <string name="new_card">Novo card</string>
-    <string name="no_cards">Nenhum card no quadro.</string>
+    <string name="no_cards">Nenhum card no Kanban.</string>
     <string name="loading">Carregando…</string>
     <string name="pause_all">Pausar tudo</string>
     <string name="pause_all_about">Para as IAs de todos os projetos</string>
@@ -16,7 +16,7 @@
     <string name="about_publish">Publica o que já foi mesclado.</string>
     <string name="about_take">A IA para; sessão, branch e pasta ficam com você.</string>
     <string name="about_cancel">A execução para e o card volta para Ideias.</string>
-    <string name="about_archive">O card sai do quadro.</string>
+    <string name="about_archive">O card sai do Kanban.</string>
     <string name="comment">Comentário</string>
     <string name="card">Card</string>
     <string name="finish_ask">Concluir mesmo assim?</string>
@@ -53,7 +53,7 @@
     <string name="create">Criar</string>
     <string name="speak">Falar</string>
     <string name="pick_project">Escolher projeto</string>
-    <string name="no_board_project">Nenhum projeto no quadro</string>
+    <string name="no_board_project">Nenhum projeto no Kanban</string>
     <string name="project_swap">Projeto · tocar troca</string>
     <string name="speak_again">Falar de novo</string>
     <string name="project">Projeto</string>
@@ -117,7 +117,7 @@
     <string name="tap_to_allow">Tocar para permitir</string>
     <string name="use_phone">Usar o celular</string>
     <string name="works_without_phone">Funciona sem o celular</string>
-    <string name="password_board">Com a senha, o quadro mostra os cards de todas as máquinas.</string>
+    <string name="password_board">Com a senha, o Kanban mostra os cards de todas as máquinas.</string>
     <string name="code">Código</string>
     <string name="machine_not_on_watch">Esta máquina não está mais neste relógio.</string>
     <string name="by_paired_phone">Pelo celular pareado</string>

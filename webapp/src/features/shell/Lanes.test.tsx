@@ -22,15 +22,22 @@ afterEach(() => leave())
 
 it('toda conversa fica em um grupo, em qualquer estado: a que terminou não some', () => {
   const every = (Object.keys(SITUATIONS) as Situation[]).map(id => talk(id, id))
-  const { espera, andamento, concluido } = lanes(every, NOW)
+  const { espera, andamento, concluido } = lanes(every)
   expect(espera.length + andamento.length + concluido.length).toBe(every.length)
   expect(ids(concluido).sort()).toEqual(['delivered', 'done', 'idle'])
   expect(ids(andamento).sort()).toEqual(['offline', 'paused', 'queued', 'working'])
 })
-it('a que falhou ou parou não passa por concluída enquanto é recente; antiga, sai do que espera', () => {
-  const found = lanes([talk('nova', 'interrupted'), talk('falha', 'error'), talk('velha', 'error', STUCK_WINDOW + 60_000), talk('guardada', 'done', 0, { archived: true })], NOW)
-  expect(ids(found.espera)).toEqual(['falha', 'nova'])
-  expect(ids(found.concluido)).toEqual(['velha'])
+it('a que falhou ou parou não passa por concluída enquanto é recente; antiga, continua esperando', () => {
+  const found = lanes([talk('nova', 'interrupted'), talk('falha', 'error'), talk('velha', 'error', STUCK_WINDOW + 60_000), talk('guardada', 'done', 0, { archived: true })])
+  expect(ids(found.espera)).toEqual(['falha', 'velha', 'nova'])
+  expect(ids(found.concluido)).toEqual([])
+})
+it('"Concluído" só depois da conferência: enquanto ela confere ou com algo em aberto, a barra diz o mesmo que o Kanban', () => {
+  const check = (state: 'checking' | 'complete' | 'pending' | 'unsure', owner?: true) => ({ check: { state, items: ['Falta o push.'], at: NOW, ...(owner && { owner }) } })
+  const found = lanes([talk('provada', 'done', 1, check('complete')), talk('conferindo', 'done', 2, check('checking')), talk('falta', 'done', 3, check('pending')), talk('dono', 'done', 4, check('pending', true)), talk('dispensada', 'done', 5, { ...check('pending'), dismissed: true })])
+  expect(ids(found.concluido)).toEqual(['provada', 'dispensada'])
+  expect(found.andamento.map(item => item.view.info.short)).toEqual(['Conferindo'])
+  expect(found.espera.map(item => [item.view.info.short, item.view.text])).toEqual([['Falta terminar', 'Falta o push.'], ['Depende de você', 'Falta o push.']])
 })
 it('mostra as 8 mais recentes, com as fixadas antes, e o resto a pedido; fechar um grupo fica guardado', async () => {
   const items = Array.from({ length: 11 }, (_, i) => talk('c' + i, 'done', (i + 1) * 3_600_000, { pinned: i === 10 }))
@@ -51,7 +58,7 @@ it('mostra as 8 mais recentes, com as fixadas antes, e o resto a pedido; fechar 
 
 it('cada conversa diz o projeto antes da máquina; a subagente vem logo abaixo da líder, leva até ela, e a líder lista a equipe', async () => {
   const items = [talk('mae', 'working', 50_000), talk('outra', 'working', 20_000), talk('filha', 'working', 10_000, { parent: 'mae' }), talk('orfa', 'working', 5_000, { parent: 'sumiu' })]
-  expect(ids(lanes(items, NOW).andamento)).toEqual(['orfa', 'outra', 'mae', 'filha'])
+  expect(ids(lanes(items).andamento)).toEqual(['orfa', 'outra', 'mae', 'filha'])
   enter(pc())
   mount(<Lanes items={items} loading={false} />, '/', queries => {
     queries.setQueryData(keys.inventory('casa'), { machine: { id: 'casa', name: 'Casa' }, projects: [{ id: 'p1', name: 'Loja' }], pending: [], sessions: items.map(item => item.row) })
@@ -71,5 +78,5 @@ it('cada conversa diz o projeto antes da máquina; a subagente vem logo abaixo d
   expect(within(rowOf('mae').getByRole('list', { name: 'Subagentes de mae' })).getByRole('link', { name: /filha/ })).toHaveAttribute('href', expect.stringMatching(/\/filha$/))
 })
 it('um parentesco em círculo não esconde nenhuma conversa', () => {
-  expect(ids(lanes([talk('a', 'done', 1, { parent: 'b' }), talk('b', 'done', 2, { parent: 'a' })], NOW).concluido).sort()).toEqual(['a', 'b'])
+  expect(ids(lanes([talk('a', 'done', 1, { parent: 'b' }), talk('b', 'done', 2, { parent: 'a' })]).concluido).sort()).toEqual(['a', 'b'])
 })

@@ -14,7 +14,7 @@ import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
 import { cardMachine, useCardState } from './away'
 import { TileActions } from './CardActions'
-import { columnLabel, moveHint, moveTargets, orderMoves, ownUrl, priorityLabel, proofOf } from './model'
+import { columnLabel, moveHint, moveTargets, orderMoves, ownUrl, placeOf, priorityLabel, proofOf } from './model'
 
 const orderIcon = { top: ArrowUpToLine, up: ArrowUp, down: ArrowDown }
 /** lane: a coluna inteira, quando a tela não deixa arrastar; o menu passa a mudar também a ordem. */
@@ -27,7 +27,7 @@ export function MoveMenu({ card, onMove, lane, trigger }: { card: Card; onMove(c
     <Menu label={t('Mover card {{number}}', { number: card.number })} trigger={trigger}>
       <MenuLabel>{t('Mover para')}</MenuLabel>
       {targets.length ? targets.map(item => <MenuItem key={item.id} hint={moveHint(card.column, item.id)} onSelect={() => onMove(item.id)}>{t(item.label)}</MenuItem>) : <MenuItem disabled>{empty}</MenuItem>}
-      {order.length ? <><MenuSeparator /><MenuLabel>{t('Ordem em {{column}}', { column: columnLabel(card.column) })}</MenuLabel>{order.map(o => <MenuItem key={o.to} icon={orderIcon[o.to]} onSelect={() => onMove(card.column, o.before)}>{o.label}</MenuItem>)}</> : null}
+      {order.length ? <><MenuSeparator /><MenuLabel>{t('Ordem em {{column}}', { column: columnLabel(placeOf(card)) })}</MenuLabel>{order.map(o => <MenuItem key={o.to} icon={orderIcon[o.to]} onSelect={() => onMove(card.column, o.before)}>{o.label}</MenuItem>)}</> : null}
     </Menu>
   )
 }
@@ -45,7 +45,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const working = situation === 'working'
   const url = safeUrl(ownUrl(card))
   const pr = safeUrl(card.pr?.url)
-  // Trabalhando, a linha é a tarefa atual, ao vivo; parado, é o motivo que o relay deu.
+  // Com a IA trabalhando, a linha é a tarefa atual, ao vivo; parado, é o motivo que o relay deu.
   const line = working ? heard(card.now || card.progress?.label || '') : situation === 'idle' || situation === 'delivered' ? '' : text
   // Com a IA parada, a lista do que falta e a barra de ações dizem mais que a frase e o percentual.
   const proof = proofOf(card), listed = proof === 'pending' || proof === 'unsure'
@@ -57,7 +57,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
     <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
-      className={cn('@container group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors xl:max-2xl:p-2 hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
+      className={cn('@container group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
       <div className="flex min-w-0 items-center gap-1.5">
         {/* O estado fica sozinho na linha: com o número ao lado, "Interrompida" e "Sem conexão" eram cortados nas seis colunas de 1280 a 1440 px. */}
         <SituationChip value={situation} info={info} short solid={info.needsYou} detail={text} className="min-w-0 shrink" />
@@ -69,7 +69,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
         <WorkLine working={working} progress={card.progress} tone={info.tone} label={t('Progresso do card {{number}}', { number: card.number })} />
       ) : null}
       {machine ? <Origin pc={machine} still={Boolean(card.session)} className="relative z-1" /> : null}
-      {card.tests ? <TestsChip tests={card.tests} short className="xl:max-2xl:gap-1 xl:max-2xl:px-1.5" /> : null}
+      {card.tests ? <TestsChip tests={card.tests} short /> : null}
       <div className="flex min-w-0 items-end gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-muted">
           <span className="shrink-0 font-mono">#{card.number}</span>
@@ -82,7 +82,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
           {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />PR {card.pr.number}</a> : null}
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(out, 'text-accent')}><ExternalLink aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
         </div>
-        <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} lane={lane} trigger={<IconButton icon={ArrowRightLeft} label={t('Mover para… (está em {{column}})', { column: columnLabel(card.column) })} className="size-8" />} /></span>
+        <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} lane={lane} trigger={<IconButton icon={ArrowRightLeft} label={t('Mover para… (está em {{column}})', { column: columnLabel(placeOf(card)) })} className="size-8" />} /></span>
       </div>
       {overlay ? null : <TileActions card={card} />}
     </article>

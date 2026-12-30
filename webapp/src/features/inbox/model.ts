@@ -24,7 +24,7 @@ type Group = 'needs' | 'working' | 'stuck' | 'finished'
 /** Uma conversa que parou há mais tempo que isto já foi vista; ela continua em Sessões. */
 export const STUCK_WINDOW = 72 * 3_600_000
 /**
- * O grupo sai da tabela única (shared/situations.json), para o Painel, o selo do menu e o filtro "Precisa de você"
+ * O grupo sai da tabela única (shared/situations.json), para o Painel, o selo do menu e o filtro "Espera você"
  * do Kanban contarem igual: uma conversa impedida ou que falhou espera o dono tanto quanto uma pergunta.
  */
 const groupOf = (situation: Situation): Group | undefined => needsYou(situation) ? 'needs' : situation === 'working' ? 'working'

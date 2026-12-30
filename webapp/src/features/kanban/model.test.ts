@@ -3,7 +3,7 @@ import { card } from '@/test/helpers'
 import type { Column } from '@/lib/types'
 import { SITUATIONS } from '@/lib/situations'
 import type { Card, CardEvent, Situation } from '@/lib/types'
-import { actionsFor, attention, canMove, deliveryText, devProblems, domainOk, filterCards, firstColumn, mergeEvidence, messageBlocked, moveBlocked, moveTargets, nameOk, orderMoves, ownUrl, placeCard, progressFacts, situationGroups, sortCards, tally } from './model'
+import { actionsFor, attention, canDrop, canMove, deliveryText, devProblems, domainOk, dropBlocked, filterCards, firstColumn, mergeEvidence, messageBlocked, moveBlocked, moveTargets, nameOk, orderMoves, ownUrl, placeCard, placeOf, progressFacts, situationGroups, sortCards, tally } from './model'
 
 const targets = (change: Parameters<typeof card>[0]) => moveTargets(card(change)).map(c => c.id)
 describe('movimentos permitidos a pessoas', () => {
@@ -15,7 +15,7 @@ describe('movimentos permitidos a pessoas', () => {
     expect(targets({ column: 'coding', stage: 'coding', flag: 'paused' })).toEqual(['ideas'])
     expect(moveBlocked(card({ column: 'coding', stage: 'coding' }), 'ideas')).toMatch(/Pause/)
   })
-  it('só a automação põe cards em Programando, Pronto e Entregue', () => {
+  it('só a automação põe cards em Em andamento, Pronto e Concluído', () => {
     for (const to of ['coding', 'ready', 'delivered'] as const) for (const column of ['ideas', 'todo', 'review'] as const) expect(canMove(card({ column }), to)).toBe(false)
   })
   it('com pendência não vai para Review, e mesclado não volta para A fazer', () => {
@@ -63,7 +63,15 @@ describe('o que precisa do dono', () => {
     expect(tally([])).toEqual({ open: 0, you: 0, working: 0 })
   })
   it('um relay antigo, sem situation, é lido pelo selo', () => {
-    expect(firstColumn([card({ column: 'coding', stage: 'coding', flag: 'needs_you', hold: 'pending' })])).toBe('coding')
+    expect(firstColumn([card({ column: 'coding', stage: 'coding', flag: 'needs_you', hold: 'pending' })])).toBe('waiting')
+  })
+  it('o que parou sai de "Em andamento": fica em "Espera você", e ali só muda a ordem', () => {
+    const all: Situation[] = ['working', 'queued', 'offline', 'question', 'permission', 'blocked', 'error', 'interrupted', 'paused']
+    expect(all.map(situation => placeOf(at('coding', situation, 'a')))).toEqual(['coding', 'coding', 'coding', 'waiting', 'waiting', 'waiting', 'waiting', 'waiting', 'waiting'])
+    expect(placeOf(at('ready', 'review', 'a'))).toBe('ready')
+    const stopped = at('coding', 'blocked', 'a'), running = at('coding', 'working', 'b')
+    expect([canDrop(stopped, 'waiting'), canDrop(stopped, 'coding'), canDrop(running, 'waiting'), canDrop(at('todo', 'idle', 'c'), 'waiting')]).toEqual([true, false, false, false])
+    expect(dropBlocked(running, 'waiting')).toBe('Espera você só recebe cards pela automação.')
   })
 })
 
@@ -127,7 +135,7 @@ it('a decomposição do progresso mostra etapa, tarefas da IA, critérios e tent
   expect(progressFacts(card({ column: 'coding', stage: 'testing', acceptance, attempt: 2, maxAttempts: 3, progress: { percent: 60, done: 2, total: 4, label: '' } })))
     .toEqual(['Etapa: Testando', 'Tarefas da IA: 2 de 4', 'Critérios: 1 de 2', 'Tentativa 2 de 3'])
   // Sem lista de tarefas, done e total repetem os critérios: não viram "tarefas da IA".
-  expect(progressFacts(card({ column: 'coding', stage: 'coding', acceptance, attempt: 1, progress: { percent: 20, done: 1, total: 2, label: '' } }))).toEqual(['Etapa: Programando', 'Critérios: 1 de 2'])
+  expect(progressFacts(card({ column: 'coding', stage: 'coding', acceptance, attempt: 1, progress: { percent: 20, done: 1, total: 2, label: '' } }))).toEqual(['Etapa: Em andamento', 'Critérios: 1 de 2'])
   expect(progressFacts(card({ origin: 'session', column: 'coding', stage: 'coding', attempt: 3, progress: { percent: 30, done: 1, total: 5, label: '' } }))).toEqual(['Tarefas da IA: 1 de 5'])
 })
 

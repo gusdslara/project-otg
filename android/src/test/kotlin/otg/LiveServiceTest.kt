@@ -1,5 +1,7 @@
 package otg
 
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.Service
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -10,6 +12,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowService
 
 @RunWith(RobolectricTestRunner::class)
 class LiveServiceTest {
@@ -91,6 +97,25 @@ class LiveServiceTest {
         assertEquals("o aviso fixo voltou antes de parar", false, seen.isForegroundStopped)
         assertEquals(true, seen.isStoppedBySelf)
         assertEquals(7, seen.stopSelfId)
+    }
+
+    /** O Android 12 ou mais novo recusa o aviso fixo de um serviço que ele mesmo religou com o app em segundo plano. */
+    @Implements(Service::class)
+    class RefusedForeground : ShadowService() {
+        @Implementation(minSdk = 29)
+        override fun startForeground(id: Int, notification: Notification, foregroundServiceType: Int): Unit =
+            throw ForegroundServiceStartNotAllowedException("Service.startForeground() not allowed due to mAllowStartForeground false")
+    }
+
+    @Test
+    @Config(shadows = [RefusedForeground::class])
+    fun `religado em segundo plano, o aviso fixo recusado encerra o serviço sem derrubar o app`() {
+        vault().save(server.machine())
+        // O serviço já foi criado sem cair. A partida que o sistema entrega em seguida não traz pedido nenhum.
+        assertEquals(android.app.Service.START_NOT_STICKY, service.get().onStartCommand(null, 0, 1))
+        assertEquals(true, shadowOf(service.get() as Service).isStoppedBySelf)
+        assertEquals("sem conexão aberta, a verificação periódica continua valendo", false, LiveService.streaming)
+        assertEquals("nenhuma conexão foi aberta por um serviço que vai parar", emptyList<String>(), server.calls.map { it.path })
     }
 
     @Test

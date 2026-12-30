@@ -80,7 +80,7 @@ test('arrasta com o mouse e com o teclado', async ({ page, isMobile }) => {
 test('modal do card: endereço, PR, linha do tempo, comentário e ações', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
   // No quadro o endereço só aparece no card que publicou; o do projeto fica no modal.
-  await expect((await column(page, 'Entregue', isMobile)).getByRole('article', { name: /Instalador/ }).getByRole('link', { name: 'otg.exemplo.com.br' })).toHaveAttribute('href', 'https://otg.exemplo.com.br/')
+  await expect((await column(page, 'Concluído', isMobile)).getByRole('article', { name: /Instalador/ }).getByRole('link', { name: 'otg.exemplo.com.br' })).toHaveAttribute('href', 'https://otg.exemplo.com.br/')
   const ready = await column(page, 'Pronto', isMobile)
   const tile = ready.getByRole('article', { name: /Reconexão sem perder/ })
   await expect(tile.getByRole('link', { name: 'otg.exemplo.com.br' })).toHaveCount(0)
@@ -168,17 +168,18 @@ test('aprovar aparece quando a decisão não é uma pergunta; projeto desligado 
 })
 
 // ---------- quadro ----------
-test('de 1280 px para cima as seis colunas cabem na tela', async ({ page, isMobile }) => {
+test('de 1680 px para cima as sete colunas cabem na tela; de 1280 a 1679, cinco por vez, com a faixa que leva às outras', async ({ page, isMobile }) => {
   test.skip(isMobile, 'Larguras de notebook e monitor.')
-  for (const width of [1280, 1360, 1920]) {
+  const names = ['Ideias', 'A fazer', 'Em andamento', 'Espera você', 'Pronto', 'Review', 'Concluído']
+  for (const width of [1280, 1360, 1680, 1920]) {
     await page.setViewportSize({ width, height: 860 })
     if (width === 1280) await login(page, '#/kanban')
-    for (const name of ['Ideias', 'A fazer', 'Programando', 'Pronto', 'Review', 'Entregue']) {
-      const box = (await page.getByRole('region', { name, exact: true }).boundingBox())!
-      expect(box.x, name + ' em ' + width).toBeGreaterThanOrEqual(0)
-      expect(box.x + box.width, name + ' em ' + width).toBeLessThanOrEqual(width)
-      expect(box.width, name + ' em ' + width).toBeGreaterThanOrEqual(140)
-    }
+    const boxes = await Promise.all(names.map(async name => (await page.getByRole('region', { name, exact: true }).boundingBox())!))
+    const whole = boxes.filter(box => box.x >= 0 && box.x + box.width <= width + 1)
+    if (width < 1680) expect(whole.length, 'em ' + width).toBeGreaterThanOrEqual(4)
+    else expect(whole.length, 'em ' + width).toBe(7)
+    for (const box of boxes) expect(box.width, 'em ' + width).toBeGreaterThanOrEqual(140)
+    await expect(page.getByRole('navigation', { name: 'Ir para a coluna' })).toBeVisible({ visible: width < 1680 })
   }
 })
 
@@ -186,18 +187,18 @@ test('no tablet aparecem três colunas, começando pela que precisa do dono', as
   test.skip(isMobile, 'Largura de tablet.')
   await page.setViewportSize({ width: 768, height: 1024 })
   await login(page, '#/kanban')
-  const seen = async () => { const names: string[] = []; for (const name of ['Ideias', 'A fazer', 'Programando', 'Pronto', 'Review', 'Entregue']) { const box = (await page.getByRole('region', { name, exact: true }).boundingBox())!; if (box.x >= -1 && box.x + box.width <= 769) names.push(name) } return names }
-  await expect.poll(seen).toEqual(['Programando', 'Pronto', 'Review'])
+  const seen = async () => { const names: string[] = []; for (const name of ['Ideias', 'A fazer', 'Em andamento', 'Espera você', 'Pronto', 'Review', 'Concluído']) { const box = (await page.getByRole('region', { name, exact: true }).boundingBox())!; if (box.x >= -1 && box.x + box.width <= 769) names.push(name) } return names }
+  await expect.poll(seen).toEqual(['Espera você', 'Pronto', 'Review'])
   const jump = page.getByRole('navigation', { name: 'Ir para a coluna' })
-  await expect(jump.getByRole('button', { name: /^Programando/ }).getByRole('img', { name: '5 precisam de você' })).toBeVisible()
+  await expect(jump.getByRole('button', { name: /^Espera você/ }).getByRole('img', { name: '5 precisam de você' })).toBeVisible()
   await jump.getByRole('button', { name: /^Ideias/ }).click()
-  await expect.poll(seen).toEqual(['Ideias', 'A fazer', 'Programando'])
+  await expect.poll(seen).toEqual(['Ideias', 'A fazer', 'Em andamento'])
 })
 
 test('no celular o menu do card muda a ordem da coluna, também para o fim, e a ordem fica guardada', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'No computador a ordem muda arrastando.')
   await login(page, '#/kanban')
-  const coding = await column(page, 'Programando', isMobile)
+  const coding = await column(page, 'Espera você', isMobile)
   const numbers = () => coding.getByRole('article').evaluateAll(list => list.map(node => node.getAttribute('data-card')))
   const [first, second, ...rest] = await numbers()
   const order = async (number: string, item: string) => { await coding.locator('[data-card="' + number + '"]').getByRole('button', { name: /Mover para/ }).click(); await page.getByRole('menuitem', { name: item }).click() }
@@ -216,7 +217,7 @@ test('no celular o menu do card muda a ordem da coluna, também para o fim, e a 
 test('no celular o quadro abre na coluna que precisa do dono, com selo numérico', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'Abas do celular.')
   await login(page, '#/kanban')
-  const tab = page.getByRole('tab', { name: /^Programando/ })
+  const tab = page.getByRole('tab', { name: /^Espera você/ })
   await expect(tab).toHaveAttribute('aria-selected', 'true')
   await expect(tab.getByRole('img', { name: '5 precisam de você' })).toHaveText('5')
   await expect(page.getByRole('tab', { name: /^Ideias/ }).getByRole('img')).toHaveCount(0)
@@ -229,7 +230,7 @@ test('no celular o quadro abre na coluna que precisa do dono, com selo numérico
 
 test('o card mostra estado, progresso ao vivo, tarefa atual, testes, agente e origem', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
-  const coding = await column(page, 'Programando', isMobile)
+  const coding = await column(page, 'Em andamento', isMobile)
   const tile = coding.getByRole('article', { name: /Fila de mensagens editável/ })
   await expect(tile.locator('span[data-situation]')).toHaveAttribute('data-situation', 'working')
   await expect(tile.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60')
@@ -239,32 +240,35 @@ test('o card mostra estado, progresso ao vivo, tarefa atual, testes, agente e or
   await mock(page, 'live', { number: 5, change: { progress: { percent: 68, done: 3, total: 4, label: 'Conferindo a fila' }, now: 'Executando bun test fila', tests: { state: 'failed', total: 12, passed: 11, failed: 1, skipped: 0, failures: ['fila > mantém a ordem'], summary: '1 de 12 falhou', command: 'bun test', startedAt: null, at: Date.now(), durationMs: 900, source: 'engine' } } })
   await expect(tile.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '68')
   await expect(tile).toContainText('68%'); await expect(tile).toContainText('Executando bun test fila'); await expect(tile).toContainText('1 falhou')
-  await expect(coding.getByRole('article', { name: /Exportar relatórios em PDF/ })).toContainText('4 falharam')
-  await expect(coding.getByRole('article', { name: /Migrar o cadastro/ }).locator('span[data-situation]')).toHaveAttribute('data-situation', 'permission')
+  await expect(tile).not.toContainText('Conversa')
   await expect(coding.getByRole('article', { name: /Trocar a galeria/ }).getByRole('link', { name: 'Abrir conversa' })).toBeVisible()
   await expect(coding.getByRole('article', { name: /Trocar a galeria/ })).toContainText('Antigravity')
-  await expect(tile).not.toContainText('Conversa')
+  // O que parou e precisa do dono não divide a coluna com o que anda.
+  await expect(coding.locator('[data-situation=permission], [data-situation=error], [data-situation=question]')).toHaveCount(0)
+  const waiting = await column(page, 'Espera você', isMobile)
+  await expect(waiting.getByRole('article', { name: /Exportar relatórios em PDF/ })).toContainText('4 falharam')
+  await expect(waiting.getByRole('article', { name: /Migrar o cadastro/ }).locator('span[data-situation]')).toHaveAttribute('data-situation', 'permission')
 })
 
 test('filtra por situação e por origem, e limpa', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
   const filters = page.getByRole('button', { name: /^Filtros/ })
   await filters.click()
-  await page.getByRole('menuitemcheckbox', { name: 'Precisa de você' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Espera você' }).click()
   await expect(page).toHaveURL(/situacao=voce/)
   await expect(page.getByRole('status').filter({ hasText: 'Mostrando 7 de 19 cards' })).toBeVisible()
-  const coding = await column(page, 'Programando', isMobile)
-  await expect(coding.getByRole('article', { name: /Migrar o cadastro/ })).toBeVisible()
-  await expect(coding.getByRole('article', { name: /Fila de mensagens editável/ })).toHaveCount(0)
+  const waiting = await column(page, 'Espera você', isMobile)
+  await expect(waiting.getByRole('article', { name: /Migrar o cadastro/ })).toBeVisible()
+  await expect(waiting.getByRole('article', { name: /Fila de mensagens editável/ })).toHaveCount(0)
   await filters.click()
   await page.getByRole('menuitemcheckbox', { name: 'De conversas' }).click()
   await expect(page).toHaveURL(/origem=session/)
   await expect(page.getByRole('status').filter({ hasText: 'Mostrando 2 de 19 cards' })).toBeVisible()
-  await expect(coding.getByRole('article')).toHaveCount(2)
-  await expect(coding.getByRole('article', { name: /Escolher o formato/ })).toBeVisible()
+  await expect(waiting.getByRole('article')).toHaveCount(2)
+  await expect(waiting.getByRole('article', { name: /Escolher o formato/ })).toBeVisible()
   await page.getByRole('button', { name: 'Limpar filtros' }).click()
   await expect(page).toHaveURL(/#\/kanban$/)
-  await expect(coding.getByRole('article', { name: /Fila de mensagens editável/ })).toBeVisible()
+  await expect((await column(page, 'Em andamento', isMobile)).getByRole('article', { name: /Fila de mensagens editável/ })).toBeVisible()
 })
 
 // ---------- modal ----------
@@ -453,7 +457,7 @@ test('a resposta do relay muda com a situação do card, e a recusa aparece com 
   await timeline.getByRole('checkbox', { name: 'Enviar para a IA' }).uncheck()
   await comment('Lembrar de avisar o time.')
   await expect(timeline.getByRole('status').filter({ hasText: 'Comentário guardado no card. A IA não foi avisada.' })).toBeVisible()
-  // Programando, com a conversa viva: a IA recebe na hora.
+  // Em andamento, com a conversa viva: a IA recebe na hora.
   await page.goto('/#/kanban/' + uid(6))
   await comment('Pode usar o banco de testes.')
   await expect(timeline.getByRole('status').filter({ hasText: 'A IA recebeu agora.' })).toBeVisible()
@@ -462,7 +466,7 @@ test('a resposta do relay muda com a situação do card, e a recusa aparece com 
   await comment('Faltou tratar a queda no meio do envio.')
   await expect(timeline.getByRole('status').filter({ hasText: 'O card voltou para a IA com a sua mensagem.' })).toBeVisible()
   await expect(dialog.getByRole('region', { name: 'Resumo' }).locator('span[data-situation]')).toHaveAttribute('data-situation', 'working')
-  // Entregue: não dá para mandar para a IA, e a tela diz por quê em vez de aceitar e perder.
+  // Concluído: não dá para mandar para a IA, e a tela diz por quê em vez de aceitar e perder.
   await page.goto('/#/kanban/' + uid(9))
   await expect(timeline.getByRole('checkbox', { name: 'Enviar para a IA' })).toHaveCount(0)
   await expect(timeline).toContainText('O PR deste card já foi mesclado: para pedir mudanças, crie outro card.')
@@ -548,7 +552,7 @@ test('a lista de projetos diz o que espera por você, leva aos ajustes e desliga
 // ---------- foco e voltar ----------
 test('fechar o card devolve o foco ao card do quadro', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
-  const title = (await column(page, 'Programando', isMobile)).getByRole('article', { name: /Fila de mensagens editável/ }).getByRole('button', { name: 'Fila de mensagens editável' })
+  const title = (await column(page, 'Em andamento', isMobile)).getByRole('article', { name: /Fila de mensagens editável/ }).getByRole('button', { name: 'Fila de mensagens editável' })
   await title.focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: /Fila de mensagens editável/ })).toBeVisible()
@@ -558,11 +562,13 @@ test('fechar o card devolve o foco ao card do quadro', async ({ page, isMobile }
 })
 
 test('voltar não reabre o card: fechar desfaz a abertura em vez de empilhar', async ({ page, isMobile }) => {
-  // No celular o Kanban é o Quadro de Sessões.
+  // No celular o Kanban fica dentro de Sessões.
   await login(page, isMobile ? '#/sessoes' : '#/')
-  await (isMobile ? page.getByRole('tab', { name: 'Quadro' }) : page.getByRole('link', { name: /^Kanban/ }).first()).click()
+  await (isMobile ? page.getByRole('tab', { name: 'Kanban' }) : page.getByRole('link', { name: /^Kanban/ }).first()).click()
   await expect(page).toHaveURL(/#\/kanban$/)
-  await (await column(page, 'Programando', isMobile)).getByRole('button', { name: 'Fila de mensagens editável' }).click()
+  // O Painel também tem um "Em andamento": espera ele sair da tela.
+  await expect(page.getByRole('heading', { name: 'Kanban', level: 1 })).toBeVisible()
+  await (await column(page, 'Em andamento', isMobile)).getByRole('button', { name: 'Fila de mensagens editável' }).click()
   await expect(page).toHaveURL(new RegExp('#/kanban/' + uid(5)))
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click()
   await expect(page).toHaveURL(/#\/kanban$/)
@@ -590,15 +596,15 @@ test('card de conversa com pergunta em aberto: concluir pede confirmação e nã
   expect(items!.filter(item => item.path.endsWith('/action'))).toEqual([])
 })
 
-test('com as seis colunas lado a lado, todo card mostra o estado e o resultado dos testes inteiros, sem cortar', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'O corte acontecia nas seis colunas lado a lado.')
+test('com as colunas lado a lado, todo card mostra o estado e o resultado dos testes inteiros, sem cortar', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'O corte acontecia nas colunas lado a lado.')
   await login(page, '#/kanban')
   const tiles = page.locator('[data-column] article')
-  await expect(page.getByRole('region', { name: 'Programando', exact: true }).getByRole('article', { name: /Exportar relatórios em PDF/ })).toContainText('4 falharam')
+  await expect(page.getByRole('region', { name: 'Espera você', exact: true }).getByRole('article', { name: /Exportar relatórios em PDF/ })).toContainText('4 falharam')
   // O rótulo mais largo da tabela: testes que passaram sem a contagem (resultado visto só na conversa).
   await mock(page, 'card', { number: 5, change: { tests: { state: 'passed' } } })
   await expect(tiles.filter({ hasText: 'Fila de mensagens editável' })).toContainText('Testes passaram')
-  for (const width of [1360, 1280]) {
+  for (const width of [1680, 1360, 1280]) {
     await page.setViewportSize({ width, height: 860 })
     // Nenhum selo de estado ou de testes está cortado com reticências: o texto cabe na largura dele.
     const cut = await tiles.locator('span[data-situation], span[data-tests]').evaluateAll(nodes => nodes.flatMap(node => [node, ...node.querySelectorAll(':not(.sr-only)')]).filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent))
@@ -664,8 +670,8 @@ test('concluir card de conversa com pedido aberto: confirmado na tela vai com fo
 
 test('testes que ficaram da tentativa anterior aparecem como tal no quadro e no card; custo não informado nunca vira zero', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
-  const coding = await column(page, 'Programando', isMobile)
-  const tile = coding.getByRole('article', { name: /Migrar o cadastro de lojas/ })
+  const waiting = await column(page, 'Espera você', isMobile)
+  const tile = waiting.getByRole('article', { name: /Migrar o cadastro de lojas/ })
   await expect(tile.locator('[data-tests][data-previous]')).toContainText('2 falharam')
   await expect(tile.locator('[data-tests]')).toHaveAttribute('data-tone', 'muted')
   await expect(tile).toContainText('da tentativa anterior')
@@ -697,7 +703,7 @@ test('no celular o parecer da review usa a largura toda', async ({ page, isMobil
 test('a IA parou sem fazer o commit: o quadro diz o que falta, e abrir a conversa, copiar o SSH e concluir ficam à vista', async ({ page, isMobile, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await login(page, '#/kanban')
-  if (isMobile) await page.getByRole('tab', { name: /Programando/ }).click()
+  if (isMobile) await page.getByRole('tab', { name: /^Espera você/ }).click()
   const tile = page.getByRole('article', { name: /Corrigir o frete grátis/ }).filter({ visible: true })
   await tile.scrollIntoViewIfNeeded()
   await expect(tile).toContainText('Falta terminar')

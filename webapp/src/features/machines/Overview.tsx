@@ -49,8 +49,8 @@ export function Overview({ machine }: MachineTabProps) {
         {v3 ? <ReturnLine machine={machine} /> : null}
         {view ? <Alerts machine={machine} /> : null}
         {needs ? <p className="text-sm"><Link to={'/sessoes?situacao=voce&maquina=' + encodeURIComponent(machine.id)} className="hit font-medium text-warn hover:underline">{t('{{count}} precisam de você', { count: needs })}</Link></p> : null}
-        {last ? <Portrait machine={machine} last={last} listed={listed} /> : machine.can.includes('sessions.view') || running.length ? <section className="grid gap-2" aria-label={t('Rodando agora')}>
-          <ListHead title={t('Rodando agora')} count={running.length} to={'/sessoes?maquina=' + encodeURIComponent(machine.id)} more={t('Todas as sessões')} />
+        {last ? <Portrait machine={machine} last={last} listed={listed} /> : machine.can.includes('sessions.view') || running.length ? <section className="grid gap-2" aria-label={t('Em andamento')}>
+          <ListHead title={t('Em andamento')} count={running.length} to={'/sessoes?maquina=' + encodeURIComponent(machine.id)} more={t('Todas as sessões')} />
           {running.length ? running.map(item => <InboxEntry key={item.key} item={item} offline={fleet.offline.has(machine.id)} />) : <><Quiet>{t('Nenhuma sessão rodando aqui.')}</Quiet>{recent.length ? <h4 className="mt-1 text-[0.8rem] font-medium text-muted">{t('Últimas conversas')}</h4> : null}{recent.map(row => <SessionCard key={row.id} row={row} offline={fleet.offline.has(row.pc)} />)}</>}
         </section> : null}
         {v3 ? <UsageBox pc={machine.id} /> : null}

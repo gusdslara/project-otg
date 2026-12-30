@@ -5,7 +5,7 @@ import { doingOf, progressSaid, sessionCard, sessionProgress } from './progress'
 // O caso que confundia: a conversa dizia 50% com 1 de 3 tarefas e o card da mesma tarefa, 22%.
 const tasks = { percent: 50, done: 1, total: 3, label: 'Escrever a migração' }
 const talk = session({ id: 's-perm', progress: tasks, cardRef: { id: 'c6', number: 6, title: 'Migrar o cadastro' } })
-const engine = card({ id: 'c6', number: 6, origin: 'board', session: { host: 'casa', id: 's-perm' }, progress: { percent: 22, done: 1, total: 3, label: 'Programando' } })
+const engine = card({ id: 'c6', number: 6, origin: 'board', session: { host: 'casa', id: 's-perm' }, progress: { percent: 22, done: 1, total: 3, label: 'Em andamento' } })
 
 describe('um número só por conversa', () => {
   it('conversa de card do motor mostra o percentual do card, com as tarefas ao lado em palavras', () => {
@@ -13,7 +13,7 @@ describe('um número só por conversa', () => {
     expect(shown).toMatchObject({ from: 'card', percent: 22, tasks: '1 de 3 tarefas' })
     expect(shown.progress).toEqual({ percent: 22, done: 1, total: 3, label: 'Escrever a migração' })
     // Sem tarefa atual na conversa, o rótulo é o do card.
-    expect(sessionProgress({ ...talk, progress: { ...tasks, label: '' } }, engine, true).progress?.label).toBe('Programando')
+    expect(sessionProgress({ ...talk, progress: { ...tasks, label: '' } }, engine, true).progress?.label).toBe('Em andamento')
     expect(progressSaid(shown)).toBe('22% · 1 de 3 tarefas')
     expect(progressSaid(shown, true)).toBe('22% do card · 1 de 3 tarefas')
   })

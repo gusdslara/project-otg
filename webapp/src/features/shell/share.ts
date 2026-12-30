@@ -71,7 +71,7 @@ export async function receiveShare(shared: Shared) {
   await untilLoaded()
   const online = access.get().devices.flatMap(device => { const inventory = queryClient.getQueryData<Inventory>(keys.inventory(device.id)); return inventory && !queryClient.getQueryState(keys.inventory(device.id))?.error ? [{ device, inventory }] : [] })
   const sessions = online.flatMap(({ device, inventory }) => inventory.sessions.map(row => ({ ...row, pc: device.id })))
-  // Card parado em Entregue ou arquivado não recebe mais nada.
+  // Card concluído ou arquivado não recebe mais nada.
   const cards = (queryClient.getQueryData<Board>(keys.board)?.cards ?? []).filter(card => cardSituation(card) !== 'delivered').sort((a, b) => b.updatedAt - a.updatedAt)
   const targets = shareTargets({ hash: location.hash, sessions, cards: cards.length, files: shared.files })
   const target = targets.length === 1 ? targets[0]! : await chooseDialog(tr('Onde colocar o que você compartilhou?'), targets, item => item.label)

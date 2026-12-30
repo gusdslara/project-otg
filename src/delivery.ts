@@ -78,12 +78,14 @@ export async function missingOf(work: Work, cwd: string): Promise<string[]> {
   return missing
 }
 
-const FINISH = (missing: string[]) => `Aviso do OTG, não da pessoa: o turno terminou, e a máquina ainda vê isto em aberto na entrega do último pedido:
+export const FINISH = (missing: string[]) => `Aviso do OTG, não da pessoa: o turno terminou, e ainda há isto em aberto no último pedido:
 
 ${missing.map(item => '- ' + item).join('\n')}
 
 A pessoa deixou combinado que todo trabalho terminado vai até o fim: testes verdes, commit, push, merge na branch principal, deploy e, se é um aplicativo, a versão nova publicada. Isso está autorizado: faça agora o que falta, do jeito que o projeto manda.
 - Confira antes: a máquina pode não ter visto o que você já fez. Não repita o que já teve efeito; diga onde ficou.
+- Se falta o resultado de algo que ainda roda (CI, build, deploy, atualização), espere terminar e conte como acabou. Se falhou, corrija.
+- O que a pessoa pediu para não fazer continua valendo.
 - Leve só o que é deste trabalho. Mudança de outra conversa na mesma pasta fica como está.
 - Se o trabalho ainda não terminou, termine. Se os testes falham, corrija antes de publicar.
 - Continua pedindo a palavra da pessoa: apagar dados, push --force, mexer em segredos e gasto novo. Se você espera uma decisão dela, ou se algo impede a entrega, não contorne: diga em uma frase o que é.`

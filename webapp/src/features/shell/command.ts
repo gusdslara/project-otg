@@ -1,6 +1,6 @@
 import { access, queryClient } from '@/features/auth/access'
 import { kanban } from '@/features/kanban/api'
-import { actionsFor, canMove, columnLabel, columns, moveBlocked, moveHint } from '@/features/kanban/model'
+import { actionsFor, canMove, columnLabel, columns, moveBlocked, moveHint, placeOf } from '@/features/kanban/model'
 import { github } from '@/features/projects/github'
 import { change, prefer, priorities } from '@/features/resources/data'
 import { newSession } from '@/features/sessions/NewSession'
@@ -116,10 +116,10 @@ async function cardProposal(board: Board, intent: Intent, go: (path: string) => 
     const project = board.projects.find(item => item.id === card.project.id)
     if (!actionsFor(card, project).main.includes('start')) {
       throw new Error(tr('{{card}} não pode começar agora: {{why}}', { card: cardName(card), why: card.column === 'ideas' ? tr('está em Ideias. Mova para A fazer primeiro.')
-        : card.column !== 'todo' ? tr('já está em {{column}}.', { column: columnLabel(card.column) }) : project?.enabled === false ? tr('a automação de {{project}} está desligada.', { project: card.project.name }) : tr('já está na fila.') }))
+        : card.column !== 'todo' ? tr('já está em {{column}}.', { column: columnLabel(placeOf(card)) }) : project?.enabled === false ? tr('a automação de {{project}} está desligada.', { project: card.project.name }) : tr('já está na fila.') }))
     }
     return {
-      title: tr('Programar um card'), confirm: tr('Programar agora'), facts: [...facts, [tr('Coluna'), columnLabel(card.column)]],
+      title: tr('Programar um card'), confirm: tr('Programar agora'), facts: [...facts, [tr('Coluna'), columnLabel(placeOf(card))]],
       note: tr('A IA começa a trabalhar neste card assim que você confirmar.'),
       run: async () => { await kanban('cards/' + card.id + '/action', { action: 'start' }); done() },
     }
@@ -127,7 +127,7 @@ async function cardProposal(board: Board, intent: Intent, go: (path: string) => 
   const to = await select(columns.filter(column => column.id !== card.column), intent.text, 'label', tr('Mover para'))
   if (!canMove(card, to.id)) throw new Error(moveBlocked(card, to.id))
   return {
-    title: tr('Mover um card'), confirm: tr('Mover card'), facts: [...facts, [tr('De'), columnLabel(card.column)], [tr('Para'), to.label]], note: moveHint(card.column, to.id) + '.',
+    title: tr('Mover um card'), confirm: tr('Mover card'), facts: [...facts, [tr('De'), columnLabel(placeOf(card))], [tr('Para'), to.label]], note: moveHint(card.column, to.id) + '.',
     run: async () => { await kanban('cards/' + card.id + '/move', { column: to.id, version: card.version }); done() },
   }
 }

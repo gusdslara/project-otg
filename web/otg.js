@@ -521,7 +521,7 @@ function observe(next) {
     states.set(row.id, state)
     if (!previous || previous.get(row.id) === state || row.external && !row.hook) continue
     const open = view.name === 'chat' && view.id === row.id && !document.hidden
-    const text = state === 'aguardando' ? 'Precisa de você' : state === 'pronta' ? 'Terminou' : state === 'erro' ? 'Falhou' : state === 'interrompida' ? 'Interrompida' : null
+    const text = state === 'aguardando' ? 'Espera você' : state === 'pronta' ? 'Terminou' : state === 'erro' ? 'Falhou' : state === 'interrompida' ? 'Interrompida' : null
     if (!text || previous.get(row.id) === undefined && state !== 'aguardando') continue
     if (!open) toast(text + ' · ' + row.title, state === 'erro' ? 'error' : state === 'aguardando' ? 'warn' : 'info', { label: 'Abrir', run: () => go('#/s/' + row.id) })
     if (localStorage.getItem('otg-notify') === 'on' && window.Notification?.permission === 'granted' && (document.hidden || !open)) {
@@ -535,14 +535,14 @@ function observe(next) {
 const phaseText = { starting: 'Iniciando', thinking: 'Pensando', tool: 'Executando', writing: 'Escrevendo' }
 const phaseIcon = { starting: 'clock', thinking: 'sparkles', tool: 'tool', writing: 'pencil' }
 function describe(session, activity = session.activity, pending = data?.pending.some(p => p.session === session.id)) {
-  if (pending || session.status === 'aguardando') return { tone: 'warn', icon: 'help', label: 'Aguardando você', badge: 'Precisa de você' }
+  if (pending || session.status === 'aguardando') return { tone: 'warn', icon: 'help', label: 'Aguardando você', badge: 'Espera você' }
   if (activity) {
     return { tone: 'busy', icon: phaseIcon[activity.phase] || 'sparkles', since: activity.since,
-      label: (phaseText[activity.phase] || 'Trabalhando') + (activity.phase === 'tool' && activity.label ? ' · ' + activity.label : '…') }
+      label: (phaseText[activity.phase] || 'Em andamento') + (activity.phase === 'tool' && activity.label ? ' · ' + activity.label : '…') }
   }
-  if (session.status === 'em execução') return { tone: 'busy', icon: 'sparkles', since: session.started || session.updated, label: 'Trabalhando…' }
+  if (session.status === 'em execução') return { tone: 'busy', icon: 'sparkles', since: session.started || session.updated, label: 'Em andamento…' }
   if (session.status === 'ativa fora do OTG') {
-    return session.live === 'busy' ? { tone: 'busy', icon: 'tool', label: 'Trabalhando no terminal da máquina' } : { tone: 'live', icon: 'monitor', label: 'Aberta no terminal da máquina' }
+    return session.live === 'busy' ? { tone: 'busy', icon: 'tool', label: 'Em andamento no terminal da máquina' } : { tone: 'live', icon: 'monitor', label: 'Aberta no terminal da máquina' }
   }
   const at = session.finished || session.answered || session.updated
   if (session.status === 'erro') return { tone: 'error', icon: 'alert', label: 'Falhou' + (at ? ' ' + when(at) : ''), at }
@@ -905,7 +905,7 @@ function sessionRow(session, withProject = false) {
     h('span', { class: 'row-main' },
       h('span', { class: 'row-top' },
         h('span', { class: 'row-title', text: session.title }),
-        info.tone === 'warn' ? h('span', { class: 'badge warn row-badge', text: withProject ? 'Precisa de você' : 'Aguardando' }) : null),
+        info.tone === 'warn' ? h('span', { class: 'badge warn row-badge', text: withProject ? 'Espera você' : 'Aguardando' }) : null),
       h('span', { class: 'row-sub' }, statusLine(info), withProject ? h('span', { class: 'row-project', text: projectName(session.project) }) : null)))
 }
 
@@ -922,7 +922,7 @@ function renderSide(force = false) {
     h('a', { class: 'nav-item' + (view.name === 'home' ? ' current' : ''), href: '#' , onclick: event => { event.preventDefault(); go('') } },
       icon('home'), h('span', { class: 'grow', text: 'Visão geral' }), data.pending.length ? h('span', { class: 'badge warn', text: String(data.pending.length) }) : null),
     h('a', { class: 'nav-item' + (view.name === 'runtime' ? ' current' : ''), href: '#/servidores' }, icon('server'), h('span', { class: 'grow', text: 'Servidores' })),
-    h('a', { class: 'nav-item' + (view.name === 'board' ? ' current' : ''), href: '#/quadro' }, icon('kanban'), h('span', { class: 'grow', text: 'Quadro GitHub' })),
+    h('a', { class: 'nav-item' + (view.name === 'board' ? ' current' : ''), href: '#/quadro' }, icon('kanban'), h('span', { class: 'grow', text: 'GitHub Projects' })),
   ]
   const pendingSessions = new Set(data.pending.map(p => p.session))
   const isWaiting = s => pendingSessions.has(s.id) || s.status === 'aguardando'
@@ -1175,7 +1175,7 @@ function renderOverview(force = false) {
       header: h('header', { class: 'page-head' }),
       composer: createQuickComposer(),
       stats: h('div', { class: 'stats' }),
-      pendingTitle: h('h2', { class: 'section-title' }, icon('help'), h('span', { text: 'Precisa de você' })),
+      pendingTitle: h('h2', { class: 'section-title' }, icon('help'), h('span', { text: 'Espera você' })),
       pending: h('div', { class: 'ask-grid' }),
       rest: h('div', { class: 'overview-rest' }),
     }
@@ -1206,7 +1206,7 @@ function renderOverview(force = false) {
 
   parts.header.replaceChildren(
     h('div', {}, h('h1', { text: data.machine.name }), h('p', { class: 'hint', text: data.projects.length + ' projetos · ' + data.sessions.length + ' sessões nesta máquina' })),
-    h('div', { class: 'row' }, button('Servidores', () => go('#/servidores'), '', 'server'), button('Quadro GitHub', () => go('#/quadro'), '', 'kanban'), button('Nova sessão', () => newSession(), 'primary', 'plus')))
+    h('div', { class: 'row' }, button('Servidores', () => go('#/servidores'), '', 'server'), button('GitHub Projects', () => go('#/quadro'), '', 'kanban'), button('Nova sessão', () => newSession(), 'primary', 'plus')))
   const stat = (tone, glyph, value, label) => h('div', { class: 'stat ' + tone }, icon(glyph), h('strong', { text: String(value) }), h('span', { text: label }))
   parts.stats.replaceChildren(stat(pending.length ? 'warn' : 'idle', 'help', pending.length, 'precisam de você'),
     stat(running.length ? 'busy' : 'idle', 'sparkles', running.length, 'em andamento'), stat('idle', 'check', doneToday, 'concluídas hoje'))
@@ -1535,7 +1535,7 @@ async function openChat(id, before = null) {
       h('span', { class: 'subagents-title', text: `Subagentes (${total})` }),
       workingCount
         ? h('span', { class: 'badge busy', text: workingCount + ' trabalhando' })
-        : subagents.length ? h('span', { class: 'badge done', text: 'Concluídos' }) : null,
+        : subagents.length ? h('span', { class: 'badge done', text: 'Concluído' }) : null,
       icon('chevron', 'turn'))
     details.append(summary)
 
@@ -1545,7 +1545,7 @@ async function openChat(id, before = null) {
         const working = isWorking(sa)
         const failed = isFailed(sa)
         const badgeClass = working ? 'busy' : failed ? 'error' : 'done'
-        const badgeText = working ? 'Trabalhando' : failed ? 'Falhou' : 'Concluído'
+        const badgeText = working ? 'Em andamento' : failed ? 'Falhou' : 'Concluído'
         const role = sa.role || sa.name || sa.type || 'Subagente'
         const text = sa.summary || sa.prompt || sa.task || sa.description || sa.result || ''
         const since = working ? Number(sa.startedAt || sa.since || 0) : 0
@@ -1604,7 +1604,7 @@ async function openChat(id, before = null) {
       element.classList.toggle('single', item.lines.length < 2)
     } else if (item.kind === 'act') {
       element.replaceChildren(h('span', { class: 'spinner', 'aria-hidden': 'true' }), icon(phaseIcon[item.phase] || 'sparkles'),
-        h('span', { class: 'activity-text', text: (phaseText[item.phase] || 'Trabalhando') + (item.phase === 'tool' && item.label ? ' · ' + item.label : '…') }),
+        h('span', { class: 'activity-text', text: (phaseText[item.phase] || 'Em andamento') + (item.phase === 'tool' && item.label ? ' · ' + item.label : '…') }),
         h('span', { class: 'timer', data: { since: item.since }, text: elapsed(item.since) }))
     } else if (item.kind === 'fin') {
       const failed = item.status === 'erro'
@@ -1965,7 +1965,7 @@ async function openBoard() {
   const content = h('div', { class: 'board-content' }, h('div', { class: 'skeleton-list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })))
   const headSlot = h('div')
   pane.replaceChildren(h('div', { class: 'board-inner' }, headSlot, content))
-  headSlot.replaceChildren(paneHead('Quadro GitHub', 'GitHub Projects da sua conta'))
+  headSlot.replaceChildren(paneHead('GitHub Projects', 'GitHub Projects da sua conta'))
   let boards
   try { boards = (await github('boards')).items }
   catch (error) {
@@ -1984,7 +1984,7 @@ async function openBoard() {
   const args = () => ({ board: board.number, owner: board.owner })
 
   function head(repos = []) {
-    const picker = boards.length > 1 ? h('select', { 'aria-label': 'Quadro', onchange: event => {
+    const picker = boards.length > 1 ? h('select', { 'aria-label': 'Projeto do GitHub', onchange: event => {
       board = boards[event.target.selectedIndex]; localStorage.setItem(storeKey, board.owner + '/' + board.number); signature = ''; repoFilter = ''
       columns.replaceChildren(h('div', { class: 'skeleton' })); void load()
     } }, boards.map(b => h('option', { text: b.title + ' · ' + b.owner, selected: b === board }))) : null
@@ -2066,7 +2066,7 @@ async function openIssues(projectId) {
     const repos = issues.repos || [issues.repo]
     const pickRepo = async () => repos.length > 1 ? chooseDialog('Em qual repositório?', repos, repo => repo) : repos[0]
     headSlot.replaceChildren(paneHead('Issues · ' + (project?.name || projectId), repos.join(' · '),
-      button('Quadro', () => go('#/quadro'), '', 'kanban'),
+      button('GitHub Projects', () => go('#/quadro'), '', 'kanban'),
       button('Nova issue', () => run(async () => {
         const repo = await pickRepo()
         if (!repo) return

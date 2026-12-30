@@ -129,7 +129,7 @@ test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos camp
       '[].openAt.tty': 'Só com a conversa aberta na CLI da máquina; quem confere é test/elsewhere.test.ts.',
       '[].tests.failures[]': 'Só quando algum teste falha; o agente falso sempre passa.', '[].subagents[]': 'Só quando a IA delega a subagentes.',
       // cardRef é null no servidor deste teste, que roda sem o relay do Kanban; o formato {id, number, title} é conferido no teste do Kanban.
-    }, free: ['[].cardRef'] })
+    }, free: ['[].cardRef', '[].check', '[].check.state', '[].check.items', '[].check.items[]', '[].check.at'] })
     same('pedido de permissão', real.pending, sim.pending.filter((item: Json) => item.kind === 'permission'))
     same('conversa', { ...detail, session: 0, messages: [] }, { ...chat, session: 0, messages: [] }, { free: ['.usage'] })
     same('conversa em andamento', { ...open, session: 0, messages: [] }, { ...busy, session: 0, messages: [] }, { free: ['.usage'] })
@@ -158,7 +158,7 @@ test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos camp
   } finally { app.close() }
 })
 
-test('simulador: conversa direta ganha card, o card acompanha a conversa de 0 a 95% e o PC desligado aparece no quadro', async () => {
+test('simulador: conversa direta ganha card, o card acompanha a conversa até concluir e o PC desligado aparece no quadro', async () => {
   const started = (await pc('start', { project: 'p-otg', agent: 'claude', text: 'Mostre o consumo de tokens por projeto. Use um gráfico simples.' })).body.session
   const row = async () => (await pc('inventory')).body.sessions.find((item: Json) => item.id === started.id) as Json
   const card = async () => (await relay('board')).body.cards.find((item: Json) => item.session?.id === started.id) as Json
@@ -174,9 +174,9 @@ test('simulador: conversa direta ganha card, o card acompanha a conversa de 0 a 
     await new Promise(resolve => setTimeout(resolve, 10))
   }
   const ready = await card()
-  assert.deepEqual([ready.column, ready.stage, ready.situation, ready.progress.percent, ready.progress.label, ready.tests.state], ['ready', 'waiting_review', 'done', 95, 'Falta você concluir', 'passed'])
+  assert.deepEqual([ready.column, ready.stage, ready.situation, ready.progress.percent, ready.progress.label, ready.tests.state], ['delivered', 'done', 'delivered', 100, 'Concluído', 'passed'])
   assert.deepEqual(seen, [...seen].sort((a, b) => a - b), 'o percentual não volta')
-  assert.deepEqual((await relay('cards/' + ready.id)).body.events.map((event: Json) => event.text), ['Card criado da conversa.', 'A IA terminou. Falta você concluir.'])
+  assert.deepEqual((await relay('cards/' + ready.id)).body.events.map((event: Json) => event.text), ['Card criado da conversa.', 'A IA terminou, e o OTG conferiu que nada ficou em aberto.'])
   // Interromper uma conversa que trabalha: fica "interrompida por você", e os testes que rodavam somem.
   assert.equal((await pc('interrupt', { session: 's-fila' })).status, 202)
   const stopped = (await pc('inventory')).body.sessions.find((item: Json) => item.id === 's-fila')
@@ -268,9 +268,10 @@ test('Kanban: quadro, card, card de conversa, prints, comentário e ações têm
   // Sem a prova de que terminou, concluir é 409 com force nos dois.
   const open = await world.act(left, 'conclude').catch(error => ({ status: error.status, body: { error: error.message, ...error.extra } })), simOpen = await relay('cards/' + number(19).id + '/action', { action: 'conclude' })
   assert.deepEqual([open.status, open.body.force, simOpen.status, simOpen.body.force], [409, true, 409, true])
-  // Card de conversa pronto: 95% até o dono concluir, 100% depois, e reabrir volta aos 95%.
+  // Card de conversa com o fim conferido se conclui sozinho; reaberto, fica em Pronto com 95% até o dono concluir.
   const ready = (card: Json) => [card.column, card.stage, card.situation, card.progress.percent, card.progress.label]
-  assert.deepEqual(ready(number(10)), ready(finished))
+  assert.deepEqual(ready(finished), ['delivered', 'done', 'delivered', 100, 'Concluído'])
+  assert.deepEqual(ready(number(10)), ready(again.body.card))
   const simConcluded = (await relay('cards/' + number(10).id + '/action', { action: 'conclude' })).body.card
   assert.deepEqual(ready(simConcluded), ready(concluded.body.card))
   assert.deepEqual(ready((await relay('cards/' + number(10).id + '/action', { action: 'reopen' })).body.card), ready(again.body.card))

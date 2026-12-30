@@ -58,7 +58,7 @@
     <string name="update_webview_about">La console a besoin de la version %1$s ou plus récente du composant qui affiche les pages dans Android. Les avis continuent de fonctionner.</string>
     <string name="open_store">Ouvrir la boutique</string>
     <string name="device_settings">Réglages de l\'appareil</string>
-    <string name="narrow_board">Seules les cartes de %1$s apparaissent ici. Le tableau de toutes les machines demande le mot de passe.</string>
+    <string name="narrow_board">Seules les cartes de %1$s apparaissent ici. Le Kanban de toutes les machines demande le mot de passe.</string>
     <string name="offer_watch">Montre connectée. Voir les agents et leur répondre sur elle\u00a0?</string>
     <string name="turn_on">Activer</string>
     <string name="device_settings_about">Avis, verrouillage et machines de cet appareil</string>

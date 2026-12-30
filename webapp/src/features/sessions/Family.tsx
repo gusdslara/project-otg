@@ -49,7 +49,7 @@ export function TeamList({ pc, row, className, onGo }: { pc: string; row: Pick<S
   return (
     <ul aria-label={t('Subagentes de {{title}}', { title: row.title })} className={cn('grid min-w-0', className)} onClick={onGo}>
       {opened.map(item => { const view = sessionView(item); return <li key={item.id} className="min-w-0"><Link to={chatPath(pc, item.id)} className={line}><SituationIcon value={view.situation} info={view.info} className="size-3.5" /><span className="min-w-0 flex-1 truncate">{item.title}</span></Link></li> })}
-      {named.map((item, index) => <li key={item.id ?? index} className="min-w-0"><Link to={agentPath(pc, row.id, item.id)} className={line}><Bot className={cn('size-3.5 shrink-0', isBusy(item) ? 'text-busy' : 'text-muted')} aria-hidden /><span className="min-w-0 flex-1 truncate">{item.role ?? item.name ?? item.type ?? t('Subagente')}</span><span className="shrink-0 text-xs text-muted">{isBusy(item) ? t('Trabalhando') : t('Concluído')}</span></Link></li>)}
+      {named.map((item, index) => <li key={item.id ?? index} className="min-w-0"><Link to={agentPath(pc, row.id, item.id)} className={line}><Bot className={cn('size-3.5 shrink-0', isBusy(item) ? 'text-busy' : 'text-muted')} aria-hidden /><span className="min-w-0 flex-1 truncate">{item.role ?? item.name ?? item.type ?? t('Subagente')}</span><span className="shrink-0 text-xs text-muted">{isBusy(item) ? t('Em andamento') : t('Concluído')}</span></Link></li>)}
       {inner > 0 && !named.length ? <li className="min-w-0"><Link to={agentPath(pc, row.id)} className={line}><Bot className="size-3.5 shrink-0 text-muted" aria-hidden /><span className="min-w-0 flex-1 truncate">{t('{{count}} subagentes na conversa', { count: inner })}</span></Link></li> : null}
     </ul>
   )

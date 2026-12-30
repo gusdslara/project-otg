@@ -66,10 +66,10 @@ it('a conversa que continua sozinha depois do limite segue agora pelo Painel, se
   const sent = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [String(url).split('/v1/')[1], JSON.parse(String(init!.body))])
   await waitFor(() => expect(sent()).toEqual([['session', { session: 's-limite', action: 'continue' }]]))
 })
-it('os atalhos Lista, Quadro e Escritório só aparecem para quem vê sessões', () => {
+it('os atalhos Lista, Kanban e Escritório só aparecem para quem vê sessões', () => {
   const as = (role: 'admin' | 'sales') => mount(<HomePage />, '/', queries => { listMachines(queries, machines); queries.setQueryData(['me', 'casa'], { user: { id: 'u1', name: 'Ana', role, language: 'pt-BR' }, machines: [], can: ROLES[role].can }) })
   const first = as('admin')
-  expect(within(screen.getByRole('navigation', { name: 'Ver sessões em' })).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Lista', '/sessoes'], ['Quadro', '/kanban'], ['Escritório', '/escritorio']])
+  expect(within(screen.getByRole('navigation', { name: 'Ver sessões em' })).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([['Lista', '/sessoes'], ['Kanban', '/kanban'], ['Escritório', '/escritorio']])
   first.unmount(); as('sales')
   expect(screen.getByRole('heading', { name: 'Painel' })).toBeTruthy()
   expect(screen.queryByRole('navigation', { name: 'Ver sessões em' })).toBeNull()

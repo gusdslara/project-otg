@@ -73,7 +73,7 @@ test('pedido respondido no terminal some do celular; um comando igual e antigo n
     pc.result('novo')
     assert.deepEqual(await answer, {})
     assert.equal(pc.store.hooks().length, 0)
-    assert.deepEqual(pc.state(), [['working', 'Trabalhando na máquina.']])
+    assert.deepEqual(pc.state(), [['working', 'Em andamento na máquina.']])
 
     const second = pc.ask('outro')
     await pc.waiting()

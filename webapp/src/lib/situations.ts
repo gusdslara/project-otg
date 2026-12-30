@@ -1,10 +1,10 @@
 import {
   CircleCheck, CircleDashed, CirclePause, CircleStop, CircleX, Clock, GitPullRequestArrow, LoaderCircle, MessageCircleQuestionMark,
-  OctagonAlert, PackageCheck, Rocket, ShieldAlert, Unplug, type LucideIcon,
+  OctagonAlert, PackageCheck, Rocket, SearchCheck, ShieldAlert, Unplug, type LucideIcon,
 } from 'lucide-react'
 import table from '../../../shared/situations.json'
-import { tr } from './i18n'
-import type { Card, Pending, Progress, Session, Situation, TestReport } from './types'
+import { msg, tr } from './i18n'
+import type { Card, Check, Pending, Progress, Session, Situation, TestReport } from './types'
 
 /**
  * A tabela única de estados (shared/situations.json) pronta para a tela: rótulo, tom, ícone e urgência.
@@ -38,8 +38,28 @@ export const needsYou = (value: unknown) => situationInfo(value).needsYou
 /** Para ordenar listas: primeiro o que precisa do dono. */
 export const byUrgency = (a: unknown, b: unknown) => situationInfo(a).rank - situationInfo(b).rank
 
-/** Estado de uma sessão. Máquinas que ainda não mandam situation são lidas pelos campos antigos. */
+/** Parou sem prova de que terminou: não é "Impedida" nem "Em andamento", e o nome diz o que fazer. O mesmo nome vale para a conversa e para o card dela. */
+const UNPROVEN: Record<'checking' | 'pending' | 'unsure' | 'owner', SituationInfo> = {
+  checking: { ...SITUATIONS.working, label: msg('Conferindo se terminou mesmo'), short: msg('Conferindo') },
+  pending: { ...SITUATIONS.blocked, label: msg('Falta terminar'), short: msg('Falta terminar') },
+  owner: { ...SITUATIONS.blocked, label: msg('Depende de você'), short: msg('Depende de você') },
+  unsure: { ...SITUATIONS.blocked, label: msg('Confira antes de concluir'), short: msg('Conferir'), tone: 'warn', icon: SearchCheck },
+}
+/** O estado com o nome certo: o que a conferência do fim achou vale mais que "Impedida" e "Em andamento". */
+export function provenInfo(situation: Situation, check: Check | null | undefined): SituationInfo {
+  if (!check || check.state === 'complete' || (situation !== 'blocked' && situation !== 'working')) return SITUATIONS[situation]
+  return UNPROVEN[check.state === 'pending' && check.owner ? 'owner' : check.state]
+}
+
+/**
+ * Estado de uma sessão. Máquinas que ainda não mandam situation são lidas pelos campos antigos.
+ * "Concluída" só depois da conferência: enquanto ela confere, ou com algo em aberto, a lista diz o mesmo que o Kanban.
+ */
 export function sessionSituation(session: Session, pending: Pick<Pending, 'kind'>[] = []): Situation {
+  const own = ownSituation(session, pending), check = own === 'done' && !session.dismissed ? session.check?.state : undefined
+  return !check || check === 'complete' ? own : check === 'checking' ? 'working' : 'blocked'
+}
+function ownSituation(session: Session, pending: Pick<Pending, 'kind'>[]): Situation {
   if (isSituation(session.situation)) return session.situation
   if (pending.length || session.status === 'aguardando' || session.live === 'waiting') return pending.some(item => item.kind === 'permission') ? 'permission' : 'question'
   if (session.activity || session.status === 'em execução' || session.live === 'busy') return 'working'

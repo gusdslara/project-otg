@@ -4,7 +4,7 @@ import type { Language } from './contract'
 import { saved } from './store'
 
 /**
- * Os textos da tela. A chave é o próprio português: t('Precisa de você'). As traduções ficam em shared/i18n/<idioma>/<área>.json,
+ * Os textos da tela. A chave é o próprio português: t('Espera você'). As traduções ficam em shared/i18n/<idioma>/<área>.json,
  * e pt-BR só tem os plurais. Um teste (i18n.test.ts) falha com chave sem tradução ou texto visível fora de t().
  *
  *   const t = useT()                               // dentro de um componente: a tela troca sozinha com o idioma

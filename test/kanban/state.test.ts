@@ -19,7 +19,7 @@ test('cada fato do card vira um estado só, com o motivo escrito', () => {
     [{}, 'idle'], [{ column: 'todo' }, 'idle', /liberar/], [{ column: 'todo', released: true }, 'queued'],
     [{ column: 'todo', released: true }, 'queued', /^Na fila\. A máquina não responde agora\.$/, { seen: () => false }],
     [{ column: 'todo', released: true }, 'paused', /férias/, { paused: true, reason: 'férias' }],
-    [coding, 'working', /Programando/], [{ ...coding, doing: 'Editando soma.ts' }, 'working', /Editando soma.ts/],
+    [coding, 'working', /Em andamento/], [{ ...coding, doing: 'Editando soma.ts' }, 'working', /Editando soma.ts/],
     [{ ...coding, leaseUntil: null }, 'queued'], [{ ...coding, leaseUntil: 50 }, 'offline', /^A máquina não responde agora\.$/],
     [{ ...coding, flag: 'needs_you', hold: 'question', flagReason: 'Qual cor?', leaseUntil: null }, 'question', /Qual cor/],
     [{ ...coding, flag: 'needs_you', hold: 'pending', flagReason: 'rm -r', signal: { situation: 'permission', text: '' } }, 'permission'],
@@ -185,7 +185,7 @@ const told = (patch: Partial<SessionReport> = {}): SessionReport => ({ session: 
 const checked = { state: 'complete' as const, items: [], at: 1 }
 const list = (done: number, total: number) => ({ percent: Math.round(done / total * 100), done, total, label: '' })
 
-test('card de conversa: acompanha, espera o dono concluir e volta quando a conversa continua', () => {
+test('card de conversa: acompanha, se conclui com o fim provado e volta quando a conversa continua', () => {
   let card = cardOf({ origin: 'session', sessionHost: 'casa', sessionId: 's1', column: 'coding', stage: 'coding', fence: 0, titleBy: 'auto' })
   const tell = (patch: Partial<SessionReport>) => { card = settle(follow(card, told(patch)).card); return situationOf(card, project, around()).situation }
   const percent = () => cardView(card, project, false, around()).progress.percent
@@ -204,10 +204,8 @@ test('card de conversa: acompanha, espera o dono concluir e volta quando a conve
     assert.equal(act(asking, 'conclude', project, 0, true).card.column, 'delivered')
   }
   assert.equal(act({ ...card, signal: { situation: 'working', text: '' } }, 'conclude', project, 0, true).card.column, 'delivered')
-  assert.equal(tell({ situation: 'done', situationText: 'Terminei.', progress: list(3, 3), check: checked }), 'done')
-  assert.deepEqual([card.column, percent(), card.flag], ['ready', 95, null])
-  card = settle(act(card, 'conclude', project, 0).card)
-  assert.deepEqual([card.column, percent()], ['delivered', 100])
+  assert.equal(tell({ situation: 'done', situationText: 'Terminei.', progress: list(3, 3), check: checked }), 'delivered')
+  assert.deepEqual([card.column, percent(), card.flag], ['delivered', 100, null])
   assert.equal(tell({ situation: 'done', situationText: 'Terminei.', check: checked }), 'delivered')
   // The old list is still complete when the new request begins.
   assert.equal(tell({ progress: list(3, 3) }), 'working')
@@ -215,7 +213,15 @@ test('card de conversa: acompanha, espera o dono concluir e volta quando a conve
   tell({ progress: list(3, 4) })
   assert.equal(percent(), 75)
   tell({ situation: 'done', situationText: 'De novo.', check: checked })
-  assert.equal(act(act(card, 'conclude', project, 0).card, 'reopen', project, 0).card.column, 'ready')
+  // Taken back by the person, the same end does not conclude it again.
+  assert.equal(card.column, 'delivered')
+  card = settle(act(card, 'reopen', project, 0).card)
+  assert.equal(tell({ situation: 'done', situationText: 'De novo.', check: checked }), 'done')
+  assert.deepEqual([card.column, percent()], ['ready', 95])
+  // A machine that does not check leaves it to the person.
+  let old = cardOf({ origin: 'session', sessionHost: 'casa', sessionId: 's2', column: 'coding', stage: 'coding', fence: 0, titleBy: 'auto' })
+  old = settle(follow(old, told({ situation: 'done', situationText: 'Terminei.' })).card)
+  assert.equal(old.column, 'ready')
 })
 
 test('a IA parou sem terminar: o card não fica pronto, diz o que falta e só conclui com a confirmação do dono', () => {
@@ -238,19 +244,20 @@ test('a IA parou sem terminar: o card não fica pronto, diz o que falta e só co
   say({ state: 'unsure', items: ['Nenhum deploy foi visto depois da última mudança.'], at: 2 })
   assert.equal(view().label, 'Confira antes de concluir')
   refused(/Não dá para garantir/)
-  assert.deepEqual(say(checked).map(item => item.text), ['A IA terminou. Falta você concluir.'])
-  assert.deepEqual([view().column, view().percent, card.flag], ['ready', 95, null])
+  assert.deepEqual(say(checked).map(item => item.text), ['A IA terminou, e o OTG conferiu que nada ficou em aberto.'])
+  assert.deepEqual([view().column, view().percent, card.flag], ['delivered', 100, null])
+  // Once concluded, only a new turn or the person brings it back.
+  say({ state: 'checking', items: [], at: 0 })
+  say(missing)
+  assert.equal(card.column, 'delivered')
+  say(checked)
+  card = settle(act(card, 'reopen', project, 0).card)
   // The machine began again: what was already told stands while it looks.
   say({ state: 'checking', items: [], at: 0 })
   assert.equal(view().column, 'ready')
   // A file changed after it was ready.
   say(missing)
   assert.deepEqual([view().column, view().situation, view().percent], ['coding', 'blocked', 90])
-  // Once concluded, only a new turn brings it back.
-  say(checked)
-  card = act(card, 'conclude', project, 0).card
-  say(missing)
-  assert.equal(card.column, 'delivered')
 })
 
 test('máquina que caiu no meio: o card se conclui com a confirmação, e o que ela conta ao voltar não o reabre', () => {

@@ -6,15 +6,30 @@ import type { Card, CardEvent, Column, CommentReply, KanbanProject, Situation, S
 export const columns: { id: Column; label: string; hint: string }[] = [
   { id: 'ideas', label: msg('Ideias'), hint: msg('Rascunhos. Nada roda aqui.') },
   { id: 'todo', label: msg('A fazer'), hint: msg('Bem descritos, prontos para a IA pegar.') },
-  { id: 'coding', label: msg('Programando'), hint: msg('A IA traz os cards para cá quando começa.') },
+  { id: 'coding', label: msg('Em andamento'), hint: msg('A IA traz os cards para cá quando começa.') },
   { id: 'ready', label: msg('Pronto'), hint: msg('Programado e com PR aberto.') },
   { id: 'review', label: msg('Review'), hint: msg('A revisora avalia e faz o merge se aprovar.') },
-  { id: 'delivered', label: msg('Entregue'), hint: msg('Merge feito e publicado.') },
+  { id: 'delivered', label: msg('Concluído'), hint: msg('Merge feito e publicado.') },
 ]
+/**
+ * As colunas na tela. "Espera você" separa, do que está em andamento, o que parou e só segue com a pessoa: pergunta, falha, algo em aberto.
+ * Ela existe só aqui; para o servidor esses cards continuam na coluna de trabalho.
+ */
+export type BoardColumn = Column | 'waiting'
+export const boardColumns: { id: BoardColumn; label: string; hint: string }[] = columns.flatMap(column => column.id === 'coding'
+  ? [column, { id: 'waiting' as const, label: msg('Espera você'), hint: msg('O que parou e precisa de você para seguir aparece aqui.') }] : [column])
+export function placeOf(card: Card): BoardColumn {
+  if (card.column !== 'coding') return card.column
+  const situation = cardSituation(card)
+  return needsYou(situation) || situation === 'error' || situation === 'interrupted' || situation === 'paused' ? 'waiting' : 'coding'
+}
+/** Soltar um card: na própria coluna muda só a ordem, e ninguém põe à mão um card no que está em andamento ou esperando. */
+export const canDrop = (card: Card, to: BoardColumn) => to === placeOf(card) || (to !== 'waiting' && to !== card.column && canMove(card, to))
+export const dropBlocked = (card: Card, to: BoardColumn) => to === 'waiting' ? tr('{{column}} só recebe cards pela automação.', { column: columnLabel(to) }) : moveBlocked(card, to)
 /** O nome da coluna no idioma da tela. */
-export const columnLabel = (id: Column) => tr(columns.find(c => c.id === id)?.label ?? id)
+export const columnLabel = (id: BoardColumn) => tr(boardColumns.find(c => c.id === id)?.label ?? id)
 export const stageLabel: Record<Stage, string> = {
-  idle: msg('Parado'), queued: msg('Na fila'), preparing: msg('Preparando'), coding: msg('Programando'), testing: msg('Testando'), opening_pr: msg('Abrindo PR'), waiting_review: msg('Aguardando review'),
+  idle: msg('Parado'), queued: msg('Na fila'), preparing: msg('Preparando'), coding: msg('Em andamento'), testing: msg('Testando'), opening_pr: msg('Abrindo PR'), waiting_review: msg('Aguardando review'),
   reviewing: msg('Revisando'), merging: msg('Fazendo merge'), waiting_publish: msg('Aguardando publicar'), publishing: msg('Publicando'), checking: msg('Conferindo publicação'), done: msg('Concluído'),
 }
 const working = new Set<Stage>(['preparing', 'coding', 'testing', 'opening_pr', 'reviewing', 'merging', 'publishing', 'checking'])
@@ -76,20 +91,20 @@ export function tally(cards: Card[]): { open: number; you: number; working: numb
   const open = cards.filter(card => card.column !== 'delivered')
   return { open: open.length, you: open.filter(attention).length, working: open.filter(card => cardSituation(card) === 'working').length }
 }
-export function firstColumn(cards: Card[]): Column {
-  const has = (test: (card: Card) => boolean) => columns.find(c => cards.some(card => card.column === c.id && test(card)))?.id
+export function firstColumn(cards: Card[]): BoardColumn {
+  const has = (test: (card: Card) => boolean) => boardColumns.find(c => cards.some(card => placeOf(card) === c.id && test(card)))?.id
   return has(attention) ?? has(card => cardSituation(card) === 'working') ?? 'todo'
 }
 
 // ---------- filtros ----------
 /** Toda situação cai em exatamente um grupo (o teste confere). */
 export const situationGroups: { id: string; label: string; has(situation: Situation): boolean }[] = [
-  { id: 'voce', label: msg('Precisa de você'), has: needsYou },
-  { id: 'andando', label: msg('Trabalhando ou na fila'), has: s => s === 'working' || s === 'queued' },
+  { id: 'voce', label: msg('Espera você'), has: needsYou },
+  { id: 'andando', label: msg('Em andamento ou na fila'), has: s => s === 'working' || s === 'queued' },
   { id: 'parado', label: msg('Parados'), has: s => s === 'interrupted' || s === 'paused' || s === 'offline' || s === 'idle' },
-  { id: 'feito', label: msg('Concluídos'), has: s => s === 'done' || s === 'delivered' },
+  { id: 'feito', label: msg('Concluído'), has: s => s === 'done' || s === 'delivered' },
 ]
-export const origins = [{ id: 'board', label: msg('Criados no quadro') }, { id: 'session', label: msg('De conversas') }] as const
+export const origins = [{ id: 'board', label: msg('Criados no Kanban') }, { id: 'session', label: msg('De conversas') }] as const
 export interface CardFilter { project?: string; situation?: string; origin?: string }
 export function filterCards(cards: Card[], { project, situation, origin }: CardFilter): Card[] {
   const group = situationGroups.find(g => g.id === situation)

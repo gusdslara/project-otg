@@ -251,7 +251,7 @@
   "Sem prazo": "Sin plazo",
   "Servidor de desenvolvimento de {{name}}, aberto há pouco": "Servidor de desarrollo de {{name}}, abierto hace poco",
   "Seu acesso a esta máquina mudou antes de ela voltar.": "Tu acceso a esta máquina cambió antes de que volviera.",
-  "Solte o card no quadro antes de ligar a máquina para ele.": "Suelta la tarjeta en el tablero antes de encender la máquina para ella.",
+  "Solte o card no Kanban antes de ligar a máquina para ele.": "Libera la tarjeta en el Kanban antes de encender la máquina para ella.",
   "São até {{value}} a menos na conta.": "Son hasta {{value}} menos en la cuenta.",
   "Série ou janela desconhecida.": "Serie o ventana desconocida.",
   "Só em um horário": "Solo en un horario",

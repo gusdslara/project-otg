@@ -24,13 +24,13 @@ import { notConfigured, useBoard, useKanban } from './api'
 import { CardDialog } from './CardDialog'
 import { CardForm } from './CardForm'
 import { CardTile } from './CardTile'
-import { attention, canMove, columnLabel, columns, filterCards, firstColumn, moveBlocked, origins, situationGroups, sortCards } from './model'
+import { attention, boardColumns, canDrop, columnLabel, dropBlocked, filterCards, firstColumn, origins, placeOf, situationGroups, sortCards, type BoardColumn } from './model'
 import { ProjectSettings } from './ProjectSettings'
 import { BoardStanding } from './Standings'
 import { StopAll } from './StopAll'
 
 /** A coluna aberta no celular. Vazia até o quadro chegar: aí abre na que precisa do dono. */
-const mobileColumn = createStore<Column | null>(null)
+const mobileColumn = createStore<BoardColumn | null>(null)
 const idle = createStore<LinkState>('connecting')
 
 /** Esquerda e direita pulam para a coluna vizinha, mesmo vazia; cima e baixo andam entre os cards. */
@@ -75,9 +75,9 @@ export default function KanbanPage() {
   )
   const all = board.data?.cards
   const cards = useMemo(() => sortCards(filterCards(all ?? [], { project, situation, origin })), [all, project, situation, origin])
-  const byColumn = (id: Column) => cards.filter(c => c.column === id)
+  const byColumn = (id: BoardColumn) => cards.filter(c => placeOf(c) === id)
   // Calculada uma vez, na chegada do quadro: depois disso quem escolhe a coluna é o dono.
-  const [first, setFirst] = useState<Column | null>(null)
+  const [first, setFirst] = useState<BoardColumn | null>(null)
   if (all && first === null) setFirst(firstColumn(cards))
   const tab = chosen ?? first ?? 'todo'
   const placed = useRef(false)
@@ -92,7 +92,7 @@ export default function KanbanPage() {
   if (!board.data) {
     if (board.isPending) return <div className="p-6"><Skeletons className="h-24" /></div>
     if (notConfigured(board.error)) return (
-      <Empty className="pt-[12vh]" icon={DatabaseZap} title={t('Kanban ainda não configurado')} action={<LinkButton href="#/quadro" icon={SquareKanban}>{t('Abrir o quadro do GitHub')}</LinkButton>}>
+      <Empty className="pt-[12vh]" icon={DatabaseZap} title={t('Kanban ainda não configurado')} action={<LinkButton href="#/quadro" icon={SquareKanban}>{t('Abrir o GitHub Projects')}</LinkButton>}>
         {errorText(board.error)} {t('O painel está sem banco de dados para guardar os cards. Configure o Postgres junto dele; as sessões continuam funcionando normalmente.')}
       </Empty>
     )
@@ -103,11 +103,11 @@ export default function KanbanPage() {
   const filters = (situation ? 1 : 0) + (origin ? 1 : 0)
   const inScope = filterCards(board.data.cards, { project }).length
   const byId = new Map(cards.map(c => [c.id, c]))
-  const whereIs = (id: unknown): Column | undefined => { const key = String(id); return key.startsWith('col:') ? key.slice(4) as Column : byId.get(key)?.column }
+  const whereIs = (id: unknown): BoardColumn | undefined => { const key = String(id); if (key.startsWith('col:')) return key.slice(4) as BoardColumn; const card = byId.get(key); return card && placeOf(card) }
   const name = (id: unknown) => { const card = byId.get(String(id)); return card ? tr('Card {{number}}, {{title}}', { number: card.number, title: card.title }) : tr('Card') }
   const announcements: Announcements = {
     onDragStart: ({ active }) => tr('{{card}} selecionado, em {{column}}.', { card: name(active.id), column: columnLabel(whereIs(active.id) ?? 'ideas') }),
-    onDragOver: ({ active, over }) => { const card = byId.get(String(active.id)); const to = over && whereIs(over.id); return !card || !to ? undefined : canMove(card, to) ? tr('Sobre {{column}}.', { column: columnLabel(to) }) : moveBlocked(card, to) },
+    onDragOver: ({ active, over }) => { const card = byId.get(String(active.id)); const to = over && whereIs(over.id); return !card || !to ? undefined : canDrop(card, to) ? tr('Sobre {{column}}.', { column: columnLabel(to) }) : dropBlocked(card, to) },
     onDragEnd: ({ active, over }) => over ? tr('{{card}} solto em {{column}}.', { card: name(active.id), column: columnLabel(whereIs(over.id) ?? 'ideas') }) : tr('Movimento cancelado.'),
     onDragCancel: () => tr('Movimento cancelado.'),
   }
@@ -116,19 +116,19 @@ export default function KanbanPage() {
     const card = byId.get(String(active.id))
     const to = over && whereIs(over.id)
     if (!card || !to || over.id === active.id) return
-    if (!canMove(card, to)) { toast(moveBlocked(card, to), 'warn'); return }
+    if (!canDrop(card, to)) { toast(dropBlocked(card, to), 'warn'); return }
     const list = byColumn(to)
     const target = list.findIndex(c => c.id === over.id)
     const from = list.findIndex(c => c.id === card.id)
     // Descendo na mesma coluna o card entra depois do alvo; nos outros casos, antes dele.
     const before = target < 0 ? undefined : list[from >= 0 && from < target ? target + 1 : target]?.id
-    if (to === card.column && from === list.length - 1 && !before) return
-    actions.move(card, to, before)
+    if (from >= 0 && from === list.length - 1 && !before) return
+    actions.move(card, to === 'waiting' ? card.column : to, before)
   }
   // Quem abriu o card pelo quadro volta para ele com o Voltar; fechar faz o mesmo, sem empilhar outra tela.
   const open = (card: Card) => void navigate('/kanban/' + card.id + location.search, { state: { board: true } })
   const close = () => { if ((location.state as { board?: boolean } | null)?.board) void navigate(-1); else void navigate('/kanban' + location.search, { replace: true }) }
-  const column = (id: Column, sortable: boolean) => <ColumnList key={id} id={id} cards={byColumn(id)} sortable={sortable} dragged={dragged} onOpen={open} onMove={(card, to, before) => actions.move(card, to, before)} onNew={id === 'ideas' ? () => setParam('novo', '1') : undefined} />
+  const column = (id: BoardColumn, sortable: boolean) => <ColumnList key={id} id={id} cards={byColumn(id)} sortable={sortable} dragged={dragged} onOpen={open} onMove={(card, to, before) => actions.move(card, to, before)} onNew={id === 'ideas' ? () => setParam('novo', '1') : undefined} />
   const jump = 'flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-sm font-medium'
 
   return (
@@ -144,7 +144,7 @@ export default function KanbanPage() {
           <MenuSeparator /><MenuLabel>{t('Origem')}</MenuLabel>
           {origins.map(item => <MenuItem key={item.id} checked={origin === item.id} onSelect={() => setParam('origem', origin === item.id ? null : item.id)}>{t(item.label)}</MenuItem>)}
         </Menu>
-        <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">{t('Quadro GitHub')}</Link>
+        <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">{t('GitHub Projects')}</Link>
         <div className="ml-auto flex items-center gap-2">
           <IconButton icon={SlidersHorizontal} label={t('Ajustes do projeto')} variant="outline" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
@@ -159,15 +159,14 @@ export default function KanbanPage() {
       {filters ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 border-b bg-side px-4 py-1 text-sm text-muted">{t('Mostrando {{shown}} de {{count}} cards.', { shown: cards.length, count: inScope })}<Button size="sm" variant="link" onClick={() => { setParam('situacao', null); setParam('origem', null) }}>{t('Limpar filtros')}</Button></div> : null}
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={event => setDragged(byId.get(String(event.active.id)) ?? null)} onDragCancel={() => setDragged(null)} onDragEnd={onDragEnd}
         accessibility={{ announcements, screenReaderInstructions: { draggable: t('Aperte espaço para pegar o card, use as setas para mover e espaço para soltar. Esc cancela. O botão Mover para faz o mesmo sem arrastar.') } }}>
-        {/* Tablet: duas ou três colunas por vez; esta faixa leva direto a qualquer uma. De 1280 px para cima as seis cabem. */}
-        <nav aria-label={t('Ir para a coluna')} className="hidden shrink-0 gap-1 overflow-x-auto border-b px-2 sm:flex xl:hidden">
-          {columns.map(c => <button key={c.id} type="button" className={cn(jump, 'border-transparent text-muted hover:text-ink')} onClick={() => lanes.current?.querySelector('[data-column="' + c.id + '"]')?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'smooth' })}>{t(c.label)}<Counts cards={byColumn(c.id)} /></button>)}
+        {/* Tablet: duas ou três colunas por vez; esta faixa leva direto a qualquer uma. As sete só cabem juntas de 1680 px para cima. */}
+        <nav aria-label={t('Ir para a coluna')} className="hidden shrink-0 gap-1 overflow-x-auto border-b px-2 sm:flex min-[105rem]:hidden">
+          {boardColumns.map(c => <button key={c.id} type="button" className={cn(jump, 'border-transparent text-muted hover:text-ink')} onClick={() => lanes.current?.querySelector('[data-column="' + c.id + '"]')?.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'smooth' })}>{t(c.label)}<Counts cards={byColumn(c.id)} /></button>)}
         </nav>
-        {/* De 1280 a 1535 px as seis colunas ficam estreitas: as folgas encolhem para o estado e os testes de cada card caberem inteiros. */}
-        <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 xl:overflow-x-hidden xl:max-2xl:gap-1 xl:max-2xl:px-2">{columns.map(c => column(c.id, true))}</div>
+        <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 min-[105rem]:overflow-x-hidden">{boardColumns.map(c => column(c.id, true))}</div>
         <div className="flex min-h-0 flex-1 flex-col sm:hidden">
           <div ref={tabs} role="tablist" aria-label={t('Colunas')} className="flex shrink-0 gap-1 overflow-x-auto border-b px-2">
-            {columns.map(c => (
+            {boardColumns.map(c => (
               <button key={c.id} type="button" role="tab" aria-selected={tab === c.id} onClick={() => mobileColumn.set(c.id)}
                 className={cn(jump, tab === c.id ? 'border-accent text-ink' : 'border-transparent text-muted')}>{t(c.label)}<Counts cards={byColumn(c.id)} /></button>
             ))}
@@ -186,18 +185,18 @@ export default function KanbanPage() {
   )
 }
 
-function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { id: Column; cards: Card[]; sortable: boolean; dragged: Card | null; onOpen(card: Card): void; onMove(card: Card, to: Column, before?: string): void; onNew?(): void }) {
+function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { id: BoardColumn; cards: Card[]; sortable: boolean; dragged: Card | null; onOpen(card: Card): void; onMove(card: Card, to: Column, before?: string): void; onNew?(): void }) {
   const t = useT()
-  const info = columns.find(c => c.id === id)!
+  const info = boardColumns.find(c => c.id === id)!
   // A lista do celular fica montada junto, então tem outro id: com o mesmo, ela desligaria a coluna do quadro.
   const { setNodeRef, isOver } = useDroppable({ id: (sortable ? 'col:' : 'lista:') + id, disabled: !sortable })
   const scroll = useScrollMemory<HTMLDivElement>('kanban/' + id + (sortable ? '' : '/m'))
-  const refused = dragged ? !canMove(dragged, id) : false
+  const refused = dragged ? !canDrop(dragged, id) : false
   return (
     <section ref={setNodeRef} aria-label={t(info.label)} data-column={sortable ? id : undefined}
-      className={cn('flex min-h-0 min-w-0 flex-col transition-opacity', sortable ? 'shrink-0 snap-start basis-[calc((100%-0.5rem)/2)] md:basis-[calc((100%-1rem)/3)] xl:shrink xl:grow xl:basis-0' : 'flex-1', refused && 'opacity-45')}>
+      className={cn('flex min-h-0 min-w-0 flex-col transition-opacity', sortable ? 'shrink-0 snap-start basis-[calc((100%-0.5rem)/2)] md:basis-[calc((100%-1rem)/3)] xl:basis-[calc((100%-2rem)/5)] min-[105rem]:shrink min-[105rem]:grow min-[105rem]:basis-0' : 'flex-1', refused && 'opacity-45')}>
       {sortable ? <header className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{t(info.label)}</h2><Counts cards={cards} /></header> : null}
-      <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5 xl:max-2xl:p-1' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
+      <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
         <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy} disabled={!sortable}>
           {cards.map(card => sortable ? <SortableCard key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} /> : <CardTile key={card.id} card={card} lane={cards} onOpen={() => onOpen(card)} onMove={(to, before) => onMove(card, to, before)} />)}
         </SortableContext>

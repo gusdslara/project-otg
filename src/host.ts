@@ -25,7 +25,7 @@ import { COMPACT_MIN, compactOf, contextOf, readContext, RESERVE } from './conte
 import { subagentsOf, subagentTalk } from './subagents.ts'
 import { cloudIdentity } from './cloud/host-id.ts'
 import { digest, errorReply, HttpError, id, object, reply, SPOKEN_LIMIT, STRANGER_LIMIT, string, type Data, type Request, type Reply } from './common.ts'
-import { SITUATIONS, type CardRef, type Outcome, type SessionChange, type Situation, type TestReport, type ToolImage } from './contract.ts'
+import { SITUATIONS, type CardRef, type Check, type Outcome, type SessionChange, type Situation, type TestReport, type ToolImage } from './contract.ts'
 import { readPicture, thumbnail } from './kanban/evidence.ts'
 import { clip } from './kanban/text.ts'
 import { quotaOf } from './engine/ends.ts'
@@ -317,6 +317,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   const finished = new Set<(session: Data) => void>()
   const watchers = new Set<(change: SessionChange) => void>()
   const cardRefs = store.cardRefs()
+  /** What the check of the end of each conversation says, so that no screen calls finished what is not. */
+  const checks = new Map<string, Check>()
   const pending = new Map<string, Pending>()
   let external = new Map<string, Data>()
   const drafts = new Map<string, string>()
@@ -854,7 +856,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
         // With the same time while it is the same question, so one that was given as finished does not come back.
         const same = old?.parked || old?.live === 'waiting' ? old : undefined
         watch(key, { situation: 'question', text: same?.situation === 'question' ? same.text : 'Espera sua resposta na máquina.', at: same?.at ?? at('question'), parked: true })
-      } else if (item?.live === 'busy') watch(key, { situation: 'working', text: 'Trabalhando na máquina.', at: at('working'), live: 'busy' })
+      } else if (item?.live === 'busy') watch(key, { situation: 'working', text: 'Em andamento na máquina.', at: at('working'), live: 'busy' })
       else if (item?.live === 'waiting') {
         const situation = item.ask ? /permiss|approv/i.test(item.ask) ? 'permission' : 'question' : old?.live === 'waiting' ? old.situation : 'question'
         watch(key, { situation, text: old?.live === 'waiting' && old.situation === situation ? old.text : 'Espera sua resposta na máquina.', at: at(situation), live: 'waiting' })
@@ -966,7 +968,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       status: hook ? 'aguardando' : asking ? 'ativa fora do OTG' : row.status, ...(hook ? { hook: true } : {}),
       state: hook || row.live === 'waiting' ? 'waiting_input' : !state ? sessionState(String(row.status), row.live === 'busy') : situation === 'done' || situation === 'idle' ? 'idle' : LEGACY[situation]?.state ?? 'idle', subagentsCount: 0,
       situation, situationText: state?.text ?? SITUATIONS.idle.label, situationAt: state?.at ?? row.updated, stoppedBy: state?.by ?? null, dismissed: state?.dismissed ?? false,
-      openAt: openView(row), progress: progressOf(talk?.todos ?? []), tests: talk?.tests?.state === 'running' && situation !== 'working' ? null : talk?.tests ?? null, cardRef: cardRefs.get(row.id) ?? null,
+      openAt: openView(row), progress: progressOf(talk?.todos ?? []), tests: talk?.tests?.state === 'running' && situation !== 'working' ? null : talk?.tests ?? null, cardRef: cardRefs.get(row.id) ?? null, check: situation === 'done' ? checks.get(row.id) ?? null : null,
     }
   }
 
@@ -1052,7 +1054,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       seenHooks.delete(requestId)
       tellAll('pending.done', { id: requestId, session }, place)
       // One that expired stays as it was, only to be read: the answer is now given on the machine.
-      if (answeredHooks.delete(requestId) && ![...keys.values()].includes(key)) watch(key, { situation: 'working', text: 'Trabalhando na máquina.', at: Date.now(), live: 'busy' })
+      if (answeredHooks.delete(requestId) && ![...keys.values()].includes(key)) watch(key, { situation: 'working', text: 'Em andamento na máquina.', at: Date.now(), live: 'busy' })
     }
     if (!news) return
     tellTerminal(new Map(store.owned().map(row => [watchKey(row), row])))
@@ -1496,7 +1498,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   /** What goes to the AI. The engine writes the requests of its own cards, and those are already as they should be. */
   function sharpened(session: Data, text: string, how: How | undefined, files: LocalAttachment[], cwd: string, asked = text): string {
     if (extras.get(session.id)?.policy || /^\s*\//.test(asked)) return text
-    return sharpen(text, { mode: store.setting('sharpen'), how: how ?? (files.some(item => item.kind === 'audio') ? 'voice' : undefined), cwd })
+    return sharpen(text, { mode: store.setting('sharpen'), how: how ?? (files.some(item => item.kind === 'audio') ? 'voice' : undefined), cwd, whole: store.setting('delivery') === 'on' })
   }
 
   /**
@@ -1553,7 +1555,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (closed) return
     const until = alone && outcome.situation === 'blocked' && outcome.reason ? quotaOf(outcome.reason, Date.now()) : undefined
     if (until) outcome = { ...outcome, reason: brief(outcome.reason!.replace(/\.$/, '') + '. A conversa continua sozinha ' + whenOf(until) + '.') }
-    const cause: Cause | undefined = active.again ? 'silent' : until ? 'limit' : alone && outcome.network ? 'network' : undefined
+    const cause: Cause | undefined = active.again ? 'silent' : until ? 'limit' : alone && outcome.network ? 'network' : alone && outcome.situation === 'error' && store.setting('delivery') === 'on' ? 'error' : undefined
     for (const entry of pending.values()) if (entry.data.session === sessionId) entry.finish({ cancelled: true })
     dropLost(sessionId)
     setDraft(sessionId, null)
@@ -1770,7 +1772,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (!sessions.length) throw new HttpError(400, 'Diga quais conversas.')
     if (data.action === 'pause') {
       for (const id of sessions) {
-        if (store.get(id).card) throw new HttpError(409, 'Esta conversa é de um card. Pause o card no Quadro.')
+        if (store.get(id).card) throw new HttpError(409, 'Esta conversa é de um card. Pause o card no Kanban.')
         const waiting = governor.holdOf(id)
         if (waiting) governor.hold(id, 'person', waiting.started)
         else if (activeOf(id)) governor.pause(id, 'person')
@@ -1900,7 +1902,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
 
   function giveUp(sessionId: string, cause: Cause, reason: string) {
     dropLost(sessionId)
-    const why = cause === 'network' ? 'O serviço da IA não respondeu' : cause === 'limit' ? 'O limite de uso da IA parou o trabalho' : cause === 'silent' ? 'O turno estava sem sinal' : 'O serviço reiniciou no meio do trabalho'
+    const why = cause === 'network' ? 'O serviço da IA não respondeu' : cause === 'limit' ? 'O limite de uso da IA parou o trabalho' : cause === 'silent' ? 'O turno estava sem sinal' : cause === 'error' ? 'A IA parou com um erro' : 'O serviço reiniciou no meio do trabalho'
     const text = brief(why + ' e a conversa não continuou sozinha: ' + reason.replace(/\.$/, '') + '.', 300)
     store.append(sessionId, 'system', text + ' Mande uma mensagem para seguir.')
     if (cause === 'restart' || cause === 'silent') store.settle(sessionId, 'interrompida', { situation: 'interrupted', by: cause === 'restart' ? 'restart' : 'agent', reason: text }, cause === 'restart' ? 'Parou quando o serviço do OTG reiniciou.' : null)
@@ -2026,7 +2028,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       note(`Conversa ${row.id} ilegível: ` + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida'))
       return { id: row.id, project: row.project, agent: row.agent, title: row.title, providerId: row.providerId ?? null, updated: row.updated, cwd: row.cwd ?? null, model: null, effort: null, mode: null,
         archived: Boolean(row.archived), pinned: Boolean(row.pinned), card: row.card ?? null, queued: 0, subagentsCount: 0, status: 'erro', state: 'error',
-        situation: 'error', situationText: 'Não foi possível ler esta conversa na máquina.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null, parent: null, priority: 'normal', ownPriority: null, hold: null, pausing: null }
+        situation: 'error', situationText: 'Não foi possível ler esta conversa na máquina.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null, check: null, parent: null, priority: 'normal', ownPriority: null, hold: null, pausing: null }
     }
   }
 
@@ -2050,7 +2052,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       retry: retry ?? null, silentSince: silent ?? null, askedAt: store.askedAt(row.id),
       parent: row.parent ?? null, priority: governor.priority(row.id), ownPriority: governor.own(row.id), hold: (isRunning ? undefined : governor.holdOf(row.id)) ?? null, pausing: governor.pausingOf(row.id)?.why ?? null,
       situation: current.situation, situationText: current.text, situationAt: current.at, stoppedBy: current.by ?? null, dismissed: current.dismissed ?? false,
-      progress: progressOf(list(row.todos)), tests: report(row.tests), cardRef: cardRefs.get(row.id) ?? null,
+      progress: progressOf(list(row.todos)), tests: report(row.tests), cardRef: cardRefs.get(row.id) ?? null, check: current.situation === 'done' ? checks.get(row.id) ?? null : null,
       subagentsCount: includeSubagents ? subagents.length : subagentCount(row),
       ...(includeSubagents ? { subagents } : {}),
       ...(state ? { activity: state } : {}),
@@ -3116,6 +3118,16 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     else store.onSession(sessionId)
   }
 
+  /** Whether the work of a conversation that stopped really ended. Null: nothing to say about it. */
+  function setCheck(sessionId: string, check: Check | null) {
+    if (JSON.stringify(checks.get(sessionId) ?? null) === JSON.stringify(check)) return
+    if (check) checks.set(sessionId, check)
+    else checks.delete(sessionId)
+    const outside = external.get(sessionId)
+    if (outside) publishSession(externalView(outside))
+    else store.onSession(sessionId)
+  }
+
   const timers = [
     every(timing.observe, 'Terminais da máquina', observe),
     every(60_000, 'Pastas dos projetos', checkProjects),
@@ -3202,7 +3214,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       for (const row of store.list()) if (busy(row.id) || cardRefs.has(row.id) || interrupted.some(item => item.id === row.id)) store.onSession(row.id)
       return () => { watchers.delete(listener) }
     },
-    setCardRef,
+    setCardRef, setCheck,
     /** Who creates the card of a general conversation, when the owner asks for it. */
     onCards(maker: CardsMaker, tools?: ConversationTools) { cardsMaker = maker; conversationTools = tools; return () => { if (cardsMaker === maker) { cardsMaker = undefined; conversationTools = undefined } } },
     onToCard(maker: CardMaker) { cardMaker = maker; return () => { if (cardMaker === maker) cardMaker = undefined } },

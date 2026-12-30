@@ -4,7 +4,7 @@
     <string name="paused_about">Tout est en pause\u00a0: aucune IA ne prend de carte.</string>
     <string name="resume_all">Tout reprendre</string>
     <string name="new_card">Nouvelle carte</string>
-    <string name="no_cards">Aucune carte sur le tableau.</string>
+    <string name="no_cards">Aucune carte sur le Kanban.</string>
     <string name="loading">Chargement…</string>
     <string name="pause_all">Tout mettre en pause</string>
     <string name="pause_all_about">Pour les IA de tous les projets</string>
@@ -16,7 +16,7 @@
     <string name="about_publish">Publie ce qui a déjà été fusionné.</string>
     <string name="about_take">L\'IA s\'arrête\u00a0; session, branche et dossier vous reviennent.</string>
     <string name="about_cancel">L\'exécution s\'arrête et la carte retourne dans Idées.</string>
-    <string name="about_archive">La carte quitte le tableau.</string>
+    <string name="about_archive">La carte quitte le Kanban.</string>
     <string name="comment">Commentaire</string>
     <string name="card">Carte</string>
     <string name="finish_ask">Terminer quand même\u00a0?</string>
@@ -53,7 +53,7 @@
     <string name="create">Créer</string>
     <string name="speak">Parler</string>
     <string name="pick_project">Choisir un projet</string>
-    <string name="no_board_project">Aucun projet sur le tableau</string>
+    <string name="no_board_project">Aucun projet sur le Kanban</string>
     <string name="project_swap">Projet · toucher pour changer</string>
     <string name="speak_again">Reparler</string>
     <string name="project">Projet</string>
@@ -117,7 +117,7 @@
     <string name="tap_to_allow">Touchez pour autoriser</string>
     <string name="use_phone">Utiliser le mobile</string>
     <string name="works_without_phone">Fonctionne sans le mobile</string>
-    <string name="password_board">Avec le mot de passe, le tableau montre les cartes de toutes les machines.</string>
+    <string name="password_board">Avec le mot de passe, le Kanban montre les cartes de toutes les machines.</string>
     <string name="code">Code</string>
     <string name="machine_not_on_watch">Cette machine n\'est plus sur cette montre.</string>
     <string name="by_paired_phone">Par le mobile associé</string>

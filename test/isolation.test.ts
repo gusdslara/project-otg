@@ -258,7 +258,7 @@ test('segunda cópia do serviço para antes de mexer nas conversas da primeira',
   try {
     await until(() => first.output().includes('Serviço OTG disponível.'), 15_000)
     assert.match(first.output(), /Projeto “Some” fora de uso/)
-    const store = new Store(database), { id } = store.create('some', 'claude', 'Trabalhando')
+    const store = new Store(database), { id } = store.create('some', 'claude', 'Em andamento')
     store.update(id, 'em execução')
     const second = service('host', file, env)
     const [code] = await second.ended

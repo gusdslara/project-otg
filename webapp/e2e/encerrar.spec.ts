@@ -4,7 +4,7 @@ const posts = async (page: Parameters<typeof login>[0], path: string) => (await 
 
 test('uma conversa que falhou se dá por terminada no Painel, some do que precisa de você, e dá para desfazer', async ({ page }) => {
   await login(page, '#/sessoes?situacao=voce')
-  const list = page.getByRole('region', { name: 'Precisa de você' }), failed = list.locator('[data-need]').filter({ has: page.getByRole('article', { name: 'Atualizar dependências' }) })
+  const list = page.getByRole('region', { name: 'Espera você' }), failed = list.locator('[data-need]').filter({ has: page.getByRole('article', { name: 'Atualizar dependências' }) })
   await expect(failed.getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
   await failed.getByRole('button', { name: 'Já terminou' }).click()
   await expect(failed).toHaveCount(0)
@@ -29,7 +29,7 @@ test('as que pararam se encerram de uma vez, depois de confirmar', async ({ page
 
 test('no quadro, Continuar manda a IA terminar o que a conferência achou em aberto', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
-  if (isMobile) await page.getByRole('tab', { name: /Programando/ }).click()
+  if (isMobile) await page.getByRole('tab', { name: /^Espera você/ }).click()
   await page.getByRole('article', { name: /Corrigir o frete grátis/ }).filter({ visible: true }).getByRole('button', { name: 'Continuar' }).click()
   await expect.poll(async () => [...await posts(page, '/message'), ...await posts(page, '/resume')].map(item => String(item.text))).toEqual([expect.stringContaining('Sem commit em lojamodelo: frete.ts, carrinho.tsx.')])
 })

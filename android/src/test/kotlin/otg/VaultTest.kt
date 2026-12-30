@@ -24,6 +24,48 @@ class VaultTest {
         assertEquals(emptyList<Machine>(), vault().machines())
     }
 
+    /** Conta as idas ao cofre de chaves: no aparelho, cada uma é uma chamada a outro processo, que pode demorar. */
+    private class Counting : Sealer() {
+        var trips = 0
+
+        override fun key(): javax.crypto.SecretKey {
+            trips++
+            return javax.crypto.spec.SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+        }
+    }
+
+    @Test
+    fun `reler as credenciais não volta ao cofre de chaves`() {
+        // Gravadas por outra execução do app: nesta, nada foi aberto ainda.
+        Vault(context, TestSealer).apply {
+            for (id in listOf("casa", "notebook", "vps")) save(Machine(id, id, "https://a.test", token = "t-$id"))
+            saveAccount(Vault.Account("https://a.test", "conta", listOf("casa", "novo"), false))
+        }
+        val sealer = Counting()
+        val first = Vault(context, sealer).machines()
+        assertEquals("a primeira leitura abre cada credencial e a sessão", 4, sealer.trips)
+        // Telas, console e serviço criam o próprio Vault e releem a cada mudança, vários na thread principal.
+        repeat(5) { assertEquals(first, Vault(context, sealer).machines()) }
+        assertEquals("abrir o app relê as credenciais várias vezes, e só a primeira pode custar", 4, sealer.trips)
+        // Trocar uma credencial vale na leitura seguinte, sem abrir as outras de novo.
+        Vault(context, sealer).save(Machine("casa", "Casa", "https://a.test", token = "nova"))
+        val before = sealer.trips
+        assertEquals("nova", Vault(context, sealer).machine("casa")?.token)
+        assertEquals("o que acabou de ser gravado já é conhecido", before, sealer.trips)
+    }
+
+    @Test
+    fun `uma falha do cofre de chaves não fica guardada`() {
+        Vault(context, TestSealer).save(casa)
+        var broken = true
+        val sealer = object : Sealer() {
+            override fun key(): javax.crypto.SecretKey = if (broken) throw IllegalStateException("cofre ocupado") else javax.crypto.spec.SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+        }
+        assertEquals(emptyList<Machine>(), Vault(context, sealer).machines())
+        broken = false
+        assertEquals(listOf("casa"), Vault(context, sealer).machines().map { it.id })
+    }
+
     @Test
     fun `lê o que a versão 0,1 gravou`() {
         val old = """{"id":"casa","name":"Casa","remote":"https://a.test","local":"","pin":"","token":"t1"}"""

@@ -5,7 +5,6 @@ import { Brand } from '@/components/Brand'
 import { MachineGlyph } from '@/components/Origin'
 import { SituationIcon } from '@/components/Situation'
 import { Skeletons } from '@/components/ui/basics'
-import { STUCK_WINDOW } from '@/features/inbox/model'
 import { LeadLink, TeamList, useFamily } from '@/features/sessions/Family'
 import type { SessionView } from '@/features/sessions/view'
 import { msg, useT } from '@/lib/i18n'
@@ -22,17 +21,16 @@ const last = ({ row, view }: Seen) => view.since ?? view.at ?? row.updated ?? 0
 
 /**
  * Em que grupo da barra lateral cada conversa fica. Toda conversa que não foi arquivada está em um deles: nenhuma some ao terminar.
- * A que falhou ou foi interrompida espera a pessoa, e só passa para "Concluído", com o ícone do que houve, depois do prazo do Painel (72 h).
+ * A que falhou ou foi interrompida espera a pessoa, por mais antiga que seja: "Concluído" é só para o que terminou.
  */
-export function laneOf(item: Seen, now: number): LaneId {
+export function laneOf(item: Seen): LaneId {
   const { situation, info } = item.view
-  if (situation === 'blocked' || situation === 'error' || situation === 'interrupted') return now - last(item) > STUCK_WINDOW ? 'concluido' : 'espera'
-  if (info.needsYou) return 'espera'
+  if (info.needsYou || situation === 'error' || situation === 'interrupted') return 'espera'
   return situation === 'working' || situation === 'queued' || situation === 'paused' || situation === 'offline' ? 'andamento' : 'concluido'
 }
-export function lanes(items: Seen[], now: number): Record<LaneId, Seen[]> {
+export function lanes(items: Seen[]): Record<LaneId, Seen[]> {
   const groups: Record<LaneId, Seen[]> = { espera: [], andamento: [], concluido: [] }
-  for (const item of items) if (!item.row.archived) groups[laneOf(item, now)].push(item)
+  for (const item of items) if (!item.row.archived) groups[laneOf(item)].push(item)
   const recent = (a: Seen, b: Seen) => Number(b.row.pinned ?? false) - Number(a.row.pinned ?? false) || last(b) - last(a)
   groups.espera.sort((a, b) => a.view.info.rank - b.view.info.rank || last(b) - last(a))
   groups.andamento.sort(recent); groups.concluido.sort(recent)
@@ -64,7 +62,7 @@ const CLOSED = 'otg-lanes-closed'
 export function Lanes({ items, loading }: { items: Seen[]; loading: boolean }) {
   const t = useT(), now = useNow(60)
   const [closed, setClosed] = useState(() => new Set((saved.get(CLOSED) ?? '').split(',')))
-  const groups = lanes(items, now)
+  const groups = lanes(items)
   const toggle = (id: LaneId) => { const next = new Set(closed); if (!next.delete(id)) next.add(id); saved.set(CLOSED, [...next].filter(Boolean).join(',')); setClosed(next) }
   return (
     <nav className="mt-3 min-h-0 flex-1 overflow-y-auto border-t px-2 py-2" aria-label={t('Conversas')}>

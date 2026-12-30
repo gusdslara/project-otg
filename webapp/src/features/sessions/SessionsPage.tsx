@@ -36,7 +36,7 @@ import { pendingBySession, sessionView } from './view'
 const groupOpen = createStore(new Map<string, boolean>())
 const groupLimit = createStore(new Map<string, number>())
 /** ?situacao= escolhe um grupo do Painel inteiro, com as mesmas contas dele. */
-const situations = { voce: { label: msg('Precisa de você'), group: 'needs' }, rodando: { label: msg('Rodando agora'), group: 'working' }, parou: { label: msg('Pararam sem terminar'), group: 'stuck' }, concluida: { label: msg('Terminaram'), group: 'finished' } } as const
+const situations = { voce: { label: msg('Espera você'), group: 'needs' }, rodando: { label: msg('Em andamento'), group: 'working' }, parou: { label: msg('Pararam sem terminar'), group: 'stuck' }, concluida: { label: msg('Concluído'), group: 'finished' } } as const
 type SituationFilter = keyof typeof situations
 const WORKING = new Set<Situation>(['working', 'queued']), STOPPED = new Set<Situation>(['interrupted', 'offline', 'paused'])
 /** Quantas terminadas ainda cabem abertas sem empurrar o resto. Acima disso o grupo começa recolhido. */

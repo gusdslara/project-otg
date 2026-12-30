@@ -24,7 +24,7 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
   - Situação: provado no web e em emulador Android. Falta um telefone físico.
 
 ## Estado: saber o que a IA está fazendo
-- [x] R10 (S W A R) Um só vocabulário de estado: trabalhando, tem pergunta, pede permissão, impedida, interrompida, com erro, concluída, parada.
+- [x] R10 (S W A R) Um só vocabulário de estado, igual na lista, no Kanban e nos apps: em andamento, tem pergunta, pede permissão, impedida, interrompida, com erro, concluída, parada.
 - [x] R11 (W A R) A mesma cor e o mesmo ícone para o mesmo estado nas três plataformas. Cor nunca é o único sinal.
   - Situação: as 14 situações comparadas lado a lado nas folhas do web, do celular e do relógio: mesmo ícone e mesma cor, sempre com o nome escrito.
 - [x] R12 (W A R) Aviso quando a IA conclui, pergunta, fica impedida, é interrompida ou falha, abrindo direto no lugar certo. Sem aviso repetido.
@@ -38,7 +38,7 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R16 (W A R) Progresso e testes também na conversa e na lista de sessões, não só no card.
 
 ## Kanban e orquestrador
-- [x] R20 (W A R) Quadro com todos os repositórios: ver, criar, editar, mover, priorizar. No relógio: ver, criar por voz, mover, comentar e agir.
+- [x] R20 (W A R) Kanban com todos os repositórios: ver, criar, editar, mover, priorizar. No relógio: ver, criar por voz, mover, comentar e agir.
   - Situação: provado nas três; no celular e no relógio em emulador, com card e comentário por voz sintetizada no relógio.
 - [x] R21 (S) A IA pega o card, programa, testa, abre PR, revisa, faz merge na main e publica.
   - Situação: provado com IAs e GitHub reais em um repositório de teste (PRs 1 e 2).

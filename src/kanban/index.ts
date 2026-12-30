@@ -552,7 +552,7 @@ export async function createKanban(options: KanbanOptions) {
           if (card) repo.record(card, [{ key: 'message:' + message, author: 'system', kind: 'blocker', important: true, text: 'Sua mensagem não chegou à conversa: ' + reason }])
         }
         await repo.finishCommands(hostId, [...done, ...failed.map(item => item.id)])
-        return reply({ messages: await repo.messages(hostId) })
+        return reply({ messages: await repo.messages(hostId), concluded: await repo.concluded(hostId) })
       })
     }
     if (path === '/evidence') {
@@ -616,7 +616,7 @@ export async function createKanban(options: KanbanOptions) {
       }
       if (row.card.archivedAt) {
         row = { ...row, card: await repo.save(row.card, { ...row.card, archivedAt: null, archivedBy: null, version: row.card.version + 1 }) }
-        repo.record(row.card.id, [{ author: 'system', kind: 'state', text: 'A conversa continuou e o card voltou ao quadro.' }])
+        repo.record(row.card.id, [{ author: 'system', kind: 'state', text: 'A conversa continuou e o card voltou ao Kanban.' }])
       }
       const change = follow(row.card, input)
       const after = await apply(repo, row, { card: change.card, events: [...input.events, ...change.events] })

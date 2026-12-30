@@ -374,7 +374,7 @@
     {
       "req": "R28",
       "test": "test/kanban/state.test.ts",
-      "name": "card de conversa: acompanha, espera o dono concluir e volta quando a conversa continua",
+      "name": "card de conversa: acompanha, se conclui com o fim provado e volta quando a conversa continua",
       "file": "src/kanban/domain.ts",
       "remove": "card.tasks = report.progress?.total && !old ? report.progress : null",
       "put": "card.tasks = null"
@@ -382,7 +382,7 @@
     {
       "req": "R28",
       "test": "test/kanban/state.test.ts",
-      "name": "card de conversa: acompanha, espera o dono concluir e volta quando a conversa continua",
+      "name": "card de conversa: acompanha, se conclui com o fim provado e volta quando a conversa continua",
       "file": "src/kanban/domain.ts",
       "remove": "  card.signal = signal\n  card.doing",
       "put": "  card.doing"
@@ -800,7 +800,7 @@
       "test": "test/continuity/resume.test.ts",
       "name": "depois de muitas quedas sem avançar, a pessoa decide",
       "file": "src/retries.ts",
-      "remove": "if (attempts > most) { stop(session, cause, reason); return false }",
+      "remove": "if (attempts > (cause === 'error' ? Math.min(MOST_ERRORS, most) : most)) { stop(session, cause, reason); return false }",
       "put": ""
     },
     {

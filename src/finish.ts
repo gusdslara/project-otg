@@ -46,7 +46,8 @@ export type Work = {
   made: string[]
 }
 export type Facts = { pending: string[]; doubts: string[] }
-export type Verdict = { finished: boolean; certain: boolean; missing: string[] }
+/** "owner": all that is missing depends on the person, so sending the AI back would lead nowhere. */
+export type Verdict = { finished: boolean; certain: boolean; missing: string[]; owner?: boolean }
 export type Judge = (input: { requests: string[]; answers?: string[]; answer: string; facts: Facts; published: string }) => Promise<Verdict | null>
 
 /** Only what publishes: reading a file of the folder "deploy" or restarting something here is not a proof. */
@@ -214,9 +215,12 @@ Um pedido antigo que o <respondido> dele já mostra entregue conta como feito, m
 Quem pediu um plano, uma análise ou uma opinião recebeu tudo quando recebeu isso: executar o plano só falta se o dono pediu. O que um pedido mais novo mudou, dispensou ou aprovou vale mais que o antigo.
 Oferecer no fim um trabalho a mais, que o dono não pediu nem aprovou, não deixa nada em aberto.
 Uma pergunta do dono que foi respondida por inteiro conta como terminada.
+Avisar que algo não foi testado em um aparelho que só o dono tem, ou sugerir que ele atualize ou experimente, não deixa nada em aberto, a não ser que o dono tenha pedido justamente aquilo.
+Uma dúvida de <fatos> que a resposta explica, dizendo por que não é deste trabalho ou onde já foi resolvida, conta como resolvida.
+owner é true quando tudo o que falta só o dono pode fazer: decidir, responder, entrar com uma conta, mexer em um aparelho dele. É false se a IA ainda pode fazer alguma parte, como conferir um resultado, esperar o CI, corrigir ou publicar.
 certain é false quando o texto não deixa claro.
 missing lista até 3 frases curtas, em português do Brasil, com o que falta. Vazia quando finished é true.`
-const SCHEMA = { type: 'object', additionalProperties: false, required: ['finished', 'certain', 'missing'], properties: { finished: { type: 'boolean' }, certain: { type: 'boolean' }, missing: { type: 'array', items: { type: 'string' } } } }
+const SCHEMA = { type: 'object', additionalProperties: false, required: ['finished', 'certain', 'owner', 'missing'], properties: { finished: { type: 'boolean' }, certain: { type: 'boolean' }, owner: { type: 'boolean' }, missing: { type: 'array', items: { type: 'string' } } } }
 
 /** Haiku reads first; Sonnet only when Haiku is not sure. Null when neither answered. */
 export function modelJudge(apiKey: () => string | undefined): Judge {
@@ -229,8 +233,8 @@ export function modelJudge(apiKey: () => string | undefined): Judge {
     let said: Verdict | null = null
     for (const model of ['haiku', 'sonnet']) {
       try {
-        const { finished, certain, missing } = (await askHaiku(RULES, text, { schema: SCHEMA, apiKey: apiKey(), model, timeout: 60_000 })).structured_output
-        said = { finished: finished === true, certain: certain === true, missing: Array.isArray(missing) ? missing.map(String) : [] }
+        const { finished, certain, owner, missing } = (await askHaiku(RULES, text, { schema: SCHEMA, apiKey: apiKey(), model, timeout: 60_000 })).structured_output
+        said = { finished: finished === true, certain: certain === true, owner: finished !== true && owner === true, missing: Array.isArray(missing) ? missing.map(String) : [] }
         if (said.certain) return said
       } catch { /* The next one may answer. */ }
     }
@@ -238,12 +242,15 @@ export function modelJudge(apiKey: () => string | undefined): Judge {
   }
 }
 
-/** Puts both together. Only facts with nothing open and a model that is sure make "complete". */
-export function conclusion(facts: Facts, verdict: Verdict | null, at = Date.now()): Check {
+/**
+ * Puts both together. Only facts with nothing open and a model that is sure make "complete". asked: the AI already went back because of these
+ * doubts and answered them, so the word of the model that read the answer settles them. What git or the tests show as open never is.
+ */
+export function conclusion(facts: Facts, verdict: Verdict | null, at = Date.now(), asked = false): Check {
   const missing = (verdict?.missing ?? []).map(item => clip(mask(item).replace(/\s+/g, ' ').trim(), 140)).filter(Boolean).slice(0, 3)
   const items = (...more: string[]) => [...new Set([...facts.pending, ...facts.doubts, ...more])].slice(0, 6)
-  if (facts.pending.length || (verdict && !verdict.finished && verdict.certain && missing.length)) return { state: 'pending', items: items(...(verdict?.finished ? [] : missing)), at }
+  if (facts.pending.length || (verdict && !verdict.finished && verdict.certain && missing.length)) return { state: 'pending', items: items(...(verdict?.finished ? [] : missing)), at, ...(verdict?.owner && !facts.pending.length ? { owner: true as const } : {}) }
   if (!verdict) return { state: 'unsure', items: items('Nenhuma IA conseguiu conferir a última resposta.'), at }
   if (!verdict.finished || !verdict.certain) return { state: 'unsure', items: items(...(missing.length ? missing : ['A última resposta não deixa claro se tudo foi feito.'])), at }
-  return facts.doubts.length ? { state: 'unsure', items: items(), at } : { state: 'complete', items: [], at }
+  return facts.doubts.length && !asked ? { state: 'unsure', items: items(), at } : { state: 'complete', items: [], at }
 }

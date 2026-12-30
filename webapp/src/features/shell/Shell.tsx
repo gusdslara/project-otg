@@ -185,7 +185,7 @@ function BottomBar({ counts, canStart }: { counts: Counts; canStart: boolean }) 
   const section = sectionOf(pathname, true)
   const tab = 'relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5'
   const allowed = navItems.filter(item => !('needs' in item) || person.may(item.needs))
-  // O Kanban é o Quadro dentro de Sessões, e o Escritório também mora lá; quem não tem Sessões (Vendas) recebe o Kanban no lugar dela.
+  // O Kanban fica dentro de Sessões, e o Escritório também mora lá; quem não tem Sessões (Vendas) recebe o Kanban no lugar dela.
   const inSessions = new Set<string>(['/kanban', '/escritorio']), items = allowed.filter(item => !inSessions.has(item.to) || (item.to === '/kanban' && !allowed.some(other => other.to === '/sessoes')))
   const link = ({ to, label, icon: Icon }: (typeof navItems)[number]) => {
     const extra = counts[to]

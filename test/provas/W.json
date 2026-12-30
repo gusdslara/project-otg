@@ -1558,10 +1558,10 @@
     {
       "req": "R95",
       "test": "webapp/src/features/shell/Lanes.test.tsx",
-      "name": "a que falhou ou parou não passa por concluída enquanto é recente; antiga, sai do que espera",
+      "name": "a que falhou ou parou não passa por concluída enquanto é recente; antiga, continua esperando",
       "file": "webapp/src/features/shell/Lanes.tsx",
-      "remove": " || situation === 'interrupted') return now",
-      "put": ") return now"
+      "remove": "if (info.needsYou || situation === 'error' || situation === 'interrupted') return 'espera'",
+      "put": "if (info.needsYou) return 'espera'"
     },
     {
       "req": "R95",
@@ -1569,7 +1569,7 @@
       "name": "começa uma conversa nova e @ sugere arquivos do projeto",
       "file": "webapp/src/features/shell/Lanes.tsx",
       "remove": "if (!item.row.archived) groups",
-      "put": "if (!item.row.archived && laneOf(item, now) !== 'concluido') groups"
+      "put": "if (!item.row.archived && laneOf(item) !== 'concluido') groups"
     },
     {
       "req": "R96",

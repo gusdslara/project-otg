@@ -26,7 +26,7 @@ import { Conclusion, SessionBar, useConclude } from './CardActions'
 import { CardForm } from './CardForm'
 import { CardRequests, CardSummary } from './CardSummary'
 import { MoveMenu } from './CardTile'
-import { actionsFor, columnLabel, ownUrl, priorityLabel, proofOf, type ActionId } from './model'
+import { actionsFor, columnLabel, ownUrl, placeOf, priorityLabel, proofOf, type ActionId } from './model'
 import { Timeline } from './Timeline'
 
 export function CardDialog({ id, projects, onClose }: { id: string; projects: KanbanProject[]; onClose(): void }) {
@@ -70,7 +70,7 @@ function acts(card: Card): Record<Exclude<ActionId, 'answer' | 'review'>, Act> {
     publish: { label: tr('Publicar'), icon: Rocket, done: tr('Publicação iniciada.'), ask: [tr('Publicar agora?'), host ? tr('{{project}} vai para o ar em {{address}} com o que está na branch de destino.', { project: card.project.name, address: new URL(host).host }) : tr('{{project}} vai para o ar com o que está na branch de destino.', { project: card.project.name }), tr('Publicar')] },
     take_over: { label: tr('Assumir'), icon: Hand, done: tr('O card é seu. A automação não mexe mais nele.'), ask: [tr('Assumir este card?'), tr('A automação para e você continua a tarefa na conversa.'), tr('Assumir')] },
     cancel: { label: tr('Cancelar execução'), icon: CircleStop, done: tr('Execução cancelada.'), ask: [tr('Cancelar a execução?'), tr('O agente para e o card volta para Ideias. Branch, pasta e PR são mantidos.'), tr('Cancelar execução'), true] },
-    archive: { label: tr('Arquivar'), icon: Archive, done: tr('Card arquivado.'), ask: [tr('Arquivar card?'), card.origin === 'session' ? tr('Ele sai do quadro. A conversa continua existindo.') : tr('Ele sai do quadro.'), tr('Arquivar')] },
+    archive: { label: tr('Arquivar'), icon: Archive, done: tr('Card arquivado.'), ask: [tr('Arquivar card?'), card.origin === 'session' ? tr('Ele sai do Kanban. A conversa continua existindo.') : tr('Ele sai do Kanban.'), tr('Arquivar')] },
   }
 }
 const sent: Partial<Record<ActionId, CardAction>> = { approve: 'resume' }
@@ -141,10 +141,10 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
           <Timeline card={card} events={events} field={comment} />
         </div>
         <dl aria-label={t('Detalhes')} className="h-fit divide-y border-y">
-          <Row label={t('Coluna')}><Badge>{columnLabel(card.column)}</Badge></Row>
+          <Row label={t('Coluna')}><Badge>{columnLabel(placeOf(card))}</Badge></Row>
           {machine ? <Row label={t('Máquina')}><Origin pc={machine} /></Row> : null}
           <Row label={t('Projeto')}>{card.project.name}{card.project.repo ? <Mono className="block break-all text-xs">{card.project.repo}</Mono> : null}</Row>
-          <Row label={t('Origem')}>{!follows ? t('Criado no quadro') : card.titleBy === 'ai' ? t('Criado de uma conversa, com nome dado pela IA') : t('Criado de uma conversa')}</Row>
+          <Row label={t('Origem')}>{!follows ? t('Criado no Kanban') : card.titleBy === 'ai' ? t('Criado de uma conversa, com nome dado pela IA') : t('Criado de uma conversa')}</Row>
           <Row label={t('Ambiente')}>{card.environment === 'dev' ? 'dev' + (project?.dev?.branch ? ' (branch ' + project.dev.branch + ')' : '') : 'main'}</Row>
           {url ? <Row label={t('Publicado em')}><Out href={url} icon={ExternalLink}>{bare(url)}</Out></Row> : projectUrl ? <Row label={t('Endereço do projeto')}><Out href={projectUrl} icon={ExternalLink}>{bare(projectUrl)}</Out></Row> : null}
           {card.deployment ? <Row label={t('Publicação')}><span className={cn(card.deployment.healthy === false && 'text-danger')}>{t(deployState[card.deployment.state] ?? card.deployment.state)}{card.deployment.healthy === true ? ', ' + t('respondendo') : card.deployment.healthy === false ? ', ' + t('sem resposta') : ''}</span>{card.deployment.sha ? <Mono className="ml-2 text-xs">{card.deployment.sha.slice(0, 7)}</Mono> : null}{card.deployment.checkedAt ? <span className="block text-xs text-muted">{t('conferido {{when}}', { when: ago(card.deployment.checkedAt) })}</span> : null}</Row> : null}

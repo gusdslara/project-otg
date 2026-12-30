@@ -93,7 +93,7 @@ export default function ProjectsPage() {
     <Page width="max-w-6xl" className="gap-5">
       <PageHead title={t('Projetos')} subtitle={here.length ? places.size > 1 ? t('{{projects}} em {{machines}}', { projects: t('{{count}} projetos', { count: here.length }), machines: t('{{count}} máquinas', { count: places.size }) }) : t('{{count}} projetos', { count: here.length }) : undefined}>
         <div className="lg:hidden"><PcFilter fleet={fleet} /></div>{params.get('maquina') ? <Button size="sm" onClick={() => set('maquina', '')}>{t('Ver todas as máquinas')}</Button> : null}
-        <LinkButton href="#/quadro" variant="ghost" icon={SquareKanban}>{t('Quadro GitHub')}</LinkButton>
+        <LinkButton href="#/quadro" variant="ghost" icon={SquareKanban}>{t('GitHub Projects')}</LinkButton>
         {adders.length ? <Button variant="primary" icon={Plus} aria-label={t('Adicionar projeto')} onClick={() => void addProject(adders, 'clone', place)}>{t('Projeto')}</Button> : null}
       </PageHead>
       {here.length || filtering ? <div className="flex flex-wrap items-center gap-2">

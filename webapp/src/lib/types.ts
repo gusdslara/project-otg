@@ -43,6 +43,8 @@ export interface Subagent {
   id?: string; role?: string; name?: string; type?: string; model?: string; status?: string; state?: string
   summary?: string; prompt?: string; task?: string; description?: string; result?: string; startedAt?: number; since?: number
 }
+/** A conferência do fim de uma conversa. owner: o que falta só a pessoa pode fazer. */
+export interface Check { state: 'checking' | 'complete' | 'pending' | 'unsure'; items: string[]; at: number; owner?: true }
 export interface Session {
   id: string; project: string; agent: AgentId; title: string; status: string; state?: string
   model?: string | null; effort?: string | null; mode?: Mode | null; approval?: string
@@ -57,6 +59,8 @@ export interface Session {
   progress?: Progress | null; tests?: TestReport | null; cardRef?: CardRef | null
   /** Quem parou uma conversa interrompida, e o motivo de uma parada com erro ou impedimento. */
   stoppedBy?: 'user' | 'restart' | 'agent' | null; reason?: string | null
+  /** v2.2. Se a IA terminou mesmo o que foi pedido, conferido pela máquina quando ela para. O mesmo que o card dela mostra. */
+  check?: Check | null
   /** ai: o título foi escrito pela IA a partir do pedido. */
   titleBy?: 'auto' | 'ai' | 'user'; providerId?: string | null; queued?: number
   /** v3. general: conversa sem projeto, que nunca vira card sozinha e só quem abriu vê. owner: a conta que abriu; falta no que veio antes da v3 ou foi aberto sem conta. */
@@ -64,7 +68,7 @@ export interface Session {
   /** O modelo e o esforço da última resposta, lidos do histórico. null: o histórico não diz. Ausente: a máquina ainda não informa. */
   used?: UsedModel | null; usage?: Usage
   /** Espera para continuar sozinha: por quê, quando tenta de novo e se a máquina não alcança o serviço da IA. */
-  retry?: { cause: 'restart' | 'network' | 'limit' | 'silent' | (string & {}); at: number; offline: boolean } | null
+  retry?: { cause: 'restart' | 'network' | 'limit' | 'silent' | 'error' | (string & {}); at: number; offline: boolean } | null
   /** Turno em andamento que não dá sinal desde então; só vem depois de alguns minutos. */
   silentSince?: number | null
   /** Quando a pessoa fez o último pedido: com o fim, diz quanto a IA trabalhou nele. */
@@ -209,7 +213,7 @@ export interface Card {
   /** A documentação da mudança, conferida pelo motor no diff. Falta num relay antigo, e é null enquanto ninguém conferiu. */
   docs?: { state: 'updated'; files: string[] } | { state: 'waived'; reason: string } | { state: 'missing' } | null
   /** Só no card de conversa cuja IA parou: se o que ela fez foi conferido e o que ficou em aberto. null: ninguém conferiu (máquina antiga). */
-  check?: { state: 'checking' | 'complete' | 'pending' | 'unsure'; items: string[]; at: number } | null
+  check?: Check | null
   /** Quem parou um card interrompido; e quando o motor tenta de novo sozinho (limite de uso). */
   stoppedBy?: 'user' | 'other' | null; retryAt?: number | null; titleBy?: 'auto' | 'ai' | 'user'
 }

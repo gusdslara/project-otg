@@ -41,7 +41,7 @@ private val COLUMNS = listOf("coding", "ready", "review", "todo", "ideas", "deli
 @Composable
 internal fun Board(state: WearState, model: WearModel, nav: NavHostController, phone: (String) -> Unit) {
     var confirm by remember { mutableStateOf<Confirm?>(null) }
-    val waiting = state.cards.filter { it.situation.needsYou }.sortedWith(compareBy<Card> { it.situation.rank }.thenBy { it.number })
+    val waiting = state.cards.filter { it.stopped }.sortedWith(compareBy<Card> { it.situation.rank }.thenBy { it.number })
     Screen {
         title(tr(R.string.kanban))
         state.boardError?.let { note(it) { MaterialTheme.colorScheme.error } }
@@ -60,7 +60,7 @@ internal fun Board(state: WearState, model: WearModel, nav: NavHostController, p
         if (waiting.isNotEmpty()) title(tr(R.string.channel_needs))
         for (card in waiting) cardRow(card, "w", model, nav)
         for (column in COLUMNS) {
-            val cards = state.cards.filter { it.column == column && !it.situation.needsYou }.sortedBy { it.number }
+            val cards = state.cards.filter { it.column == column && !it.stopped }.sortedBy { it.number }
             if (cards.isNotEmpty()) title(Card.column(column))
             for (card in cards) cardRow(card, "c", model, nav)
         }

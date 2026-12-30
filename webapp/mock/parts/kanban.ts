@@ -59,12 +59,13 @@ export function asked(pc: Pc, id: string) {
 export function follow(pc: Pc, row: Row) {
   const card = world.board.cards?.find((c: Row) => c.origin === 'session' && c.session.host === pc.id && c.session.id === row.id)
   if (!card || row.situation === 'idle') return
-  const done = row.situation === 'done', column = done ? 'ready' : 'coding'
+  const done = row.situation === 'done', column = done ? 'delivered' : 'coding'
   const facts = { signal: { situation: row.situation, text: row.situationText }, tests: row.tests, stoppedBy: row.stoppedBy,
-    progress: done ? { ...row.progress, percent: 95, label: 'Falta você concluir' } : { ...row.progress, percent: row.progress.total ? Math.min(95, row.progress.percent ?? 0) : null } }
+    check: done ? { state: 'complete', items: [], at: Date.now() } : null,
+    progress: done ? { ...row.progress, percent: 100, label: 'Concluído' } : { ...row.progress, percent: row.progress.total ? Math.min(95, row.progress.percent ?? 0) : null } }
   if (column === card.column && row.situation === card.signal?.situation) { Object.assign(card, facts); live(card); return }
-  if (done) note(card, 'system', 'state', 'A IA terminou. Falta você concluir.', true)
-  save(card, { ...facts, column, stage: done ? 'waiting_review' : 'coding' })
+  if (done) note(card, 'system', 'state', 'A IA terminou, e o OTG conferiu que nada ficou em aberto.', true)
+  save(card, { ...facts, column, stage: done ? 'done' : 'coding' })
 }
 /** Uma conversa aberta direto ganha um card com nome próprio. Na máquina de verdade uma IA escreve o nome; aqui ele sai do começo do pedido. */
 export function sessionCard(pc: Pc, row: Row, text: string) {
@@ -110,7 +111,7 @@ export function deliver(card: Row, text: string): { delivered: 'now' | 'next_rou
     return keep(ready ? 'now' : 'next_round', card.flag && !(card.hold === 'pending' && card.lease === 'live') ? { ...unflagged, ...(ready ? { lease: 'live' } : {}) } : {})
   }
   note(card, 'system', 'state', 'O card voltou para a IA por causa da sua mensagem.')
-  return keep('reopened', { ...unflagged, column: 'coding', stage: 'coding', attempt: 0, lease: seen(project.host) ? 'live' : null, tests: null, review: null, progress: { ...card.progress, percent: 5, label: 'Programando' } })
+  return keep('reopened', { ...unflagged, column: 'coding', stage: 'coding', attempt: 0, lease: seen(project.host) ? 'live' : null, tests: null, review: null, progress: { ...card.progress, percent: 5, label: 'Em andamento' } })
 }
 /** Os campos de um projeto que rodam comando na máquina: mudar um deles pede a senha do site, como o relay faz. */
 export const COMMANDS = [(p: Row) => p.testCommand, (p: Row) => p.deployCommand, (p: Row) => p.dev?.deployCommand]
@@ -211,7 +212,7 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
     }
     if (concluding && body.force !== true && asked === 'done' && card.check?.state !== 'complete') throw new Fail(409, 'Ainda falta: ' + (card.check?.items ?? []).join(' ') + ' Olhe a conversa, ou confirme para concluir mesmo assim.', { force: true })
     note(card, 'user', 'state', concluding ? 'Concluído por você.' : 'Card reaberto.')
-    return { body: save(card, concluding ? { ...unflagged, column: 'delivered', stage: 'done', progress: { ...card.progress, percent: 100, label: 'Entregue' } } : { column: 'ready', stage: 'waiting_review', progress: { ...card.progress, percent: 95, label: 'Falta você concluir' } }) }
+    return { body: save(card, concluding ? { ...unflagged, column: 'delivered', stage: 'done', progress: { ...card.progress, percent: 100, label: 'Concluído' } } : { column: 'ready', stage: 'waiting_review', progress: { ...card.progress, percent: 95, label: 'Falta você concluir' } }) }
   }
   if (card.origin === 'session' && body.action !== 'archive') throw new Fail(409, FOLLOWS)
   switch (body.action) {

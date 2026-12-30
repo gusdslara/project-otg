@@ -2,6 +2,30 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.8.0
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas:** quem confere se a IA terminou, e a manda de volta, é a máquina. Atualize o painel primeiro.
+- **Um card de conversa com o fim conferido se conclui sozinho.** Os que já estavam em Pronto ficam lá, até você concluir ou a conversa continuar.
+
+### Novo
+
+- **Coluna Espera você, no Kanban:** o que parou e só segue com você (pergunta, permissão, falha, interrompido ou algo em aberto) saiu de "Em andamento", que agora mostra só o que a IA toca.
+- **A IA volta para terminar o que a conferência achou:** com **Terminar a entrega** em Sempre, um CI que falhou, um teste vermelho ou um passo esquecido voltam para ela, até duas vezes por pedido. Um turno que para com erro do programa continua de onde parou. O que só você pode fazer aparece como **Depende de você**.
+
+### Mudou
+
+- **Um nome só para cada coisa:** a tela é **Kanban** em toda parte, e o quadro do GitHub é **GitHub Projects**. "Trabalhando" e "Programando" viraram **Em andamento**, "Entregue" virou **Concluído** e "Precisa de você" virou **Espera você**, no site, no celular e no relógio.
+
+### Corrigido
+
+- **Sessões e Kanban dizem a mesma coisa:** uma conversa só aparece como concluída depois que a máquina confere que nada ficou em aberto. Antes, a lista dizia "Concluída" e o card seguia em "Programando".
+- **O que falhou não vira "Concluído" na barra lateral** depois de três dias: continua em **Espera você**.
+- **App Android e Wear OS mais leves ao abrir:** as credenciais guardadas no cofre do aparelho eram decifradas de novo a cada tela e a cada aviso, na linha principal do app; agora cada uma é aberta uma vez. É a causa mais provável do "não está respondendo" no celular, ainda sem o registro do aparelho para confirmar.
+- **O app não fecha mais** quando o Android recusa o aviso fixo ao religar o serviço em segundo plano, nem quando a página manda um recado inválido.
+- **Pedido enviado não volta como rascunho no app Android:** a cópia dos rascunhos que o app guarda agora acompanha o que a página apaga ao enviar.
+
 ## 0.7.6
 
 ### Antes de atualizar

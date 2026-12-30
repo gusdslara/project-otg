@@ -77,7 +77,7 @@ test('no quadro, o card de uma máquina parada espera por ela, e o rótulo ao la
   await scene(page, 'parada')
   await login(page, '#/kanban')
   const cards = page.locator('[data-card]').filter({ has: page.locator('[data-origin="Desktop de casa"]') }).filter({ hasText: 'Esperando a máquina' })
-  if (page.viewportSize()!.width < 1024) await page.getByRole('tab', { name: /Programando|Em andamento/ }).first().click()
+  if (page.viewportSize()!.width < 1024) await page.getByRole('tab', { name: /^Em andamento/ }).first().click()
   await expect(cards.first()).toContainText('Desktop de casa não está ligada agora.')
   // As outras máquinas podem estar sem conexão de verdade; esta não.
   await expect(page.locator('[data-card]').filter({ has: page.locator('[data-origin="Desktop de casa"]') }).filter({ hasText: /sem conexão|não responde/i })).toHaveCount(0)

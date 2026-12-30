@@ -8,7 +8,7 @@ import { Brand } from '@/components/Brand'
 import { Mono } from '@/components/ui/basics'
 import { useReturnFocus, useTopLayer } from '@/components/ui/dialog'
 import { useBoard } from '@/features/kanban/api'
-import { columnLabel } from '@/features/kanban/model'
+import { columnLabel, placeOf } from '@/features/kanban/model'
 import { newSession } from '@/features/sessions/NewSession'
 import { agentNames } from '@/lib/agents'
 import { request } from '@/lib/api'
@@ -102,7 +102,7 @@ function PaletteBody({ go }: { go(path: string): void }) {
           {fleet.projects.slice(0, 200).map(p => <Item key={p.pc + p.id} icon={FolderGit2} value={'projeto ' + p.name + ' ' + p.pcName + ' ' + p.id} onSelect={() => newSession({ pc: p.pc, project: p.id })} extra={<Mono>{p.pcName}</Mono>}>{p.name}</Item>)}
         </Command.Group> : null}
         {board.data?.cards.length ? <Command.Group heading={t('Cards')} className={group}>
-          {board.data.cards.slice(0, 200).map(card => <Item key={card.id} icon={SquareKanban} value={'card #' + card.number + ' ' + card.title + ' ' + card.project.name} onSelect={() => go('/kanban/' + card.id)} extra={<Mono>{t(columnLabel(card.column))}</Mono>}>{'#' + card.number + ' ' + card.title}</Item>)}
+          {board.data.cards.slice(0, 200).map(card => <Item key={card.id} icon={SquareKanban} value={'card #' + card.number + ' ' + card.title + ' ' + card.project.name} onSelect={() => go('/kanban/' + card.id)} extra={<Mono>{columnLabel(placeOf(card))}</Mono>}>{'#' + card.number + ' ' + card.title}</Item>)}
         </Command.Group> : null}
         <Command.Group heading={t('Sessões')} className={group}>
           {fleet.sessions.slice(0, term ? 300 : 12).map(s => (

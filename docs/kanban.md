@@ -41,33 +41,39 @@ card sem publicação não aparece como publicado.
 
 1. **A fazer.** Com `autoStart` a máquina pega sozinha. Sem ele, o card espera a ação `start` (`resume` faz o mesmo). Devolver de Pronto
    ou Review para A fazer já libera.
-2. **Programando.** Worktree próprio, branch `feature/<número>-<título>` a partir da branch de destino atualizada. A pasta de trabalho do dono não é
+2. **Em andamento.** Worktree próprio, branch `feature/<número>-<título>` a partir da branch de destino atualizada. A pasta de trabalho do dono não é
    tocada. A IA programa; o motor faz o commit e roda o comando de testes nesse commit. Só o resultado do motor conta.
 3. **Pronto.** Branch enviada e PR aberto.
 4. **Review.** Uma pessoa move o card, ou `autoReview`. Antes, a branch recebe o que mudou no destino e é testada de novo. Outra sessão, em
-   outra pasta e só leitura, dá o veredito para o commit exato. Reprovou: volta para Programando com os achados. O revisor recebe o texto do card, o que
+   outra pasta e só leitura, dá o veredito para o commit exato. Reprovou: volta para Em andamento com os achados. O revisor recebe o texto do card, o que
    o dono disse e, como dado não confiável, o que as IAs registraram e as reviews anteriores. Só a palavra do dono amplia o pedido.
 5. **Merge.** Só com testes e review aprovados no mesmo commit, destino já contido nele e verificações do GitHub verdes, quando existem.
 6. **Publicação.** Com `deployCommand`: automática (`autoPublish`) ou pelo botão. Publica a ponta da branch de destino, para nunca desfazer um card
-   publicado depois. O endereço só é dado como saudável depois de responder por HTTP. Sem comando, o card vai direto para Entregue.
+   publicado depois. O endereço só é dado como saudável depois de responder por HTTP. Sem comando, o card vai direto para Concluído.
 
 ### Estado e progresso
 
-- Todo card tem um estado só (`situation`): trabalhando, na fila, pergunta, permissão, impedido, interrompido, erro, pausado, terminou ou entregue. A lista
+- **Espera você** é uma coluna só da tela: tira de "Em andamento" o que parou e só segue com a pessoa (pergunta, permissão, falha, interrompido, pausado ou com algo
+  em aberto). Para o servidor esses cards continuam em `coding`.
+
+- Todo card tem um estado só (`situation`): em andamento, na fila, pergunta, permissão, impedido, interrompido, erro, pausado ou concluído. A lista
   e os nomes estão em `src/contract.ts`; a conta, em `situationOf`.
 - O progresso vai de 0 a 100 e nunca diminui na mesma rodada. A lista de tarefas da IA preenche de 5 a 60; daí em diante contam testes, PR, review, merge
-  e publicação. Só Entregue vale 100. Uma rodada nova (comentário depois de Pronto, por exemplo) recomeça a conta.
+  e publicação. Só Concluído vale 100. Uma rodada nova (comentário depois de Pronto, por exemplo) recomeça a conta.
 - O percentual não volta quando os testes ou a review reprovam: o rótulo diz o que está sendo corrigido e, a partir da segunda, qual é a tentativa. O
   resultado que ficou da tentativa anterior vem com `previous: true`.
 - Só falha do trabalho da própria IA gasta tentativa. Se os testes quebram depois de juntar a branch de destino, commits de fora ou mudanças feitas na
   pasta, o card volta para a IA corrigir sem gastar.
 - Card de conversa sem lista de tarefas não tem percentual: mostra "Em andamento". Com lista, vai até 90 enquanto o fim não está provado e 95 quando está; os
-  100 são da ação do dono.
+  100 são de quando o card é concluído.
 - A IA parar não quer dizer que terminou. No fim de cada turno a máquina confere (`src/finish.ts`): arquivo sem commit, commit sem push, tarefa aberta, teste
   vermelho, comando em segundo plano, deploy pedido (ou projeto com `vps-deploy.json`) sem deploy visto depois da última mudança. Depois o Haiku lê os pedidos e a
   última resposta, e o Sonnet entra quando o Haiku não tem certeza. A IA só pode tirar: o que o git mostra aberto continua aberto, diga ela o que disser.
-- Só com tudo em ordem o card vai para Pronto. Senão fica em Programando, como **Falta terminar** ou **Confira antes de concluir**, com a lista do que falta. A
-  máquina olha de novo a cada minuto, por um dia: feito o commit, o card fica pronto sozinho; se algo mudar depois, ele volta.
+- Só com tudo em ordem o card vai sozinho para Concluído. Senão fica em Espera você, como **Falta terminar**, **Depende de você** (o que falta só a pessoa pode
+  fazer) ou **Confira antes de concluir**, com a lista do que falta. A máquina olha de novo a cada minuto, por um dia: feito o commit, o card se conclui.
+  **Reabrir** o deixa em Pronto, e o mesmo fim não o conclui outra vez.
+- Com **Terminar a entrega** em Sempre, o que a conferência acha volta para a IA terminar, até duas vezes por pedido, menos o que depende da pessoa.
+- A lista de Sessões, a barra lateral, o celular e o relógio leem a mesma conferência: uma conversa só aparece como **Concluída** depois dela.
 - Se nenhuma IA puder conferir, o card fica em **Confira antes de concluir**. Concluir sem a prova sempre mostra o motivo e pede confirmação.
 - Máquina sem chamar há 30 segundos aparece como desligado, mesmo antes de a reserva vencer.
 - O que muda a cada segundo (atividade e tarefas) vai com a renovação da reserva, como evento `card.live`, sem entrar no histórico.
@@ -88,7 +94,7 @@ quadro e a lista de máquinas já trazem. No Painel entram os projetos com a aut
 
 ### Falar com a IA pelo card
 
-- Um comentário para a IA chega na hora se ela trabalha, e responde a uma pergunta. Em Pronto ou Review, devolve o card para Programando.
+- Um comentário para a IA chega na hora se ela trabalha, e responde a uma pergunta. Em Pronto ou Review, devolve o card para Em andamento.
 - Escrever na conversa do card vale o mesmo que comentar: a mensagem, ou a resposta a uma pergunta da IA, fica registrada no card e solta a pergunta que ele
   esperava. Aprovações (limite, custo, arquivo protegido) continuam só no card.
 - `delivered` diz a verdade: com um pedido aberto na conversa ou a máquina desligada, a mensagem é `next_round`, porque a IA só a lê depois.

@@ -149,14 +149,14 @@ export const pickChoice = (items: Choice[], ...wanted: (string | null | undefine
 export interface StateInfo { tone: Tone; label: string; since?: number; at?: number; badge?: string; phase?: string }
 const phases: Record<string, string> = { starting: msg('Iniciando'), thinking: msg('Pensando'), tool: msg('Executando'), writing: msg('Escrevendo'), compacting: msg('Compactando o contexto'), waiting: msg('Respondeu e espera o que roda em segundo plano') }
 export const activityLabel = (activity: { phase: string; label?: string }) =>
-  tr(phases[activity.phase] ?? msg('Trabalhando')) + ((activity.phase === 'tool' || activity.phase === 'waiting') && activity.label ? ' · ' + heard(activity.label) : '…')
+  tr(phases[activity.phase] ?? msg('Em andamento')) + ((activity.phase === 'tool' || activity.phase === 'waiting') && activity.label ? ' · ' + heard(activity.label) : '…')
 
 export function describe(session: Session, waiting: boolean, activity = session.activity, now = Date.now()): StateInfo {
-  if (waiting || session.status === 'aguardando') return { tone: 'warn', label: tr('Aguardando você'), badge: tr('Precisa de você') }
+  if (waiting || session.status === 'aguardando') return { tone: 'warn', label: tr('Aguardando você'), badge: tr('Espera você') }
   if (activity) return { tone: 'busy', phase: activity.phase, since: activity.since, label: activityLabel(activity) }
-  if (session.status === 'em execução') return { tone: 'busy', since: session.started ?? session.updated, label: tr('Trabalhando…') }
+  if (session.status === 'em execução') return { tone: 'busy', since: session.started ?? session.updated, label: tr('Em andamento…') }
   if (session.status === 'ativa fora do OTG') {
-    return session.live === 'busy' ? { tone: 'busy', label: tr('Trabalhando no terminal da máquina') } : { tone: 'live', label: tr('Aberta no terminal da máquina') }
+    return session.live === 'busy' ? { tone: 'busy', label: tr('Em andamento no terminal da máquina') } : { tone: 'live', label: tr('Aberta no terminal da máquina') }
   }
   const at = session.finished ?? session.answered ?? session.updated
   const suffix = at ? ' ' + when(at) : ''

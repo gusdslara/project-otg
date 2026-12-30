@@ -58,7 +58,7 @@
     <string name="update_webview_about">The console needs version %1$s or newer of the component that shows pages in Android. Alerts keep working.</string>
     <string name="open_store">Open the store</string>
     <string name="device_settings">Device settings</string>
-    <string name="narrow_board">Only the cards of %1$s show up here. The board of all machines requires signing in with the password.</string>
+    <string name="narrow_board">Only the cards of %1$s show up here. The Kanban of all machines requires signing in with the password.</string>
     <string name="offer_watch">Watch connected. See and answer the agents on it?</string>
     <string name="turn_on">Turn on</string>
     <string name="device_settings_about">Alerts, lock and machines of this device</string>

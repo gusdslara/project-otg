@@ -59,7 +59,7 @@ export function AccountMenu({ trigger, align = 'end', finance }: { trigger: Reac
       {finance && view ? <MenuItem icon={financeItem.icon} onSelect={() => void navigate(financeItem.to)}>{t(financeItem.label)}</MenuItem> : null}
       <MenuSub icon={Languages} label={t('Idioma')} hint={LANGUAGES.find(item => item.id === language)?.name}>{LANGUAGES.map(item => <MenuItem key={item.id} checked={item.id === language} onSelect={() => void chooseLanguage(item.id, Boolean(person.me))}><span lang={item.id}>{item.name}</span></MenuItem>)}</MenuSub>
       <MenuSub icon={SunMoon} label={t('Tema')} hint={t(themes.find(item => item.id === theme)!.label)}>{themes.map(item => <MenuItem key={item.id} icon={item.icon} checked={item.id === theme} onSelect={() => setTheme(item.id)}>{t(item.label)}</MenuItem>)}</MenuSub>
-      {person.may('tests.run') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/quadro')}>{t('Quadro GitHub')}</MenuItem> : null}
+      {person.may('tests.run') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/quadro')}>{t('GitHub Projects')}</MenuItem> : null}
       {person.may('sessions.write') ? <MenuItem icon={Command} onSelect={() => openCommand()}>{t('Comando rápido')}</MenuItem> : null}
       <MenuItem icon={Keyboard} onSelect={showShortcuts}>{t('Atalhos do teclado')}</MenuItem>
       {typeof app?.settings === 'function' ? <MenuItem icon={SlidersHorizontal} onSelect={() => app.settings!()}>{t('Ajustes deste aparelho')}</MenuItem> : null}

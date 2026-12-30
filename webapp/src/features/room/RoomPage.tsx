@@ -70,7 +70,7 @@ function Helpers({ one }: { one: Someone }) {
   if (!wanted) return null
   const items = data?.known ? data.items ?? [] : []
   return <div className="grid gap-1 border-t pt-2"><p className="flex items-center gap-1.5 text-xs font-medium text-muted"><Bot className="size-3.5" aria-hidden />{t('{{count}} subagentes', { count: one.row.subagentsCount! })}</p>
-    {items.length ? <ul className="grid gap-1">{items.slice(0, 6).map((item, index) => <li key={item.id ?? index} className="flex min-w-0 items-center gap-2 text-[0.8rem]"><span className="min-w-0 flex-1 truncate">{item.role ?? item.name ?? item.type ?? t('Subagente')}</span><Badge tone={isBusy(item) ? 'busy' : 'done'}>{isBusy(item) ? t('Trabalhando') : t('Concluído')}</Badge></li>)}</ul> : null}</div>
+    {items.length ? <ul className="grid gap-1">{items.slice(0, 6).map((item, index) => <li key={item.id ?? index} className="flex min-w-0 items-center gap-2 text-[0.8rem]"><span className="min-w-0 flex-1 truncate">{item.role ?? item.name ?? item.type ?? t('Subagente')}</span><Badge tone={isBusy(item) ? 'busy' : 'done'}>{isBusy(item) ? t('Em andamento') : t('Concluído')}</Badge></li>)}</ul> : null}</div>
 }
 
 function Details({ one, asked, offline, now, onClose }: { one: Someone; asked?: Pick<Pending, 'kind'>[]; offline: boolean; now: number; onClose(): void }) {

@@ -2,8 +2,10 @@ import { HttpError } from './common.ts'
 import type { Situation } from './contract.ts'
 import type { Store } from './store.ts'
 
-/** Why a conversation goes on without anybody asking: the service fell, the AI had no answer from its own service, or its limit of use ended. "silent" is the person who asked, for a turn that stopped giving signs, and "room" a turn paused on purpose, for the others or for the night. */
-export type Cause = 'restart' | 'network' | 'limit' | 'silent' | 'room'
+/** Why a conversation goes on without anybody asking: the service fell, the AI had no answer from its own service, or its limit of use ended. "error" is a turn that ended with a failure of the program, where the owner wants the work finished, "silent" is the person who asked, for a turn that stopped giving signs, and "room" a turn paused on purpose, for the others or for the night. */
+export type Cause = 'restart' | 'network' | 'limit' | 'silent' | 'room' | 'error'
+/** A failure that comes back is not solved by insisting. */
+const MOST_ERRORS = 2
 export type Waiting = { cause: Cause; at: number; offline: boolean }
 
 const CHECK = ' Antes de continuar, confira o que já foi feito: os arquivos, os efeitos fora deles (commit, push, publicação, migração, envio, comando que estava no meio) e se os servidores e as tarefas de fundo que você deixou ainda rodam. Não repita o que já teve efeito. Depois continue de onde parou.'
@@ -13,6 +15,7 @@ export const GO_ON: Record<Cause, string> = {
   restart: 'O serviço do OTG caiu e reiniciou no meio do turno anterior.' + NOT_ASKED + CHECK,
   network: 'A conexão com o serviço da IA caiu no meio do turno anterior.' + NOT_ASKED + CHECK,
   limit: 'O limite de uso da IA acabou no meio do turno anterior e já voltou.' + NOT_ASKED + CHECK,
+  error: 'O turno anterior parou com um erro do programa.' + NOT_ASKED + CHECK + ' Se o mesmo passo causar o erro de novo, faça de outro jeito.',
   room: 'O turno anterior foi pausado no meio, de propósito, para dar lugar a outro trabalho ou poupar a máquina. Não foi um cancelamento: agora é a sua vez de novo.' + CHECK,
   silent: 'O turno anterior ficou muito tempo sem dar sinal e foi encerrado para continuar daqui.' + NOT_ASKED + CHECK,
 }
@@ -21,6 +24,7 @@ export const WENT_ON: Record<Cause, string> = {
   restart: 'O serviço do OTG reiniciou no meio do trabalho. A IA continuou de onde parou.',
   network: 'A IA tinha ficado sem rede. Ela continuou de onde parou.',
   limit: 'O limite de uso da IA voltou. Ela continuou de onde parou.',
+  error: 'A IA tinha parado com um erro. Ela continuou de onde parou.',
   room: 'A pausa acabou. A IA continuou de onde parou.',
   silent: 'O turno estava sem sinal. A IA continuou de onde parou.',
 }
@@ -95,7 +99,7 @@ export function createRetries({ store, waits, most, lookMs, online, go, giveUp, 
   /** Goes on later. Each time in a row waits longer; "at" is the earliest, when it is known. False when the person has to decide. */
   function plan(session: string, cause: Cause, at = 0, reason = 'ela parou ' + most + ' vezes seguidas sem avançar'): boolean {
     const attempts = cause === 'silent' ? countOf(session) : countOf(session) + 1
-    if (attempts > most) { stop(session, cause, reason); return false }
+    if (attempts > (cause === 'error' ? Math.min(MOST_ERRORS, most) : most)) { stop(session, cause, reason); return false }
     const next = cause === 'silent' ? Date.now() : Math.max(at, Date.now() + waits[Math.min(attempts, waits.length) - 1]!)
     clearTimeout(waiting.get(session)?.timer)
     waiting.set(session, { cause, at: next, offline: false, attempts, now: cause === 'silent' })
@@ -150,6 +154,6 @@ export function createRetries({ store, waits, most, lookMs, online, go, giveUp, 
 export function waitingState({ cause, at, offline }: Waiting): { situation: Situation; text: string } | undefined {
   if (offline) return { situation: 'queued', text: 'Esperando a internet para continuar.' }
   if (cause === 'limit') return
-  if (at - Date.now() <= 10_000) return { situation: 'working', text: cause === 'network' ? 'A IA ficou sem rede; continuando de onde parou.' : cause === 'silent' ? 'Continuando de onde parou.' : 'O serviço reiniciou; continuando de onde parou.' }
-  return { situation: 'queued', text: (cause === 'network' ? 'O serviço da IA não respondeu.' : 'O serviço reiniciou mais de uma vez.') + ' Continua sozinha ' + whenOf(at) + '.' }
+  if (at - Date.now() <= 10_000) return { situation: 'working', text: cause === 'network' ? 'A IA ficou sem rede; continuando de onde parou.' : cause === 'error' ? 'A IA parou com um erro; continuando de onde parou.' : cause === 'silent' ? 'Continuando de onde parou.' : 'O serviço reiniciou; continuando de onde parou.' }
+  return { situation: 'queued', text: (cause === 'network' ? 'O serviço da IA não respondeu.' : cause === 'error' ? 'A IA parou com um erro.' : 'O serviço reiniciou mais de uma vez.') + ' Continua sozinha ' + whenOf(at) + '.' }
 }

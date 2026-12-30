@@ -410,7 +410,7 @@
   "Trocar a senha": "Change password",
   "Trocou a senha": "Changed the password",
   "Um administrador alcança todas as máquinas e projetos. Não há o que escolher aqui.": "An admin reaches every machine and project. There is nothing to choose here.",
-  "Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o quadro de todas as máquinas, o aparelho entra com a senha do site.": "A paired device has full access to this machine's projects. To see the board for all machines, it signs in with the site password.",
+  "Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o Kanban de todas as máquinas, o aparelho entra com a senha do site.": "A paired device has full access to this machine's projects. To see the Kanban for all machines, it signs in with the site password.",
   "Um dos acessos é de uma máquina que não existe mais.": "One of the entries is for a machine that no longer exists.",
   "Um dos grupos ou pessoas não existe mais.": "One of the groups or people no longer exists.",
   "Um grupo dá os mesmos projetos e pastas a várias pessoas de uma vez.": "A group gives the same projects and folders to several people at once.",

@@ -21,7 +21,7 @@ it('mostra o estado com ícone e nome, o que a IA faz, o card, o progresso e os 
   const item = screen.getByRole('article', { name: 'Fila editável' })
   expect(screen.getByRole('link', { name: 'Fila editável' })).toHaveAttribute('href', '/s/casa/s1')
   expect(item).toHaveAttribute('data-situation', 'working')
-  expect(within(item).getByText('Trabalhando')).toBeVisible()
+  expect(within(item).getByText('Em andamento')).toBeVisible()
   expect(item).toHaveTextContent('Rodando os testes')
   expect(item).toHaveTextContent('fila')
   expect(item).toHaveTextContent('#5')
@@ -32,7 +32,7 @@ it('mostra o estado com ícone e nome, o que a IA faz, o card, o progresso e os 
 })
 it('conversa de card do motor mostra o percentual do card e as tarefas em palavras', () => {
   const talk = row({ situation: 'working', progress: { percent: 50, done: 1, total: 3, label: 'Escrever a migração' }, cardRef: { id: 'c6', number: 6, title: 'Migrar' } })
-  mount(<SessionCard row={talk} />, '/', board([card({ id: 'c6', number: 6, origin: 'board', session: { host: 'casa', id: 's1' }, progress: { percent: 22, done: 1, total: 3, label: 'Programando' } })]))
+  mount(<SessionCard row={talk} />, '/', board([card({ id: 'c6', number: 6, origin: 'board', session: { host: 'casa', id: 's1' }, progress: { percent: 22, done: 1, total: 3, label: 'Em andamento' } })]))
   const bar = screen.getByRole('progressbar', { name: 'Progresso de Fila editável' })
   expect(bar).toHaveAttribute('aria-valuenow', '22')
   expect(bar).toHaveAttribute('aria-valuetext', '22% · 1 de 3 tarefas · Escrever a migração')

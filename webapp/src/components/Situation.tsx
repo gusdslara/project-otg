@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
  * Estado de uma sessão ou de um card, com o ícone, o texto e a cor da tabela única (shared/situations.json).
  * A cor nunca vai sozinha: o chip sempre tem ícone e rótulo, e o ícone solto tem nome acessível.
  *
- *   <SituationChip value={sessionSituation(session)} />                       // "Trabalhando"
+ *   <SituationChip value={sessionSituation(session)} />                       // "Em andamento"
  *   <SituationChip value={cardSituation(card)} short detail={card.situationText} />  // "Publicar", com o motivo na dica
  *   <SituationIcon value="blocked" />                                         // só o ícone, lido como "Impedida"
  */

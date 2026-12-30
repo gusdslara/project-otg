@@ -11,7 +11,7 @@ const tile = (change: Partial<Card>) => { mount(<CardTile card={card({ number: 1
 it('mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente', () => {
   const article = tile({ situation: 'working', situationText: 'Executando bun test', now: 'Executando bun test', progress: { percent: 60, done: 2, total: 4, label: 'Rodando os testes' }, tests: tests({}), coder: { agent: 'antigravity' } })
   expect(article.querySelector('[data-situation]')).toHaveAttribute('data-situation', 'working')
-  expect(article).toHaveTextContent('Trabalhando')
+  expect(article).toHaveTextContent('Em andamento')
   expect(article).toHaveTextContent('#12')
   expect(article).toHaveTextContent('OTG')
   expect(within(article).getByRole('progressbar', { name: 'Progresso do card 12' })).toHaveAttribute('aria-valuenow', '60')
@@ -24,7 +24,7 @@ it('mostra num relance: estado, número, projeto, progresso, tarefa atual, teste
   expect(article).not.toHaveTextContent('Conversa')
 })
 it('parado, a linha é o motivo que o relay deu, e quem precisa do dono ganha destaque', () => {
-  const article = tile({ situation: 'permission', situationText: 'A IA pediu permissão para rodar a migration.', now: null, flag: 'needs_you', hold: 'pending', progress: { percent: 22, done: 1, total: 3, label: 'Programando' } })
+  const article = tile({ situation: 'permission', situationText: 'A IA pediu permissão para rodar a migration.', now: null, flag: 'needs_you', hold: 'pending', progress: { percent: 22, done: 1, total: 3, label: 'Em andamento' } })
   expect(article.querySelector('[data-line]')).toHaveTextContent('A IA pediu permissão para rodar a migration.')
   expect(article).toHaveClass('border-tone/70')
   expect(article.dataset.tone).toBe('warn')
