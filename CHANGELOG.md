@@ -2,7 +2,7 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
-## Próxima versão
+## 0.7.0
 
 ### Antes de atualizar
 
