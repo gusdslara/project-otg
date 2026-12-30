@@ -2,6 +2,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { JobExtras, Principal } from '../shared/contract.ts'
@@ -9,7 +11,7 @@ import type { JobExtras, Principal } from '../shared/contract.ts'
 const compress = promisify(gzip)
 
 export type Data = Record<string, any>
-export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean; ip?: string; signal?: AbortSignal; query?: Record<string, string>; elevated?: boolean
+export type Request = { method: string; path: string; token: string; body?: Data; requestId?: string; webLogin?: boolean; ip?: string; signal?: AbortSignal; range?: string; query?: Record<string, string>; elevated?: boolean
   /** Who asks, already resolved by the relay for this machine. It is never read from the network by whoever listens on a port. */
   principal?: Principal
   channel?: JobExtras['channel']
@@ -22,6 +24,8 @@ export type Reply = {
   body: Data
   /** Keeps the response open as server-sent events until the promise ends. `write` returns false when the client is too slow. */
   stream?: (write: (chunk: string) => boolean, signal: AbortSignal) => Promise<void>
+  /** The bytes of a file instead of the body, as they come. */
+  file?: { headers: Record<string, string>; content: ReadableStream<Uint8Array> | null }
 }
 
 export class HttpError extends Error {
@@ -104,7 +108,10 @@ async function parseBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<Data
   }
   if (!size) return {}
   try {
-    return object(JSON.parse(Buffer.concat(chunks).toString()))
+    const text = Buffer.concat(chunks).toString()
+    // Only programs that speak OAuth send a form.
+    if (req.url === '/drive/token' && String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded')) return Object.fromEntries(new URLSearchParams(text))
+    return object(JSON.parse(text))
   } catch {
     throw new HttpError(400, 'JSON inválido.')
   }
@@ -195,6 +202,7 @@ export function serve(
         ...originOf(req, secure),
         query: Object.fromEntries(url.searchParams),
         signal: gone.signal,
+        range: req.headers.range,
         requestId: typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'] : undefined,
         body: await parseBody(req, bodyLimit?.(req.method ?? 'GET', path, token)),
       })
@@ -208,6 +216,13 @@ export function serve(
       res.once('close', () => closed.abort())
       await result.stream(chunk => { if (!res.destroyed) res.write(chunk); return res.writableLength < 2 * 1024 * 1024 }, closed.signal)
       res.end()
+      return
+    }
+    if (result.file) {
+      res.writeHead(result.status, result.file.headers)
+      // Whoever downloads and goes away ends it there too.
+      if (result.file.content) await pipeline(Readable.fromWeb(result.file.content as never), res).catch(() => res.destroy())
+      else res.end()
       return
     }
     let content: string | Buffer = JSON.stringify(result.body)

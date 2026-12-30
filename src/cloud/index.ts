@@ -34,6 +34,7 @@ export const cloudModule: RelayModuleFactory = (context): RelayModule => {
   if (all) {
     const { accounts: known, power: does } = all, need = (machine: string): Link => { const link = panel.linkOf(machine); if (!link) throw new HttpError(409, NO_LINK); return link }
     services.hostinger = known.hostinger
+    services.kept = { ready: all.store.ready, get: all.store.setting, change: all.store.fresh }
     const kept = <T extends unknown[], R>(work: (...given: T) => Promise<R>) => async (...given: T) => { if (!all.store.ready()) throw new HttpError(503, OUT); return work(...given) }
     services.costs = { measured: kept(all.costs.measured), report: kept(all.costs.report), explorer: kept(all.costs.explorer) }
     services.cloud = {
