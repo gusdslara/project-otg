@@ -29,6 +29,13 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 - **Menos “Falta terminar” sem motivo:** quem confere vê o que a IA respondeu a cada pedido, e não só a última resposta. Um plano entregue antes não aparece mais como não feito.
 - **Pedido enviado não volta mais para o rascunho da Nova sessão:** com a máquina ocupada, a resposta de que a conversa começou demorava, o console desistia e devolvia o texto e os anexos ao rascunho com a conversa já criada. Agora ele espera a resposta da mesma operação.
 
+## 0.6.1
+
+### Corrigido
+
+- **Uma conversa não é mais cobrada pelo trabalho de outra.** Com duas conversas na mesma pasta, **Já terminou** e **Terminar a entrega** pediam a uma o commit e o push da outra. Agora cada uma responde só pelos commits e arquivos dela.
+- Publicar por um roteiro no servidor, como `ssh … publicar.sh`, conta como deploy.
+
 ## 0.6.0
 
 ### Novo

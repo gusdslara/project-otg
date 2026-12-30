@@ -46,11 +46,25 @@ test('o que mudou por comando também conta, e em outra pasta para onde a conver
   assert.deepEqual(await see([row('user', 'o que é isto?'), row('assistant', 'Uma loja.')], dir), { pending: [], doubts: [] })
 })
 
+test('commit e arquivo de outra conversa na mesma pasta não são cobrados desta', async () => {
+  const { dir } = clone(), other = (file: string, title: string) => { writeFileSync(join(dir, file), title); git(dir, 'add', file); git(dir, 'commit', '-qm', title) }
+  const rows = [row('user', 'mude a loja'), edit('a.ts'), run('ls')]
+  other('sala.ts', 'a sala vira escritório'); writeFileSync(join(dir, 'sala.ts'), 'mais')
+  const beside = workOf(pages([row('user', 'faça a sala'), edit('sala.ts')]), dir)
+  assert.deepEqual(await factsOf(workOf(pages(rows), dir), { todos: [], tests: null } as any, dir, () => [beside]), { pending: [], doubts: [] })
+  assert.deepEqual((await see(rows, dir)).doubts, ['Mudou durante a conversa e está sem commit em loja: sala.ts.'], 'de ninguém conhecido, é dito')
+  // Its own ones are, by the file it edited, by the title it typed, and by the name git told.
+  other('a.ts', 'preço'); assert.deepEqual((await see(rows, dir)).pending, ['Commits sem push em loja: 1.'])
+  other('b.ts', 'estoque novo'); rows.push(run('node gera.js; git add -A; git commit -qm "estoque novo"')); assert.deepEqual((await see(rows, dir)).pending, ['Commits sem push em loja: 2.'])
+  other('c.ts', 'pelo editor'); rows.push(run('git commit', '[main ' + git(dir, 'rev-parse', '--short', 'HEAD').trim() + '] pelo editor\n 1 file changed')); assert.deepEqual((await see(rows, dir)).pending, ['Commits sem push em loja: 3.'])
+})
+
 test('deploy pedido só conta quando rodou depois da última mudança e deu certo', async () => {
   const { dir } = clone(), ask = row('user', 'corrija e faça o deploy'), missing = 'Nenhum deploy foi visto depois da última mudança.'
   const doubts = async (...rows: Data[]) => (await see([ask, ...rows], dir)).doubts
   assert.deepEqual(await doubts(edit('a.ts')), [missing])
   assert.deepEqual(await doubts(edit('a.ts'), run('deployer up', 'No ar.')), [])
+  assert.deepEqual(await doubts(edit('a.ts'), run("ssh -n vps 'timeout 400 bash ~/copia/publicar.sh 2>&1'", 'health 200')), [], 'um roteiro de publicar no servidor')
   for (const wrong of [run('cat deploy/compose.yaml'), run('deployer up --dry-run'), run('deployer up | tail', 'Error: sem conexão'), run('deployer up', '', 'error'), run('git commit -m "deploy"')]) assert.deepEqual(await doubts(edit('a.ts'), wrong), [missing], wrong.tool.input)
   assert.deepEqual(await doubts(run('deployer up', 'No ar.'), edit('a.ts')), [missing], 'mudou depois de publicar')
   assert.deepEqual(await doubts(edit('a.ts'), run('deployer up', 'Command running in background with ID: 1')), ['Um comando ficou em segundo plano, sem resultado.', missing])

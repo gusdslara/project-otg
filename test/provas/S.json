@@ -966,6 +966,14 @@
     {
       "req": "R80",
       "test": "test/finish.test.ts",
+      "name": "commit e arquivo de outra conversa na mesma pasta não são cobrados desta",
+      "file": "src/finish.ts",
+      "remove": "if (!work.edited || work.made",
+      "put": "if (true || work.made"
+    },
+    {
+      "req": "R80",
+      "test": "test/finish.test.ts",
       "name": "arquivo sem commit, commit sem push e, depois de enviado, nada em aberto",
       "file": "src/finish.ts",
       "remove": "if (commits) facts",
