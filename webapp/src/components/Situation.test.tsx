@@ -27,7 +27,7 @@ it('interrompida e impedida têm ícone próprio, diferente de concluída', () =
 it('o ícone solto tem nome acessível; só "trabalhando" gira', () => {
   render(<><SituationIcon value="permission" /><SituationIcon value="working" /></>)
   expect(screen.getByRole('img', { name: 'Pede permissão' })).not.toHaveClass('animate-spin')
-  expect(screen.getByRole('img', { name: 'Trabalhando' })).toHaveClass('animate-spin')
+  expect(screen.getByRole('img', { name: 'Em andamento' })).toHaveClass('animate-spin')
 })
 it('rótulo curto, motivo na dica e valor desconhecido como parada', () => {
   render(<><SituationChip value="permission" short detail="Permissão: bun run migrate" /><SituationChip value="valor-do-futuro" /></>)

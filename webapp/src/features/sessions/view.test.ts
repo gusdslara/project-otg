@@ -6,7 +6,7 @@ describe('estado da conversa para a tela', () => {
   it('trabalhando mostra o que a IA faz e desde quando', () => {
     const view = sessionView(session({ situation: 'working', situationText: 'Executando bun test', situationAt: 500, activity: { phase: 'tool', label: 'bun test', since: 900 } }))
     expect(view).toMatchObject({ situation: 'working', text: 'Executando bun test', since: 900 })
-    expect(view.info.label).toBe('Trabalhando')
+    expect(view.info.label).toBe('Em andamento')
   })
   it('impedida, falhou e interrompida trazem o motivo e a hora em que pararam', () => {
     expect(sessionView(session({ status: 'erro', situation: 'blocked', situationText: 'Limite de uso até 14:30', situationAt: 7 }))).toMatchObject({ situation: 'blocked', text: 'Limite de uso até 14:30', at: 7 })

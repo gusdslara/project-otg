@@ -26,7 +26,7 @@ const TONE = { ok: 'muted', tight: 'warn', critical: 'danger' } as const
 
 function Line({ pc, item, project, write }: { pc: string; item: WorkItem; project?: string; write: boolean }) {
   const t = useT(), parent = useParentTitle(pc, item.parent)
-  const what = item.hold ? (item.hold.started && item.hold.why !== 'person' ? t('Pausada') + ' · ' : '') + t(holdNames[item.hold.why]) : item.pausing ? t('Pausa no fim deste passo') : item.state === 'asking' ? t('Espera a sua resposta') : t('Trabalhando')
+  const what = item.hold ? (item.hold.started && item.hold.why !== 'person' ? t('Pausada') + ' · ' : '') + t(holdNames[item.hold.why]) : item.pausing ? t('Pausa no fim deste passo') : item.state === 'asking' ? t('Espera a sua resposta') : t('Em andamento')
   return (
     <li className={cn('grid gap-1.5 rounded-xl border bg-surface p-3', item.hold && 'border-dashed')}>
       <div className="flex min-w-0 items-start gap-2.5"><Plate id={item.agent} />

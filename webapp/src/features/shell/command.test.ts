@@ -185,8 +185,8 @@ describe('comando rápido', () => {
     expect(call).toHaveBeenLastCalledWith('cards/c3/move', { column: 'ideas', version: 4 })
     answer({ action: 'card_start', session: '#4' })
     await expect(interpret('programar o card 4', go)).rejects.toThrow('#4 Tema claro não pode começar agora: está em Ideias. Mova para A fazer primeiro.')
-    answer({ action: 'card_move', session: '#4', text: 'entregue' })
-    await expect(interpret('mover o card 4 para entregue', go)).rejects.toThrow('Entregue só recebe cards pela automação.')
+    answer({ action: 'card_move', session: '#4', text: 'concluído' })
+    await expect(interpret('mover o card 4 para concluído', go)).rejects.toThrow('Concluído só recebe cards pela automação.')
     // Nada foi ao GitHub: só a máquina que interpretou foi chamado, e só para interpretar.
     expect(request.mock.calls.every(([, path]) => path === 'command')).toBe(true)
   })

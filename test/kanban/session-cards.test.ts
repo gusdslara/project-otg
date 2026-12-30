@@ -68,7 +68,7 @@ test('conversa iniciada sem falar de card ganha um, com nome da IA, atividades, 
   } finally { await s.close() }
 })
 
-test('a IA diz que terminou sem fazer o commit: o card não oferece concluir, e fica pronto sozinho quando o commit aparece', { skip }, async () => {
+test('a IA diz que terminou sem fazer o commit: o card não oferece concluir, e se conclui sozinho quando o commit aparece', { skip }, async () => {
   const s = await bridge(undefined, { before: path => execFileSync('git', ['init', '-q', join(path, 'projeto')]) })
   try {
     // The tests of the pretend agent are a command: this conversation worked in the folder.
@@ -84,12 +84,17 @@ test('a IA diz que terminou sem fazer o commit: o card não oferece concluir, e 
     await s.restart()
     await wait(150)
     assert.equal((await s.card(open.id)).check.state, 'unsure', 'reiniciar não faz esquecer')
+    assert.equal((await s.app.line(session.id)).check.state, 'unsure', 'a conversa diz o mesmo que o card')
     execFileSync('git', ['add', '.'], { cwd: s.app.project })
     execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@exemplo.com', '-c', 'commit.gpgSign=false', 'commit', '-qm', 'tela'], { cwd: s.app.project })
-    const ready = await s.found(card => card.column === 'ready')
-    assert.deepEqual([ready.id, ready.situation, ready.check.state], [open.id, 'done', 'complete'])
-    assert.equal((await s.act(open.id, 'conclude')).status, 200)
-    assert.ok(session.id)
+    const ended = await s.found(card => card.column === 'delivered')
+    assert.deepEqual([ended.id, ended.situation, ended.check.state, ended.progress.percent], [open.id, 'delivered', 'complete', 100])
+    await until(async () => (await s.app.line(session.id)).check.state === 'complete')
+    // Taken back by the person, it is not concluded again by the same end, not even after the machine tells it once more.
+    await s.act(open.id, 'reopen')
+    await s.restart()
+    await wait(300)
+    assert.equal((await s.card(open.id)).column, 'ready')
   } finally { await s.close() }
 })
 
@@ -105,7 +110,45 @@ test('a IA que confere vê o que ficou para depois; sem ela, ninguém dá por te
     assert.deepEqual((await s.found(card => card.check?.state === 'unsure')).check.items, ['Nenhuma IA conseguiu conferir a última resposta.'])
     // It is asked again by itself when the model comes back.
     s.verdict.now = { finished: true, certain: true, missing: [] }
-    assert.equal((await s.found(card => card.column === 'ready')).id, open.id)
+    assert.equal((await s.found(card => card.column === 'delivered')).id, open.id)
+  } finally { await s.close() }
+})
+
+test('o que a conferência acha em aberto volta para a IA terminar, até duas vezes por pedido, sem parar o card no meio', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.app.store.configure('delivery', 'on')
+    // The pretend agent reads words in the request to go back: it has no repository to commit in, and waits for nobody.
+    writeFileSync(join(s.app.path, 'teimosa'), '')
+    s.allow()
+    s.verdict.now = { finished: false, certain: true, missing: ['Confirmar que o CI passou'] }
+    const { id } = await s.app.start('comece')
+    const open = await s.found(card => card.check?.state === 'pending')
+    assert.equal(s.app.prompts().length, 3, 'a primeira vez e as duas voltas')
+    assert.match(s.app.prompts()[1]!, /Aviso do OTG[^]*Confirmar que o CI passou/)
+    assert.equal((await s.events(open.id)).filter(item => item.kind === 'blocker').length, 1, 'só avisa a pessoa quando desiste')
+    assert.equal((await s.app.line(id)).check.state, 'pending')
+    // Concluded by the person, the conversation stops saying that something is open.
+    assert.equal((await s.client('POST', '/cards/' + open.id + '/action', { action: 'conclude', force: true })).status, 200)
+    await until(async () => (await s.app.line(id)).check === null)
+    // Another request has its own turns, and one that ends well concludes the card.
+    s.verdict.now = { finished: true, certain: true, missing: [] }
+    await s.app.call('POST', 'message', { session: id, text: 'mais uma coisa' })
+    await until(async () => (await s.events(open.id)).some(item => item.text === 'A IA terminou, e o OTG conferiu que nada ficou em aberto.'))
+    assert.equal((await s.card(open.id)).column, 'delivered')
+    assert.equal(s.app.prompts().length, 4)
+  } finally { await s.close() }
+})
+
+test('o que só a pessoa pode fazer não volta para a IA, e o card diz que depende dela', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.app.store.configure('delivery', 'on')
+    s.verdict.now = { finished: false, certain: true, owner: true, missing: ['Entrar com a conta na outra máquina'] }
+    await s.app.start('comece')
+    const open = await s.found(card => card.check?.state === 'pending')
+    await wait(200)
+    assert.deepEqual([open.check.owner, open.situation, s.app.prompts().length], [true, 'blocked', 1])
   } finally { await s.close() }
 })
 
@@ -131,18 +174,17 @@ test('comentário no card chega à conversa uma vez só, e a resposta volta para
   const s = await bridge()
   try {
     await s.app.start('comece')
-    const card = await s.found(item => item.situation === 'done')
+    const card = await s.found(item => item.column === 'delivered')
     const sent = await s.comment(card.id, 'Agora mude a cor')
-    assert.deepEqual([sent.status, sent.body.delivered], [201, 'now'])
+    assert.deepEqual([sent.status, sent.body.delivered], [201, 'reopened'])
     await until(async () => (await s.events(card.id)).some(item => item.author === 'coder' && item.text === 'Feito: Agora mude a cor'))
     await wait(150)
     assert.equal(s.app.prompts().filter(text => text === 'Agora mude a cor').length, 1)
     assert.equal((await s.events(card.id)).filter(item => item.author === 'user' && item.text === 'Agora mude a cor').length, 1, 'o comentário não volta como outra mensagem')
     assert.equal((await s.host('messages')).body.messages.length, 0)
-    await s.act(card.id, 'conclude')
+    await s.found(item => item.column === 'delivered')
     assert.equal((await s.comment(card.id, 'Mais um ajuste')).body.delivered, 'reopened')
-    const reopened = await s.found(item => item.round > 1 || (item.column === 'ready' && item.id === card.id))
-    assert.equal(reopened.id, card.id)
+    await until(async () => (await s.events(card.id)).some(item => item.text === 'Feito: Mais um ajuste') && (await s.card(card.id)).column === 'delivered')
     // A conversation that no longer exists says so in the card.
     await s.query('update kanban.cards set session_id = $2 where id = $1', [card.id, randomUUID()])
     await s.comment(card.id, 'ninguém ouve')
@@ -164,7 +206,7 @@ test('interrupção, pergunta e título do dono aparecem no card', { skip }, asy
     assert.equal((await s.found(item => item.situation === 'permission')).title, 'Nome do dono')
     const pending = (await s.app.call('GET', 'inventory')).body.pending[0]
     await s.app.call('POST', 'decision', { pending: pending.id, option: 'allow_once' })
-    assert.equal((await s.found(item => item.situation === 'done')).id, card.id)
+    assert.equal((await s.found(item => item.column === 'delivered')).id, card.id)
   } finally { await s.close() }
 })
 
@@ -196,7 +238,7 @@ test('sem rede nada se perde: o card nasce quando ela volta, mesmo depois de rei
     await until(() => s.problems.length)
     await s.restart()
     s.line.up = true
-    const card = await s.found(item => item.situation === 'done')
+    const card = await s.found(item => item.column === 'delivered')
     assert.equal(card.session.id, session.id)
     assert.ok((await s.events(card.id)).some(item => item.text === 'Feito: trabalho sem rede'))
     // A service that stops in the middle finds the same card again.
@@ -233,7 +275,7 @@ test('imagem que a IA produziu vira evidência; imagem do dono no card vira anex
     const { execFileSync } = await import('node:child_process')
     execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=200x120,geq=random(1)*255:128:128', '-frames:v', '1', join(s.app.path, 'tela.png')])
     const session = await s.app.start('mostre a imagem')
-    const card = await s.found(item => item.situation === 'done')
+    const card = await s.found(item => item.column === 'delivered')
     const shown = await until(async () => (await s.events(card.id)).find(item => item.kind === 'evidence'))
     assert.deepEqual([shown.author, shown.images[0].width, shown.images[0].height], ['coder', 200, 120])
     const data = readFileSync(join(s.app.path, 'tela.png')).toString('base64')

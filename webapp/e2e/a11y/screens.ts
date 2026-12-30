@@ -60,7 +60,7 @@ async function review(page: Page) {
 }
 export const screens: Screen[] = [
   // Painel e o que precisa de você.
-  { name: 'painel', hash: '#/', open: async page => { await page.getByRole('region', { name: 'Precisa de você' }).waitFor(); await page.getByRole('region', { name: 'Rodando agora' }).filter({ visible: true }).first().waitFor() } },
+  { name: 'painel', hash: '#/', open: async page => { await page.getByRole('region', { name: 'Espera você' }).waitFor(); await page.getByRole('region', { name: 'Em andamento' }).filter({ visible: true }).first().waitFor() } },
   { name: 'painel: o comando inteiro', hash: '#/', open: async page => { await page.getByRole('button', { name: 'Ver o comando' }).click(); await page.getByRole('button', { name: 'Permitir desta vez', exact: true }).waitFor() } },
   { name: 'painel: pedir algo', hash: '#/', open: async page => { await page.getByRole('button', { name: /^Pedir algo: / }).click(); await page.getByRole('dialog', { name: 'Pedir algo' }).getByRole('textbox').fill('Atualizar o Node') }, layer: dialog('Pedir algo') },
   { name: 'painel: menu de máquinas', hash: '#/', open: async page => { await page.getByRole('button', { name: /^Máquina: / }).filter({ visible: true }).first().click(); await menu(page).waitFor() }, layer: menu, arrows: true },

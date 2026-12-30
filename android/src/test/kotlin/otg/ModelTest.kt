@@ -33,6 +33,24 @@ class ModelTest {
     }
 
     @Test
+    fun `concluída só depois da conferência, como no Kanban`() {
+        fun of(state: String, dismissed: Boolean = false) =
+            Session.of(row("s1", "done", 50, "situationText" to "Pronto.", "check" to json("state" to state, "items" to org.json.JSONArray(listOf("Falta o push."))), "dismissed" to dismissed))!!
+        assertEquals(listOf(Situation.WORKING, Situation.DONE), listOf("checking", "complete").map { of(it).situation })
+        assertEquals(listOf(Situation.BLOCKED to "Falta o push.", Situation.BLOCKED to "Falta o push."), listOf("pending", "unsure").map { of(it).situation to of(it).headline })
+        assertEquals("a pessoa disse que já terminou", Situation.DONE to "Pronto.", of("pending", dismissed = true).let { it.situation to it.headline })
+        val kept = Trim.inventory(json("sessions" to org.json.JSONArray(listOf(json("id" to "s1", "situation" to "done", "check" to json("state" to "pending"))))))
+        assertEquals("o relógio recebe a conferência pelo celular", "pending", kept.getJSONArray("sessions").getJSONObject(0).getJSONObject("check").getString("state"))
+    }
+
+    @Test
+    fun `card que parou espera o dono, fora do que está em andamento`() {
+        fun of(situation: String, column: String = "coding") = Card.of(card("c1", situation, 1, "column" to column))!!.stopped
+        assertEquals(listOf(true, true, true, false, false), listOf("blocked", "interrupted", "paused", "working", "queued").map { of(it) })
+        assertFalse(of("interrupted", "delivered"))
+    }
+
+    @Test
     fun `PC antigo sem estado único continua sendo lido`() {
         fun old(vararg more: Pair<String, Any?>) = Session.of(json("id" to "s1", *more))!!.situation
         assertEquals(Situation.WORKING, old("state" to "running"))

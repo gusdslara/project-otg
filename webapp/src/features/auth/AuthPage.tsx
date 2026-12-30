@@ -14,7 +14,7 @@ import { SecondFactor } from './SecondFactor'
 import { Setup, SetupHelp, SignInName } from './Setup'
 
 /** O que um pareamento dá, dito antes de parear e na lista de aparelhos, com as mesmas palavras. */
-export const PAIRED_ACCESS = msg('Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o quadro de todas as máquinas, o aparelho entra com a senha do site.')
+export const PAIRED_ACCESS = msg('Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o Kanban de todas as máquinas, o aparelho entra com a senha do site.')
 
 /** O idioma se troca antes de entrar. */
 function LanguagePicker() {

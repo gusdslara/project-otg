@@ -234,9 +234,18 @@ data class Session(
         fun of(row: JSONObject): Session? {
             val id = row.text("id")
             if (!ID.matches(id)) return null
+            val own = Situation.of(row.text("situation")) ?: legacy(row)
+            // "Concluída" só depois da conferência da máquina: com algo em aberto, a conversa diz o mesmo que o card dela.
+            val check = row.optJSONObject("check")?.takeIf { own == Situation.DONE && !row.optBoolean("dismissed") }
+            val situation = when (check?.text("state")) {
+                "checking" -> Situation.WORKING
+                "pending", "unsure" -> Situation.BLOCKED
+                else -> own
+            }
+            val open = check?.takeIf { situation == Situation.BLOCKED }?.optJSONArray("items").texts().joinToString(" ")
             return Session(
                 id, row.text("title").ifBlank { tr(R.string.talk) }, row.text("agent"), row.text("project"),
-                Situation.of(row.text("situation")) ?: legacy(row), row.text("situationText"), row.optLong("situationAt").takeIf { it > 0 } ?: row.optLong("finished"),
+                situation, open.ifBlank { row.text("situationText") }, row.optLong("situationAt").takeIf { it > 0 } ?: row.optLong("finished"),
                 row.optBoolean("external"), row.optBoolean("hook"), row.text("card"), CardRef.of(row.optJSONObject("cardRef")), row.optLong("updated"),
                 row.optJSONObject("activity")?.let(::phase).orEmpty(), Progress.of(row.optJSONObject("progress")), Tests.of(row.optJSONObject("tests")), row.text("stoppedBy"),
             )
@@ -319,6 +328,9 @@ data class Card(
     /** Quanto já custou, em dólares; nulo quando a IA não informa. */
     val cost: Double?,
 ) {
+    /** Parou e só segue com o dono: sai de "Em andamento" e entra em "Espera você", como no site. */
+    val stopped get() = situation.needsYou || column == "coding" && (situation == Situation.INTERRUPTED || situation == Situation.PAUSED)
+
     /** A IA espera uma resposta do dono. */
     val waiting get() = situation == Situation.QUESTION || situation == Situation.PERMISSION
     val price get() = cost?.let { String.format(Locale.getDefault(), "US$ %.2f", it) } ?: tr(R.string.not_reported)

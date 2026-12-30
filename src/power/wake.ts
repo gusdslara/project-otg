@@ -83,7 +83,7 @@ export function createWake({ context, store, cycle, reach }: { context: RelayCon
       requireCapability(who, 'cards.manage')
       // It is released in the board, which goes on working with the machine off. What waits here is only the machine.
       const card = (await context.cards(machine)).find(({ id }) => id === call.body.card)
-      if (!card || !reach.sees(who, machine, { path: card.project })) throw new HttpError(409, 'Solte o card no quadro antes de ligar a máquina para ele.')
+      if (!card || !reach.sees(who, machine, { path: card.project })) throw new HttpError(409, 'Solte o card no Kanban antes de ligar a máquina para ele.')
       call.body = { card: card.id, title: card.title }
     }
     if (call && kind !== 'card' && isOld(machine)) { const { text, params } = oldOf(machine); throw new HttpError(409, trText('pt-BR', { text, params }), { template: text, params }) }

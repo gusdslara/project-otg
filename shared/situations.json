@@ -104,8 +104,8 @@
       "sound": false
     },
     "working": {
-      "label": "Trabalhando",
-      "short": "Trabalhando",
+      "label": "Em andamento",
+      "short": "Em andamento",
       "tone": "busy",
       "icon": "loader-circle",
       "needsYou": false,
@@ -141,8 +141,8 @@
       "sound": true
     },
     "delivered": {
-      "label": "Entregue",
-      "short": "Entregue",
+      "label": "Concluída",
+      "short": "Concluída",
       "tone": "ok",
       "icon": "package-check",
       "needsYou": false,

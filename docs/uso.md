@@ -30,7 +30,7 @@ Uma conversa **aberta no terminal da máquina** continua pelo OTG nela mesma, se
 
 ## Como saber o que está acontecendo
 
-Toda conversa, no OTG ou aberta no terminal da máquina, traz uma situação só: trabalhando, pergunta, permissão, impedida (limite de uso, login vencido ou recusa), interrompida (com quem parou), erro, concluída ou parada. Rótulo, cor e ícone vêm de [`shared/situations.json`](../shared/situations.json), lido pelo servidor, pelo web e pelos apps. **Concluída** só aparece quando a IA respondeu até o fim e não há mais nada na fila. Isso diz que ela parou, não que o trabalho acabou: no Kanban, o card confere commit, push, deploy, tarefas e testes, e uma IA lê a última resposta, antes de oferecer **Concluir** ([como](kanban.md#estado-e-progresso)). A linha também mostra o progresso da lista de tarefas da IA, o último resultado de testes visto na conversa e o card ligado.
+Toda conversa, no OTG ou aberta no terminal da máquina, traz uma situação só: em andamento, pergunta, permissão, impedida (limite de uso, login vencido ou recusa), interrompida (com quem parou), erro, concluída ou parada. Rótulo, cor e ícone vêm de [`shared/situations.json`](../shared/situations.json), lido pelo servidor, pelo web e pelos apps. **Concluída** só aparece quando a IA respondeu até o fim, não há mais nada na fila e a máquina conferiu commit, push, deploy, tarefas e testes, com uma IA lendo a última resposta. Até lá ela diz **Conferindo**; com algo em aberto, **Falta terminar**, **Depende de você** ou **Conferir**, o mesmo que o card diz no Kanban ([como](kanban.md#estado-e-progresso)). A linha também mostra o progresso da lista de tarefas da IA, o último resultado de testes visto na conversa e o card ligado.
 
 Uma conversa que começa a trabalhar sem card ganha um sozinha, com nome dado pela IA, e o card acompanha a conversa: pedidos, plano, testes, imagens e progresso. O ajuste `autoCards` de cada máquina define quais: `all` (padrão, inclui as abertas no terminal), `otg` ou `off`.
 
@@ -47,12 +47,12 @@ Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, n
 
 Em Sessões, **Encerrar as que pararam** faz isso com todas de uma vez. As que têm algo em aberto ficam de fora.
 
-### Lista, Quadro e Escritório
+### Lista, Kanban e Escritório
 
 O seletor no topo de **Sessões**, do **Kanban** e do **Escritório** mostra o mesmo trabalho de três formas, e o **Painel** tem os três atalhos. No computador, o **Escritório** também está no menu da esquerda. No celular, **Sessões** abre na última que você usou.
 
 - **Lista**: todas as conversas, com busca e filtros.
-- **Quadro**: os cards, por coluna.
+- **Kanban**: os cards, por coluna. **Espera você** junta o que parou e precisa de você para seguir.
 - **Escritório**: quem está trabalhando agora. Cada conversa é um agente na mesa do projeto dele, com a marca do agente no notebook e um balão que diz o que ele faz. Mão levantada é quem espera você; os menores ao lado da mesa são os subagentes de dentro da conversa.
 
 No Escritório, os agentes chegam quando um pedido começa e vão para **Terminaram há pouco** quando ele acaba, com há quanto tempo foi e quanto trabalharam no último pedido. Ali você escolhe ver 30 minutos, 2 horas ou o dia de hoje. Quem espera resposta fica por um dia. O que é mais antigo, foi arquivado ou encerrado está na Lista. Toque em um agente para ver os detalhes, continuar o que parou ou abrir a conversa. **Novo agente** começa uma sessão.
@@ -92,7 +92,9 @@ Uma mensagem enviada com a IA trabalhando entra na fila, e a próxima sai sozinh
 
 Em **Ajustes** da máquina, **Terminar a entrega** vem em **Só quando eu pedir**. Em **Sempre**, o OTG olha o que ficou ao fim de cada pedido que mudou arquivos: mudança sem commit, commit sem push, commit fora da branch principal, projeto com `vps-deploy.json` (ou com deploy pedido) sem deploy depois da última mudança, e aplicativo Android, iOS, Wear ou Tauri mudado sem versão nova publicada.
 
-- Faltando algo, a IA volta para terminar, e a conversa diz o que faltava. É **uma vez por pedido**: se ainda faltar, a conversa mostra o que é e espera você.
+- Faltando algo, a IA volta para terminar, e a conversa diz o que faltava. O que o git mostra volta **uma vez por pedido**; o que a conferência do fim acha (um teste vermelho, um CI ou deploy ainda rodando, um passo esquecido), até duas. Se ainda faltar, a conversa mostra o que é e espera você. O que só você pode fazer não volta para a IA: aparece como **Depende de você**.
+- Um turno que para com erro do programa continua sozinho de onde parou, até duas vezes seguidas.
+- Todo pedido já vai com a instrução de levar o trabalho até o fim, inclusive publicar a versão nova onde o projeto publica.
 - Pedidos com “sem commit”, “não faça o deploy” e parecidos são respeitados. Conversa em modo de plano, card do Kanban e sub-sessão não entram: os dois últimos têm quem os entregue.
 - Ligar autoriza commit, push, merge e publicação sem perguntar, em todos os projetos da máquina. Apagar dados, `push --force` e segredos continuam pedindo você.
 - Vale para conversas do OTG. Uma aberta no terminal só passa a valer quando continua por ele.
@@ -219,7 +221,7 @@ Vale para conversas novas começadas no console. Cards, conversas em andamento e
 
 ## GitHub
 
-O **Quadro GitHub** é o GitHub Projects da conta do `gh` da máquina e vale para todos os projetos; ele abre pelo menu lateral, sem escolher projeto, e os cards podem ser filtrados por repositório. Organizações donas de algum repositório cadastrado também têm seus quadros listados. As **issues** são do repositório `origin` do projeto; uma pasta que só agrupa clones usa os repositórios das subpastas, e uma pasta sem GitHub mostra apenas o quadro. O token do `gh` precisa do escopo `project`: rode `gh auth refresh -s project` na máquina, ou salve em Ajustes um token com `repo` e `project`.
+O **GitHub Projects** é o da conta do `gh` da máquina e vale para todos os projetos; ele abre pelo menu lateral, sem escolher projeto, e os cards podem ser filtrados por repositório. Organizações donas de algum repositório cadastrado também têm seus quadros listados. As **issues** são do repositório `origin` do projeto; uma pasta que só agrupa clones usa os repositórios das subpastas, e uma pasta sem GitHub mostra apenas o quadro. O token do `gh` precisa do escopo `project`: rode `gh auth refresh -s project` na máquina, ou salve em Ajustes um token com `repo` e `project`.
 
 Com `githubToken` no `relay.json` do servidor do painel (token com escopos `project` e `repo`), o próprio intermediador atende o quadro pela API do GitHub: ver, mover e criar cards funciona pelo web, Android e Wear OS com qualquer máquina selecionada, inclusive com todas desligadas. As issues continuam sendo atendidas pela máquina que tem a pasta do projeto. No acesso direto pela LAN, sem passar pelo painel, o quadro usa o `gh` da máquina.
 

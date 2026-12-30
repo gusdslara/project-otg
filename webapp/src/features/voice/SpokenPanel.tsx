@@ -56,7 +56,7 @@ const phase = (state: SpokenState, data: Pick<SessionDetail, 'running' | 'activi
   : state.understanding ? { text: tr('Entendendo…'), icon: LoaderCircle, turning: true }
   : state.saying ? { text: tr('Falando'), hint: tr('Fale por cima para interromper.') }
   : data.pending.length ? { text: tr('A IA espera você na tela'), icon: Hand }
-  : data.running ? { text: data.activity ? activityLabel(data.activity) : tr('Trabalhando…'), icon: LoaderCircle, turning: true }
+  : data.running ? { text: data.activity ? activityLabel(data.activity) : tr('Em andamento…'), icon: LoaderCircle, turning: true }
   : state.mic === 'muted' ? { text: tr('Microfone desligado'), icon: MicOff }
   : { text: tr('Pode falar') }
 

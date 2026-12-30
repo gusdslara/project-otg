@@ -23,10 +23,9 @@ export type TestReport = {
 }
 
 /**
- * Whether the work of a conversation really ended, beyond the end of its turn. "complete" is the only one that lets the card be concluded
- * without a confirmation. "items" are short sentences with what is missing or in doubt.
+ * Whether the work of a conversation really ended, beyond the end of its turn. "complete" is the only one that concludes the card by itself. "items" are short sentences with what is missing or in doubt.
  */
-export type Check = { state: 'checking' | 'complete' | 'pending' | 'unsure'; items: string[]; at: number }
+export type Check = { state: 'checking' | 'complete' | 'pending' | 'unsure'; items: string[]; at: number; /** What is missing depends only on the person. */ owner?: true }
 
 /** "auto" is a provisional title, made of the first words of the conversation: it never goes in a notice. */
 export type CardRef = { id: string; number: number; title: string; titleBy?: 'auto' | 'ai' | 'user' }

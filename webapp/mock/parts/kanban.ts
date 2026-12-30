@@ -110,7 +110,7 @@ export function deliver(card: Row, text: string): { delivered: 'now' | 'next_rou
     return keep(ready ? 'now' : 'next_round', card.flag && !(card.hold === 'pending' && card.lease === 'live') ? { ...unflagged, ...(ready ? { lease: 'live' } : {}) } : {})
   }
   note(card, 'system', 'state', 'O card voltou para a IA por causa da sua mensagem.')
-  return keep('reopened', { ...unflagged, column: 'coding', stage: 'coding', attempt: 0, lease: seen(project.host) ? 'live' : null, tests: null, review: null, progress: { ...card.progress, percent: 5, label: 'Programando' } })
+  return keep('reopened', { ...unflagged, column: 'coding', stage: 'coding', attempt: 0, lease: seen(project.host) ? 'live' : null, tests: null, review: null, progress: { ...card.progress, percent: 5, label: 'Em andamento' } })
 }
 /** Os campos de um projeto que rodam comando na máquina: mudar um deles pede a senha do site, como o relay faz. */
 export const COMMANDS = [(p: Row) => p.testCommand, (p: Row) => p.deployCommand, (p: Row) => p.dev?.deployCommand]
@@ -211,7 +211,7 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
     }
     if (concluding && body.force !== true && asked === 'done' && card.check?.state !== 'complete') throw new Fail(409, 'Ainda falta: ' + (card.check?.items ?? []).join(' ') + ' Olhe a conversa, ou confirme para concluir mesmo assim.', { force: true })
     note(card, 'user', 'state', concluding ? 'Concluído por você.' : 'Card reaberto.')
-    return { body: save(card, concluding ? { ...unflagged, column: 'delivered', stage: 'done', progress: { ...card.progress, percent: 100, label: 'Entregue' } } : { column: 'ready', stage: 'waiting_review', progress: { ...card.progress, percent: 95, label: 'Falta você concluir' } }) }
+    return { body: save(card, concluding ? { ...unflagged, column: 'delivered', stage: 'done', progress: { ...card.progress, percent: 100, label: 'Concluído' } } : { column: 'ready', stage: 'waiting_review', progress: { ...card.progress, percent: 95, label: 'Falta você concluir' } }) }
   }
   if (card.origin === 'session' && body.action !== 'archive') throw new Fail(409, FOLLOWS)
   switch (body.action) {

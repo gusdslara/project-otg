@@ -83,10 +83,10 @@ function stateOf(input: Data): Pick<TerminalEvent, 'situation' | 'text' | 'by' |
   switch (input.hook_event_name) {
     // Compacting starts the session again in the middle of the work.
     case 'SessionStart': return input.source === 'compact' ? undefined : { situation: 'idle', text: 'Aberta no terminal da máquina.' }
-    case 'UserPromptSubmit': return { situation: 'working', text: 'Trabalhando na máquina.' }
+    case 'UserPromptSubmit': return { situation: 'working', text: 'Em andamento na máquina.' }
     // The notice about a permission comes late and says less than the request itself, which is noted by its own hook.
     case 'Notification': return input.notification_type === 'elicitation_dialog' ? { situation: 'question', text: 'Espera sua resposta na máquina.' }
-      : /^elicitation_(complete|response)$/.test(String(input.notification_type)) ? { situation: 'working', text: 'Trabalhando na máquina.' } : undefined
+      : /^elicitation_(complete|response)$/.test(String(input.notification_type)) ? { situation: 'working', text: 'Em andamento na máquina.' } : undefined
     case 'Stop':
       if (Array.isArray(input.background_tasks) && input.background_tasks.length) return { situation: 'working', text: 'Espera uma tarefa em segundo plano.' }
       return { situation: 'done', text: doneText(String(input.last_assistant_message ?? '')), said: String(input.last_assistant_message ?? '').slice(0, 4000) }
@@ -207,7 +207,7 @@ export async function claudeHook(config: Data, store: Store, input: Data, every 
     store.closeHook(id)
     // One that nobody answered in time is still open in the terminal. One closed by the end of the turn already has another state.
     const latest = terminalEvents(store).find(event => event.session === input.session_id)
-    if (Date.now() < expiry && latest?.situation === asked.situation && latest.text === asked.text) note('working', 'Trabalhando na máquina.')
+    if (Date.now() < expiry && latest?.situation === asked.situation && latest.text === asked.text) note('working', 'Em andamento na máquina.')
     for (const name of signals) process.removeListener(name, cancel)
   }
 }

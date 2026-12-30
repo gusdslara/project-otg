@@ -111,6 +111,16 @@ test('uma vez por pedido: se ainda faltar, a conversa diz o que falta e espera a
   } finally { a.close() }
 })
 
+test('um turno que quebra continua sozinho quando a pessoa quer o trabalho terminado, e desiste depois de duas voltas', async () => {
+  const a = delivering()
+  try {
+    const session = await a.start('quebra')
+    await until(() => system(a, session.id).some(text => /A IA parou com um erro e a conversa não continuou sozinha/.test(text)))
+    assert.equal(a.prompts().length, 3)
+    assert.equal(a.store.get(session.id).situation, 'error')
+  } finally { a.close() }
+})
+
 test('desligado, que é o padrão, nada é cobrado; com a fila cheia a cobrança espera o último pedido', async () => {
   const a = delivering(false)
   try {

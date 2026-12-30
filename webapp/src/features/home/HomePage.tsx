@@ -110,8 +110,8 @@ export function HomePage() {
         </>}
 
       {inbox.needs.length ? (
-        <section aria-label={t('Precisa de você')} className="grid gap-2.5">
-          <ListHead icon={<BellRing className="size-4 text-warn" aria-hidden />} title={t('Precisa de você')} count={inbox.needs.length} to="/sessoes?situacao=voce" more={inbox.needs.length > 1 ? t('Ver os {{count}}', { count: inbox.needs.length }) : undefined} />
+        <section aria-label={t('Espera você')} className="grid gap-2.5">
+          <ListHead icon={<BellRing className="size-4 text-warn" aria-hidden />} title={t('Espera você')} count={inbox.needs.length} to="/sessoes?situacao=voce" more={inbox.needs.length > 1 ? t('Ver os {{count}}', { count: inbox.needs.length }) : undefined} />
           <div className="grid items-start gap-3 @min-[44rem]/page:grid-cols-2 @min-[66rem]/page:grid-cols-3 @min-[96rem]/page:grid-cols-4">{inbox.needs.slice(0, 4).map((item, index) => <div key={item.key} className={cn('min-w-0', fits[index])}><NeedCard item={item} /></div>)}</div>
         </section>
       ) : waitingFirst ? null : <p role="status" className="flex items-center gap-2 text-sm text-muted"><CircleCheck className="size-4 text-accent" aria-hidden />{t('Nada depende de você agora')}</p>}

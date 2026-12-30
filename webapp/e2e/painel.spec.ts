@@ -11,7 +11,7 @@ const work = (page: Page, name = 'Desktop de casa') => page.getByRole('region', 
 test('em 390 px, com 9 pedidos abertos, a máquina vem no topo e o primeiro pedido cabe inteiro na primeira tela', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'É da tela estreita.')
   await login(page)
-  const needs = page.getByRole('region', { name: 'Precisa de você' })
+  const needs = page.getByRole('region', { name: 'Espera você' })
   await expect(needs.getByRole('heading')).toContainText('9')
   const first = needs.locator('[data-need]').filter({ visible: true })
   await expect(first).toHaveCount(1)
@@ -35,7 +35,7 @@ test('em tela estreita, uma máquina por vez nas abas, e a última escolhida vol
     for (const strip of await page.locator('[data-machine]').all()) expect((await strip.boundingBox())!.height).toBeLessThan(250)
     expect((await page.locator('[data-machine=termux]').boundingBox())!.height).toBeLessThan(140)
     const last = (await page.locator('[data-machine]').last().boundingBox())!
-    expect(last.y + last.height).toBeLessThan((await page.getByRole('region', { name: 'Precisa de você' }).boundingBox())!.y)
+    expect(last.y + last.height).toBeLessThan((await page.getByRole('region', { name: 'Espera você' }).boundingBox())!.y)
     const [one, two] = [(await work(page).boundingBox())!, (await work(page, 'VPS de produção').boundingBox())!]
     expect(two.x).toBeGreaterThan(one.x + one.width - 1)
     expect(Math.abs(one.y - two.y)).toBeLessThan(2)
@@ -77,12 +77,12 @@ test('as máquinas em grade: duas por linha em 1360 px, as quatro em 1920, uma s
   await expect.poll(async () => Math.abs((await home(page).locator('[data-measure=net]').boundingBox())!.y - (await home(page).locator('[data-measure=load]').boundingBox())!.y)).toBeLessThan(2)
 })
 
-test('do Painel se vai direto à Lista, ao Quadro e ao Escritório', async ({ page }) => {
+test('do Painel se vai direto à Lista, ao Kanban e ao Escritório', async ({ page }) => {
   await login(page)
   const views = page.getByRole('navigation', { name: 'Ver sessões em' })
-  await expect(views.getByRole('link')).toHaveText(['Lista', 'Quadro', 'Escritório'])
+  await expect(views.getByRole('link')).toHaveText(['Lista', 'Kanban', 'Escritório'])
   await expect(views.locator('[aria-current]')).toHaveCount(0)
-  for (const [name, path] of [['Lista', '/sessoes'], ['Quadro', '/kanban'], ['Escritório', '/escritorio']] as const) {
+  for (const [name, path] of [['Lista', '/sessoes'], ['Kanban', '/kanban'], ['Escritório', '/escritorio']] as const) {
     await views.getByRole('link', { name, exact: true }).click()
     await expect(page).toHaveURL(new RegExp('#' + path + '$'))
     await go(page, '#/')
@@ -175,7 +175,7 @@ test('o Painel nos quatro idiomas: nada sobra em português e nada passa da larg
     await expect(page.locator('html')).toHaveAttribute('lang', language)
     await expect(page.locator('main button[data-measure]').filter({ visible: true }).first()).toBeVisible()
     titles[language] = await page.locator('main h1').innerText()
-    if (language !== 'pt-BR') expect(await page.locator('main').innerText(), language).not.toMatch(/Rodando agora|No ar\b|Precisa de você|Terminou hoje|Conversas gerais|Área de trabalho|Vista pela última|vulneráve|Nenhum|Sem swap|contêiner/)
+    if (language !== 'pt-BR') expect(await page.locator('main').innerText(), language).not.toMatch(/Em andamento|No ar\b|Espera você|Terminou hoje|Conversas gerais|Área de trabalho|Vista pela última|vulneráve|Nenhum|Sem swap|contêiner/)
     expect(await sideways(page), language).toEqual([])
   }
   expect(new Set(Object.values(titles)).size).toBeGreaterThanOrEqual(3)

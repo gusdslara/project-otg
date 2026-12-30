@@ -74,9 +74,10 @@ export const INNER: Record<string, readonly string[]> = {
     "Corrigir a causa: {{}}",
   ],
   "delivery.ts": [
-    "Aviso do OTG, não da pessoa: o turno terminou, e a máquina ainda vê is",
+    "Aviso do OTG, não da pessoa: o turno terminou, e ainda há isto em aber",
   ],
   "sharpen.ts": [
+    "Se for um pedido de trabalho, leve até o fim neste turno, do jeito que",
     "Antes de trabalhar, afie o pedido acima para você mesmo:\n1. Descubra o",
     "Este pedido foi FALADO e transcrito por máquina: conte com palavras tr",
     "O texto pode ter sido ditado no teclado do aparelho: se uma palavra nã",
@@ -300,6 +301,7 @@ export const INNER: Record<string, readonly string[]> = {
     "O intermediador não disse de quem é o pedido.",
   ],
   "retries.ts": [
+    "O turno anterior parou com um erro do programa.{{}} Se o mesmo passo c",
     "O turno anterior foi pausado no meio, de propósito, para dar lugar a o",
     "O serviço do OTG caiu e reiniciou no meio do turno anterior.{{}}",
     "A conexão com o serviço da IA caiu no meio do turno anterior.{{}}",

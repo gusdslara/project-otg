@@ -200,8 +200,8 @@ export function MachineWork({ machine, fleet, inbox, className }: { machine: Mac
   const deploy = machine.role === 'deploy' || !machine.can.includes('machines.view')
   const { over, area } = useDrop(machine)
   const sessions = !online || (!running.length && !machine.can.includes('sessions.view')) ? null : (
-    <section key="sessions" className="grid gap-2" aria-label={t('Rodando agora')}>
-      {running.length ? <><ListHead title={t('Rodando agora')} count={running.length} to={'/sessoes?situacao=rodando&maquina=' + encodeURIComponent(machine.id)} more={t('Todas as sessões')} />{running.slice(0, LIMIT).map((item, index) => <div key={item.key} className={cn('min-w-0', fourth(index))}><InboxEntry item={item} /></div>)}</> : <Quiet>{t('Nenhuma sessão rodando aqui.')}</Quiet>}
+    <section key="sessions" className="grid gap-2" aria-label={t('Em andamento')}>
+      {running.length ? <><ListHead title={t('Em andamento')} count={running.length} to={'/sessoes?situacao=rodando&maquina=' + encodeURIComponent(machine.id)} more={t('Todas as sessões')} />{running.slice(0, LIMIT).map((item, index) => <div key={item.key} className={cn('min-w-0', fourth(index))}><InboxEntry item={item} /></div>)}</> : <Quiet>{t('Nenhuma sessão rodando aqui.')}</Quiet>}
     </section>
   )
   const last = usePortrait(machine)

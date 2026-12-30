@@ -251,7 +251,7 @@
   "Sem prazo": "No end",
   "Servidor de desenvolvimento de {{name}}, aberto há pouco": "Dev server of {{name}}, opened a moment ago",
   "Seu acesso a esta máquina mudou antes de ela voltar.": "Your access to this machine changed before it was back.",
-  "Solte o card no quadro antes de ligar a máquina para ele.": "Release the card on the board before turning on the machine for it.",
+  "Solte o card no Kanban antes de ligar a máquina para ele.": "Release the card on the Kanban before turning on the machine for it.",
   "São até {{value}} a menos na conta.": "That is up to {{value}} less on the bill.",
   "Série ou janela desconhecida.": "Unknown series or window.",
   "Só em um horário": "Only at set hours",

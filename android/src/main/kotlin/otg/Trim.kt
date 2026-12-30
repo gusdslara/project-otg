@@ -215,7 +215,7 @@ object Trim {
     private val DETAIL = arrayOf("session", "running", "draft", "now", "activity", "mode")
     private val SESSION = arrayOf(
         "id", "project", "agent", "title", "status", "state", "external", "hook", "live", "updated", "finished", "activity", "card",
-        "situation", "situationText", "situationAt", "stoppedBy", "progress", "cardRef",
+        "situation", "situationText", "situationAt", "stoppedBy", "progress", "cardRef", "check", "dismissed",
     )
     private val PENDING = arrayOf("id", "session", "kind", "title", "tool", "options", "questions", "schema", "expiry")
     private val CARD = arrayOf(

@@ -312,6 +312,12 @@ export class Repository {
       .map(row => ({ ...row, images: row.images ?? undefined }))
   }
 
+  /** Conversations of this machine whose card was concluded lately, so that the machine stops saying that something is open in them. */
+  async concluded(host: string): Promise<string[]> {
+    return (await this.query(`select session_id as session from kanban.cards where tenant_id = $1 and session_host = $2 and origin = 'session' and board_column = 'delivered'
+      and updated_at > $3 order by updated_at desc limit 200`, [host, new Date(this.now - 2 * 86_400_000)])).map(row => row.session as string)
+  }
+
   async messageCard(host: string, id: string): Promise<string | undefined> {
     return (await this.query("select card_id as card from kanban.commands where tenant_id = $1 and host = $2 and id = $3 and kind = 'message' and done_at is null", [host, id]))[0]?.card
   }

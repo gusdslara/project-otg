@@ -58,7 +58,7 @@
     <string name="update_webview_about">La consola necesita la versión %1$s o más nueva del componente que muestra páginas en Android. Los avisos siguen funcionando.</string>
     <string name="open_store">Abrir la tienda</string>
     <string name="device_settings">Ajustes del aparato</string>
-    <string name="narrow_board">Aquí solo aparecen las tarjetas de %1$s. El tablero de todas las máquinas pide entrar con la contraseña.</string>
+    <string name="narrow_board">Aquí solo aparecen las tarjetas de %1$s. El Kanban de todas las máquinas pide entrar con la contraseña.</string>
     <string name="offer_watch">Reloj conectado. ¿Ver y responder a los agentes en él?</string>
     <string name="turn_on">Activar</string>
     <string name="device_settings_about">Avisos, bloqueo y máquinas de este aparato</string>

@@ -99,7 +99,8 @@ Limite: 200 MB por arquivo, 10 por mensagem.
 
 ## Repositórios e Kanban (respondidos pelo relay, com qualquer máquina ligada ou não)
 Base `/v1/kanban/...`, sem máquina no caminho. Mesmo Bearer. `GET /v1/kanban/events?after=` segue o formato de eventos.
-- Colunas (`column`): `ideas`, `todo`, `coding`, `ready`, `review`, `delivered`. Rótulos: Ideias, A fazer, Programando, Pronto, Review, Entregue.
+- Colunas (`column`): `ideas`, `todo`, `coding`, `ready`, `review`, `delivered`. Rótulos: Ideias, A fazer, Em andamento, Pronto, Review, Concluído.
+  A tela tem mais uma, **Espera você**, que não existe no contrato: os cards de `coding` com `situation` de pergunta, permissão, impedida, falha, interrompida ou pausada.
 - `stage` (o que está acontecendo): `idle, queued, preparing, coding, testing, opening_pr, waiting_review, reviewing, merging, waiting_publish, publishing, checking, done`.
 - `flag`: `null | needs_you | paused | failed`, com `flagReason`.
 - card: `{id, number, version, title, spec, acceptance:[{text, done}], priority: low|normal|high, column, stage, flag, flagReason, position,
@@ -174,8 +175,8 @@ Conversas abertas na própria pasta pessoal da máquina (`~`), fora de qualquer 
 ## Card
 Campos novos em todo card: `situation`, `situationText`, `situationAt` (mesma tabela), `progress`, `now` (o que a IA faz agora, curto), `origin`,
 `tests` como `TestReport` ou null, `environment: 'main' | 'dev'`.
-- `progress.percent` é calculado no relay a partir de fatos e **nunca diminui na mesma rodada**: preparando 3; programando 5 + 50 × f; testando 60; testes
-  aprovados 70; PR 73; em review 80; aprovada 88; mesclado 94; publicando 96; conferindo 98; Entregue 100. f junta tarefas da IA (peso 0,7) e critérios
+- `progress.percent` é calculado no relay a partir de fatos e **nunca diminui na mesma rodada**: preparando 3; em andamento 5 + 50 × f; testando 60; testes
+  aprovados 70; PR 73; em review 80; aprovada 88; mesclado 94; publicando 96; conferindo 98; Concluído 100. f junta tarefas da IA (peso 0,7) e critérios
   (peso 0,3); com um só, ele vale tudo. Zera apenas ao refazer, tentar de novo ou começar de novo.
 - Evento `card.live {card, percent, now, situation, situationText, tests}` chega sem `id:`, não move o cursor e não fica gravado. O `GET /board` já traz o valor atual.
 - Motivos de `situation`: `offline` quando a reserva venceu porque a máquina sumiu; `queued` quando espera vaga; `review` e `publish` quando esperam o dono.
@@ -185,10 +186,11 @@ Campos novos em todo card: `situation`, `situationText`, `situationAt` (mesma ta
 Sessão sem card vira card na hora, com título provisório e depois com o título feito por IA. O motor **nunca** assume esses cards.
 - máquina → relay: `POST /host/:pc/kanban/session {session, path, title, titleBy: 'auto'|'ai', agent, situation, situationText, progress, tests, now, costUsd, startedAt,
   events: [{key, author, kind, text, important, images?}]}` → `{card: CardRef, archived}`. Repetível: a chave é a sessão.
-- Colunas: trabalhando, pergunta, permissão, impedida, falha → `coding`; terminou, com o fim provado → `ready` com `situation: done`; terminou sem a prova → `coding`, `situation: blocked`; `delivered` só com a ação `conclude`. Nova mensagem na
+- Colunas: trabalhando, pergunta, permissão, impedida, falha → `coding`; terminou, com o fim provado → `delivered`, uma vez por fim: depois de `reopen` ele fica em `ready` e o mesmo fim não o conclui de novo; terminou sem a prova → `coding`, `situation: blocked`. A ação `conclude` também leva a `delivered`. Nova mensagem na
   conversa volta para `coding`. Progresso até 90 sem a prova e 95 com ela, enquanto não for concluído.
-- `check: {state: 'checking' | 'complete' | 'pending' | 'unsure', items: string[], at}` vai com `situation: done`, da máquina ao relay e no card. `items` diz, em português, o que
+- `check: {state: 'checking' | 'complete' | 'pending' | 'unsure', items: string[], at, owner?: true}` vai com `situation: done`, da máquina ao relay e no card, e está também em `session.check` do inventário (só com `situation: done`; `null` quando não há o que dizer ou a pessoa já concluiu). `owner` diz que o que falta só a pessoa pode fazer. `items` diz, em português, o que
   ficou em aberto (até 6). `checking` aparece como trabalhando. Máquina que não manda `check` segue indo para `ready`, mas concluir pede confirmação.
+- `POST /host/:pc/kanban/messages` responde também `concluded`: as conversas da máquina cujo card foi concluído há pouco, para a lista delas parar de dizer que algo está em aberto.
 - Ações aceitas: `conclude`, `reopen`, `archive`. As outras respondem 409. `conclude` com a IA trabalhando responde 409; com pergunta ou permissão aberta, ou sem `check.state: 'complete'` numa conversa que terminou, responde
   `409 {error, force: true}`, e a tela pode repetir com `{action: 'conclude', force: true}` depois de o dono confirmar. Concluir não responde o pedido. Comentário vira mensagem para a sessão. Editar título ou descrição é do dono e vale para sempre.
 - Título: `summary` do Claude, título do agy, nome do Codex; sem isso, uma chamada curta e barata; sempre em português, até 60 caracteres, dizendo o que está sendo feito.

@@ -40,7 +40,7 @@ export function standingOf(project: KanbanProject, cards: Card[], controls: Boar
   const are = (list: Card[], ...situations: Situation[]) => list.filter(card => situations.includes(cardSituation(card)))
   const settings = { label: tr('Configurar'), to: boardOf(project.id, 'ajustes') }
   const at = (card: Card, label = tr('Abrir o card')) => ({ label, to: '/kanban/' + encodeURIComponent(card.id) })
-  if (controls.paused) return { pace: 'stopped', text: tr('A automação está parada em todos os projetos.'), go: { label: tr('Abrir o quadro'), to: '/kanban' } }
+  if (controls.paused) return { pace: 'stopped', text: tr('A automação está parada em todos os projetos.'), go: { label: tr('Abrir o Kanban'), to: '/kanban' } }
   const working = are(mine, 'working')
   const off = project.enabled ? '' : project.pausedReason ? heard(project.pausedReason) : tr('A automação deste projeto está desligada: a IA não pega cards dele.')
   // Uma conversa anda mesmo com a automação desligada: as duas coisas são ditas.

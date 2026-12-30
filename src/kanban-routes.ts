@@ -69,8 +69,8 @@ export async function kanbanNotices(kanban: Pick<Kanban, 'subscribe' | 'handleCl
     const situation = card.situation as Situation
     const worth = SITUATIONS[situation]?.needsYou || situation === 'done' || situation === 'delivered' || (situation === 'interrupted' && card.stoppedBy !== 'user')
     if (!worth || situation === 'permission' || (situation === 'question' && (card.origin === 'session' || card.hold === 'pending'))) return ''
-    // Concluding a conversation is a click of the owner, not news.
-    return situation === 'delivered' && card.origin === 'session' ? '' : situation + ':' + (card.situationAt ?? 0)
+    // Concluding a conversation by hand is a click of the owner, not news. One that the check concluded is.
+    return situation === 'delivered' && card.origin === 'session' && card.check?.state !== 'complete' ? '' : situation + ':' + (card.situationAt ?? 0)
   }
   const known = new Map<string, string>()
   const projects = new Map<string, string>()

@@ -2,7 +2,7 @@ import { PowerOff } from 'lucide-react'
 import { activityLabel } from '@/lib/agents'
 import { heard } from '@/lib/heard'
 import { msg, tr } from '@/lib/i18n'
-import { sessionSituation, situationInfo, type SituationInfo } from '@/lib/situations'
+import { provenInfo, sessionSituation, situationInfo, type SituationInfo } from '@/lib/situations'
 import { clock, dayKey, dayName } from '@/lib/time'
 import type { Activity, Pending, Session, Situation } from '@/lib/types'
 
@@ -10,7 +10,7 @@ export interface SessionView {
   situation: Situation; info: SituationInfo
   /** Frase curta: o que a IA faz agora ou por que parou. */
   text: string
-  /** Trabalhando desde quando. */
+  /** Em andamento desde quando. */
   since?: number
   /** Quando parou ou terminou. */
   at?: number
@@ -31,10 +31,11 @@ export function sessionView(session: Session, options: { pending?: Pick<Pending,
   const own = sessionSituation(session, options.pending)
   // Só espera na fila a conversa que continuaria sozinha, e isso também depende da máquina.
   if (options.offline && (own === 'queued' || whileAway(own) === 'offline')) return { situation: 'offline', info: options.asleep ? awaiting : situationInfo('offline'), text: options.asleep ? tr('A máquina não está ligada agora. Continua quando ela ligar.') : tr('A máquina está sem conexão. Continua quando ela voltar.'), at: session.updated }
-  const info = situationInfo(own)
+  // Uma conversa que voltou a trabalhar ou parou por outro motivo não carrega a conferência do fim anterior.
+  const check = session.situation === 'done' || session.status === 'pronta' ? session.check : undefined, info = provenInfo(own, check)
   const activity = options.activity === undefined ? session.activity : options.activity
   const said = (session.situationText ?? '').trim()
-  const text = said && said !== info.label ? heard(said) : own === 'working' && activity ? activityLabel(activity) : heard(session.reason?.trim() ?? '')
+  const text = check?.items.length && own === 'blocked' ? heard(check.items.join(' ')) : said && said !== info.label ? heard(said) : own === 'working' && activity ? activityLabel(activity) : heard(session.reason?.trim() ?? '')
   if (own === 'working') return { situation: own, info, text, since: activity?.since || session.situationAt || session.started || session.updated }
   return { situation: own, info, text, at: session.situationAt ?? session.finished ?? session.answered ?? session.updated }
 }

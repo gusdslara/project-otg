@@ -55,8 +55,8 @@ export function CardSummary({ card, project }: { card: Card; project?: KanbanPro
       </div>
       {started || percentOf(card.progress) ? (
         <div className="grid gap-1.5">
-          {/* A tarefa atual já está na frase acima quando as duas são iguais. */}
-          <ProgressBar progress={card.progress && { ...card.progress, label: idle || listed || heard(card.progress.label) === text ? '' : heard(card.progress.label) }} tone={info.tone} waiting={situation === 'working'} label={t('Progresso do card')} />
+          {/* A tarefa atual já está na frase acima quando as duas são iguais, e o estado, no selo. */}
+          <ProgressBar progress={card.progress && { ...card.progress, label: idle || listed || [text, t(info.label)].includes(heard(card.progress.label)) ? '' : heard(card.progress.label) }} tone={info.tone} waiting={situation === 'working'} label={t('Progresso do card')} />
           {facts.length ? <ul aria-label={t('De onde vem o progresso')} className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">{facts.map(fact => <li key={fact}>{fact}</li>)}</ul> : null}
         </div>
       ) : null}

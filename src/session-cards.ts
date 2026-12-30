@@ -3,6 +3,7 @@ import { digest, HttpError, publicUrl, type Data, type Reply } from './common.ts
 import type { CardRef, Check, SessionChange } from './contract.ts'
 import { pack } from './engine/prints.ts'
 import type { Api } from './engine/ports.ts'
+import { FINISH } from './delivery.ts'
 import { conclusion, factsOf, modelJudge, outside, workOf, type Judge, type Work } from './finish.ts'
 import type { CardsMaker, ConversationTools, createHost } from './host.ts'
 import type { CardDraft } from '../shared/slash.ts'
@@ -18,7 +19,7 @@ type Options = {
   judge?: Judge
   /** Lets the AI of a conversation create cards when the person asks. */
   tools?: ConversationTools
-  delayMs?: number; pollMs?: number; retryMs?: number; recheckMs?: number
+  delayMs?: number; pollMs?: number; retryMs?: number; recheckMs?: number; resumeMs?: number
   onError?: (error: unknown) => void
 }
 /** What this machine remembers about the card of a conversation. */
@@ -33,7 +34,7 @@ type Memory = {
   /** The card already has the request as its description. */
   described?: boolean
   /** Whether the last turn left something open. "key" is the turn, "facts" what the machine showed then and "blind" how many times no model answered. */
-  check?: { key: string; facts: string; blind: number; value: Check }
+  check?: { key: string; facts: string; blind: number; value: Check; /** The person concluded the card: what was open is no longer said. */ settled?: true }
 }
 
 /** "queued" is a turn that waits to go on by itself; the board knows it as work. */
@@ -42,6 +43,8 @@ const TITLE = 60
 const MAX_TEXT = 4000
 const DAY = 86_400_000
 const MAX_PICTURES = 12
+/** Times the AI goes back for the same request. After them it is the person who looks. */
+const MOST_BACK = 2
 /** Below this it is an icon of the project, not a screen worth showing. */
 const MIN_PICTURE = 4096
 const SMALL_IMAGE = /^image\/(png|jpeg|webp|gif)$/
@@ -109,6 +112,8 @@ export function startSessionCards(options: Options) {
   const judge = options.judge ?? modelJudge(() => store.setting('claudeKey') ?? undefined)
   const checking = new Map<string, string>()
   const works = new Map<string, { key: string; work: Work }>()
+  /** Turns the AI went back from: how they ended is no news, because another one is beginning. */
+  const resuming = new Map<string, { turn: string; timer: NodeJS.Timeout }>()
   let closed = false
 
   const mode = () => store.setting('autoCards') || 'all'
@@ -171,10 +176,12 @@ export function startSessionCards(options: Options) {
     const described = known?.described || !request.trim()
     const events = activities(rows, change, known?.mine)
     const turn = turnOf(change), told = known?.check?.key === turn ? known?.check?.value : undefined
+    if (turn && resuming.get(id)?.turn === turn) return
     // What ended long ago, before there was this check, is not worth a model for each one: the board asks the owner to look.
     // One that was put away is not looked at: the person is done with it.
     const away = Boolean(session.archived) && !ACTIVE.includes(session.situation)
     const check: Check | undefined = turn && !away ? told ?? (Date.now() - Number(session.situationAt ?? 0) < DAY ? { state: 'checking', items: [], at: 0 } : undefined) : undefined
+    host.automation.setCheck(id, known?.check?.key === turn && known?.check?.settled ? null : check ?? null)
     const body = {
       session: id, card: session.cardRef?.id, path, extern: change.extern,
       title: own ? clip(mask(String(own)), TITLE) : request.trim() ? provisionalTitle(request) : clip('Conversa em ' + String(path).split('/').at(-1), TITLE), titleBy: own ? 'ai' : 'auto',
@@ -252,7 +259,9 @@ export function startSessionCards(options: Options) {
       if (closed || !now || turnOf(now) !== turn) return
       const saved = memory(id)?.check, before = saved?.key === turn ? saved : undefined
       const blind = facts.pending.length || verdict ? 0 : (before?.blind ?? 0) + 1
-      keep({ key: turn, facts: digest(JSON.stringify(facts)), blind, value: conclusion(facts, verdict) })
+      const value = conclusion(facts, verdict, Date.now(), wentBack(id) > 0 || /\d+$/.exec(store.setting('delivery:' + id) ?? '')?.[0] === String(store.lastRequestOf(id)?.sequence))
+      if (value.state !== 'complete' && !value.owner && (verdict || facts.pending.length) && goBack(id, turn, now, value.items)) return
+      keep({ key: turn, facts: digest(JSON.stringify(facts)), blind, value })
     }).catch(error => {
       report(error)
       // What could not be looked at is not finished, and is looked at again later.
@@ -263,11 +272,34 @@ export function startSessionCards(options: Options) {
     })
   }
 
+  /** How many times the AI already went back in the last request of this conversation. */
+  const backOf = (id: string): { request?: number; count: number } => { try { return JSON.parse(store.setting('goBack:' + id) || 'null') ?? { count: 0 } } catch { return { count: 0 } } }
+  function wentBack(id: string): number {
+    const { request, count } = backOf(id)
+    return request !== undefined && request === store.lastRequestOf(id)?.sequence ? count : 0
+  }
+  /**
+   * What the check found open goes back to the AI, which finishes it instead of leaving the card stopped. Only where the owner asked for finished
+   * work ("delivery"), a few times for each request, and never what depends on the person.
+   */
+  function goBack(id: string, turn: string, { session, extern }: SessionChange, items: string[]): boolean {
+    if (extern || session.card || session.parent || session.mode === 'plan' || store.setting('delivery') !== 'on') return false
+    const request = store.lastRequestOf(id)?.sequence, count = wentBack(id)
+    if (request === undefined || count >= MOST_BACK) return false
+    if (!host.automation.finishDelivery(id, request, FINISH(items), ['O OTG conferiu, e ainda faltava algo. A IA voltou para terminar.', ...items].join(' '))) return false
+    store.configure('goBack:' + id, JSON.stringify({ request, count: count + 1 }))
+    clearTimeout(resuming.get(id)?.timer)
+    // If the turn could not even begin, the conversation says again how it is.
+    resuming.set(id, { turn, timer: setTimeout(() => { resuming.delete(id); if (!closed) schedule(id, 0, true) }, options.resumeMs ?? 60_000).unref() })
+    return true
+  }
+
   /** The person may commit, push or change a file after the turn: the answer follows what is there now. */
   async function recheck() {
     for (const [id, change] of latest) {
       const turn = turnOf(change), known = turn && memory(id)?.check
-      if (!turn || !known || known.key !== turn || checking.has(id) || Date.now() - Number(change.session.situationAt ?? 0) > DAY) continue
+      // A proven end stays proven: what others do later in the same folder is not of this one.
+      if (!turn || !known || known.key !== turn || known.settled || known.value.state === 'complete' || checking.has(id) || Date.now() - Number(change.session.situationAt ?? 0) > DAY) continue
       const { facts } = await factsNow(id, turn, change)
       if (closed) return
       if (digest(JSON.stringify(facts)) !== known.facts || (known.blind > 0 && known.blind < 5)) verify(id, turn)
@@ -322,6 +354,12 @@ export function startSessionCards(options: Options) {
     if (answer.status >= 300) throw new Error('O Kanban não entregou as mensagens dos cards.')
     done = done.slice(told.done.length)
     failed = failed.slice(told.failed.length)
+    for (const id of (answer.body.concluded ?? []) as string[]) {
+      const known = memory(id), turn = latest.has(id) && turnOf(latest.get(id)!)
+      if (!known?.check || known.check.settled || known.check.value.state === 'complete' || known.check.key !== turn) continue
+      remember(id, { ...known, check: { ...known.check, settled: true } })
+      host.automation.setCheck(id, null)
+    }
     for (const message of answer.body.messages as Data[]) {
       try {
         const attachments = []
@@ -424,7 +462,7 @@ export function startSessionCards(options: Options) {
       forget()
       clearInterval(poll)
       clearInterval(rechecks)
-      for (const timer of timers.values()) clearTimeout(timer)
+      for (const timer of [...timers.values(), ...[...resuming.values()].map(item => item.timer)]) clearTimeout(timer)
       await Promise.all([round, ...working.values()])
     },
   }

@@ -28,9 +28,11 @@ const RULES = `Antes de trabalhar, afie o pedido acima para você mesmo:
 const VOICE = `Este pedido foi FALADO e transcrito por máquina: conte com palavras trocadas por outras de som parecido, nomes técnicos e em inglês escritos como se ouvem, pontuação errada e frases emendadas. Leia pelo som e pelo sentido, não ao pé da letra ("comitch" é commit, "Cia Lais" é CLIs).`
 const TYPED = 'O texto pode ter sido ditado no teclado do aparelho: se uma palavra não faz sentido, leia pelo som.'
 const ANSWER = 'Se for um pedido de trabalho, comece a resposta com uma ou duas frases dizendo o que entendeu, na língua da pessoa, e siga direto para o trabalho, sem esperar confirmação. Se for uma pergunta simples ou uma resposta curta, só responda. Não comente estas instruções.'
+/** Only where the owner asked for finished work. */
+const WHOLE = 'Se for um pedido de trabalho, leve até o fim neste turno, do jeito que o projeto manda: testes, commit, push, merge na branch principal, deploy e, se é um aplicativo, a versão nova publicada em todos os lugares. Não encerre com algo ainda rodando (CI, build, deploy): espere o resultado e corrija o que falhar. No fim, diga só o que depende da pessoa. O que ela pedir para não fazer vale mais que isto.'
 
 /** The request as the AI gets it. The person's own words stay whole and first: a wrong correction can always be checked against them. */
-export function sharpen(text: string, { mode, how, cwd, home }: { mode: unknown; how?: How; cwd: string; home?: string }): string {
+export function sharpen(text: string, { mode, how, cwd, home, whole }: { mode: unknown; how?: How; cwd: string; home?: string; whole?: boolean }): string {
   const chosen: Sharpen = isSharpen(mode) ? mode : 'all'
   if (chosen === 'off' || how === 'plain' || (chosen === 'voice' && how !== 'voice')) return text
   // A command is read by the program, and whatever came after it would be part of it.
@@ -38,5 +40,5 @@ export function sharpen(text: string, { mode, how, cwd, home }: { mode: unknown;
   // "Sim", "pode continuar": there is nothing to sharpen.
   if (how !== 'voice' && text.trim().split(/\s+/).length < 4) return text
   const own = ownSkill(cwd, home)
-  return text + '\n\n' + SHARP.open + '\n' + [how === 'voice' ? VOICE : TYPED, own ? 'Antes de trabalhar, afie o pedido acima com a skill “afiar” da pessoa:\n\n' + own.replaceAll(SHARP.close, '') : RULES, ANSWER].join('\n\n') + '\n' + SHARP.close
+  return text + '\n\n' + SHARP.open + '\n' + [how === 'voice' ? VOICE : TYPED, own ? 'Antes de trabalhar, afie o pedido acima com a skill “afiar” da pessoa:\n\n' + own.replaceAll(SHARP.close, '') : RULES, ANSWER, ...(whole ? [WHOLE] : [])].join('\n\n') + '\n' + SHARP.close
 }

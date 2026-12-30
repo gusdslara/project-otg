@@ -27,7 +27,7 @@ function State({ item, pc }: { item: Line | Subagent; pc: string }) {
   const since = item.startedAt ?? item.since, end = 'endedAt' in item ? item.endedAt : undefined
   return <span className="ml-auto flex shrink-0 items-center gap-2">
     {busy && since ? <Elapsed since={since} skew={liveFor(pc)?.skew} /> : since && end ? <span className="font-mono text-xs text-muted">{duration(end - since)}</span> : null}
-    <Badge tone={busy ? 'busy' : failed ? 'error' : stopped ? 'warn' : 'done'}>{busy ? t('Trabalhando') : failed ? t('Falhou') : stopped ? t('Parou no meio') : t('Concluído')}</Badge></span>
+    <Badge tone={busy ? 'busy' : failed ? 'error' : stopped ? 'warn' : 'done'}>{busy ? t('Em andamento') : failed ? t('Falhou') : stopped ? t('Parou no meio') : t('Concluído')}</Badge></span>
 }
 
 /** Uma linha por subagente: quem é, o que faz, há quanto tempo. Com onPick, cada uma abre a conversa inteira dele. */

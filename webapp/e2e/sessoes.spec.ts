@@ -7,16 +7,16 @@ const start = async (page: Page) => { await page.goto('/#/nova'); return page.ge
 test('a lista vem por situação, na ordem do que pede atenção, e o que terminou começa recolhido', async ({ page, isMobile }) => {
   await login(page, '#/sessoes')
   const main = page.getByRole('main')
-  await expect(main.getByRole('region', { name: 'Precisa de você' })).toBeVisible()
+  await expect(main.getByRole('region', { name: 'Espera você' })).toBeVisible()
   const names = await main.getByRole('region').evaluateAll(list => list.map(item => item.getAttribute('aria-label')).filter(name => name !== 'Uso dos agentes'))
-  expect(names).toEqual(['Precisa de você', 'Rodando agora', 'Pararam sem terminar', 'Terminaram'].filter(name => names.includes(name)))
-  const done = main.getByRole('region', { name: 'Terminaram' })
+  expect(names).toEqual(['Espera você', 'Em andamento', 'Pararam sem terminar', 'Concluído'].filter(name => names.includes(name)))
+  const done = main.getByRole('region', { name: 'Concluído' })
   await expect(done.getByRole('article')).toHaveCount(0)
-  await done.getByRole('button', { name: /^Terminaram/ }).click()
+  await done.getByRole('button', { name: /^Concluído/ }).click()
   await expect(done.getByRole('article').first()).toBeVisible()
   // No computador o Kanban tem item próprio no menu.
   if (!isMobile) return
-  await main.getByRole('tab', { name: 'Quadro' }).click()
+  await main.getByRole('tab', { name: 'Kanban' }).click()
   await expect(page).toHaveURL(/#\/kanban/)
 })
 

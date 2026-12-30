@@ -4,7 +4,7 @@
     <string name="paused_about">All paused: no AI takes cards.</string>
     <string name="resume_all">Resume all</string>
     <string name="new_card">New card</string>
-    <string name="no_cards">No cards on the board.</string>
+    <string name="no_cards">No cards on the Kanban.</string>
     <string name="loading">Loading…</string>
     <string name="pause_all">Pause all</string>
     <string name="pause_all_about">For the AIs of every project</string>
@@ -16,7 +16,7 @@
     <string name="about_publish">Publishes what was already merged.</string>
     <string name="about_take">The AI stops; session, branch and folder stay with you.</string>
     <string name="about_cancel">The run stops and the card goes back to Ideas.</string>
-    <string name="about_archive">The card leaves the board.</string>
+    <string name="about_archive">The card leaves the Kanban.</string>
     <string name="comment">Comment</string>
     <string name="card">Card</string>
     <string name="finish_ask">Finish anyway?</string>
@@ -53,7 +53,7 @@
     <string name="create">Create</string>
     <string name="speak">Speak</string>
     <string name="pick_project">Choose project</string>
-    <string name="no_board_project">No project on the board</string>
+    <string name="no_board_project">No project on the Kanban</string>
     <string name="project_swap">Project · tap to change</string>
     <string name="speak_again">Speak again</string>
     <string name="project">Project</string>
@@ -117,7 +117,7 @@
     <string name="tap_to_allow">Tap to allow</string>
     <string name="use_phone">Use the phone</string>
     <string name="works_without_phone">Works without the phone</string>
-    <string name="password_board">With the password, the board shows the cards of all machines.</string>
+    <string name="password_board">With the password, the Kanban shows the cards of all machines.</string>
     <string name="code">Code</string>
     <string name="machine_not_on_watch">This machine is no longer on this watch.</string>
     <string name="by_paired_phone">Through the paired phone</string>

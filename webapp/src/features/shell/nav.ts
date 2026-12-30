@@ -18,7 +18,7 @@ export const navItems = [
 /** Só para quem vê custos: fica na barra lateral do computador e, no celular, no menu da conta. */
 export const financeItem = { to: '/financeiro', label: msg('Financeiro'), icon: Wallet } as const satisfies NavItem
 export type Section = (typeof navItems)[number]['to'] | typeof financeItem.to
-/** O item do menu a que uma tela pertence. No celular o Kanban é o Quadro de Sessões. Ajustes fica no menu da conta: nenhum item. */
+/** O item do menu a que uma tela pertence. No celular o Kanban fica dentro de Sessões. Ajustes fica no menu da conta: nenhum item. */
 export function sectionOf(pathname: string, mobile = false): Section | undefined {
   const first = pathname.split('/')[1] ?? ''
   switch (first) {
@@ -45,7 +45,7 @@ export type SessionsView = 'lista' | 'quadro' | 'escritorio'
 export const viewPath: Record<SessionsView, string> = { lista: '/sessoes', quadro: '/kanban', escritorio: '/escritorio' }
 /** As três formas de ver o mesmo trabalho, na ordem em que aparecem em toda tela que as oferece (Sessões, Kanban, Escritório e Painel). */
 export const sessionViews: readonly { id: SessionsView; label: string; icon: LucideIcon; needs?: Capability }[] = [
-  { id: 'lista', label: msg('Lista'), icon: List }, { id: 'quadro', label: msg('Quadro'), icon: SquareKanban, needs: 'cards.view' }, { id: 'escritorio', label: msg('Escritório'), icon: Building2 },
+  { id: 'lista', label: msg('Lista'), icon: List }, { id: 'quadro', label: msg('Kanban'), icon: SquareKanban, needs: 'cards.view' }, { id: 'escritorio', label: msg('Escritório'), icon: Building2 },
 ]
 /** O ícone de começar uma sessão (um agente novo): o mesmo em todo botão que abre o diálogo de nova sessão. */
 export const NewSessionIcon = MessageSquarePlus

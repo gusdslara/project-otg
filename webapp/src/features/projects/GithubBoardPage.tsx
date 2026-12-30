@@ -35,10 +35,10 @@ export default function GithubBoardPage() {
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 lg:px-6">
-        <div className="mr-1 min-w-0"><h1>{t('Quadro GitHub')}</h1><p className="truncate text-sm text-muted">{board ? board.title + ' · ' + board.owner : t('GitHub Projects da sua conta')}</p></div>
+        <div className="mr-1 min-w-0"><h1>{t('GitHub Projects')}</h1><p className="truncate text-sm text-muted">{board ? board.title + ' · ' + board.owner : t('GitHub Projects da sua conta')}</p></div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {repos.length > 1 ? <Select aria-label={t('Repositório')} className="w-auto max-w-52" value={repo} onChange={event => setRepo(event.target.value)}><option value="">{t('Todos os repositórios')}</option>{repos.map(r => <option key={r}>{r}</option>)}</Select> : null}
-          {(boards.data?.items.length ?? 0) > 1 ? <Select aria-label={t('Quadro')} className="w-auto max-w-52" value={board ? board.owner + '/' + board.number : ''} onChange={event => { setChosen(event.target.value); saved.set('otg-board', event.target.value); setRepo('') }}>{boards.data!.items.map(b => <option key={b.owner + b.number} value={b.owner + '/' + b.number}>{b.title} · {b.owner}</option>)}</Select> : null}
+          {(boards.data?.items.length ?? 0) > 1 ? <Select aria-label={t('GitHub Projects')} className="w-auto max-w-52" value={board ? board.owner + '/' + board.number : ''} onChange={event => { setChosen(event.target.value); saved.set('otg-board', event.target.value); setRepo('') }}>{boards.data!.items.map(b => <option key={b.owner + b.number} value={b.owner + '/' + b.number}>{b.title} · {b.owner}</option>)}</Select> : null}
           {board ? <Button variant="primary" icon={Plus} onClick={() => void attempt(async () => { const title = await textDialog({ title: t('Novo card em {{title}}', { title: board.title }), label: t('Título'), confirm: t('Criar card') }); if (title) { await github('draft', { ...args, title }); await cards.refetch() } })}>{t('Novo card')}</Button> : null}
         </div>
       </header>

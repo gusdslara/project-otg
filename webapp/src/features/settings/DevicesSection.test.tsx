@@ -13,7 +13,7 @@ import { DevicesSection } from './DevicesSection'
 
 const { access } = auth
 const casa = { id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' }
-const told = 'Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o quadro de todas as máquinas, o aparelho entra com a senha do site.'
+const told = 'Um aparelho pareado tem acesso total aos projetos desta máquina. Para ver o Kanban de todas as máquinas, o aparelho entra com a senha do site.'
 afterEach(() => { vi.restoreAllMocks(); access.set({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false }) })
 
 it('a lista de aparelhos diz o que um aparelho pareado alcança', async () => {
