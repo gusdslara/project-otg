@@ -33,7 +33,7 @@ Sem ninguém no terminal, como num script, ele mostra no lugar um **código que 
 
 Abra `https://otg.exemplo.com`, entre e ligue o **segundo fator** quando a tela oferecer.
 
-> Guarde a pasta `~/otg-painel` fora do servidor de tempos em tempos. Em `.env` está a senha do banco e em `backups/` ficam as cópias dos últimos 14 dias.
+> Guarde a pasta `~/otg-painel` fora do servidor de tempos em tempos. Em `.env` está a senha do banco e em `backups/` ficam as cópias dos últimos 14 dias. Com o [Google Drive conectado](uso.md#google-drive), a cópia de cada dia também vai para lá.
 
 ### A chave do cofre
 

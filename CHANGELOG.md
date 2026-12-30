@@ -2,6 +2,20 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.9.0
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas:** o Drive só chega às máquinas que têm esta versão. Atualize o painel primeiro, com o instalador da versão nova: ele ganha acesso de leitura às próprias cópias, para enviá-las ao Drive.
+
+### Novo
+
+- **Contas e Drive, em Ajustes:** Claude Code, Antigravity, Codex e GitHub de todas as máquinas em um lugar só, com **Conectar** em cada uma. Dá para entrar pelo celular numa máquina sem tela.
+- **Google Drive em todas as máquinas:** entre uma vez e ele vira a pasta `~/Drive` em cada uma, e `otg:` no rclone. O acesso fica no cofre do painel, e **Desconectar** corta todas na hora.
+- **Cópias diárias no Drive:** o banco do painel e as conversas de cada máquina, sem as chaves.
+- **Liberar espaço:** leva para o Drive o que ocupa o disco de uma máquina, confere a cópia antes de apagar e traz de volta quando você quiser.
+- **Endereço para os lançamentos:** `/baixar/…` entrega os APKs e instaladores da pasta Lançamentos a sites e launchers. Começa desligado.
+
 ## 0.8.2
 
 ### Novo

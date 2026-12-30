@@ -181,6 +181,34 @@ As duas trabalham na mesma pasta. Para partes do mesmo trabalho, peça subagente
 
 No menu **⋯** de qualquer máquina, **Nome e ícone** muda como ela aparece no console e nas notificações. O mesmo está em **Ajustes** da máquina, junto do papel e do endereço. Sem escolha, o ícone é o do papel dela. Pede a permissão de administrar máquinas e a senha, como as outras mudanças de cadastro.
 
+## Contas e Drive
+
+Em **Ajustes → Contas e Drive** ficam, em um lugar só, as contas do Claude Code, do Antigravity, do Codex e do GitHub em cada máquina. **Conectar** abre o pedido na máquina escolhida e mostra aqui o endereço e o código, então dá para entrar pelo navegador do celular numa máquina que nem tem tela. **Instalar** aparece quando falta o programa. A conta fica guardada só na máquina. A busca rápida (**Ctrl K**) também leva até lá: digite "conectar".
+
+### Google Drive
+
+Quem administra o painel entra **uma vez** e o Drive passa a ser uma pasta em todas as máquinas, inclusive nas que entrarem depois.
+
+1. **App do Google.** O Google pede a identificação de um app seu. Se uma máquina já usa o rclone com um, ele aparece na lista e nada precisa ser digitado. Senão, a tela mostra como criar. **Publique o app** em Público-alvo: em teste, o Google encerra o acesso a cada 7 dias.
+2. **Entrar.** Abra a página do Google e aceite. No fim, o navegador tenta abrir um endereço em `127.0.0.1` que não carrega: copie-o inteiro e cole na tela.
+
+O acesso do Google fica fechado no cofre do painel e nunca vai para uma máquina. Cada uma tem só uma chave própria, que o painel troca por um acesso de uma hora. **Desconectar** corta todas na hora, até as que estiverem desligadas. A chave do cofre não vai em nenhuma cópia: guarde-a, como diz [a instalação](instalacao.md#a-chave-do-cofre).
+
+| Onde | O que é |
+| --- | --- |
+| `~/Drive` | O Drive inteiro, como pasta. Em Linux com systemd e FUSE. Se `~/Drive` já tiver arquivos seus, a pasta é `~/Drive do OTG`. |
+| `otg:` | O mesmo Drive no `rclone`, em qualquer sistema: `rclone copy otg:Jogos/arquivo.iso .` |
+| `Project OTG/Backups` | Uma cópia por dia do banco do painel e das conversas de cada máquina, sem as chaves. Ficam as dos últimos 14 dias. |
+| `Project OTG/Máquinas` | O que saiu do disco de cada máquina. |
+| `Project OTG/Documentos` | Documentos e informações importantes. |
+| `Project OTG/Lançamentos` | APKs, instaladores e outros arquivos que os seus projetos distribuem. |
+
+O que você já tinha no Drive continua onde estava, e as máquinas o leem pela mesma pasta. Quem usa uma máquina, IA ou pessoa, **pode mudar e apagar qualquer arquivo do Drive**. O que for apagado fica 30 dias na lixeira do Google.
+
+**Liberar espaço.** Em cada máquina, **Liberar espaço → Procurar o que é grande** lista o que passa de 200 MB na pasta pessoal. Também dá para dizer o caminho. **Levar** copia, confere e só então apaga do disco. No lugar fica um atalho, e os programas continuam abrindo por ele na velocidade da internet. Uma pasta com muitos arquivos, ou com programas, vai compactada, e fica uma nota no lugar. **Trazer de volta** desfaz. Projetos do painel, pastas que começam com ponto e o próprio OTG não saem do disco.
+
+**Arquivos para outros projetos.** Com **Endereço público para os lançamentos** ligado, `https://<seu painel>/baixar/<caminho dentro de Lançamentos>` entrega o arquivo a qualquer pessoa, sem senha e com retomada. Serve para um launcher ou site baixar APKs e instaladores. Só essa pasta é pública, e a chave começa desligada. Jogos, ROMs e ISOs ficam fora dela.
+
 ## Vez e recursos
 
 O OTG olha a memória, o processador e o disco da máquina a cada 3 segundos:
