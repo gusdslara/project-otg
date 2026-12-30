@@ -210,7 +210,7 @@ Para desligar o controle em um host inteiro, por exemplo onde outra ferramenta j
 
 ### Máquina cheia: o pedido vai para outra
 
-Quando uma máquina está perto do limite, ou já tem o máximo de conversas trabalhando, uma conversa nova começa sozinha em outra. A outra precisa estar ligada, ter folga, o mesmo repositório nos projetos dela e o mesmo agente pronto para usar. Sem nenhuma assim, o pedido espera a vez onde está.
+Quando uma máquina está perto do limite, ou já tem o máximo de conversas trabalhando, uma conversa nova começa sozinha em outra. A outra precisa estar ligada, ter folga e o mesmo agente pronto para usar. Vale primeiro a que já tem o mesmo repositório nos projetos. Sem nenhuma, vale uma em que você possa pôr projetos: o OTG baixa o repositório nela, instala as dependências e começa lá, como quando você escolhe a máquina à mão. Sem nenhuma assim, o pedido espera a vez onde está.
 
 - **Antes de enviar, a tela diz para onde vai.** **Ficar em…** mantém o pedido na máquina escolhida.
 - **O projeto é atualizado lá antes de começar**, com um `git pull` que só avança. Se houver mudanças nele, ou outra conversa trabalhando na pasta, ele fica como está, e a conversa diz isso.
