@@ -656,8 +656,8 @@
       "test": "webapp/src/features/sessions/SessionCard.test.tsx",
       "name": "mostra o estado com ícone e nome, o que a IA faz, o card, o progresso e os testes",
       "file": "webapp/src/features/sessions/SessionCard.tsx",
-      "remove": "{working && shown.progress ? <span",
-      "put": "{false ? <span"
+      "remove": "{working && shown.progress ? <WorkLine",
+      "put": "{false ? <WorkLine"
     },
     {
       "req": "R16",
@@ -672,8 +672,8 @@
       "test": "webapp/src/features/chat/ChatView.test.tsx",
       "name": "o andamento da conversa traz o progresso com a tarefa atual, os testes e o card",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "{progress ? <ProgressBar",
-      "put": "{false ? <ProgressBar"
+      "remove": "{progress ? <div data-progress-row",
+      "put": "{false ? <div data-progress-row"
     },
     {
       "req": "R16",
@@ -1674,6 +1674,14 @@
       "file": "webapp/src/features/chat/SidePanel.tsx",
       "remove": "tab === 'made' ? <ArtifactsPanel pc={pc} device={device} session={data.session.id} running={data.running} />\n              : ",
       "put": ""
+    },
+    {
+      "req": "R105",
+      "test": "webapp/src/features/sessions/StartComposer.test.tsx",
+      "name": "a pasta raiz vem marcada na lista, explica para que serve e envia o pedido como qualquer projeto",
+      "file": "webapp/src/features/sessions/StartComposer.tsx",
+      "remove": "name: p.name, root: p.root, reason:",
+      "put": "name: p.name, reason:"
     }
   ]
 }

@@ -49,7 +49,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   }
 });`
 
-function app(options: { file?: string } = {}) {
+function app(options: { file?: string; /** The folder around the project is a project too. */ root?: boolean } = {}) {
   const path = temporaryFolder('otg-live-')
   const previous = process.env.PATH
   writeFileSync(join(path, 'mock.cjs'), mock(path))
@@ -59,7 +59,7 @@ function app(options: { file?: string } = {}) {
   mkdirSync(project)
   const file = options.file ?? join(path, 'db.sqlite')
   let store = new Store(file)
-  const config = { id: 'casa', name: 'Casa', database: file, projects: [{ id: 'otg', name: 'OTG', cwd: project }] }
+  const config = { id: 'casa', name: 'Casa', database: file, projects: [{ id: 'otg', name: 'OTG', cwd: project }, ...(options.root ? [{ id: 'raiz', name: 'dev (raiz)', cwd: path }] : [])] }
   // Nothing here looks at the real services of the agents.
   const timing = { online: async () => undefined }
   let host = createHost(config, store, timing)
@@ -267,6 +267,25 @@ test('arquivos respeitam a pasta, protegem credenciais e detectam mudança conco
     assert.equal((await act({ action: 'write', path: 'a.txt', content: 'três', hash: fresh.hash })).status, 200)
     assert.equal(readFileSync(join(a.project, 'a.txt'), 'utf8'), 'três')
     assert.ok(!(await act({ action: 'list' })).body.items.some((item: Data) => item.name === '.env'))
+  } finally { a.close() }
+})
+
+test('a pasta raiz que guarda os projetos aceita conversa, vem marcada como raiz, e o projeto criado nela aparece ao fim do turno', async () => {
+  const a = app({ root: true })
+  try {
+    const listed = async () => (await a.call('GET', 'inventory')).body.projects.filter((item: Data) => ['otg', 'raiz'].includes(item.id) || item.name === 'novo').map((item: Data) => [item.name, item.root === true, item.available])
+    assert.deepEqual(await listed(), [['OTG', false, true], ['dev (raiz)', true, true]])
+    const started = await a.call('POST', 'start', { project: 'raiz', agent: 'antigravity', text: 'devagar: crie o projeto novo' })
+    assert.equal(started.status, 201)
+    await until(() => a.prompts().length === 1)
+    execFileSync('git', ['init', '-q', join(a.path, 'novo')])
+    assert.equal((await listed()).length, 2)
+    writeFileSync(join(a.path, 'pode'), '')
+    await until(() => a.store.get(started.body.session.id).status === 'pronta')
+    assert.deepEqual(await until(async () => { const now = await listed(); return now.length === 3 && now }), [['OTG', false, true], ['dev (raiz)', true, true], ['novo', false, true]])
+    // No projeto novo já se começa uma conversa.
+    const fresh = (await a.call('GET', 'inventory')).body.projects.find((item: Data) => item.name === 'novo')
+    assert.equal((await a.call('POST', 'start', { project: fresh.id, agent: 'antigravity', text: 'olá' })).status, 201)
   } finally { a.close() }
 })
 

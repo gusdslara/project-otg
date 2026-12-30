@@ -440,8 +440,8 @@
       "test": "webapp/src/features/sessions/SessionCard.test.tsx",
       "name": "mostra o estado com ícone e nome, o que a IA faz, o card, o progresso e os testes",
       "file": "webapp/src/features/sessions/SessionCard.tsx",
-      "remove": "<ProgressBar bare progress={shown.progress} text={progressSaid(shown)} label={t('Progresso de {{title}}', { title: row.title })} tone={view.info.tone} />",
-      "put": ""
+      "remove": "<WorkLine working progress={shown.progress} text={progressSaid(shown)} label={t('Progresso de {{title}}', { title: row.title })} tone={view.info.tone} />",
+      "put": "null"
     },
     {
       "req": "R16",
@@ -536,8 +536,8 @@
       "test": "webapp/src/features/kanban/CardTile.test.tsx",
       "name": "mostra num relance: estado, número, projeto, progresso, tarefa atual, testes e agente",
       "file": "webapp/src/features/kanban/CardTile.tsx",
-      "remove": "<ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={t('Progresso do card {{number}}', { number: card.number })} />",
-      "put": ""
+      "remove": "<WorkLine working={working} progress={card.progress} tone={info.tone} label={t('Progresso do card {{number}}', { number: card.number })} />",
+      "put": "null"
     },
     {
       "req": "R24",

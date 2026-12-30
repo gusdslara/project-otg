@@ -273,6 +273,16 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
   for (const project of projects.values()) scan(project)
   registerRepositories()
+  /** A folder that holds other projects: the place to work on several of them, or to create a new one. */
+  const isRoot = (project: Project) => [...projects.values()].some(other => other !== project && other.cwd.startsWith(project.cwd === '/' ? '/' : project.cwd + sep))
+  /** A conversation in a folder that is not a repository may have created one: it becomes a project without a restart. */
+  function lookInside(project: Project | undefined): void {
+    if (!project || config.autoProjects === false || existsSync(join(project.cwd, '.git'))) return
+    const known = new Set([...projects.values()].map(item => item.cwd))
+    let fresh = false
+    for (const found of findRepositories([project.cwd])) if (!known.has(found.cwd) && !projects.has(found.id) && !hidden.has(found.cwd)) { projects.set(found.id, found); scan(found); fresh = true }
+    if (fresh) projectsChanged()
+  }
   const voice = config.voice && ['gemini', 'openai'].includes(config.voice.kind) && /^[a-z0-9._-]+$/i.test(config.voice.model) ? config.voice : undefined
   if (config.voice && !voice) note('Comandos por voz: o provedor ou o modelo em "voice" é inválido e foi ignorado.')
   const hours = Number(config.pendingHours ?? PENDING_HOURS)
@@ -1431,6 +1441,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       }
       if (!closed) forgetTests()
       await finish(session.id, active, outcome, Boolean(input))
+      if (!closed) try { lookInside(projects.get(String(session.project))) } catch { /* The list stays as it was. */ }
     })().catch(error => {
       running.delete(session.id)
       note('Fim de turno: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida'))
@@ -2486,7 +2497,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       machine: machineFor(who, machineInfo()), protocol: PROTOCOL, settings: { codexPolicy: store.setting('codexPolicy') || 'default', permissions: skipsPermissions() ? 'skip' : 'ask', transcription: store.setting('transcription') || 'off', autoResume: store.setting('autoResume') || 'on', autoCards: store.setting('autoCards') || 'all', sharpen: store.setting('sharpen') || 'all', delivery: store.setting('delivery') || 'off', mend: store.setting('mend') || 'off', voiceKind: store.setting('voiceKind') || voice?.kind, voiceModel: store.setting('voiceModel') || voice?.model, effective: inEffect(),
         configured: who.can.includes('settings.manage') ? ['geminiKey','openaiKey','claudeKey','githubToken'].filter(key => store.setting(key)) : [] }, discovering: Boolean(discovery), now: Date.now(),
       agents: who.can.includes('sessions.write') ? agents.map(withWindows).map(agent => ({ ...agent, capabilities: { ...agent.capabilities, usualMode: usualMode(agent.id) } })) : [], capabilities: abilities(),
-      projects: [...[...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(({ id, name }) => ({ id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null, ...ownOf(id) })),
+      projects: [...[...projects.values()].filter(project => reaches(who, placeOfProject(project))).map(project => { const { id, name } = project; return { id, name, repos: repos.get(id) ?? [], available: !unusable.has(id), reason: unusable.get(id) ?? null, ...(isRoot(project) ? { root: true } : {}), ...ownOf(id) } }),
         ...(sessions.some(row => row.project === HOME.id) ? [{ id: HOME.id, name: HOME.name, repos: [], available: false, reason: HOME_ONLY }] : []),
         ...(sessions.some(row => row.kind === 'general') ? [{ ...GENERAL, repos: [], available: true, reason: null }] : []), ...(wholeMachine(who) ? rejected : [])],
       sessions,

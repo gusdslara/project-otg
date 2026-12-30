@@ -274,5 +274,7 @@
   "Subagentes de {{title}}: {{count}}_one": "Subagentes de {{title}}: {{count}}",
   "Subagentes de {{title}}: {{count}}_other": "Subagentes de {{title}}: {{count}}",
   "{{count}} subagentes na conversa_one": "{{count}} subagente en la conversación",
-  "{{count}} subagentes na conversa_other": "{{count}} subagentes en la conversación"
+  "{{count}} subagentes na conversa_other": "{{count}} subagentes en la conversación",
+  "Raiz": "Raíz",
+  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Carpeta raíz: contiene otros proyectos. Sirve para trabajar en varios a la vez o crear uno nuevo, que entra en la lista cuando la IA termina."
 }

@@ -18,6 +18,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 - **Um ícone só para começar uma sessão** em todas as telas.
 - **Limites dos planos sempre à vista:** no Painel, em Sessões e na máquina, sem abrir nada. O Antigravity mostra a cota do Gemini e a do Claude separadas, cada uma com as janelas dela.
 - **Máquinas conectadas primeiro:** na lista do topo e no Painel, as conectadas ficam juntas no começo.
+- **Pasta raiz dos projetos:** a pasta que guarda outros projetos aparece marcada como **Raiz** na Nova sessão. Serve para trabalhar em vários de uma vez ou criar um projeto novo; o repositório criado por uma conversa entra na lista quando a IA termina, sem reiniciar o OTG.
 - **Andamento em linha própria:** spinner azul, barra, feito/total e percentual, iguais no cartão da sessão, no card do quadro, na conversa e no Escritório. O total é o da lista de tarefas da IA e cresce quando aparece trabalho novo.
 
 ### Corrigido

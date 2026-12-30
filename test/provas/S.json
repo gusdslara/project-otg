@@ -1482,6 +1482,14 @@
       "file": "src/host.ts",
       "remove": "    if (query?.artifacts === '1') return reply(artifactsOf(rawSession, Boolean(externalSession)))\n",
       "put": ""
+    },
+    {
+      "req": "R105",
+      "test": "test/live.test.ts",
+      "name": "a pasta raiz que guarda os projetos aceita conversa, vem marcada como raiz, e o projeto criado nela aparece ao fim do turno",
+      "file": "src/host.ts",
+      "remove": "      if (!closed) try { lookInside(projects.get(String(session.project))) } catch { /* The list stays as it was. */ }\n",
+      "put": ""
     }
   ]
 }
