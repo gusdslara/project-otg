@@ -2,6 +2,12 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.8.1
+
+### Corrigido
+
+- **A volta da IA para terminar não para mais o card no meio:** numa máquina ocupada, a conferência podia olhar a conversa no instante em que a IA já voltava ao trabalho, e o card ia para Espera você antes da segunda volta.
+
 ## 0.8.0
 
 ### Antes de atualizar
