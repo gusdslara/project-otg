@@ -106,14 +106,30 @@
     }
     kept = drafts()
   } catch { /* sem armazenamento */ }
+  // Maior que o app aceita guardar: fica sem cópia. Deixar a anterior traria de volta, depois, o que já foi enviado.
+  const ROOM = 200000
   const keep = () => {
     try {
       const now = drafts()
-      if (now !== kept) send('keep', kept = now)
+      if (now !== kept) send('keep', (kept = now).length > ROOM ? '{}' : now)
     } catch { /* sem armazenamento */ }
   }
   let typing = 0
-  addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(keep, 700) }, true)
+  const soon = ms => { clearTimeout(typing); typing = setTimeout(keep, ms) }
+  addEventListener('input', () => soon(700), true)
+  // Enviar, anexar e sair da conta mexem no rascunho sem ninguém digitar. Sem acompanhar isso, a cópia do app ficava com o
+  // pedido já enviado e o devolvia como rascunho na próxima vez que o Android encerrasse o app. O que sai, sai da cópia na hora.
+  try {
+    const session = sessionStorage
+    for (const name of ['setItem', 'removeItem', 'clear']) {
+      const original = Storage.prototype[name]
+      Storage.prototype[name] = function (...args) {
+        const result = original.apply(this, args)
+        if (this === session) soon(name === 'setItem' ? 700 : 0)
+        return result
+      }
+    }
+  } catch { /* sem armazenamento */ }
   document.addEventListener('visibilitychange', () => { if (document.hidden) keep() })
   addEventListener('pagehide', keep)
 
