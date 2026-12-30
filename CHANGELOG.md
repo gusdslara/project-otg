@@ -2,6 +2,12 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.8.3
+
+### Corrigido
+
+- **A resposta dada no terminal não some mais:** com a mesma conversa aberta no terminal e no OTG, uma mensagem do OTG gravada entre a pergunta e a resposta de lá fazia a resposta nunca chegar aqui.
+
 ## 0.8.2
 
 ### Novo
