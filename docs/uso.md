@@ -200,8 +200,9 @@ Para desligar o controle em um host inteiro, por exemplo onde outra ferramenta j
 
 ### Máquina cheia: o pedido vai para outra
 
-Quando uma máquina está perto do limite, ou já tem o máximo de conversas trabalhando, uma conversa nova começa sozinha em outra. A outra precisa estar ligada, ter folga, o mesmo repositório nos projetos dela e o mesmo agente pronto para usar. Sem nenhuma assim, o pedido espera a vez onde está.
+Quando uma máquina está perto do limite, ou já tem o máximo de conversas trabalhando, uma conversa nova começa sozinha em outra. A outra precisa estar ligada, ter folga e o mesmo agente pronto para usar. Vale primeiro a que já tem o mesmo repositório nos projetos; sem nenhuma, vale uma em que você possa pôr projetos: o OTG baixa o repositório nela antes de começar. Sem nenhuma assim, o pedido espera a vez onde está.
 
+- **Dá para escolher a máquina à mão.** Em **Onde**, cada máquina ligada mostra também os projetos das outras, com a marca **Baixar aqui**: ao iniciar, o repositório é baixado nela, a conversa começa no projeto novo e a IA instala as dependências antes de trabalhar. Se a máquina não tem acesso ao repositório, a conversa não começa; **Conferir a conta do GitHub** abre as Ferramentas dela. O agente que falta nela se instala ou se conecta pelo botão que aparece no mesmo lugar.
 - **Antes de enviar, a tela diz para onde vai.** **Ficar em…** mantém o pedido na máquina escolhida.
 - **O projeto é atualizado lá antes de começar**, com um `git pull` que só avança. Se houver mudanças nele, ou outra conversa trabalhando na pasta, ele fica como está, e a conversa diz isso.
 - **O que não foi enviado ao repositório não vai junto.** A tela avisa quando há mudanças assim na máquina de origem.

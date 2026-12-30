@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { MachineView } from '@/live/machines'
 
 /** Um lugar onde a conversa pode começar: um projeto ou a própria máquina (general). reason: por que não dá agora. */
-export interface Target { key: string; name: string; general?: boolean; reason?: string; /** A pasta raiz, que guarda outros projetos. */ root?: boolean }
+export interface Target { key: string; name: string; general?: boolean; reason?: string; /** A pasta raiz, que guarda outros projetos. */ root?: boolean; /** Ainda não está nesta máquina: iniciar baixa o repositório. */ bring?: boolean }
 export interface TargetGroup { machine: MachineView; /** O nome que a própria máquina dá. */ name: string; /** A máquina inteira fora de alcance: aparece uma linha só, desligada. */ reason?: string; items: Target[] }
 
 /** A partir de quantos projetos a lista ganha busca. Com menos, o campo não abre o teclado do celular. */
@@ -75,7 +75,7 @@ export function TargetPicker({ groups, value, onPick, empty }: { groups: TargetG
                     return (
                       <div key={item.key} id={id + item.key} data-key={item.key} role="option" aria-selected={on} aria-disabled={item.reason ? true : undefined} onClick={() => { if (!item.reason) pick(item.key) }}
                         className={cn('flex min-h-9 cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm hover:bg-surface-2 pointer-coarse:min-h-11', free[at]?.key === item.key && 'bg-surface-2', on && 'font-medium text-accent-deep', item.reason && 'text-muted hover:bg-transparent')}>
-                        <Icon className="size-4 shrink-0 opacity-80" aria-hidden /><span className="min-w-0 flex-1"><span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate">{item.general ? t('Conversa geral') : item.name}</span>{item.root ? <span data-root className="shrink-0 rounded-full border px-1.5 text-xs font-medium text-muted">{t('Raiz')}</span> : null}</span>{item.reason ? <span className="block text-xs">{item.reason}</span> : null}</span>
+                        <Icon className="size-4 shrink-0 opacity-80" aria-hidden /><span className="min-w-0 flex-1"><span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate">{item.general ? t('Conversa geral') : item.name}</span>{item.bring ? <span data-bring className="shrink-0 rounded-full border px-1.5 text-xs font-medium text-muted">{t('Baixar aqui')}</span> : null}{item.root ? <span data-root className="shrink-0 rounded-full border px-1.5 text-xs font-medium text-muted">{t('Raiz')}</span> : null}</span>{item.reason ? <span className="block text-xs">{item.reason}</span> : null}</span>
                         {on ? <Check className="size-4 shrink-0" aria-hidden /> : null}
                       </div>
                     )

@@ -276,5 +276,13 @@
   "{{count}} subagentes na conversa_one": "{{count}} subagente en la conversación",
   "{{count}} subagentes na conversa_other": "{{count}} subagentes en la conversación",
   "Raiz": "Raíz",
-  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Carpeta raíz: contiene otros proyectos. Sirve para trabajar en varios a la vez o crear uno nuevo, que entra en la lista cuando la IA termina."
+  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Carpeta raíz: contiene otros proyectos. Sirve para trabajar en varios a la vez o crear uno nuevo, que entra en la lista cuando la IA termina.",
+  "{{project}} ainda não está em {{machine}}. Ao iniciar, o OTG baixa o repositório {{repo}} lá e a IA instala as dependências antes de começar.": "{{project}} todavía no está en {{machine}}. Al iniciar, OTG descarga allí el repositorio {{repo}} y la IA instala las dependencias antes de empezar.",
+  "Conferir a conta do GitHub": "Revisar la cuenta de GitHub",
+  "Baixar aqui": "Descargar aquí",
+  "Baixando {{project}} em {{machine}}…": "Descargando {{project}} en {{machine}}…",
+  "Não deu para baixar o repositório nesta máquina.": "No se pudo descargar el repositorio en esta máquina.",
+  "O repositório ainda está sendo baixado. Acompanhe em Tarefas e tente de novo quando terminar.": "El repositorio todavía se está descargando. Síguelo en Tareas e inténtalo de nuevo cuando termine.",
+  "O repositório foi baixado, mas o projeto não apareceu na máquina. Confira em Projetos.": "El repositorio se descargó, pero el proyecto no apareció en la máquina. Revísalo en Proyectos.",
+  "(O projeto acabou de ser baixado nesta máquina: instale as dependências dele antes de começar.)": "(El proyecto se acaba de descargar en esta máquina: instala sus dependencias antes de empezar.)"
 }

@@ -2,6 +2,19 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## Próxima versão
+
+### Novo
+
+- **Começar em uma máquina que ainda não tem o projeto:** na **Nova sessão**, cada máquina ligada lista também os projetos das outras, com a marca **Baixar aqui**. Ao iniciar, o OTG baixa o repositório nela, a conversa começa no projeto novo e a IA instala as dependências antes de trabalhar. Se a máquina não tiver acesso ao repositório, a conversa não começa e a tela leva às Ferramentas dela, onde se entra no GitHub.
+- **Máquina cheia sem outra com o repositório:** o pedido agora vai sozinho para uma máquina com folga que possa baixá-lo, com o aviso e o **Ficar em…** de sempre. Vale para quem pode pôr projetos nela.
+
+### Corrigido
+
+- **App Android e Wear OS mais leves ao abrir:** as credenciais guardadas no cofre do aparelho eram decifradas de novo a cada tela e a cada aviso, na linha principal do app; agora cada uma é aberta uma vez. É a causa mais provável do "não está respondendo" no celular, ainda sem o registro do aparelho para confirmar.
+- **O app não fecha mais** quando o Android recusa o aviso fixo ao religar o serviço em segundo plano, nem quando a página manda um recado inválido.
+- **Pedido enviado não volta como rascunho no app Android:** a cópia dos rascunhos que o app guarda agora acompanha o que a página apaga ao enviar.
+
 ## 0.7.0
 
 ### Antes de atualizar
