@@ -3199,6 +3199,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     },
     pendingTitle: (sessionId: string): string | undefined => { const data = [...pending.values()].find(item => item.data.session === sessionId)?.data; return data && String(data.summary ?? data.title ?? data.questions?.[0]?.question ?? 'Pergunta') },
     queued: (sessionId: string) => store.queue(sessionId).length,
+    /** A turn runs, begins or is still leaving, whatever the last news of the conversation said. */
+    busy,
     /** Makes the AI go back to a request it ended before the delivery, or only says what is left of it. False when the conversation has moved on meanwhile. */
     finishDelivery(sessionId: string, request: number, text: string | null, told: string): boolean {
       const row = store.get(sessionId)

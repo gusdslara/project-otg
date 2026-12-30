@@ -163,6 +163,8 @@ export function startSessionCards(options: Options) {
   async function tell(id: string) {
     const change = latest.get(id)
     if (closed || !change) return
+    // The last news says that the turn ended and another one already begins, or that one is still leaving: what is there now is neither of them.
+    if (moving(change)) return schedule(id, delayMs)
     const { session, usage, tests } = change
     // Rows are read again here, so nothing said while the relay was away is lost.
     const all = change.extern ? [] : store.page(id, undefined, 400)
@@ -210,6 +212,7 @@ export function startSessionCards(options: Options) {
     if (!own && !answer.body.archived) name(id, request)
   }
 
+  const moving = ({ session, extern }: SessionChange) => !extern && session.situation === 'done' && host.automation.busy(session.id)
   /** The turn that ended, or undefined while the conversation is not at rest. */
   const turnOf = ({ session, extern, lastText }: SessionChange): string | undefined => session.situation !== 'done' ? undefined
     : digest(JSON.stringify([session.situationAt, extern ? lastText : store.page(session.id, undefined, 1)[0]?.sequence ?? 0]))
@@ -256,7 +259,7 @@ export function startSessionCards(options: Options) {
       // What is open is open: no model is asked to confirm it.
       const verdict = facts.pending.length ? null : await judge({ requests: work.requests, answers: work.answers, answer: change.lastText, facts, published: work.published }).catch(error => { report(error); return null })
       const now = latest.get(id)
-      if (closed || !now || turnOf(now) !== turn) return
+      if (closed || !now || moving(now) || turnOf(now) !== turn) return
       const saved = memory(id)?.check, before = saved?.key === turn ? saved : undefined
       const blind = facts.pending.length || verdict ? 0 : (before?.blind ?? 0) + 1
       const value = conclusion(facts, verdict, Date.now(), wentBack(id) > 0 || /\d+$/.exec(store.setting('delivery:' + id) ?? '')?.[0] === String(store.lastRequestOf(id)?.sequence))

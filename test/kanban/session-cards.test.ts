@@ -27,13 +27,16 @@ async function bridge(title: Parameters<typeof startSessionCards>[0]['title'] = 
   const verdict: { now: Verdict | null } = { now: { finished: true, certain: true, missing: [] } }, asked: Parameters<Judge>[0][] = []
   const local = localApi('casa', w.service.handleHost)
   const api: Api = { async call(...input) { if (!line.up) throw new Error('sem rede'); return local.call(...input) } }
-  const begin = () => startSessionCards({ host: app.host, store: app.store, api, title, judge: async input => { asked.push(input); return verdict.now }, delayMs: 10, pollMs: 20, retryMs: 5, recheckMs: 500, onError: error => { problems.push(String(error)) } })
+  // On a loaded machine the news of a conversation arrive after what they tell.
+  const late = { ms: 0 }
+  const host = () => ({ ...app.host, automation: { ...app.host.automation, onSession: (listener: Parameters<typeof app.host.automation.onSession>[0]) => app.host.automation.onSession(change => { if (late.ms) setTimeout(() => listener(change), late.ms); else listener(change) }) } })
+  const begin = () => startSessionCards({ host: host(), store: app.store, api, title, judge: async input => { asked.push(input); return verdict.now }, delayMs: 10, pollMs: 20, retryMs: 5, recheckMs: 500, onError: error => { problems.push(String(error)) } })
   let cards = begin()
   const board = async (): Promise<Data[]> => (await w.client('GET', '/board')).body.cards
   const found = (check: (card: Data) => unknown): Promise<Data> => until(async () => (await board()).find(check), 'card: ' + problems.slice(-3).join(' | '))
   const allow = () => writeFileSync(join(app.path, 'pode'), '')
   const hold = () => rmSync(join(app.path, 'pode'), { force: true })
-  return { ...w, app, line, verdict, judged: asked, problems, board, found, allow, hold,
+  return { ...w, app, line, late, verdict, judged: asked, problems, board, found, allow, hold,
     comment: (id: string, text: string, extra: Data = {}) => w.client('POST', '/cards/' + id + '/comment', { text, toSession: true, ...extra }),
     async restart() { await cards.stop(); app.restart(); cards = begin() },
     async close() { await cards.stop(); app.close(); await w.service.close() } }
@@ -137,6 +140,21 @@ test('o que a conferência acha em aberto volta para a IA terminar, até duas ve
     await until(async () => (await s.events(open.id)).some(item => item.text === 'A IA terminou, e o OTG conferiu que nada ficou em aberto.'))
     assert.equal((await s.card(open.id)).column, 'delivered')
     assert.equal(s.app.prompts().length, 4)
+  } finally { await s.close() }
+})
+
+test('a volta que já começou não para o card, mesmo com a notícia dela atrasada', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.app.store.configure('delivery', 'on')
+    writeFileSync(join(s.app.path, 'teimosa'), '')
+    s.allow()
+    s.late.ms = 100
+    s.verdict.now = { finished: false, certain: true, missing: ['Confirmar que o CI passou'] }
+    await s.app.start('comece')
+    const open = await s.found(card => card.check?.state === 'pending')
+    assert.equal(s.app.prompts().length, 3, 'só para depois das duas voltas')
+    assert.equal((await s.events(open.id)).filter(item => item.kind === 'blocker').length, 1)
   } finally { await s.close() }
 })
 
