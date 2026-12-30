@@ -17,7 +17,7 @@ import { ToolGroup } from './ToolView'
 
 /** O subagente aberto: pelo nome dele ou pela ação da conversa que o criou. */
 export type AgentPick = { id?: string; tool?: string } | null
-interface Line extends Subagent { id: string; tool?: string; actions?: number; endedAt?: number }
+export interface Line extends Subagent { id: string; tool?: string; actions?: number; endedAt?: number }
 
 const working = new Set(['running', 'busy', 'working', 'em execução', 'active', 'pending'])
 const stateOf = (item: Subagent) => String(item.status ?? item.state ?? '').toLowerCase()
@@ -28,6 +28,24 @@ function State({ item, pc }: { item: Line | Subagent; pc: string }) {
   return <span className="ml-auto flex shrink-0 items-center gap-2">
     {busy && since ? <Elapsed since={since} skew={liveFor(pc)?.skew} /> : since && end ? <span className="font-mono text-xs text-muted">{duration(end - since)}</span> : null}
     <Badge tone={busy ? 'busy' : failed ? 'error' : stopped ? 'warn' : 'done'}>{busy ? t('Trabalhando') : failed ? t('Falhou') : stopped ? t('Parou no meio') : t('Concluído')}</Badge></span>
+}
+
+/** Uma linha por subagente: quem é, o que faz, há quanto tempo. Com onPick, cada uma abre a conversa inteira dele. */
+export function AgentRows({ pc, items, compact, onPick }: { pc: string; items: (Line | Subagent)[]; compact?: boolean; onPick?(pick: AgentPick): void }) {
+  const t = useT(), look = cn('grid min-w-0 gap-1 rounded-xl border bg-surface', compact ? 'p-2.5 text-sm' : 'p-3')
+  return (
+    <ul className={cn('grid', compact ? 'gap-1.5' : 'gap-2')}>{items.map((item, index) => {
+      const text = item.summary ?? item.prompt ?? item.task ?? item.description ?? item.result
+      const body = <>
+        <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 truncate font-medium">{item.role ?? item.name ?? item.type ?? t('Subagente')}</span><State item={item} pc={pc} />{onPick ? <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden /> : null}</span>
+        {text ? <span className={cn('text-muted [overflow-wrap:anywhere]', compact ? 'text-xs' : 'text-sm', onPick ? 'line-clamp-2' : 'whitespace-pre-wrap')}>{text}</span> : null}
+        <span className="flex flex-wrap gap-x-2 text-xs text-muted">{item.model ? <span>{modelLabel(item.model)}</span> : null}{'actions' in item && item.actions ? <span>{t('{{count}} ações', { count: item.actions })}</span> : null}</span>
+      </>
+      return <li key={item.id ?? index} className="min-w-0">{onPick
+        ? <button type="button" onClick={() => onPick({ id: item.id })} className={cn(look, 'w-full text-left transition-colors hover:border-line-strong hover:bg-surface-2')}>{body}</button>
+        : <div className={look}>{body}</div>}</li>
+    })}</ul>
+  )
 }
 
 /** Pergunta as tarefas e devolve o pedido pronto: um subagente para cada linha, ao mesmo tempo. */
@@ -59,17 +77,7 @@ export function Agents({ pc, device, session, running, known, pick, onPick, onAs
   return (
     <div className="grid gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted">{busy ? t('{{busy}} de {{total}} trabalhando', { busy, total: list.length }) : t('{{count}} subagentes', { count: list.length })}</p>{ask}</div>
-      <ul className="grid gap-2">{list.map((item, index) => {
-        const text = item.summary ?? item.prompt ?? item.task ?? item.description ?? item.result, opens = Boolean(items?.length)
-        const body = <>
-          <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 truncate font-medium">{item.role ?? item.name ?? item.type ?? t('Subagente')}</span><State item={item} pc={pc} />{opens ? <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden /> : null}</span>
-          {text ? <span className={cn('text-sm text-muted [overflow-wrap:anywhere]', opens ? 'line-clamp-2' : 'whitespace-pre-wrap')}>{text}</span> : null}
-          <span className="flex flex-wrap gap-x-2 text-xs text-muted">{item.model ? <span>{modelLabel(item.model)}</span> : null}{'actions' in item && item.actions ? <span>{t('{{count}} ações', { count: item.actions })}</span> : null}</span>
-        </>
-        return <li key={item.id ?? index}>{opens
-          ? <button type="button" onClick={() => onPick({ id: item.id })} className="grid w-full min-w-0 gap-1 rounded-xl border bg-surface p-3 text-left transition-colors hover:border-line-strong hover:bg-surface-2">{body}</button>
-          : <div className="grid min-w-0 gap-1 rounded-xl border bg-surface p-3">{body}</div>}</li>
-      })}</ul>
+      <AgentRows pc={pc} items={list} onPick={items?.length ? onPick : undefined} />
       {data?.known ? null : <p className="text-xs text-muted">{t('Só o Claude Code guarda a conversa de cada subagente. Aqui aparece o que a conversa principal conta deles.')}</p>}
     </div>
   )

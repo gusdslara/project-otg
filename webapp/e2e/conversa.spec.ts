@@ -130,3 +130,27 @@ test('a conversa aberta no lateral tem o caminho para abrir inteira', async ({ p
   await expect(page).toHaveURL(/#\/s\/casa\/s-relay/)
   await expect(composer(page)).toBeVisible()
 })
+
+test('o anexo abre para rever antes de enviar, depois de recarregar e na mensagem enviada', async ({ page }) => {
+  await login(page, '#/s/casa/s-relay')
+  const form = page.getByRole('form', { name: 'Mensagem' }), viewer = page.getByRole('dialog')
+  const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 120 } })
+  await form.locator('input[type=file]').first().setInputFiles([{ name: 'tela.png', mimeType: 'image/png', buffer: picture }])
+  await page.getByLabel('Escolher arquivos').setInputFiles([{ name: 'notas.md', mimeType: '', buffer: Buffer.from('# O que falta\ntrocar o botão') }])
+  await form.getByRole('textbox').fill('Compare com a tela')
+  const look = async (from: ReturnType<typeof form.getByRole>) => { await from.click(); await expect(viewer.getByRole('img', { name: 'tela.png' })).toBeVisible(); await viewer.getByRole('button', { name: 'Fechar' }).click(); await expect(viewer).toHaveCount(0) }
+  const read = async (from: ReturnType<typeof form.getByRole>) => { await from.click(); await expect(viewer).toContainText('trocar o botão'); await viewer.getByRole('button', { name: 'Fechar' }).click(); await expect(viewer).toHaveCount(0) }
+  await look(form.getByRole('button', { name: 'Ver tela.png', exact: true }))
+  await read(form.getByRole('button', { name: 'Ver notas.md', exact: true }))
+  await expect(form.getByRole('textbox')).toHaveValue('Compare com a tela')
+  // Recarregada a página, o arquivo é lido da máquina.
+  await expect(form.getByRole('progressbar')).toHaveCount(0)
+  await page.reload()
+  await login(page, '#/s/casa/s-relay')
+  await look(form.getByRole('button', { name: 'Ver tela.png', exact: true }))
+  await read(form.getByRole('button', { name: 'Ver notas.md', exact: true }))
+  await form.getByRole('button', { name: 'Enviar', exact: true }).click()
+  const log = page.getByRole('log')
+  await look(log.getByRole('button', { name: 'Ampliar: tela.png', exact: true }))
+  await read(log.getByRole('button', { name: 'Ver notas.md', exact: true }))
+})

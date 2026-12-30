@@ -138,7 +138,6 @@
   "Estes cards já existiam.": "Estas tarjetas ya existían.",
   "Ex.: as decisões sobre o banco e o que falta testar": "Ej.: las decisiones sobre la base de datos y lo que falta probar",
   "Executa um fluxo de trabalho salvo": "Ejecuta un flujo de trabajo guardado",
-  "Falhou. Toque para tentar de novo": "Falló. Toca para reintentar",
   "Fazer a revisão profunda?": "¿Hacer la revisión profunda?",
   "Fazer e aceitar o custo": "Hacerla y aceptar el costo",
   "Fazer push": "Hacer push",
@@ -287,7 +286,6 @@
   "Roda na máquina e continua aberto quando você sai desta tela.": "Corre en la máquina y sigue abierto cuando sales de esta pantalla.",
   "Sair sem salvar": "Salir sin guardar",
   "Sair sem salvar?": "¿Salir sin guardar?",
-  "Salvar · {{size}}": "Guardar · {{size}}",
   "Saída cortada pela máquina por ser muito longa.": "Salida recortada por la máquina por ser muy larga.",
   "Sem conexão com a máquina. Tentando de novo…": "Sin conexión con la máquina. Reintentando…",
   "Sem descrição": "Sin descripción",
@@ -350,8 +348,6 @@
   "{{agent}} recebe {{list}}": "{{agent}} recibe {{list}}",
   "{{busy}} de {{total}} subagentes trabalhando": "{{busy}} de {{total}} subagentes trabajando",
   "{{busy}} de {{total}} trabalhando": "{{busy}} de {{total}} trabajando",
-  "{{count}} anexos_one": "{{count}} adjunto",
-  "{{count}} anexos_other": "{{count}} adjuntos",
   "{{count}} ações_one": "{{count}} acción",
   "{{count}} ações_other": "{{count}} acciones",
   "{{count}} cards criados em Ideias._one": "{{count}} tarjeta creada en Ideas.",
@@ -420,5 +416,7 @@
   "Arquivos gerados": "Archivos generados",
   "A conversa gerou mais do que cabe aqui: aparecem os 500 mais recentes.": "La conversación generó más de lo que cabe aquí: aparecen los 500 más recientes.",
   "A IA ainda trabalha: a lista se atualiza sozinha.": "La IA sigue trabajando: la lista se actualiza sola.",
-  "Gerados": "Generados"
+  "Gerados": "Generados",
+  "Ver {{name}}": "Ver {{name}}",
+  "{{busy}}/{{total}} subagentes": "{{busy}}/{{total}} subagentes"
 }

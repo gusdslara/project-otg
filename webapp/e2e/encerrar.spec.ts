@@ -36,10 +36,18 @@ test('no quadro, Continuar manda a IA terminar o que a conferência achou em abe
 
 test('os subagentes da conversa: quem trabalha, a conversa inteira de cada um, e criar outros', async ({ page, isMobile }) => {
   await login(page, '#/s/casa/s-relay')
-  await page.getByRole('button', { name: '2 subagentes', exact: true }).click()
-  const side = page.getByRole('complementary', { name: 'Lateral da conversa' })
-  await expect(side).toContainText('1 de 2 trabalhando')
-  await side.getByRole('button', { name: /Medir a reconexão/ }).click()
+  // Recolhido, só o botão ocupa a tela; aberto, os detalhes ficam ali mesmo, sem abrir o painel.
+  const toggle = page.getByRole('button', { name: '2 de 3 subagentes trabalhando' }), team = page.getByRole('region', { name: 'Subagentes', exact: true }), side = page.getByRole('complementary', { name: 'Lateral da conversa' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('Medir a reconexão em rede lenta')).toHaveCount(0)
+  await toggle.click()
+  await expect(team).toContainText('Comando: bun test rede-lenta')
+  await expect(team.getByRole('link', { name: /Fila de mensagens editável/ })).toBeVisible()
+  await expect(side).toHaveCount(0)
+  await toggle.click()
+  await expect(team).toHaveCount(0)
+  await toggle.click()
+  await team.getByRole('button', { name: /Medir a reconexão/ }).click()
   const talk = side.getByRole('region', { name: 'Medir a reconexão em rede lenta' })
   await expect(talk).toContainText('Meça quanto a reconexão demora numa rede lenta.')
   await expect(talk.getByLabel('Em execução')).toBeVisible()

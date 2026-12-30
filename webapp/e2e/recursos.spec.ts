@@ -84,10 +84,10 @@ test('um pedido da fila que é de outra frente vira sub-sessão, ligada à conve
   const queue = page.getByRole('region', { name: 'Fila de mensagens' })
   await queue.getByRole('button', { name: 'Abrir em uma sub-sessão' }).click()
   await expect(queue).toHaveCount(0)
-  const family = page.getByRole('navigation', { name: 'Líder e subagentes' })
-  await family.getByRole('link', { name: /Documentar o contrato de eventos/ }).click()
+  await page.getByRole('button', { name: /subagentes trabalhando$/ }).click()
+  await page.getByRole('region', { name: 'Subagentes', exact: true }).getByRole('link', { name: /Documentar o contrato de eventos/ }).click()
   await expect(page.getByRole('log')).toContainText('Documentar o contrato de eventos')
-  await family.getByRole('link', { name: 'Subagente de Corrigir a reconexão do relay' }).click()
+  await page.getByRole('navigation', { name: 'Líder', exact: true }).getByRole('link', { name: 'Subagente de Corrigir a reconexão do relay' }).click()
   await expect(page).toHaveURL(/#\/s\/casa\/s-relay/)
 })
 

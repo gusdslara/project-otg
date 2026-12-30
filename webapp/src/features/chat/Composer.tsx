@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUp, AtSign, AudioLines, Camera, CircleAlert, ClipboardPaste, File as FileIcon, FileText, Folder, Image as ImageIcon, Info, ListPlus, Mic, Paperclip, Pause, Play, RotateCw, Square, SquareArrowOutUpRight, SquareSlash, SquareTerminal, Trash2, X, Zap, type LucideIcon } from 'lucide-react'
+import { ArrowUp, AtSign, AudioLines, Camera, CircleAlert, ClipboardPaste, File as FileIcon, FileText, Folder, Image as ImageIcon, Info, ListPlus, Paperclip, Square, SquareArrowOutUpRight, SquareSlash, SquareTerminal, Trash2, Zap, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { MicButton } from '@/components/MicButton'
 import { Badge, Elapsed } from '@/components/ui/basics'
@@ -9,9 +9,8 @@ import { toast } from '@/features/shell/feedback'
 import { kindName, listed, type Accepts } from '@/features/sessions/capabilities'
 import { Ways } from '@/features/power/Ways'
 import type { Way } from '@/features/power/wake'
-import { delivered, kindOf, uploadsFor, type UploadItem, type UploadList } from '@/features/uploads/uploads'
+import { delivered, kindOf, uploadsFor } from '@/features/uploads/uploads'
 import { errorText, request } from '@/lib/api'
-import { fileSize } from '@/lib/format'
 import { tr, useT } from '@/lib/i18n'
 import { drafts } from '@/lib/store'
 import type { Attachment, Device } from '@/lib/types'
@@ -19,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { useVoicePc } from '@/live/hooks'
 import { startRecording, type Recording } from './recorder'
 import { describe, type Slash } from './slash'
+import { Uploads } from './Uploads'
 import { applySuggestion, findTrigger, splitPath, type Trigger } from './suggest'
 
 export interface LocalCommand { name: string; description: string; run(): void }
@@ -274,7 +274,7 @@ export function Composer(props: ComposerProps) {
           )) : <li className="px-2.5 py-2 text-sm text-muted">{t('Listando arquivos…')}</li>}
         </ul>
       ) : null}
-      {items.length ? <ul aria-label={t('Anexos')} className="flex gap-2 overflow-x-auto px-3 pt-3">{items.map(item => <UploadChip key={item.key} item={item} uploads={uploads} />)}</ul> : null}
+      <Uploads items={items} uploads={uploads} device={device} />
       {heard && !unfit.length ? <p className="flex items-start gap-2 px-3.5 pt-2.5 text-[0.8rem] text-muted"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />{heard}</p> : null}
       {problem ? <p role="alert" className="flex items-start gap-2 px-3.5 pt-3 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{problem}</p> : null}
       <div className="relative">{props.aside ? <span className="absolute right-1.5 top-1 z-10 flex pointer-coarse:top-0">{props.aside}</span> : null}<textarea ref={area} rows={minRows} value={text} aria-label={label} placeholder={placeholder} autoFocus={props.autoFocus && fine() && !document.querySelector('[role=menu]')} enterKeyHint={sendWith === 'enter' ? 'send' : 'enter'}
@@ -323,27 +323,5 @@ export function Composer(props: ComposerProps) {
       <input ref={media} type="file" multiple accept={[picture ? 'image/*' : '', film ? 'video/*' : ''].filter(Boolean).join(',')} hidden aria-label={t('Escolher foto ou vídeo')} onChange={event => { if (event.target.files) take([...event.target.files]); event.target.value = '' }} />
       <input ref={camera} type="file" accept="image/*,video/*" capture="environment" hidden aria-label={t('Abrir câmera')} onChange={event => { if (event.target.files) take([...event.target.files]); event.target.value = '' }} />
     </form>
-  )
-}
-
-function UploadChip({ item, uploads }: { item: UploadItem; uploads: UploadList }) {
-  const t = useT()
-  const percent = Math.round(item.sent / item.size * 100)
-  const stopped = item.state === 'error' || item.state === 'paused'
-  return (
-    <li aria-label={item.name} className={cn('relative flex w-60 shrink-0 items-center gap-2 overflow-hidden rounded-xl border bg-bg p-1.5', item.state === 'error' && 'border-danger/60')}>
-      {item.kind === 'image' && item.preview ? <img src={item.preview} alt="" className="size-10 rounded-lg object-cover" />
-        : item.kind === 'video' && item.preview ? <video src={item.preview} muted preload="metadata" className="size-10 rounded-lg object-cover" />
-        : <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface-2">{item.kind === 'audio' ? <Mic className="size-4" aria-hidden /> : <FileText className="size-4" aria-hidden />}</span>}
-      <span className="min-w-0 flex-1 text-xs"><span className="block truncate font-medium">{item.name}</span>
-        <span className={cn('line-clamp-2', item.state === 'error' ? 'text-danger' : 'text-muted')}>{item.state === 'error' ? item.error : item.state === 'paused' ? t('Pausado em {{percent}}%', { percent }) : item.state === 'ready' ? fileSize(item.size) : item.state === 'waiting' ? t('Espera a máquina ligar') : t('{{percent}}% de {{size}}', { percent, size: fileSize(item.size) })}</span></span>
-      <span className="flex shrink-0">
-        {item.state === 'sending' ? <IconButton icon={Pause} label={t('Pausar {{name}}', { name: item.name })} className="size-8" onClick={() => uploads.pause(item.key)} /> : null}
-        {stopped && item.file ? <IconButton icon={item.state === 'error' ? RotateCw : Play} label={item.state === 'error' ? t('Tentar de novo {{name}}', { name: item.name }) : t('Retomar {{name}}', { name: item.name })} className="size-8" onClick={() => void uploads.start(item.key)} /> : null}
-        <IconButton icon={X} label={t('Remover {{name}}', { name: item.name })} className="size-8" onClick={() => uploads.remove(item.key)} />
-      </span>
-      {item.state === 'sending' ? <progress className="sr-only" value={percent} max={100} aria-label={t('Enviando {{name}}', { name: item.name })} /> : null}
-      {item.state === 'ready' || item.state === 'waiting' ? null : <span aria-hidden className={cn('absolute inset-x-0 bottom-0 h-0.5 origin-left transition-transform', item.state === 'error' ? 'bg-danger' : 'bg-accent')} style={{ transform: 'scaleX(' + percent / 100 + ')' }} />}
-    </li>
   )
 }

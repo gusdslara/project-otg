@@ -138,7 +138,6 @@
   "Estes cards já existiam.": "These cards already existed.",
   "Ex.: as decisões sobre o banco e o que falta testar": "E.g. the database decisions and what is left to test",
   "Executa um fluxo de trabalho salvo": "Runs a saved workflow",
-  "Falhou. Toque para tentar de novo": "Failed. Tap to try again",
   "Fazer a revisão profunda?": "Run the deep review?",
   "Fazer e aceitar o custo": "Run it and accept the cost",
   "Fazer push": "Push",
@@ -287,7 +286,6 @@
   "Roda na máquina e continua aberto quando você sai desta tela.": "It runs on the machine and stays open when you leave this screen.",
   "Sair sem salvar": "Leave without saving",
   "Sair sem salvar?": "Leave without saving?",
-  "Salvar · {{size}}": "Save · {{size}}",
   "Saída cortada pela máquina por ser muito longa.": "Output cut by the machine because it was too long.",
   "Sem conexão com a máquina. Tentando de novo…": "No connection to the machine. Trying again…",
   "Sem descrição": "No description",
@@ -350,8 +348,6 @@
   "{{agent}} recebe {{list}}": "{{agent}} takes {{list}}",
   "{{busy}} de {{total}} subagentes trabalhando": "{{busy}} of {{total}} subagents working",
   "{{busy}} de {{total}} trabalhando": "{{busy}} of {{total}} working",
-  "{{count}} anexos_one": "{{count}} attachment",
-  "{{count}} anexos_other": "{{count}} attachments",
   "{{count}} ações_one": "{{count}} action",
   "{{count}} ações_other": "{{count}} actions",
   "{{count}} cards criados em Ideias._one": "{{count}} card created in Ideas.",
@@ -420,5 +416,7 @@
   "Arquivos gerados": "Generated files",
   "A conversa gerou mais do que cabe aqui: aparecem os 500 mais recentes.": "The conversation generated more than fits here: the 500 most recent are shown.",
   "A IA ainda trabalha: a lista se atualiza sozinha.": "The AI is still working: the list updates by itself.",
-  "Gerados": "Generated"
+  "Gerados": "Generated",
+  "Ver {{name}}": "View {{name}}",
+  "{{busy}}/{{total}} subagentes": "{{busy}}/{{total}} subagents"
 }

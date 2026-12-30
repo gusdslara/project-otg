@@ -245,8 +245,8 @@ export function uploadsFor(draftKey: string): UploadList {
 /** Como ao recarregar a página: sobra só o que estava guardado. */
 export const forgetUploads = () => lists.clear()
 
-/** Baixa um anexo guardado na máquina, parte por parte, e devolve um endereço blob: para a tela. */
-export async function downloadAttachment(device: Device, attachment: Pick<Attachment, 'id' | 'mime'>, signal?: AbortSignal): Promise<string> {
+/** Baixa um anexo guardado na máquina, parte por parte. */
+export async function fetchAttachment(device: Device, attachment: Pick<Attachment, 'id' | 'mime'>, signal?: AbortSignal): Promise<Blob> {
   const chunks: Uint8Array<ArrayBuffer>[] = []
   let parts = 1
   let mime = attachment.mime
@@ -258,5 +258,7 @@ export async function downloadAttachment(device: Device, attachment: Pick<Attach
   }
   // SVG e HTML abertos como blob: rodariam na origem do OTG; só tipos passivos mantêm o tipo real.
   const passive = /^(image\/(?!svg)|audio\/|video\/|application\/pdf$)/.test(mime)
-  return URL.createObjectURL(new Blob(chunks, { type: passive ? mime : 'application/octet-stream' }))
+  return new Blob(chunks, { type: passive ? mime : 'application/octet-stream' })
 }
+/** O mesmo, como um endereço blob: para a tela. */
+export const downloadAttachment = async (...args: Parameters<typeof fetchAttachment>): Promise<string> => URL.createObjectURL(await fetchAttachment(...args))

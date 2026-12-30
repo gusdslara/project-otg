@@ -2,6 +2,16 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.7.4
+
+### Novo
+
+- **Rever o que você anexou:** toque num anexo do campo de mensagem para abrir a imagem em tela cheia, ler o texto ou o código, ouvir ou assistir, antes de enviar e também depois de recarregar a página. Vale igual para as mensagens da fila e as já enviadas.
+
+### Mudou
+
+- **Subagentes recolhidos:** a conversa mostra só o botão, com quantos trabalham. Um toque abre ali mesmo o que cada um faz, há quanto tempo e em que modelo; outro recolhe. A faixa que ocupava a tela saiu.
+
 ## 0.7.3
 
 ### Corrigido
