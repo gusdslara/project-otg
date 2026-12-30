@@ -4,6 +4,8 @@ import type { HostContext, TaskHandle } from '../modules.ts'
 
 /** What a running operation can do besides what every task does. */
 export interface OpHandle extends TaskHandle {
+  /** The conversation this task was preparing: whoever waits for the task goes to it. */
+  began(session: string): void
   /** Hides from a text what this task must not tell. */
   clean(text: string): string
   /** While this runs, "cancel" answers that it is too late instead of pretending. */

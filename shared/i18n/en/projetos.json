@@ -168,5 +168,8 @@
   "{{name}} está no painel.": "{{name}} is on the dashboard.",
   "{{name}} é o mesmo projeto que…": "{{name}} is the same project as…",
   "{{projects}} em {{machines}}": "{{projects}} on {{machines}}",
-  "É o mesmo projeto que…": "It is the same project as…"
+  "É o mesmo projeto que…": "It is the same project as…",
+  "Preparar {{name}} e começar": "Prepare {{name}} and start",
+  "Instalar as dependências": "Install the dependencies",
+  "Começar a conversa": "Start the conversation"
 }

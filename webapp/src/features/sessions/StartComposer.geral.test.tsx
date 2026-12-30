@@ -32,15 +32,17 @@ const seed = (change: { sessions?: Session[]; claude?: boolean; can?: typeof ROL
   queries.setQueryData(keys.inventory('casa'), inventory({ protocol: 3, agents: agents(change.claude), projects: [{ id: 'p1', name: 'Loja' }, { id: 'p2', name: 'Relay' }], sessions: change.sessions ?? [] }))
   queries.setQueryData(keys.inventory('vps'), inventory({ protocol: 3, agents: agents(), projects: [{ id: 'p3', name: 'Site' }] }, vps))
 }
-const where = () => screen.getByRole('combobox', { name: 'Onde' })
-const choose = async (name: string | RegExp, group?: RegExp) => { await userEvent.click(where()); await userEvent.click(within(group ? screen.getByRole('group', { name: group }) : screen.getByRole('listbox', { name: 'Onde' })).getByRole('option', { name })) }
+const project = () => screen.getByRole('combobox', { name: 'Projeto' }), where = () => screen.getByRole('combobox', { name: 'Máquina' })
+const choose = async (field: 'Projeto' | 'Máquina', name: string) => { await userEvent.click(screen.getByRole('combobox', { name: field })); await userEvent.click(within(screen.getByRole('listbox', { name: field })).getByRole('option', { name })) }
+/** O projeto e a máquina dos dois campos. */
+const at = (name: string, pc: string) => { expect(project()).toHaveDisplayValue(name); expect(where()).toHaveDisplayValue(pc) }
 
 it('conversa geral vai para a máquina escolhida, sem projeto, e a tela diz que não vira card', async () => {
   const request = vi.spyOn(api, 'request').mockResolvedValue({ session: { id: 'nova' } } as never)
   const onStarted = vi.fn()
   mount(<StartComposer general onStarted={onStarted} />, '/', seed())
-  await choose('Conversa geral', /vps-dev/)
-  expect(where()).toHaveDisplayValue('Conversa geral em vps-dev')
+  await choose('Máquina', 'vps-dev')
+  expect(where()).toHaveDisplayValue('vps-dev')
   expect(screen.getByText('Conversa geral: não vira card. Fica em Sessões, em Gerais.')).toBeVisible()
   await userEvent.type(screen.getByRole('textbox', { name: 'O que você quer fazer?' }), 'Confira o swap')
   await userEvent.click(screen.getByRole('button', { name: 'Iniciar conversa' }))
@@ -50,29 +52,29 @@ it('conversa geral vai para a máquina escolhida, sem projeto, e a tela diz que 
 })
 it('o último destino é lembrado separado para geral e para projeto', async () => {
   const first = mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
-  await choose('Site')
+  await choose('Projeto', 'Site')
   await userEvent.click(screen.getByRole('tab', { name: 'Geral' }))
-  await choose('Conversa geral', /Casa/)
+  await choose('Máquina', 'Casa')
   first.unmount()
   mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
-  expect(where()).toHaveDisplayValue('Site · vps-dev')
+  at('Site', 'vps-dev')
   await userEvent.click(screen.getByRole('tab', { name: 'Geral' }))
-  expect(where()).toHaveDisplayValue('Conversa geral em Casa')
+  expect(where()).toHaveDisplayValue('Casa')
   await userEvent.click(screen.getByRole('tab', { name: 'Projeto' }))
-  expect(where()).toHaveDisplayValue('Site · vps-dev')
+  at('Site', 'vps-dev')
 })
 it('a máquina sem conexão aparece desligada, com o motivo', async () => {
   mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
   await userEvent.click(where())
-  const off = within(screen.getByRole('group', { name: /Antiga/ })).getByRole('option')
+  const off = screen.getByRole('option', { name: 'Antiga' })
   expect(off).toHaveAttribute('aria-disabled', 'true')
   expect(off).toHaveTextContent('Sem conexão com esta máquina agora.')
   // As setas passam só pelo que dá para escolher, e o Esc fecha a lista.
-  await userEvent.keyboard('{ArrowUp}{ArrowUp}{Enter}')
-  expect(where()).toHaveDisplayValue('Site · vps-dev')
+  await userEvent.keyboard('{ArrowUp}{Enter}')
+  at('Loja', 'Casa')
   await userEvent.click(where())
   await userEvent.keyboard('{Escape}')
-  expect(screen.queryByRole('listbox', { name: 'Onde' })).toBeNull()
+  expect(screen.queryByRole('listbox', { name: 'Máquina' })).toBeNull()
 })
 it('a máquina parada pelo provedor não é chamada de sem conexão', () => {
   mount(<StartComposer pc="fora" general onStarted={vi.fn()} />, '/', queries => { seed()(queries); listMachines(queries, [machine({ id: 'casa', name: 'Casa' }), machine({ id: 'vps', name: 'vps-dev' }), stopped({ id: 'fora', name: 'Antiga' })], ['casa', 'vps', 'fora']) })
@@ -106,8 +108,7 @@ it('agente sem login aparece desligado, com o motivo e o caminho para conectar',
 it('quem não pode abrir conversa geral não vê essa escolha', async () => {
   mount(<StartComposer onStarted={vi.fn()} />, '/', seed({ can: ROLES.admin.can.filter(item => item !== 'sessions.general') }))
   expect(screen.queryByRole('tablist', { name: 'Tipo de conversa' })).toBeNull()
-  await userEvent.click(where())
-  expect(screen.queryByRole('option', { name: 'Conversa geral' })).toBeNull()
+  expect(project()).toBeVisible()
 })
 
 const field = () => screen.getByRole('textbox', { name: 'O que você quer fazer?' })
@@ -115,15 +116,15 @@ const send = () => screen.getByRole('button', { name: 'Iniciar conversa' })
 /** A conexão de uma máquina cai ou volta com a Nova aberta. */
 const link = (id: string, state: object) => act(async () => { links.get(id)!.set(state) })
 it.each<[string, () => Promise<void>]>([
-  ['escolhido', async () => { await choose('Loja'); await userEvent.type(field(), 'apague o banco de testes') }],
+  ['escolhido', async () => { await choose('Projeto', 'Loja'); await userEvent.type(field(), 'apague o banco de testes') }],
   ['automático, com texto', async () => { await userEvent.type(field(), 'apague o banco de testes') }],
 ])('a máquina do projeto %s cai no meio da digitação: o destino fica, com o motivo, e nada vai para outra', async (_name, write) => {
   const request = vi.spyOn(api, 'request').mockResolvedValue({ session: { id: 'nova' } } as never)
   mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
   await write()
-  expect(where()).toHaveDisplayValue('Loja · Casa')
+  at('Loja', 'Casa')
   await link('casa', down)
-  expect(where()).toHaveDisplayValue('Loja · Casa')
+  at('Loja', 'Casa')
   expect(screen.getByText('Casa: Sem conexão com esta máquina agora.')).toBeVisible()
   expect(send()).toBeDisabled()
   await userEvent.type(field(), ' e recrie{Control>}{Enter}{/Control}')
@@ -138,11 +139,11 @@ it('a máquina da conversa geral automática cai no meio da digitação: o desti
   mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
   await userEvent.click(screen.getByRole('tab', { name: 'Geral' }))
   await userEvent.type(field(), 'limpe o disco')
-  expect(where()).toHaveDisplayValue('Conversa geral em Casa')
+  expect(where()).toHaveDisplayValue('Casa')
   await link('casa', down)
-  expect(where()).toHaveDisplayValue('Conversa geral em Casa')
+  expect(where()).toHaveDisplayValue('Casa')
   expect(send()).toBeDisabled()
-  await choose('Conversa geral', /vps-dev/)
+  await choose('Máquina', 'vps-dev')
   await userEvent.click(send())
   await waitFor(() => expect(request).toHaveBeenCalledWith(vps, 'start', expect.objectContaining({ kind: 'general', text: 'limpe o disco' }), { patience: 120_000 }))
 })
@@ -151,17 +152,17 @@ it('sem nenhum outro projeto no ar, a queda não troca o projeto por conversa ge
   await userEvent.type(field(), 'rode os testes')
   await link('casa', down)
   expect(screen.getByRole('tab', { name: 'Projeto' })).toHaveAttribute('aria-selected', 'true')
-  expect(where()).toHaveDisplayValue('Loja · Casa')
+  at('Loja', 'Casa')
   expect(send()).toBeDisabled()
 })
 it('só com um anexo o destino também fica; com o campo vazio, a escolha automática segue as máquinas no ar', async () => {
   vi.spyOn(api, 'request').mockImplementation(() => new Promise(() => {}))
   mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
   await link('casa', down)
-  expect(where()).toHaveDisplayValue('Site · vps-dev')
+  at('Site', 'vps-dev')
   await userEvent.upload(screen.getByLabelText('Escolher arquivos'), new File(['x'], 'log.txt', { type: 'text/plain' }))
   await link('vps', down)
-  expect(where()).toHaveDisplayValue('Site · vps-dev')
+  at('Site', 'vps-dev')
   expect(send()).toBeDisabled()
 })
 it('pedido um projeto de máquina sem conexão, ou que sumiu dela, a conversa espera em vez de ir para outro', async () => {
@@ -170,9 +171,9 @@ it('pedido um projeto de máquina sem conexão, ou que sumiu dela, a conversa es
   expect(send()).toBeDisabled()
   first.unmount()
   const { queries } = mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
-  await choose('Relay')
+  await choose('Projeto', 'Relay')
   await act(async () => { queries.setQueryData(keys.inventory('casa'), inventory({ protocol: 3, agents: agents(), projects: [{ id: 'p1', name: 'Loja' }] })); await new Promise(resolve => setTimeout(resolve, 5)) })
-  expect(where()).toHaveDisplayValue('Relay · Casa')
+  at('Relay', 'Casa')
   expect(screen.getByText('Relay: este projeto não está mais nesta máquina.')).toBeVisible()
   expect(send()).toBeDisabled()
 })

@@ -50,7 +50,7 @@ const confirm = async (page: Page) => { await page.getByLabel('Senha do site').f
 async function newSession(page: Page) {
   await page.getByRole('button', { name: 'Nova', exact: true }).first().click()
   const form = page.getByRole('dialog', { name: 'Nova sessão' })
-  await form.getByRole('combobox', { name: 'Onde' }).and(page.locator(':enabled')).waitFor()
+  await form.getByRole('combobox', { name: 'Projeto' }).and(page.locator(':enabled')).waitFor()
   return form
 }
 /** Pede uma revisão e espera a conversa parar, com os achados na tela. */

@@ -67,6 +67,14 @@ Em toda lista, a conversa que foi aberta por outra diz **Subagente de…**, e o 
 
 No painel ao lado da conversa, a aba **Gerados** reúne as imagens que a IA produziu (capturas e provas do trabalho) e os arquivos que ela escreveu e ainda existem na pasta. As imagens abrem na galeria; documentos e arquivos abrem com prévia de texto, passam ao vizinho com as setas e podem ser baixados (até 64 MB). PDF, som e vídeo abrem em outra aba. A lista segue as mesmas regras do painel **Arquivos**: nada fora da pasta da conversa, nenhuma credencial e nada que o `.otgignore` esconde.
 
+### Escolher o projeto e a máquina
+
+Na **Nova sessão**, **Projeto** e **Máquina** são escolhas separadas. O mesmo repositório em várias máquinas aparece uma vez só. Se a máquina escolhida ainda não tem o projeto, o OTG pede a senha do site, baixa o repositório, instala as dependências pelo arquivo de versões dele (Bun, npm, pnpm, Yarn, Go, Cargo, uv, Poetry, Composer ou Bundler) e começa a conversa. O andamento aparece na tela e em **Tarefas** da máquina, e segue sem ninguém olhando.
+
+- Uma dependência que não instalou não impede o começo: a IA é avisada do que faltou.
+- O que não foi enviado ao GitHub não vai junto. Repositório privado precisa do GitHub conectado naquela máquina.
+- A IA escolhida precisa estar conectada na máquina, em **Ferramentas**.
+
 ### Pasta raiz: vários projetos ou um projeto novo
 
 A pasta que guarda outros projetos (por exemplo `~/dev`) pode ser um projeto da máquina, e na **Nova sessão** ela aparece marcada como **Raiz**. Comece nela a conversa que mexe em vários projetos de uma vez, ou a que cria um projeto novo: quando a IA termina, o repositório Git que ela criou ali dentro entra sozinho na lista de projetos, sem reiniciar o OTG. Para a raiz aparecer, inclua a pasta nos projetos da máquina.

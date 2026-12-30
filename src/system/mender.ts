@@ -1,6 +1,6 @@
 import type { AlertCare, MachineAlert, OpId, Plan, Principal, Task, Text } from '../../shared/contract.ts'
 import { CAPABILITIES, LOCAL_OWNER } from '../../shared/contract.ts'
-import { askHaiku } from '../agents.ts'
+import { askHaiku, claudeReady } from '../agents.ts'
 import { HttpError, type Data } from '../common.ts'
 import { clip, mask, untrusted } from '../kanban/text.ts'
 import { LOCKED_HERE } from '../routes.ts'
@@ -19,7 +19,7 @@ type Fix = Extract<NonNullable<MachineAlert['fix']>, { op: OpId }>
 export type Move = Fix & { params: NonNullable<Fix['params']> }
 export type Choice = { move: number | null; why: string }
 export type Verdict = { approved: boolean; why: string }
-export interface Minds { choose(alert: string, moves: string[], facts: string): Promise<Choice>; review(alert: string, plan: string, why: string, facts: string): Promise<Verdict> }
+export interface Minds { /** False when nobody could answer here: Claude is missing or signed out. */ ready?(): Promise<boolean>; choose(alert: string, moves: string[], facts: string): Promise<Choice>; review(alert: string, plan: string, why: string, facts: string): Promise<Verdict> }
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE
 /** wait: what comes and goes on its own is not touched. dawn: the hours in which what may restart services runs. */
@@ -31,6 +31,7 @@ const NO_MOVE: Record<string, Text> = {
   reboot: text('Reiniciar a máquina derruba tudo o que está nela, então quem decide é você.'), battery: text('Só ligando na tomada.'),
   watchdog: text('O próprio OTG travou: olhe os registros dele antes de religar.'),
 }
+const NO_MIND = text('Entre no Claude nesta máquina, em Ferramentas: sem ele o OTG não corrige avisos aqui.')
 /** What the governor already does about it, so nobody has to run. */
 const HELD = text('O OTG já segura trabalho novo e pausa o menos urgente enquanto a máquina está cheia.')
 
@@ -63,6 +64,7 @@ const VERDICT = { type: 'object', additionalProperties: false, required: ['appro
 
 /** Two different models, so that the second one does not repeat the mistake of the first. */
 export const mindsOf = (apiKey: () => string | undefined): Minds => ({
+  ready: async () => Boolean(apiKey()) || await claudeReady(),
   async choose(alert, moves, facts) {
     const { move, why } = (await askHaiku(CHOOSE, [untrusted('aviso', alert), 'Correções possíveis:\n' + moves.map((item, at) => at + 1 + '. ' + item).join('\n'), untrusted('registro', facts || 'Nada registrado.')].join('\n\n'), { schema: CHOICE, apiKey: apiKey(), timeout: 90_000 })).structured_output
     return { move: Number.isInteger(move) && moves[move - 1] ? move - 1 : null, why: String(why ?? '') }
@@ -139,6 +141,10 @@ export function createMender(context: HostContext, plans: ReturnType<typeof crea
     say(note, 'working')
     let plan: Plan, why: string
     try {
+      // What this machine does not let the OTG do is said before any AI is asked: the answer of it would change nothing.
+      const { blocked } = await plans.plan({ op: moves[0].op, params: moves[0].params }, me)
+      if (blocked) { if (alert.project) return giveUp(alert, note, blocked); note.next = Date.now() + mending.againMs * 2; return say(note, 'person', blocked) }
+      if (await brain.ready?.() === false) { note.next = Date.now() + mending.againMs; return say(note, 'person', NO_MIND) }
       const choice = await brain.choose(what, moves.map(move => LABEL[move.op] ?? move.op), facts)
       why = words(choice.why)
       if (choice.move === null || !moves[choice.move]) return giveUp(alert, note, text('{{why}}', { why: why || 'Nenhuma correção segura resolve este aviso.' }), facts)

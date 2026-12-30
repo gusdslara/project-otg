@@ -18,7 +18,6 @@
   "Carregando projetos…": "Chargement des projets…",
   "Configurar swap": "Configurer le swap",
   "Conversa arquivada.": "Conversation archivée.",
-  "Conversa geral em {{machine}}": "Conversation générale sur {{machine}}",
   "Conversa geral: não vira card. Fica em Sessões, em Gerais.": "Conversation générale : aucune carte. Elle reste dans Sessions, sous Générales.",
   "Desafixar": "Désépingler",
   "Desarquivar": "Désarchiver",
@@ -275,5 +274,16 @@
   "{{count}} subagentes na conversa_one": "{{count}} sous-agent dans la conversation",
   "{{count}} subagentes na conversa_other": "{{count}} sous-agents dans la conversation",
   "Raiz": "Racine",
-  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Dossier racine : il contient d’autres projets. Il sert à travailler sur plusieurs à la fois ou à en créer un nouveau, qui rejoint la liste quand l’IA a terminé."
+  "Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.": "Dossier racine : il contient d’autres projets. Il sert à travailler sur plusieurs à la fois ou à en créer un nouveau, qui rejoint la liste quand l’IA a terminé.",
+  "A conversa não começou.": "La conversation n'a pas commencé.",
+  "Baixa o projeto aqui antes de começar.": "Télécharge le projet ici avant de commencer.",
+  "Buscar máquina": "Rechercher une machine",
+  "Esta máquina não baixa projetos.": "Cette machine ne télécharge pas de projets.",
+  "Esta pasta só existe na máquina dela.": "Ce dossier n'existe que sur sa machine.",
+  "Ligue a máquina para baixar o projeto nela.": "Allumez la machine pour y télécharger le projet.",
+  "Nenhuma máquina com “{{term}}”.": "Aucune machine avec « {{term}} ».",
+  "O projeto não está aqui e não tem repositório no GitHub para baixar.": "Le projet n'est pas ici et n'a pas de dépôt GitHub à télécharger.",
+  "Ver a saída": "Voir la sortie",
+  "Você não pode pôr projetos nesta máquina.": "Vous ne pouvez pas ajouter de projets sur cette machine.",
+  "{{name}} ainda não está em {{machine}}. O OTG baixa o repositório, instala as dependências e começa a conversa lá. O que não foi enviado ao GitHub não vai junto.": "{{name}} n'est pas encore sur {{machine}}. OTG télécharge le dépôt, installe les dépendances et y commence la conversation. Ce qui n'a pas été envoyé sur GitHub ne suit pas."
 }

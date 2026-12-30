@@ -94,7 +94,7 @@ export function machineData(id: string, now = Date.now()): Row {
   const S = (row: Row) => sessionRow(now, row)
   const ref = (n: number, title: string) => ({ id: uid(n), number: n, title })
   if (id === 'vps' || id === 'vazia') return {
-    machine: { id, name: { vps: 'VPS de produção', vazia: 'Máquina nova' }[id] }, agents, settings: { ...settings, transcription: 'off', configured: [] }, localVoice: false, capabilities: { command: when(), terminal: when(), images: when() },
+    machine: { id, name: { vps: 'VPS de produção', vazia: 'Máquina nova' }[id] }, agents, settings: { ...settings, transcription: 'off', configured: [] }, localVoice: false, capabilities: { command: when(), terminal: when(), images: when(), cloneStart: when() },
     projects: id === 'vazia' ? [] : [{ id: 'p-loja', name: 'LojaModelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos'] }, { id: 'p-pagina', name: 'Página inicial', repos: [] }].map(project => ({ ...project, available: true, reason: null })),
     // Uma conversa geral: sem projeto e sem card, só de quem a abriu.
     sessions: id === 'vazia' ? [] : [S({ id: 's-geral', kind: 'general', project: 'geral', agent: 'claude', title: 'Renovar o certificado do domínio', titleBy: 'ai', situation: 'done', situationText: 'O certificado vale até março.', updated: now - 27 * 60 * MIN, finished: now - 27 * 60 * MIN, answered: now - 27 * 60 * MIN, cwd: '/home/deploy' })],
@@ -104,7 +104,7 @@ export function machineData(id: string, now = Date.now()): Row {
   if (notebook) return {
     ...machineFacts(id, now), machine: { id, name: 'Notebook' }, agents, settings, localVoice: false,
     // Uma máquina que oferece menos: sem terminal e, por não ter chave salva, sem transcrição (o servidor calcula a partir de settings).
-    capabilities: { command: when(), terminal: when('Instale o tmux nesta máquina para usar o terminal.'), images: when() },
+    capabilities: { command: when(), terminal: when('Instale o tmux nesta máquina para usar o terminal.'), images: when(), cloneStart: when() },
     projects: [{ id: 'p-site', name: 'Portfólio', repos: ['exemplo/site'], available: true, reason: null }, { id: 'p-notas', name: 'Notas', repos: [], available: false, reason: 'A pasta /home/demo/notas não existe mais nesta máquina.' }],
     sessions: [
       S({ id: 's-site', project: 'p-site', agent: 'antigravity', title: 'Trocar a galeria da página inicial', situation: 'working', situationText: 'Executando bun run build', updated: now - MIN, situationAt: now - 4 * MIN, activity: { phase: 'tool', label: 'bun run build', since: now - 40_000 }, model: 'neon',
@@ -121,7 +121,7 @@ export function machineData(id: string, now = Date.now()): Row {
   const themeTodos = todos(['Ler os gráficos', 'completed'], ['Trocar as cores fixas por tokens', 'completed'], ['Conferir o contraste', 'completed'], ['Tirar os prints', 'completed'])
   const failures = ['precos > arredonda centavos', 'precos > moeda sem símbolo', 'robos > respeita o intervalo', 'robos > tenta de novo depois de 429']
   return {
-    machine: { id, name: id === 'termux' ? 'Celular (Termux)' : 'Desktop de casa' }, agents, settings, localVoice: true, capabilities: { command: when(), terminal: when(), images: when() },
+    machine: { id, name: id === 'termux' ? 'Celular (Termux)' : 'Desktop de casa' }, agents, settings, localVoice: true, capabilities: { command: when(), terminal: when(), images: when(), cloneStart: when() },
     projects: [{ id: 'p-otg', name: 'Project OTG', repos: ['exemplo/project-otg'] }, { id: 'p-loja', name: 'LojaModelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos', 'exemplo/precos-robos'] }].map(project => ({ ...project, available: true, reason: null })),
     sessions: [
       S({ id: 's-relay', project: 'p-otg', agent: 'claude', title: 'Corrigir a reconexão do relay', situation: 'done', situationText: 'Reconexão corrigida', updated: now - 6 * MIN, finished: now - 6 * MIN, answered: now - 6 * MIN, model: 'claude-opus-5-6', effort: 'high', mode: 'acceptEdits', pinned: true,

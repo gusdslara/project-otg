@@ -168,5 +168,8 @@
   "{{name}} está no painel.": "{{name}} ya está en el panel.",
   "{{name}} é o mesmo projeto que…": "{{name}} es el mismo proyecto que…",
   "{{projects}} em {{machines}}": "{{projects}} en {{machines}}",
-  "É o mesmo projeto que…": "Es el mismo proyecto que…"
+  "É o mesmo projeto que…": "Es el mismo proyecto que…",
+  "Preparar {{name}} e começar": "Preparar {{name}} y empezar",
+  "Instalar as dependências": "Instalar las dependencias",
+  "Começar a conversa": "Empezar la conversación"
 }

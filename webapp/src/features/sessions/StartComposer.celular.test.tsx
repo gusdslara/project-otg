@@ -14,7 +14,7 @@ it('começa a conversa no projeto, com o agente, o modelo e o esforço escolhido
   const request = vi.spyOn(api, 'request').mockResolvedValue({ session: { id: 'nova' } } as never)
   const onStarted = vi.fn()
   mount(<StartComposer onStarted={onStarted} />, '/', queries => { queries.setQueryData(keys.inventory('casa'), inventory({ agents: [{ id: 'antigravity', name: 'Antigravity', models: [{ id: 'default', label: 'Padrão' }, { id: 'neon', label: 'Neon' }, { id: 'carbon', label: 'Carbon', efforts: ['low', 'high'] }], efforts: ['low', 'medium', 'high'] }], projects: [{ id: 'p1', name: 'Loja' }, { id: 'p2', name: 'Relay' }] })) })
-  await userEvent.click(screen.getByRole('combobox', { name: 'Onde' }))
+  await userEvent.click(screen.getByRole('combobox', { name: 'Projeto' }))
   await userEvent.click(screen.getByRole('option', { name: 'Relay' }))
   await userEvent.click(screen.getByRole('button', { name: 'Agente: Claude Code' }))
   await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Antigravity' }))

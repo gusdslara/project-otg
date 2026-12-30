@@ -154,7 +154,7 @@ test('ligar e começar: a máquina liga, o pedido entra uma vez e a conversa abr
   await login(page, '#/maquinas/casa')
   await page.getByRole('main').getByRole('button', { name: 'Ligar e começar…' }).click()
   const sheet = page.getByRole('dialog', { name: 'Nova sessão' })
-  await expect(sheet).toContainText('Desktop de casa')
+  await expect(sheet.getByRole('combobox', { name: 'Máquina' })).toHaveValue('Desktop de casa')
   await sheet.getByRole('textbox', { name: 'O que você quer fazer?' }).fill(TEXT)
   await sheet.getByRole('button', { name: 'Ligar e começar' }).click()
   await confirmPassword(page)

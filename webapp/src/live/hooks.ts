@@ -4,6 +4,7 @@ import { access, liveFor } from '@/features/auth/access'
 import { pcCapability, voicePc } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { tr } from '@/lib/i18n'
+import { commonNames } from '@/lib/sameProject'
 import { createStore, useStore, type Store } from '@/lib/store'
 import type { Device, Inventory, Pending, Project, Session, SessionDetail } from '@/lib/types'
 import { GENERAL_PROJECT, keys, type PcStatus } from './live'
@@ -71,6 +72,8 @@ export function useFleet(all = false): Fleet {
       for (const project of result.data.projects) projects.push({ ...project, pc: device.id, pcName })
       hidden += Math.max(0, (result.data.sessionsTotal ?? 0) - result.data.sessions.length)
     })
+    const names = commonNames(inventories)
+    for (const project of projects) project.name = names[project.pc + '|' + project.id] ?? project.name
     sessions.sort((a, b) => Number(b.updated ?? 0) - Number(a.updated ?? 0))
     return { devices, inventories, offline, sessions, pending, projects, loading, hidden }
   }, [devices, filter])
@@ -135,8 +138,13 @@ export function useParentTitle(pc: string, parent: string | null | undefined): s
   const { data } = useInventory(pc)
   return parent ? data?.sessions.find(item => item.id === parent)?.title : undefined
 }
+/** Só o que muda de nome, e em objeto simples: quem mostra um projeto não é redesenhado a cada leitura de uma máquina. */
+const namesOf = (results: { data?: Inventory }[], devices: Device[]) => commonNames(results.flatMap(({ data }, index) => data ? [[devices[index]!.id, data] as const] : []))
 export function useProjectName(pc: string) {
+  const devices = useDevices()
   const { data } = useInventory(pc)
+  const combine = useCallback((results: { data?: Inventory }[]) => namesOf(results, devices), [devices])
+  const common = useQueries({ queries: devices.map(device => ({ ...inventoryQuery(device), enabled: false, refetchInterval: false as const })), combine })
   const projects = data?.projects
-  return useMemo(() => { const names = new Map(projects?.map(p => [p.id, p.name])); return (id: string) => names.get(id) ?? (id === GENERAL_PROJECT ? tr('Conversa geral') : id) }, [projects])
+  return useMemo(() => { const names = new Map(projects?.map(p => [p.id, common[pc + '|' + p.id] ?? p.name])); return (id: string) => names.get(id) ?? (id === GENERAL_PROJECT ? tr('Conversa geral') : id) }, [projects, common, pc])
 }

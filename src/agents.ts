@@ -305,6 +305,12 @@ const AGENT_PROBE_TIMEOUT_MS = 5_000
 let agentCache: { at: number; pathKey: string; result: AgentCapability[] } | null = null
 let agentProbe: { pathKey: string; promise: Promise<AgentCapability[]> } | null = null
 
+/** Whether Claude Code is here and somebody is signed in. */
+export async function claudeReady(): Promise<boolean> {
+  const env = agentEnv()
+  return (await probeCliVersion('claude', env)).available && await claudeLogin(env)
+}
+
 async function claudeLogin(env: NodeJS.ProcessEnv): Promise<boolean> {
   // The command leaves with an error when nobody is signed in, but still prints the answer.
   const output = await exec('claude', ['auth', 'status'], { env, timeout: AGENT_PROBE_TIMEOUT_MS }).catch(error => error as Data)

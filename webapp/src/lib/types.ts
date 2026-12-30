@@ -33,7 +33,7 @@ export interface AgentCapabilities extends Capability {
   modes: Mode[]; attachments: AttachmentKind[]; questions: boolean; plan: boolean
   cards: { coder: boolean; reviewer: boolean; reason?: string | null }
 }
-export interface PcCapabilities { command: Capability; transcription: Capability; terminal: Capability; images: Capability }
+export interface PcCapabilities { command: Capability; transcription: Capability; terminal: Capability; images: Capability; /** Baixar um projeto que ela não tem e começar nele. Ausente em máquina antiga. */ cloneStart?: Capability }
 
 /** Uma máquina que este navegador alcança. O token fica só na memória (ou no cofre cifrado). */
 export interface Device { id: string; name: string; prefix: string; token: string; online?: boolean }

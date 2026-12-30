@@ -1,0 +1,85 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { QueryClient } from '@tanstack/react-query'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as access from '@/features/auth/access'
+import { forgetUploads } from '@/features/uploads/uploads'
+import * as api from '@/lib/api'
+import { createStore } from '@/lib/store'
+import type { Inventory } from '@/lib/types'
+import { keys } from '@/live/live'
+import { enter, inventory, leave, pc } from '@/test/app'
+import { listMachines, machine } from '@/test/machines'
+import { mount } from '@/test/render'
+import { StartComposer } from './StartComposer'
+
+const casa = pc('casa', 'VPS (Dev)'), prod = pc('prod', 'VPS (Prod)'), all = [casa, prod]
+const agents = [{ id: 'claude', name: 'Claude Code', available: true, capabilities: { ready: true, reason: null, modes: ['default'], attachments: ['image'], questions: true } }] as unknown as Inventory['agents']
+const able = { cloneStart: { ready: true, reason: null } } as Inventory['capabilities']
+beforeEach(() => {
+  localStorage.clear(); sessionStorage.clear(); enter(...all)
+  const up = createStore<object>({ link: 'live', lastSync: 1 })
+  vi.spyOn(access, 'liveFor').mockImplementation(id => ({ device: all.find(item => item.id === id), skew: 0, on: () => () => {}, status: up }) as never)
+})
+afterEach(() => { leave(); forgetUploads() })
+const seed = (capabilities: Inventory['capabilities'] = able) => (queries: QueryClient) => {
+  listMachines(queries, [machine({ id: 'casa', name: 'VPS (Dev)' }), machine({ id: 'prod', name: 'VPS (Prod)' })], ['casa', 'prod'])
+  queries.setQueryData(keys.inventory('casa'), inventory({ protocol: 3, agents, capabilities, projects: [{ id: 'otg', name: 'Project OTG', repos: ['exemplo/project-otg'] }, { id: 'naval', name: 'batalha-naval', repos: ['exemplo/batalha-naval'] }, { id: 'solto', name: 'Rascunhos', repos: [] }] }, casa))
+  queries.setQueryData(keys.inventory('prod'), inventory({ protocol: 3, agents, capabilities, projects: [{ id: 'otg-1', name: 'project-otg', repos: ['Exemplo/project-otg'] }] }, prod))
+}
+const field = (name: string) => screen.getByRole('combobox', { name })
+const choose = async (name: 'Projeto' | 'Máquina', option: string) => { await userEvent.click(field(name)); await userEvent.click(within(screen.getByRole('listbox', { name })).getByRole('option', { name: option })) }
+const send = async () => { await userEvent.type(screen.getByRole('textbox', { name: 'O que você quer fazer?' }), 'Corrija o som'); await userEvent.click(screen.getByRole('button', { name: 'Iniciar conversa' })) }
+
+it('o mesmo repositório em duas máquinas é um projeto só, com um nome só, e a máquina se escolhe à parte', async () => {
+  const request = vi.spyOn(api, 'request').mockResolvedValue({ session: { id: 'nova' } } as never), onStarted = vi.fn()
+  mount(<StartComposer onStarted={onStarted} />, '/', seed())
+  await userEvent.click(field('Projeto'))
+  expect(screen.getAllByRole('option').map(item => item.getAttribute('aria-label'))).toEqual(['batalha-naval', 'Project OTG', 'Rascunhos'])
+  await userEvent.click(screen.getByRole('option', { name: 'Project OTG' }))
+  await choose('Máquina', 'VPS (Prod)')
+  expect([field('Projeto'), field('Máquina')].map(item => (item as HTMLInputElement).value)).toEqual(['Project OTG', 'VPS (Prod)'])
+  expect(screen.queryByText(/ainda não está em/)).toBeNull()
+  await send()
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith('prod', 'nova'))
+  expect(request).toHaveBeenCalledWith(prod, 'start', expect.objectContaining({ project: 'otg-1' }), { patience: 120_000 })
+})
+it('na máquina que não tem o projeto, ele é baixado e a conversa abre quando a máquina a começa', async () => {
+  const steps = [{ what: { text: 'Baixar o repositório' }, state: 'running' }], task = { id: 't-1', op: 'project.clone', machine: 'prod', owner: null, title: { text: 'Preparar {{name}} e começar', params: { name: 'batalha-naval' } }, state: 'running', steps, startedAt: 1 }
+  let begun = false
+  const request = vi.spyOn(api, 'request').mockImplementation((async (_device: unknown, path: string) => path === 'projects' ? { task } : path === 'tasks/t-1' ? { ...task, output: '', ...(begun ? { state: 'done', session: 'nova' } : {}) } : {}) as never), onStarted = vi.fn()
+  mount(<StartComposer onStarted={onStarted} />, '/', seed())
+  // A máquina primeiro: o projeto escolhido depois continua nela.
+  await choose('Projeto', 'Project OTG'); await choose('Máquina', 'VPS (Prod)'); await choose('Projeto', 'batalha-naval')
+  expect(field('Máquina')).toHaveDisplayValue('VPS (Prod)')
+  expect(screen.getByText(/^batalha-naval ainda não está em VPS \(Prod\)\./)).toBeVisible()
+  await send()
+  expect(await screen.findByText('Baixar o repositório')).toBeVisible()
+  const [, , body] = request.mock.calls.find(call => call[1] === 'projects')!
+  expect(body).toMatchObject({ action: 'clone', repo: 'exemplo/batalha-naval', start: { agent: 'claude', text: 'Corrija o som' } })
+  expect(request.mock.calls.some(call => call[1] === 'start')).toBe(false)
+  expect(onStarted).not.toHaveBeenCalled()
+  begun = true
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith('prod', 'nova'), { timeout: 5000 })
+})
+it('se não deu para baixar, o motivo aparece e o texto volta para o campo', async () => {
+  const task = { id: 't-2', op: 'project.clone', machine: 'prod', owner: null, title: { text: 'Preparar {{name}} e começar', params: { name: 'batalha-naval' } }, state: 'failed', steps: [], startedAt: 1, error: { text: 'Sem acesso ao repositório.' } }
+  vi.spyOn(api, 'request').mockImplementation((async (_device: unknown, path: string) => path === 'projects' ? { task } : path === 'tasks/t-2' ? { ...task, output: '' } : {}) as never)
+  mount(<StartComposer onStarted={vi.fn()} />, '/', seed())
+  await choose('Projeto', 'batalha-naval'); await choose('Máquina', 'VPS (Prod)')
+  await send()
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sem acesso ao repositório.')
+  await userEvent.click(screen.getByRole('button', { name: 'Voltar o texto para o campo' }))
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'O que você quer fazer?' })).toHaveValue('Corrija o som'))
+})
+it.each([
+  ['sem repositório', 'Rascunhos', able, 'O projeto não está aqui e não tem repositório no GitHub para baixar.'],
+  ['com o OTG antigo nela', 'batalha-naval', {} as Inventory['capabilities'], 'Atualize o OTG desta máquina para usar.'],
+])('%s, a outra máquina aparece desligada, com o motivo', async (_why, project, capabilities, reason) => {
+  mount(<StartComposer onStarted={vi.fn()} />, '/', seed(capabilities))
+  await choose('Projeto', project)
+  await userEvent.click(field('Máquina'))
+  const option = screen.getByRole('option', { name: 'VPS (Prod)' })
+  expect(option).toHaveAttribute('aria-disabled', 'true')
+  expect(option).toHaveTextContent(reason)
+})

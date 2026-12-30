@@ -3,6 +3,7 @@ import { Fail, type Part, type Pc, sleep, STEP, world } from '../core'
 import { type Row } from '../data'
 import { mayReach } from './contas'
 import { startTask, unitsOf } from './maquina'
+import { begin } from './sessoes'
 
 export function githubCall(data: Row): Row {
   switch (data.action) {
@@ -54,6 +55,15 @@ export const projetos: Part = {
     'GET projects': ({ pc }) => ({ items: infos(pc) }),
     'GET projects/:id': ({ pc, id }) => ({ project: detail(pc, id) }),
     'POST projects': ({ pc, body }) => {
+      if (body.action === 'clone' && body.start) {
+        const name = String(body.repo).split('/').pop()!
+        return { task: startTask(pc, 'project.clone', { text: 'Preparar {{name}} e começar', params: { name } }, [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }, { text: 'Instalar as dependências' }, { text: 'Começar a conversa' }], item => {
+          const id = 'p-' + crypto.randomUUID().slice(0, 6)
+          pc.data.projects.push({ id, name, repos: [body.repo], available: true, reason: null })
+          pc.hub.publish('projects', {})
+          item.session = begin(pc, { ...body.start, project: id }).body.session.id
+        }) }
+      }
       if (body.action === 'clone') return { task: startTask(pc, 'project.clone', { text: 'Clonar {{name}}', params: { name: body.repo } }, [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }]) }
       if (body.action === 'test') return { task: startTask(pc, 'project.test', { text: 'Rodar os testes de {{name}}', params: { name: one(pc, body.project).name } }, [{ text: 'Rodar os testes' }]) }
       if (body.action === 'add') {
