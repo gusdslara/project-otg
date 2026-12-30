@@ -220,6 +220,11 @@ export const screens: Screen[] = [
   sheetScreen('custo', '#/financeiro?lado=custo:c-vps', 'Quando se paga'),
   { name: 'ajustes', hash: '#/ajustes', open: async page => { await page.getByRole('switch', { name: /^Ocultar endereços/ }).waitFor() } },
   { name: 'ajustes: máquinas', hash: '#/ajustes/maquinas', open: async page => { await page.getByLabel('Card automático das conversas').waitFor() } },
+  { name: 'ajustes: contas', hash: '#/ajustes/contas', open: async page => { await page.getByRole('button', { name: /^Conectar Codex em / }).first().waitFor(); await page.getByLabel(/^App do Google/).waitFor() } },
+  { name: 'ajustes: contas e Drive', hash: '#/ajustes/registro', dirty: true, open: async page => {
+    await mock(page, 'drive', { on: true }); await page.evaluate(() => { location.hash = '#/ajustes/contas' })
+    await page.getByRole('button', { name: 'Liberar espaço' }).first().click(); await page.getByRole('button', { name: 'Procurar o que é grande' }).click(); await page.getByRole('region', { name: 'O que mais ocupa' }).waitFor(); await page.getByRole('button', { name: 'Lançamentos' }).waitFor()
+  } },
   { name: 'ajustes: aparelhos', hash: '#/ajustes/maquinas', dirty: true, open: async page => { await elevate(page); await page.getByRole('listitem').filter({ hasText: 'Celular S23' }).waitFor() } },
   { name: 'ajustes: usuários', hash: '#/ajustes/usuarios', open: async page => { await page.locator('main').getByText('Caio Reis').first().waitFor() } },
   { name: 'ajustes: sair', hash: '#/ajustes', open: async page => { await page.getByRole('button', { name: 'Sair', exact: true }).click(); await page.getByRole('dialog', { name: 'Sair do OTG?' }).waitFor() }, layer: dialog('Sair do OTG?') },
