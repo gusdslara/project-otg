@@ -141,13 +141,21 @@ export function saidElsewhere(entries: Data[], known: Pick<Known, 'base' | 'sent
   }
   const answered = new Map<string, number>(), first = whole ? known.base : 0
   for (const text of answers) answered.set(plain(text), (answered.get(plain(text)) ?? 0) + 1)
-  let theirs = false
+  // "owed": something said there had no answer yet when a message of the OTG came in after it. "heard": the answer of the OTG was already told apart.
+  let theirs = false, owed = false
+  const heard = answers.length > 0 && entries.some((row, index) => index >= first && row.role === 'assistant' && answered.has(plain(row.text)))
   return entries.filter((row, index) => {
     const left = row.role === 'assistant' && index >= first ? answered.get(plain(row.text)) ?? 0 : 0
     if (left) { answered.set(plain(row.text), left - 1); return false }
-    if (row.role !== 'user') return theirs && index >= from
+    if (row.role !== 'user') {
+      if (index < from) return false
+      const late = !theirs && owed && heard && row.role === 'assistant'
+      if (row.role === 'assistant') owed = false
+      return theirs || late
+    }
     if (!spoke(row)) return false
     theirs = index >= from && !mine.has(index) && !(missing && before(row))
+    if (theirs) owed = true
     return theirs
   })
 }

@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import '../outside.ts'
 import { claudeHook, hookSettings, terminalEvents } from '../../src/claude-hook.ts'
 import type { Data } from '../../src/common.ts'
 import { Store } from '../../src/store.ts'

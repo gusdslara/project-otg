@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
+import './outside.ts'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { Data } from '../src/common.ts'
 import { claudeHook } from '../src/claude-hook.ts'
