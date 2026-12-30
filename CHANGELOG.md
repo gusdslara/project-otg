@@ -2,6 +2,12 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.8.3
+
+### Corrigido
+
+- **"Barra by the way" falado não cai mais na fila:** quem transcreve a voz raramente escreve isso direito; saía "Barra Bideway", "Barra Badaway" ou "Barra, vai deway", e a pergunta à parte virava mensagem na fila. Agora essas grafias valem, no relógio, no celular e no computador. Atualize as máquinas: é nelas que a frase é reconhecida.
+
 ## 0.8.2
 
 ### Novo
