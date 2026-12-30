@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpToLine, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, FileWarning, GitPullRequest, GripVertical, MessagesSquare } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Origin } from '@/components/Origin'
-import { ProgressBar } from '@/components/Progress'
+import { WorkLine } from '@/components/Progress'
 import { SituationChip } from '@/components/Situation'
 import { TestsChip } from '@/components/TestsChip'
 import { IconButton } from '@/components/ui/button'
@@ -66,10 +66,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
       <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl pointer-coarse:min-h-11">{card.title}</button>
       {!listed && line && line !== t(info.label) ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
       {started && !(proof && proof !== 'checking') && (percent !== null || working) ? (
-        <div className="flex min-w-0 items-center gap-2">
-          <ProgressBar bare progress={card.progress} tone={info.tone} waiting={working} label={t('Progresso do card {{number}}', { number: card.number })} />
-          {percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}
-        </div>
+        <WorkLine working={working} progress={card.progress} tone={info.tone} label={t('Progresso do card {{number}}', { number: card.number })} />
       ) : null}
       {machine ? <Origin pc={machine} still={Boolean(card.session)} className="relative z-1" /> : null}
       {card.tests ? <TestsChip tests={card.tests} short className="xl:max-2xl:gap-1 xl:max-2xl:px-1.5" /> : null}

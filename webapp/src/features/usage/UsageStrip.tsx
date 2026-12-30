@@ -4,7 +4,7 @@ import { Bar } from '@/components/Meter'
 import { language, msg, tr, useT } from '@/lib/i18n'
 import { clock, isToday } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { limitsOf, stale, tightest, type AgentLimits, type MachineReport } from './totals'
+import { limitsOf, quotas, stale, tightest, type AgentLimits, type MachineReport } from './totals'
 import { useUsage } from './useUsage'
 
 /** Os motivos que a máquina manda, para eles terem tradução. */
@@ -32,11 +32,12 @@ export function LimitBar({ limit, scope }: { limit: PlanLimit; scope?: boolean }
 }
 function Agent({ item, stacked }: { item: AgentLimits; stacked?: boolean }) {
   const t = useT()
-  const limits = tightest(item.limits)
+  const limits = tightest(item.limits), groups = quotas(item.limits)
   return (
     <li className={cn('grid min-w-0 content-start gap-1.5', !stacked && 'rounded-xl border bg-surface p-3')}>
       <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium"><Brand id={item.agent} />{item.name}{item.where ? <span className="min-w-0 truncate text-xs font-normal text-muted">{item.where}</span> : null}</span>
-      {limits.length ? <div className={cn('grid gap-x-4 gap-y-2', limits.length > 1 && 'grid-cols-2')}>{limits.map(limit => <LimitBar key={limit.id} limit={limit} />)}</div>
+      {groups ? groups.map(group => <div key={group.scope} role="group" aria-label={group.scope} data-quota={group.scope} className="grid min-w-0 gap-1"><span className="truncate text-xs font-medium">{group.scope}</span><div className={cn('grid gap-x-4 gap-y-2', group.limits.length > 1 && 'grid-cols-2')}>{group.limits.map(limit => <LimitBar key={limit.id} limit={limit} />)}</div></div>)
+        : limits.length ? <div className={cn('grid gap-x-4 gap-y-2', limits.length > 1 && 'grid-cols-2')}>{limits.map(limit => <LimitBar key={limit.id} limit={limit} />)}</div>
         : <p className="text-xs text-muted">{item.why ? t(item.why.text, item.why.params) : t('Limites não informados.')}</p>}
     </li>
   )

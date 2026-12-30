@@ -22,7 +22,7 @@ export const Bar = ({ percent, className }: { percent: number; className?: strin
  *
  *   <Meter kind="disk" metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', pc + '/disk')} />
  *
- * compact: a linha da máquina no Painel. Nome e valor lado a lado em tela estreita, um sobre o outro onde as seis cabem numa linha; o que tem total vira porcentagem.
+ * compact: o cartão da máquina no Painel. Nome e valor lado a lado no celular, um sobre o outro onde os atalhos ficam à esquerda das medidas; o que tem total vira porcentagem.
  * A cor vem dos limites da própria máquina; sem limits não há cor. O que a máquina não informa aparece como "–".
  */
 export function Meter({ kind, metrics, limits, onOpen, compact, className }: { compact?: boolean; kind: Measure; metrics: Partial<Metrics> | undefined; limits?: AlertLimits; onOpen?(): void; className?: string }) {
@@ -32,8 +32,8 @@ export function Meter({ kind, metrics, limits, onOpen, compact, className }: { c
   const last = metrics?.net && 'value' in metrics.net ? metrics.net.value.last : undefined
   if (compact) return (
     <button type="button" data-tone={item.tone} data-measure={kind} aria-label={spoken(item)} title={spoken(item)} onClick={onOpen}
-      className={cn('grid min-w-0 content-center gap-1 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-surface-2 pointer-coarse:min-h-11', className)}>
-      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1 @min-[56rem]/page:grid">
+      className={cn('grid min-w-0 content-center gap-1 rounded-lg px-1 py-0.5 text-left @min-[36rem]/page:px-1.5 transition-colors hover:bg-surface-2 pointer-coarse:min-h-11', className)}>
+      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1 @min-[36rem]/page:grid">
         <span className="flex items-center gap-1 text-[0.7rem] leading-4 text-muted">{item.label}{item.tone === 'muted' ? null : <TriangleAlert className="size-3 shrink-0 text-tone" aria-hidden />}</span>
         {net ? <span className="flex items-baseline gap-1 whitespace-nowrap text-[0.76rem] font-semibold leading-4"><span className="inline-flex items-center"><ArrowDown className="size-3 text-muted" aria-hidden />{item.down}</span><span className="inline-flex items-center"><ArrowUp className="size-3 text-muted" aria-hidden />{item.up}</span></span>
           : <strong className="whitespace-nowrap text-[0.8rem] font-semibold leading-4">{item.unit && item.percent !== undefined && kind !== 'load' ? percent(item.percent) : item.value}</strong>}

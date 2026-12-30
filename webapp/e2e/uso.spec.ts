@@ -100,7 +100,7 @@ test('conversa aberta no terminal mostra o modelo do histórico; nas Sessões, c
   await expect(box.getByText('Claude: 81%, Semana')).toBeAttached()
   await box.getByRole('button', { name: /^Uso dos agentes/ }).click()
   // A mesma conta em duas máquinas é um limite só.
-  await expect(box.getByRole('list', { name: 'Limites dos agentes' }).getByRole('listitem').filter({ hasText: 'Claude' })).toHaveCount(1)
+  await expect(box.getByRole('list', { name: 'Limites dos agentes' }).getByRole('listitem').filter({ hasText: /^Claude/ })).toHaveCount(1)
   await expect(box.getByText('O Codex não informou os limites desta conta.')).toBeVisible()
   await box.getByRole('tab', { name: '30 dias' }).click()
   await box.getByRole('tab', { name: 'Máquina' }).click()

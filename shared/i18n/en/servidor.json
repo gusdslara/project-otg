@@ -422,5 +422,6 @@
   "{{n}} dos {{total}} consertos não deram certo. O motivo de cada um está na saída.": "{{n}} of the {{total}} fixes did not work. The reason for each one is in the output.",
   "{{port}}: {{process}}, aberta pelo Docker": "{{port}}: {{process}}, opened by Docker",
   "{{security}} de segurança e {{others}} comuns esperam.": "{{security}} security updates and {{others}} regular ones are waiting.",
-  "Área de trabalho aberta": "Desktop open"
+  "Área de trabalho aberta": "Desktop open",
+  "O arquivo passa de 64 MB. Copie pelo terminal da máquina.": "The file is over 64 MB. Copy it through the machine’s terminal."
 }

@@ -45,6 +45,9 @@ export function machinesQuery(devices: Device[]) {
 const order: Record<MachineRole, number> = { dev: 0, deploy: 1, other: 2, phone: 3 }
 export const byRole = (a: Pick<Machine, 'role' | 'name'>, b: Pick<Machine, 'role' | 'name'>) => (order[a.role] ?? 2) - (order[b.role] ?? 2) || a.name.localeCompare(b.name)
 
+/** As conectadas primeiro, para ficarem juntas no topo; entre iguais, a ordem dos papéis. */
+export const byReach = (a: Pick<MachineView, 'role' | 'name' | 'state'>, b: Pick<MachineView, 'role' | 'name' | 'state'>) => Number(a.state !== 'online') - Number(b.state !== 'online') || byRole(a, b)
+
 export function machineView(id: string, sources: { /** A lista inteira do relay; null quando ele é anterior à v3. */ all?: Machine[] | null; device?: Device; inventory?: Inventory; status?: PcStatus }): MachineView {
   const { all, device, inventory, status } = sources
   const listed = all?.find(item => item.id === id)
@@ -84,7 +87,7 @@ function useLinks(devices: Device[]): string {
   return useSyncExternalStore(subscribe, () => JSON.stringify(devices.map(device => { const status = liveFor(device.id)?.status.get(); return status ? [status.link, status.error ?? ''] : null })))
 }
 export interface Machines {
-  /** Desenvolvimento, Deploy, Outras, Celular; dentro do papel, por nome. */
+  /** As conectadas primeiro; depois Desenvolvimento, Deploy, Outras, Celular; dentro do papel, por nome. */
   machines: MachineView[]
   /** Ainda sem a lista do relay e sem nenhum inventário. */
   loading: boolean
@@ -103,7 +106,7 @@ export function useMachines(): Machines {
     const machines = ids.map(id => {
       const index = devices.findIndex(device => device.id === id), link = known[index]
       return machineView(id, { all: listed, device: devices[index], inventory: inventories.get(id), status: link ? { link: link[0], error: link[1] || undefined, lastSync: 0 } : undefined })
-    }).sort(byRole)
+    }).sort(byReach)
     return { machines, listed, loading: isPending && loading && !inventories.size }
   }, [devices, inventories, listed, links, isPending, loading])
 }

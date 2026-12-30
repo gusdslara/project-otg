@@ -3,7 +3,7 @@ import { CAPABILITIES, ROLES, type Me, type Role } from '@/lib/contract'
 import type { Inventory } from '@/lib/types'
 import { machine } from '@/test/machines'
 import { GONE } from './live'
-import { byRole, machineView, personOf } from './machines'
+import { byReach, byRole, machineView, personOf } from './machines'
 
 const inventory = (change: object = {}) => ({ machine: { id: 'casa', name: 'Notebook', user: 'devops', address: '203.0.113.20' }, projects: [], sessions: [], pending: [], protocol: 3, ...change }) as unknown as Inventory
 
@@ -36,6 +36,10 @@ describe('a máquina que a tela mostra', () => {
   it('a ordem é Desenvolvimento, Deploy, Outras, Celular; no mesmo papel, o nome', () => {
     const items = [{ role: 'phone', name: 'A' }, { role: 'deploy', name: 'B' }, { role: 'dev', name: 'D' }, { role: 'other', name: 'E' }, { role: 'dev', name: 'C' }] as const
     expect([...items].sort(byRole).map(item => item.name)).toEqual(['C', 'D', 'B', 'E', 'A'])
+  })
+  it('as conectadas vêm primeiro e ficam juntas; entre elas e entre as outras, a ordem dos papéis', () => {
+    const items = [{ name: 'casa', role: 'dev', state: 'offline' }, { name: 'casadevvps', role: 'dev', state: 'online' }, { name: 'termux', role: 'phone', state: 'offline' }, { name: 'vps prod', role: 'deploy', state: 'online' }] as const
+    expect([...items].sort(byReach).map(item => item.name)).toEqual(['casadevvps', 'vps prod', 'casa', 'termux'])
   })
 })
 describe('o que a pessoa pode', () => {

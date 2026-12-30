@@ -24,11 +24,14 @@ export function useFamily(pc: string, row: Pick<Session, 'id' | 'parent' | 'suba
   return { lead, opened, inner: row.subagentsCount ?? 0, total: opened.length + (row.subagentsCount ?? 0) }
 }
 
-/** "Subagente de X", que leva à conversa que abriu esta. Sem a líder na lista, só diz que é subagente. Dentro de um cartão que é todo um link, quem usa passa "relative z-1". */
+/**
+ * "Subagente de X", que leva à conversa que abriu esta. Sem a líder na lista, só diz que é subagente. Dentro de um cartão que é todo um link, quem usa passa "hit z-1".
+ * No toque é só texto: a linha é fina demais para um alvo de 44 px ao lado dos outros, e a líder está a um toque na faixa da conversa aberta.
+ */
 export function LeadLink({ pc, parent, title, className }: { pc: string; parent: string; title?: string; className?: string }) {
   const t = useT(), look = cn('inline-flex min-w-0 max-w-full items-center gap-1', className)
   const body = <><CornerDownRight className="size-3 shrink-0" aria-hidden /><span className="truncate">{title ? t('Subagente de {{title}}', { title }) : t('Subagente')}</span></>
-  return title ? <Link to={chatPath(pc, parent)} data-lead={parent} className={cn(look, 'rounded hover:text-ink hover:underline')}>{body}</Link> : <span className={look}>{body}</span>
+  return title ? <Link to={chatPath(pc, parent)} data-lead={parent} className={cn(look, 'rounded hover:text-ink hover:underline pointer-coarse:pointer-events-none')}>{body}</Link> : <span className={look}>{body}</span>
 }
 
 /**
@@ -58,7 +61,7 @@ export function TeamChip({ pc, row }: { pc: string; row: Pick<Session, 'id' | 'p
   if (!total) return null
   return (
     <Popover open={open} onOpenChange={setOpen} className="w-[min(20rem,calc(100vw-1rem))] p-1.5" trigger={
-      <button type="button" aria-label={t('Subagentes de {{title}}: {{count}}', { title: row.title, count: total })} className="relative z-1 inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink pointer-coarse:min-h-8"><Bot className="size-3.5" aria-hidden />{total}</button>}>
+      <button type="button" aria-label={t('Subagentes de {{title}}: {{count}}', { title: row.title, count: total })} className="hit z-1 inline-flex min-h-6 pointer-coarse:pointer-events-none shrink-0 items-center justify-center gap-1 rounded-full border px-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"><Bot className="size-3.5" aria-hidden />{total}</button>}>
       <TeamList pc={pc} row={row} onGo={() => setOpen(false)} />
     </Popover>
   )

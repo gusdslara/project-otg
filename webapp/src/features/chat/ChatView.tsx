@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Brand } from '@/components/Brand'
 import { CardLink, cardPath } from '@/components/CardLink'
 import { Whence } from '@/components/ItemCard'
-import { ProgressBar } from '@/components/Progress'
+import { WorkLine } from '@/components/Progress'
 import { SituationIcon } from '@/components/Situation'
 import { TestsChip } from '@/components/TestsChip'
 import { Elapsed, Empty, Skeletons } from '@/components/ui/basics'
@@ -436,7 +436,10 @@ function Progress({ view, session, card, shown, helpers, onHelpers }: { view: Se
   if (!progress && !session.tests && !card && !helpers.total) return null
   return (
     <section aria-label={t('Andamento')} className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 short:flex-nowrap short:py-1 lg:px-4">
-      {progress ? <ProgressBar progress={progress} text={progressSaid(shown, true)} label={t('Progresso da conversa')} tone={view.info.tone} waiting={working} className="min-w-0 flex-1 basis-64" /> : null}
+      {progress ? <div data-progress-row className="grid min-w-0 basis-full gap-0.5">
+        <WorkLine working={working} progress={progress} text={progressSaid(shown, true)} label={t('Progresso da conversa')} tone={view.info.tone} />
+        {progressSaid(shown, true) || progress.label ? <p className="truncate text-xs text-muted">{[progressSaid(shown, true), progress.label].filter(Boolean).join(' · ')}</p> : null}
+      </div> : null}
       <TestsChip tests={session.tests} />
       {helpers.total ? <button type="button" onClick={onHelpers} className="hit inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium hover:bg-surface-2 pointer-coarse:min-h-11 short:pointer-coarse:min-h-7"><Bot className={cn('size-3.5', helpers.busy ? 'text-busy' : 'text-muted')} aria-hidden />{helpers.busy ? t('{{busy}} de {{total}} subagentes trabalhando', helpers) : t('{{count}} subagentes', { count: helpers.total })}</button> : null}
       <CardLink card={card} compact className="ml-auto @lg:hidden" /><CardLink card={card} className="ml-auto hidden max-w-80 @lg:inline-flex" />

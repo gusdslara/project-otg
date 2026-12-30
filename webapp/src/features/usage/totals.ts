@@ -52,5 +52,15 @@ export function limitsOf(reports: MachineReport[]): AgentLimits[] {
 export function tightest(limits: PlanLimit[]): PlanLimit[] {
   return (['5h', 'week', 'other'] as const).flatMap(window => { const list = limits.filter(item => item.window === window); return list.length ? [list.reduce((a, b) => (b.used ?? -1) > (a.used ?? -1) ? b : a)] : [] })
 }
+/**
+ * As cotas separadas de um mesmo plano, cada uma com as janelas dela: no Antigravity, "Gemini Models" e "Claude and GPT models" acabam
+ * em horas diferentes, e a mais apertada sozinha esconderia a outra. null quando o plano tem uma cota só, mesmo com janelas por modelo.
+ */
+export function quotas(limits: PlanLimit[]): { scope: string; limits: PlanLimit[] }[] | null {
+  if (!limits.length || limits.some(item => !item.scope)) return null
+  const found = new Map<string, PlanLimit[]>()
+  for (const item of limits) found.set(item.scope!, [...found.get(item.scope!) ?? [], item])
+  return found.size > 1 ? [...found].map(([scope, list]) => ({ scope, limits: tightest(list) })) : null
+}
 /** Uma janela que já renovou desde a leitura não vale mais. */
 export const stale = (limit: PlanLimit, now = Date.now()) => limit.resetsAt !== undefined && limit.resetsAt < now

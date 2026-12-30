@@ -1474,6 +1474,14 @@
       "file": "src/system/mender.ts",
       "remove": "note.next = Date.now() + mending.againMs * 2",
       "put": "note.next = 0"
+    },
+    {
+      "req": "R104",
+      "test": "test/live.test.ts",
+      "name": "o que a conversa gerou: os arquivos que ela escreveu e ainda existem, sem credencial nem o que está fora da pasta, e qualquer um baixa em partes",
+      "file": "src/host.ts",
+      "remove": "    if (query?.artifacts === '1') return reply(artifactsOf(rawSession, Boolean(externalSession)))\n",
+      "put": ""
     }
   ]
 }

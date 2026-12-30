@@ -3,7 +3,7 @@ import { MessageCircle, Pin } from 'lucide-react'
 import { memo, useState } from 'react'
 import { Plate } from '@/components/Brand'
 import { Facts, ItemCard, Whence } from '@/components/ItemCard'
-import { ProgressBar } from '@/components/Progress'
+import { WorkLine } from '@/components/Progress'
 import { SituationChip } from '@/components/Situation'
 import { TestsChip } from '@/components/TestsChip'
 import { Elapsed } from '@/components/ui/basics'
@@ -31,13 +31,13 @@ import { sessionView, stamp } from './view'
 export function SessionFacts({ row }: { row: Row }) {
   const t = useT()
   const projectName = useProjectName(row.pc), { lead } = useFamily(row.pc, row)
-  if (row.kind === 'general') return <Facts><span className="inline-flex items-center gap-1.5"><MessageCircle className="size-3.5" aria-hidden />{t('Conversa geral')}</span>{row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="relative z-1" /> : null}<TeamChip pc={row.pc} row={row} />{row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}</Facts>
+  if (row.kind === 'general') return <Facts><span className="inline-flex items-center gap-1.5"><MessageCircle className="size-3.5" aria-hidden />{t('Conversa geral')}</span>{row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="hit z-1" /> : null}<TeamChip pc={row.pc} row={row} />{row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}</Facts>
   return (
     <Facts>
       {row.project ? <span className="min-w-0 truncate font-medium text-ink">{projectName(row.project)}</span> : null}
       {row.branch ? <span className="min-w-0 truncate font-mono text-[0.76rem]">{row.branch}</span> : null}
       {row.cardRef ? <span className="shrink-0 font-mono text-[0.76rem]">#{row.cardRef.number}</span> : null}
-      {row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="relative z-1" /> : null}
+      {row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="hit z-1" /> : null}
       <TeamChip pc={row.pc} row={row} />
       {row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}
     </Facts>
@@ -87,12 +87,9 @@ export const SessionCard = memo(function SessionCard({ row, asked, offline, clas
       {view.situation === 'done' || view.situation === 'idle' ? view.at ? <p className="text-xs text-muted">{stamp(view.at)}</p> : null : (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[0.8rem]">
           <p className={cn('flex min-w-0 items-baseline gap-1.5', working ? 'text-muted' : 'text-ink')}><span className={working ? 'truncate' : 'line-clamp-2 [overflow-wrap:anywhere]'}>{view.text || t(view.info.label)}</span>{view.since ? <Elapsed since={view.since} skew={liveFor(row.pc)?.skew} className="shrink-0" /> : null}</p>
-          {working && shown.progress ? <span className="ml-auto flex min-w-28 flex-1 items-center gap-2 @min-[26rem]:max-w-44">
-            <ProgressBar bare progress={shown.progress} text={progressSaid(shown)} label={t('Progresso de {{title}}', { title: row.title })} tone={view.info.tone} />
-            {shown.percent === null ? null : <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{shown.percent}%</span>}
-          </span> : null}
         </div>
       )}
+      {working && shown.progress ? <WorkLine working progress={shown.progress} text={progressSaid(shown)} label={t('Progresso de {{title}}', { title: row.title })} tone={view.info.tone} /> : null}
       {working && shown.tasks ? <p className="text-xs text-muted">{shown.tasks}</p> : null}
       <TestsChip tests={row.tests} />
       <SessionUse row={row} />

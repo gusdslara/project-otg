@@ -2,6 +2,7 @@ import { Armchair, ArrowUpRight, Bot, Coffee, CornerDownRight, Crown, PanelRight
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
+import { WorkLine } from '@/components/Progress'
 import { Badge, Elapsed, PageHead, Skeletons, Tabs } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Popover } from '@/components/ui/menu'
@@ -10,6 +11,7 @@ import { isBusy } from '@/features/chat/Agents'
 import { isAsleep } from '@/features/cloud/moment'
 import { ResourcesButton, TightLine } from '@/features/resources/TightLine'
 import { newSession } from '@/features/sessions/NewSession'
+import { progressSaid, useSessionProgress } from '@/features/sessions/progress'
 import { SessionCard } from '@/features/sessions/SessionCard'
 import { pendingBySession } from '@/features/sessions/view'
 import { ListBoard } from '@/features/shell/ListBoard'
@@ -89,6 +91,7 @@ function Details({ one, asked, offline, now, onClose }: { one: Someone; asked?: 
 
 function Seat({ one, asked, offline, now }: { one: Someone; asked?: Pick<Pending, 'kind'>[]; offline: boolean; now: number }) {
   const t = useT(), [open, setOpen] = useState(false), { row, view, pose } = one, { info } = view, Icon = info.icon
+  const shown = useSessionProgress(row.pc, row)
   const helpers = view.situation === 'working' ? Math.min(row.subagentsCount ?? 0, 99) : 0, parent = useParentTitle(row.pc, row.parent), resting = pose === 'resting'
   return (
     <li data-person={one.key} data-role={one.role} className="relative min-w-0 max-w-[13rem] flex-[1_1_8.5rem] sm:flex-[1_1_9.5rem]">
@@ -100,6 +103,7 @@ function Seat({ one, asked, offline, now }: { one: Someone; asked?: Pick<Pending
           <span className="relative block w-[6.5rem]"><Person id={row.id} agent={row.agent} pose={pose} away={view.situation === 'offline'} />
             {helpers ? <span className="absolute -right-5 bottom-0 flex items-end"><Helper id={row.id + 'a'} />{helpers > 1 ? <span className="-ml-1.5"><Helper id={row.id + 'b'} /></span> : null}{helpers > 2 ? <span className="mb-1 rounded-full border bg-surface px-1 text-[0.68rem] font-medium">+{helpers - 2}</span> : null}</span> : null}</span>
           <span className="mt-1.5 line-clamp-2 w-full text-[0.82rem] font-medium leading-snug [overflow-wrap:anywhere] group-hover:underline">{row.title}</span>
+          {view.situation === 'working' && shown.progress ? <WorkLine working progress={shown.progress} text={progressSaid(shown)} label={t('Progresso de {{title}}', { title: row.title })} tone={info.tone} className="mt-1 px-1" /> : null}
           {one.role === 'lead' ? <span className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-accent bg-accent-soft px-1.5 text-xs font-medium"><Crown className="size-3 shrink-0" aria-hidden />{t('Líder')}</span> : null}
           {row.parent ? <span className="flex w-full items-start justify-center gap-1 text-xs text-muted"><CornerDownRight className="mt-0.5 size-3 shrink-0" aria-hidden /><span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{parent ? t('Subagente de {{title}}', { title: parent }) : t('Subagente')}</span></span> : null}
           {helpers ? <span className="inline-flex items-center gap-1 text-xs text-muted" aria-hidden><Bot className="size-3 shrink-0" />{t('{{count}} subagentes', { count: helpers })}</span> : null}

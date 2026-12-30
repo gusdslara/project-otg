@@ -1046,7 +1046,7 @@
     {
       "req": "R53",
       "test": "webapp/src/app.test.tsx",
-      "name": "no computador são cinco itens, na ordem do desenho",
+      "name": "no computador são seis itens, na ordem do desenho, com o Escritório depois do Kanban",
       "file": "webapp/src/features/shell/nav.ts",
       "remove": "  { to: '/kanban', label: msg('Kanban'), icon: SquareKanban, needs: 'cards.view' },\n",
       "put": ""
@@ -1485,10 +1485,10 @@
     },
     {
       "req": "R89",
-      "test": "webapp/e2e/sala.spec.ts",
-      "name": "a sala é viva: um pedido novo senta à mesa, e ao terminar vai para a poltrona",
+      "test": "webapp/e2e/escritorio.spec.ts",
+      "name": "o escritório é vivo: um pedido novo senta à mesa, e ao terminar vai para a poltrona",
       "file": "webapp/src/features/room/room.ts",
-      "remove": "if (pose === 'resting') { resting.push(one); continue }",
+      "remove": "if (pose === 'resting') { ended.set(key, one); continue }",
       "put": ""
     },
     {
@@ -1552,7 +1552,7 @@
       "test": "webapp/e2e/recursos.spec.ts",
       "name": "um pedido da fila que é de outra frente vira sub-sessão, ligada à conversa de onde saiu",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "{bare ? null : <Branches pc={pc} id={id} parent={shown.parent} />}",
+      "remove": "{bare ? null : <Branches pc={pc} id={id} parent={shown.parent} inner={helpers.total} onAgent={agent => { setHelper(agent ? { id: agent } : null); setPanel('agents') }} />}",
       "put": ""
     },
     {
@@ -1606,7 +1606,7 @@
     {
       "req": "R100",
       "test": "webapp/src/features/shell/Lanes.test.tsx",
-      "name": "cada conversa diz o projeto antes da máquina, e a sub-sessão vem logo abaixo da conversa de onde saiu",
+      "name": "cada conversa diz o projeto antes da máquina; a subagente vem logo abaixo da líder, leva até ela, e a líder lista a equipe",
       "file": "webapp/src/features/shell/Lanes.tsx",
       "remove": "for (const id of Object.keys(groups) as LaneId[]) groups[id] = together(groups[id])",
       "put": ""
@@ -1623,8 +1623,8 @@
       "req": "R100",
       "test": "webapp/e2e/parentesco.spec.ts",
       "name": "a conversa diz o projeto antes da máquina e de qual conversa ela saiu, na lista e aberta",
-      "file": "webapp/src/features/sessions/SessionCard.tsx",
-      "remove": "parent ? t('Sub-sessão de {{title}}', { title: parent }) : ",
+      "file": "webapp/src/features/sessions/Family.tsx",
+      "remove": "title ? t('Subagente de {{title}}', { title }) : ",
       "put": ""
     },
     {
@@ -1649,6 +1649,30 @@
       "name": "a correção automática se liga na lista de avisos, e cada aviso diz o que ela faz",
       "file": "webapp/src/features/machines/sheets/AlertsSheet.tsx",
       "remove": "<MendOffer machine={machine} />",
+      "put": ""
+    },
+    {
+      "req": "R103",
+      "test": "webapp/src/features/room/room.test.ts",
+      "name": "a líder e quem ela abriu ficam no mesmo cubículo; quem só está no projeto fica fora dele",
+      "file": "webapp/src/features/room/room.ts",
+      "remove": "; teamsOf(desks) }",
+      "put": " }"
+    },
+    {
+      "req": "R103",
+      "test": "webapp/e2e/parentesco.spec.ts",
+      "name": "da barra lateral se vê quem é subagente de quem e se abre cada um; a conversa aberta também lista a equipe",
+      "file": "webapp/src/features/shell/Lanes.tsx",
+      "remove": "{open ? <TeamList pc={row.pc} row={row} /> : null}",
+      "put": ""
+    },
+    {
+      "req": "R104",
+      "test": "webapp/e2e/gerados.spec.ts",
+      "name": "o que a conversa gerou fica reunido: imagens na galeria, documentos na lista, e cada um abre, passa ao vizinho e baixa",
+      "file": "webapp/src/features/chat/SidePanel.tsx",
+      "remove": "tab === 'made' ? <ArtifactsPanel pc={pc} device={device} session={data.session.id} running={data.running} />\n              : ",
       "put": ""
     }
   ]

@@ -47,15 +47,25 @@ Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, n
 
 Em Sessões, **Encerrar as que pararam** faz isso com todas de uma vez. As que têm algo em aberto ficam de fora.
 
-### Lista, Quadro e Sala
+### Lista, Quadro e Escritório
 
-O seletor no topo de **Sessões** e do **Kanban** mostra o mesmo trabalho de três formas. No celular, **Sessões** abre na última que você usou.
+O seletor no topo de **Sessões**, do **Kanban** e do **Escritório** mostra o mesmo trabalho de três formas, e o **Painel** tem os três atalhos. No computador, o **Escritório** também está no menu da esquerda. No celular, **Sessões** abre na última que você usou.
 
 - **Lista**: todas as conversas, com busca e filtros.
 - **Quadro**: os cards, por coluna.
-- **Sala**: quem está trabalhando agora. Cada conversa é uma pessoa na mesa do projeto dela, com a marca do agente no notebook e um balão que diz o que ela faz. Mão levantada é quem espera você; os menores ao lado da mesa são os subagentes.
+- **Escritório**: quem está trabalhando agora. Cada conversa é um agente na mesa do projeto dele, com a marca do agente no notebook e um balão que diz o que ele faz. Mão levantada é quem espera você; os menores ao lado da mesa são os subagentes de dentro da conversa.
 
-Na Sala, as pessoas chegam quando um pedido começa e vão para **Terminaram há pouco** quando ele acaba, com há quanto tempo foi e quanto trabalharam no último pedido. Ali você escolhe ver 30 minutos, 2 horas ou o dia de hoje. Quem espera resposta fica por um dia. O que é mais antigo, foi arquivado ou encerrado está na Lista. Toque numa pessoa para ver os detalhes, continuar o que parou ou abrir a conversa.
+No Escritório, os agentes chegam quando um pedido começa e vão para **Terminaram há pouco** quando ele acaba, com há quanto tempo foi e quanto trabalharam no último pedido. Ali você escolhe ver 30 minutos, 2 horas ou o dia de hoje. Quem espera resposta fica por um dia. O que é mais antigo, foi arquivado ou encerrado está na Lista. Toque em um agente para ver os detalhes, continuar o que parou ou abrir a conversa. **Novo agente** começa uma sessão.
+
+Quando uma conversa abre outras, a sala do projeto ganha um **cubículo** para a equipe: a **Líder** primeiro, com o selo, e ao lado cada **Subagente de…** dela. A líder fica no cubículo enquanto alguém da equipe trabalha, mesmo depois de terminar o pedido dela. Quem está no mesmo projeto sem ser de nenhuma equipe fica fora dos cubículos, em **No mesmo projeto, sem equipe**.
+
+### Líder e subagentes
+
+Em toda lista, a conversa que foi aberta por outra diz **Subagente de…**, e o nome leva à líder. A líder mostra um selo com quantos são: um toque lista as conversas que ela abriu e os subagentes de dentro dela, cada um a um toque. Na conversa aberta, a faixa **Líder e subagentes** tem os mesmos atalhos.
+
+### O que a conversa gerou
+
+No painel ao lado da conversa, a aba **Gerados** reúne as imagens que a IA produziu (capturas e provas do trabalho) e os arquivos que ela escreveu e ainda existem na pasta. As imagens abrem na galeria; documentos e arquivos abrem com prévia de texto, passam ao vizinho com as setas e podem ser baixados (até 64 MB). PDF, som e vídeo abrem em outra aba. A lista segue as mesmas regras do painel **Arquivos**: nada fora da pasta da conversa, nenhuma credencial e nada que o `.otgignore` esconde.
 
 ### Fila de mensagens
 
@@ -167,7 +177,7 @@ O OTG olha a memória, o processador e o disco da máquina a cada 3 segundos:
 | Apertada | Quem trabalha continua, e nada novo começa: o pedido espera na fila e começa sozinho. |
 | No limite | Quem tem menos prioridade pausa no fim do passo, uma de cada vez, e continua de onde parou. A última nunca pausa. |
 
-O botão do medidor, em **Sessões** e na **Sala**, abre **Vez e recursos**: as medidas, quem trabalha e quem espera, na ordem.
+O botão do medidor, em **Sessões** e no **Escritório**, abre **Vez e recursos**: as medidas, quem trabalha e quem espera, na ordem.
 
 **Prioridade.** Cada conversa segue a do projeto, ou a que você escolher para ela, no menu da conversa ou ao criar o pedido:
 

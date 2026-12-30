@@ -8,7 +8,7 @@ import { compact, percent } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { createStore, saved, useStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
-import { limitsOf, sum, tightest, totals, type GroupBy } from './totals'
+import { limitsOf, quotas, sum, tightest, totals, type GroupBy } from './totals'
 import { LimitBar, UsageMini, UsageStrip } from './UsageStrip'
 import { useUsage } from './useUsage'
 
@@ -27,7 +27,7 @@ export function UsagePanel({ pc, project, className }: { pc?: string; project?: 
   const by = groups.some(item => item.id === chosen) ? chosen : 'model'
   const list = totals(reports, period, by, project), all = sum(list), most = list[0] ? allTokens(list[0].tokens) : 0
   const progress = reports.map(item => item.report.reading).filter(item => item !== null)
-  const scoped = project === undefined ? limitsOf(reports).filter(item => item.limits.length > tightest(item.limits).length) : []
+  const scoped = project === undefined ? limitsOf(reports).filter(item => !quotas(item.limits) && item.limits.length > tightest(item.limits).length) : []
   return (
     <div className={cn('grid min-w-0 gap-4', className)}>
       <div className="flex flex-wrap items-center gap-2">
@@ -56,7 +56,7 @@ export function UsagePanel({ pc, project, className }: { pc?: string; project?: 
 
 const OPEN = 'otg-usage-open'
 const opened = createStore(saved.get(OPEN) === '1')
-/** O limite mais apertado de cada agente e o total de hoje em uma linha, sempre à vista; em um toque, as janelas e os totais no mesmo lugar. Sem nenhuma máquina que conte, não aparece. */
+/** Os limites do plano de cada agente sempre à vista, com as janelas e a hora de renovar; em um toque, os totais de tokens no mesmo lugar. Sem nenhuma máquina que conte, não aparece. */
 export function UsageBox({ pc, project, className }: { pc?: string; project?: string; className?: string }) {
   const t = useT(), id = useId()
   const open = useStore(opened)
@@ -70,7 +70,8 @@ export function UsageBox({ pc, project, className }: { pc?: string; project?: st
         {project === undefined ? <UsageMini reports={reports} /> : null}
         <span className="ml-auto min-w-0 truncate text-xs text-muted max-sm:hidden">{today.calls ? t('hoje: {{total}} tokens', { total: compact(allTokens(today)) }) : t('nenhum uso hoje')}</span>
       </button>
-      <div id={id} hidden={!open} className="grid min-w-0 gap-2 [&[hidden]]:hidden">{open ? <>{project === undefined ? <UsageStrip pc={pc} /> : null}<UsagePanel pc={pc} project={project} className="rounded-xl border bg-surface p-3.5 sm:p-4" /></> : null}</div>
+      {project === undefined ? <UsageStrip pc={pc} /> : null}
+      <div id={id} hidden={!open} className="grid min-w-0 gap-2 [&[hidden]]:hidden">{open ? <><UsagePanel pc={pc} project={project} className="rounded-xl border bg-surface p-3.5 sm:p-4" /></> : null}</div>
     </section>
   )
 }

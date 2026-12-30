@@ -108,16 +108,16 @@ function LaneRow({ item: { row, view }, here, when, nested }: { item: Seen; here
       <Brand id={row.agent} title="" className="mt-0.5" />
       <span className="grid min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1">{row.pinned ? <Pin className="size-3 shrink-0 text-muted" role="img" aria-label={t('Fixada')} /> : null}<span className="truncate text-sm">{row.title}</span></span>
-        {row.parent ? <span className="h-4" aria-hidden /> : null}
+        {row.parent ? <span className="h-6" aria-hidden /> : null}
         <span data-origin={row.pcName} className="flex min-w-0 items-center gap-1.5 text-xs text-muted"><SituationIcon value={view.situation} info={view.info} className="size-3.5" />
           {project ? <span data-project="" className="min-w-0 truncate font-medium text-ink" title={project}>{project}</span> : null}
           <span className="inline-flex min-w-9 shrink-[40] items-center gap-1 overflow-hidden" title={row.pcName}><MachineGlyph machine={machine} className="size-3 shrink-0" aria-hidden /><span className="truncate">{row.pcName}</span></span>{when ? <span className="ml-auto shrink-0">{when}</span> : null}</span>
       </span>
     </Link>
     {/* Fora do link da conversa: é outro destino, e um link dentro de outro não existe. Ocupa a linha que o link deixou vazia. */}
-    {row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="absolute left-[2.6rem] right-10 top-[1.65rem] h-4 w-auto text-xs text-muted" /> : null}
+    {row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="absolute left-[2.6rem] right-12 top-[1.6rem] h-6 w-auto text-xs text-muted" /> : null}
     {total ? <button type="button" aria-expanded={open} aria-controls={team} aria-label={t('Subagentes de {{title}}: {{count}}', { title: row.title, count: total })} onClick={() => setOpen(!open)}
-      className={cn('relative z-1 mr-1 mt-1.5 inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink aria-expanded:border-accent aria-expanded:text-ink pointer-coarse:min-h-9')}><Bot className="size-3.5" aria-hidden />{total}</button> : null}
+      className={cn('relative z-1 mr-1 mt-1.5 inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full border px-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink aria-expanded:border-accent aria-expanded:text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11 justify-center')}><Bot className="size-3.5" aria-hidden />{total}</button> : null}
     </div>
     {total ? <div id={team} hidden={!open} className="ml-5 border-l pl-1">{open ? <TeamList pc={row.pc} row={row} /> : null}</div> : null}
     </div>

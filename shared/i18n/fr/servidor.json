@@ -422,5 +422,6 @@
   "{{n}} dos {{total}} consertos não deram certo. O motivo de cada um está na saída.": "{{n}} des {{total}} corrections n'ont pas abouti. La raison de chacune est dans la sortie.",
   "{{port}}: {{process}}, aberta pelo Docker": "{{port}} : {{process}}, ouvert par Docker",
   "{{security}} de segurança e {{others}} comuns esperam.": "{{security}} de sécurité et {{others}} ordinaires en attente.",
-  "Área de trabalho aberta": "Bureau ouvert"
+  "Área de trabalho aberta": "Bureau ouvert",
+  "O arquivo passa de 64 MB. Copie pelo terminal da máquina.": "Le fichier dépasse 64 Mo. Copiez-le par le terminal de la machine."
 }

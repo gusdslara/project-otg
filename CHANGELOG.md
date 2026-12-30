@@ -2,6 +2,28 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## Próxima versão
+
+### Antes de atualizar
+
+- **A Sala agora se chama Escritório.** O endereço antigo (`#/sala`) continua abrindo.
+- **Atualize as máquinas para ver a aba Gerados.** Uma máquina ainda não atualizada avisa isso na própria aba.
+
+### Novo
+
+- **Escritório com cubículos:** quando uma conversa abre outras, a sala do projeto mostra a equipe em um cubículo, com a **Líder** e cada **Subagente de…**; quem só está no mesmo projeto fica fora dele. O Escritório está no menu da esquerda e nos atalhos do Painel, e o botão dele é **Novo agente**. [Como funciona](docs/uso.md#lista-quadro-e-escritório).
+- **Quem é subagente de quem, a um toque:** na barra lateral, nos cartões e na conversa aberta, a subagente leva à líder, e a líder lista as conversas que abriu e os subagentes de dentro dela.
+- **Aba Gerados na conversa:** as imagens e os arquivos que a IA criou, reunidos, com galeria, prévia e download. [Como funciona](docs/uso.md#o-que-a-conversa-gerou).
+- **Painel reorganizado:** as máquinas em cartões lado a lado, com as medidas em grade e os botões à esquerda.
+- **Um ícone só para começar uma sessão** em todas as telas.
+- **Limites dos planos sempre à vista:** no Painel, em Sessões e na máquina, sem abrir nada. O Antigravity mostra a cota do Gemini e a do Claude separadas, cada uma com as janelas dela.
+- **Máquinas conectadas primeiro:** na lista do topo e no Painel, as conectadas ficam juntas no começo.
+- **Andamento em linha própria:** spinner azul, barra, feito/total e percentual, iguais no cartão da sessão, no card do quadro, na conversa e no Escritório. O total é o da lista de tarefas da IA e cresce quando aparece trabalho novo.
+
+### Corrigido
+
+- **Pedido enviado não volta mais para o rascunho da Nova sessão:** com a máquina ocupada, a resposta de que a conversa começou demorava, o console desistia e devolvia o texto e os anexos ao rascunho com a conversa já criada. Agora ele espera a resposta da mesma operação.
+
 ## 0.6.0
 
 ### Novo

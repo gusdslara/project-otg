@@ -22,7 +22,7 @@ export function report(pc: Pc): Row {
     agents: [
       { agent: 'claude', ...limits([{ id: '5h', window: '5h', used: 38, resetsAt: five }, { id: 'week', window: 'week', used: 81.4, resetsAt: week }, { id: 'week-fable', window: 'week', scope: 'Fable', used: 26, resetsAt: week }]) },
       ...(vps ? [] : [
-        { agent: 'antigravity', ...limits([{ id: 'g5', window: '5h', scope: 'Gemini Models', used: 12, resetsAt: five }, { id: 'gw', window: 'week', scope: 'Gemini Models', used: 24, resetsAt: week }]) },
+        { agent: 'antigravity', ...limits([{ id: 'g5', window: '5h', scope: 'Gemini Models', used: 12, resetsAt: five }, { id: 'gw', window: 'week', scope: 'Gemini Models', used: 24, resetsAt: week }, { id: '3p-5h', window: '5h', scope: 'Claude and GPT models', used: 61 }, { id: '3p-weekly', window: 'week', scope: 'Claude and GPT models', used: 8 }]) },
         { agent: 'codex', limits: null, limitsWhy: { text: 'O Codex não informou os limites desta conta.' }, limitsAt: now },
       ]),
     ],

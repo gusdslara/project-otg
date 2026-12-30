@@ -1,3 +1,4 @@
+import { LoaderCircle } from 'lucide-react'
 import { tr, useT } from '@/lib/i18n'
 import { percentOf, type ToneName } from '@/lib/situations'
 import type { Progress } from '@/lib/types'
@@ -63,6 +64,30 @@ export function ProgressRing({ progress, label, text, tone = 'busy', waiting = t
           strokeDasharray={LENGTH} strokeDashoffset={LENGTH * (1 - (percent ?? 25) / 100)} />}
       </svg>
       {percent === null ? null : <span className="font-mono text-[0.62rem] font-semibold tabular-nums text-ink">{percent}</span>}
+    </span>
+  )
+}
+
+/**
+ * O andamento em uma linha só dele, igual no cartão da sessão, no card do quadro, na conversa e no Escritório: o spinner azul enquanto a IA
+ * trabalha, a barra, "3/8" e o percentual. O total é o da lista de tarefas da IA: nasce quando ela termina de planejar e cresce quando
+ * aparece trabalho novo (um bug, uma revisão), e aí a barra recua. Sem lista ainda, só o spinner e a barra em espera, sem número inventado.
+ *
+ *   <WorkLine progress={shown.progress} working label="Progresso de Corrigir o relay" text={progressSaid(shown)} />
+ */
+export function WorkLine({ progress, working, label, text, tone = 'busy', className }: Omit<Props, 'waiting'> & { /** A IA está trabalhando agora: gira o spinner e, sem percentual, a barra fica em espera. */ working: boolean }) {
+  const t = useT()
+  const percent = percentOf(progress), total = progress?.total ?? 0
+  return (
+    <span data-workline className={cn('flex w-full min-w-0 items-center gap-2', className)}>
+      {working ? <LoaderCircle aria-hidden className="size-3.5 shrink-0 animate-spin text-busy motion-reduce:animate-none" /> : null}
+      <span {...aria(progress, label ?? t('Progresso'), text)} data-tone={tone} className="relative block h-1.5 min-w-10 flex-1 overflow-hidden rounded-full bg-tone-soft">
+        {percent === null
+          ? working ? <span className="absolute inset-y-0 left-0 block w-1/3 animate-sweep rounded-full bg-tone/60" /> : null
+          : <span className="block h-full rounded-full bg-tone transition-[width] duration-500" style={{ width: percent + '%' }} />}
+      </span>
+      {total > 0 ? <span data-count title={t('{{done}} de {{count}} tarefas', { done: progress!.done, count: total })} className="shrink-0 font-mono text-xs tabular-nums text-ink">{progress!.done}/{total}</span> : null}
+      {percent === null ? null : <span data-percent className="shrink-0 font-mono text-xs tabular-nums text-muted">{percent}%</span>}
     </span>
   )
 }

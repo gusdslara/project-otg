@@ -6,7 +6,7 @@ import * as api from '@/lib/api'
 import { keys } from '@/live/live'
 import { enter, inventory, leave, online, pc } from '@/test/app'
 import { mount } from '@/test/render'
-import { limitsOf, sum, tightest, totals, type MachineReport } from './totals'
+import { limitsOf, quotas, sum, tightest, totals, type MachineReport } from './totals'
 import { UsageBox } from './UsagePanel'
 
 const tokens = (output: number) => ({ input: 0, cacheRead: 0, cacheWrite: 0, output, calls: output ? 1 : 0 })
@@ -65,4 +65,14 @@ it('máquina que ainda não conta o uso não mostra nada', async () => {
   const request = box(new api.ApiError('Sessão não encontrada.', 404))
   await vi.waitFor(() => expect(request).toHaveBeenCalled())
   expect(screen.queryByText('Uso dos agentes')).toBeNull()
+})
+it('os limites ficam à vista sem abrir nada, e o Antigravity mostra a cota do Gemini e a do Claude, cada uma com as janelas dela', async () => {
+  const five = (used: number, scope: string): PlanLimit => ({ id: '5h' + scope, window: '5h', used, scope, resetsAt: soon })
+  box(report([], null, { agents: [{ agent: 'antigravity', limitsAt: 1, limits: [five(12, 'Gemini Models'), week(24, soon, 'Gemini Models'), five(61, 'Claude and GPT models'), { id: '3p-weekly', window: 'week', used: 8, scope: 'Claude and GPT models' }] }] }))
+  const limits = await screen.findByRole('list', { name: 'Limites dos agentes' })
+  const gemini = within(limits).getByRole('group', { name: 'Gemini Models' }), claude = within(limits).getByRole('group', { name: 'Claude and GPT models' })
+  expect(within(gemini).getAllByRole('meter').map(item => item.getAttribute('aria-valuenow'))).toEqual(['12', '24'])
+  expect(within(claude).getAllByRole('meter').map(item => item.getAttribute('aria-valuenow'))).toEqual(['61', '8'])
+  // Um plano com uma cota só continua com o mais apertado de cada janela.
+  expect(quotas([week(10), week(80, soon, 'Fable')])).toBeNull()
 })

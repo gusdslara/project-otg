@@ -50,7 +50,7 @@ it('a faixa conta o tempo, adia por uma hora e, no "Hoje não", até o fim do di
   expect(sent[0]).toMatchObject({ path: 'machines/casa/power/hold', body: { action: 'hold' } })
   const { until } = sent[0]!.body as { until: number }
   expect(until).toBeGreaterThanOrEqual(before + HOUR); expect(until).toBeLessThanOrEqual(Date.now() + HOUR)
-  expect(await screen.findByText(at + ' fica ligada até ' + clock(until) + '.')).toBeVisible()
+  expect(await screen.findByText(new RegExp('^' + at + ' fica ligada até (\\d\\d/\\d\\d às )?' + clock(until) + '\\.$'))).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: 'Hoje não' }))
   expect(sent[1]!.body).toEqual({ action: 'today' })
 })
