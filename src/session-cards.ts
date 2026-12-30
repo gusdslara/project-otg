@@ -172,7 +172,9 @@ export function startSessionCards(options: Options) {
     const events = activities(rows, change, known?.mine)
     const turn = turnOf(change), told = known?.check?.key === turn ? known?.check?.value : undefined
     // What ended long ago, before there was this check, is not worth a model for each one: the board asks the owner to look.
-    const check: Check | undefined = turn ? told ?? (Date.now() - Number(session.situationAt ?? 0) < DAY ? { state: 'checking', items: [], at: 0 } : undefined) : undefined
+    // One that was put away is not looked at: the person is done with it.
+    const away = Boolean(session.archived) && !ACTIVE.includes(session.situation)
+    const check: Check | undefined = turn && !away ? told ?? (Date.now() - Number(session.situationAt ?? 0) < DAY ? { state: 'checking', items: [], at: 0 } : undefined) : undefined
     const body = {
       session: id, card: session.cardRef?.id, path, extern: change.extern,
       title: own ? clip(mask(String(own)), TITLE) : request.trim() ? provisionalTitle(request) : clip('Conversa em ' + String(path).split('/').at(-1), TITLE), titleBy: own ? 'ai' : 'auto',
@@ -180,7 +182,7 @@ export function startSessionCards(options: Options) {
       agent: session.agent, model: session.model ?? null, effort: session.effort ?? null,
       situation: session.situation === 'queued' ? 'working' : session.situation, situationText: mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
       progress: session.progress, tests, now: ['working', 'queued'].includes(session.situation) ? mask(String(session.situationText ?? '')) : null,
-      costUsd: typeof usage.costUsd === 'number' ? usage.costUsd : null, startedAt: session.situationAt ?? null, events, ...(check ? { check } : {}),
+      costUsd: typeof usage.costUsd === 'number' ? usage.costUsd : null, startedAt: session.situationAt ?? null, events, ...(check ? { check } : {}), ...(away ? { archived: true } : {}),
     }
     const signature = digest(JSON.stringify(body))
     if (sent.get(id) === signature) { if (check?.state === 'checking') verify(id, turn!); return }
@@ -232,7 +234,7 @@ export function startSessionCards(options: Options) {
       if (closed || !change || turnOf(change) !== turn) return
       const { work, facts } = await factsNow(id, turn, change)
       // What is open is open: no model is asked to confirm it.
-      const verdict = facts.pending.length ? null : await judge({ requests: work.requests, answer: change.lastText, facts, published: work.published }).catch(error => { report(error); return null })
+      const verdict = facts.pending.length ? null : await judge({ requests: work.requests, answers: work.answers, answer: change.lastText, facts, published: work.published }).catch(error => { report(error); return null })
       const now = latest.get(id)
       if (closed || !now || turnOf(now) !== turn) return
       const saved = memory(id)?.check, before = saved?.key === turn ? saved : undefined

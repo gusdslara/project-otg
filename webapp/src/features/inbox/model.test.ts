@@ -46,6 +46,11 @@ describe('Entrada', () => {
     expect(keys(inbox.needs)).toEqual(['cblk', 'cpub', 'crev'])
     expect([inbox.working, inbox.stuck, inbox.finished].flat()).toEqual([])
   })
+  it('o card de uma conversa arquivada ou encerrada não pede atenção por ela; o do quadro, sim', () => {
+    const open = (id: string, origin: Card['origin']) => card({ id: 'c-' + id, origin, situation: 'blocked', flag: 'needs_you', hold: 'other', session: { host: 'casa', id } })
+    const sessions = [row({ id: 'arq', archived: true, situation: 'done' }), row({ id: 'fim', dismissed: true, situation: 'idle' }), row({ id: 'quadro', archived: true, situation: 'done' })]
+    expect(keys(build({ sessions, cards: [open('arq', 'session'), open('fim', 'session'), open('quadro', 'board'), open('outra', 'session')] }).needs)).toEqual(['cc-quadro', 'cc-outra'])
+  })
   it('um card que espera review aparece mesmo com a conversa dele já concluída', () => {
     const done = row({ id: 's-relay', situation: 'done', finished: NOW - 120_000, situationAt: NOW - 120_000 })
     const inbox = build({ sessions: [done], cards: [card({ id: 'c7', situation: 'review', session: { host: 'casa', id: 's-relay' } })] })

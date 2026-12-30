@@ -1674,6 +1674,14 @@
       "file": "webapp/src/features/chat/SidePanel.tsx",
       "remove": "tab === 'made' ? <ArtifactsPanel pc={pc} device={device} session={data.session.id} running={data.running} />\n              : ",
       "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "webapp/src/features/inbox/model.test.ts",
+      "name": "o card de uma conversa arquivada ou encerrada não pede atenção por ela; o do quadro, sim",
+      "file": "webapp/src/features/inbox/model.ts",
+      "remove": "row.archived || row.dismissed).map",
+      "put": "false).map"
     }
   ]
 }

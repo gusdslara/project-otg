@@ -26,7 +26,7 @@ Quando pedem, os três agentes oferecem **Permitir desta vez**, **Permitir nesta
 | Codex | `acceptForSession`; o host repete a aprovação para o mesmo comando nos próximos turnos. | Emenda de execpolicy proposta pelo Codex. A opção só aparece quando o Codex a propõe. |
 | Antigravity | A opção do próprio agente; se ele não oferecer, o host lembra a aprovação para a mesma ação. | A opção `allow_always` do agente. |
 
-Uma conversa do Claude Code **aberta no terminal da máquina** não é retomada em paralelo: enviar dali cria uma **cópia** (fork) da conversa, que segue pelo OTG sem disputar o processo original. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
+Uma conversa do Claude Code **aberta no terminal da máquina** não é retomada em paralelo: enviar dali cria uma **cópia** (fork) da conversa, que segue pelo OTG sem disputar o processo original. As respostas seguintes vão para a mesma cópia; `/fork` cria outra. A que ficou em segundo plano e já parou, sem programa aberto, continua nela mesma, sem cópia. Ao continuar uma conversa local cuja atividade é desconhecida, confirme que o turno anterior terminou na IDE.
 
 ## Como saber o que está acontecendo
 

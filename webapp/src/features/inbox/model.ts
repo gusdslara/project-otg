@@ -39,6 +39,8 @@ export function buildInbox({ sessions, pending, cards, offline, now }: { session
   const cardOf = (row: Row | undefined) => row && (bySession.get(row.pc + '/' + row.id) ?? byId.get(row.cardRef?.id ?? row.card ?? ''))
   /** Cards que já aparecem dentro de uma linha de conversa do mesmo grupo. */
   const shown = new Set<string>()
+  /** Conversas que a pessoa guardou ou deu por terminadas: o card que só as acompanha não volta a pedir atenção por elas. */
+  const away = new Set(sessions.filter(row => row.archived || row.dismissed).map(row => row.pc + '/' + row.id))
   const put = (group: Group, item: InboxItem) => { groups[group].push(item); if (item.kind !== 'card' && item.card) shown.add(group + item.card.id) }
 
   // O pedido de antes de um reinício não tem mais quem o ouça: a IA o faz de novo, e aí ele espera a pessoa.
@@ -56,6 +58,7 @@ export function buildInbox({ sessions, pending, cards, offline, now }: { session
     put(group, { kind: 'session', key: 's' + key, situation: view.situation, at, row, view, card: cardOf(row) })
   }
   for (const card of cards) {
+    if (card.origin === 'session' && card.session && away.has(card.session.host + '/' + card.session.id) && card.situation !== 'working') continue
     // O quadro pode ainda dizer "trabalhando" de um card cuja conversa está numa máquina sem conexão: vale o que a conversa mostra.
     const own = cardSituation(card), situation = card.session && offline.has(card.session.host) ? whileAway(own) : own, group = groupOf(situation)
     const at = card.situationAt ?? card.updatedAt

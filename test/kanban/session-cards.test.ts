@@ -109,6 +109,24 @@ test('a IA que confere vê o que ficou para depois; sem ela, ninguém dá por te
   } finally { await s.close() }
 })
 
+test('arquivar a conversa conclui o card, mesmo com algo em aberto, e ele volta se ela trabalhar de novo', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.verdict.now = { finished: false, certain: true, missing: ['Fazer o deploy'] }
+    const { id } = await s.app.start('comece')
+    const open = await s.found(card => card.check?.state === 'pending')
+    await s.app.call('POST', 'session', { session: id, action: 'archive' })
+    assert.equal((await s.found(card => card.column === 'delivered')).id, open.id)
+    await s.restart()
+    await wait(150)
+    assert.equal((await s.card(open.id)).column, 'delivered', 'reiniciar não o traz de volta')
+    s.hold()
+    await s.app.call('POST', 'message', { session: id, text: 'espera mais isto' })
+    assert.equal((await s.found(card => card.situation === 'working')).id, open.id)
+    s.allow()
+  } finally { await s.close() }
+})
+
 test('comentário no card chega à conversa uma vez só, e a resposta volta para o card', { skip }, async () => {
   const s = await bridge()
   try {

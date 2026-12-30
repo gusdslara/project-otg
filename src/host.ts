@@ -66,7 +66,9 @@ import { eventFor, machineFor, wholeMachine } from './scope.ts'
 type Pending = { data: Data; finish: (result: Data) => void }
 type Active = { cancel: AbortController; /** Closes what the AI could use only in this turn. */ release?: () => void; /** The AI answered, and only what it left in background keeps the turn open. */ rest?: Rest; /** A message of the queue is on its way to it. */ handing?: boolean; /** The program of the AI, while it is open. */ program?: NonNullable<Parameters<NonNullable<Extra['onOpen']>>[0]>; stoppedBy?: Outcome['by']; /** Stopped only to go on from here. */ again?: boolean; /** Stopped to go on later, when its turn comes. */ paused?: HoldWhy; /** How many helpers it may still create by itself. */ gate?: HelperGate }
 /** State of a conversation open in a terminal of the machine, seen from outside. */
-type Watched = { situation: Situation; text: string; at: number; live?: Seen['live']; by?: Outcome['by']; said?: string }
+type Watched = { situation: Situation; text: string; at: number; live?: Seen['live']; by?: Outcome['by']; said?: string
+  /** It waits for an answer, but no program holds the conversation. */
+  parked?: true }
 
 const PENDING_HOURS = 12
 const thousands = (tokens: number) => Math.max(1, Math.round(tokens / 1000))
@@ -485,6 +487,12 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return antigravityMessages(cwd,session.providerId)
   }
 
+  /**
+   * A conversation in background that stopped and whose program ended. Claude Code lists it for good, without a process, so nobody else writes
+   * in it: it goes on from here like any saved one, instead of in a copy for each answer.
+   */
+  const isParked = (row: Data) => row.kind === 'background' && !(Number(row.pid) > 0) && !/^(busy|working|running)$/.test(String(row.status ?? row.state ?? ''))
+
   function activeId(row: Data) {
     return row.sessionId ?? row.session_id ?? row.id
   }
@@ -765,7 +773,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   const openAs = (row: Data): Open => { const pid = Number(row.pid); return { pid, tty: pid > 1 ? ttyOf(pid) : null } }
   function lookOpen(rows: Data[] | null): Map<string, Open> {
     const next = openPrograms()
-    if (rows) for (const row of rows) { if (activeId(row) && isForeign(Number(row.pid))) next.set('claude:' + activeId(row), openAs(row)) }
+    if (rows) for (const row of rows) { if (activeId(row) && !isParked(row) && isForeign(Number(row.pid))) next.set('claude:' + activeId(row), openAs(row)) }
     else for (const [key, item] of opened) if (key.startsWith('claude:')) next.set(key, item)
     return next
   }
@@ -778,13 +786,13 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     ? tty ? 'Esta conversa está aberta no terminal ' + tty + ' da máquina. Feche lá, ou use “Continuar em cópia” para seguir daqui.' : 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.'
     : tty ? 'Esta conversa está aberta no terminal ' + tty + ' da máquina. Feche lá para continuar daqui.' : 'Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui.'
 
-  function claudeSeen(row: Data): Seen & { ask?: string } {
+  function claudeSeen(row: Data): Seen & { ask?: string; parked?: true } {
     // Interactive sessions say "status"; the ones in background say "state".
     const word = String(row.status ?? row.state ?? '')
     const ended = /^(done|completed|finished)$/.test(word) ? 'done' as const : /^(failed|error|crashed)$/.test(word) ? 'error' as const : /^(stopped|killed|cancell?ed)$/.test(word) ? 'interrupted' as const : undefined
     return { id: String(activeId(row) ?? ''), title: String(row.name ?? row.title ?? ''), cwd: String(row.cwd ?? ''), updatedAt: new Date(row.updatedAt || row.startedAt || 0).getTime() || 0,
       live: /^(busy|working|running)$/.test(word) ? 'busy' : /^(waiting|blocked|needs_input)$/.test(word) ? 'waiting' : 'idle', ended,
-      ask: typeof row.waitingFor === 'string' ? row.waitingFor : undefined }
+      ask: typeof row.waitingFor === 'string' ? row.waitingFor : undefined, ...(isParked(row) ? { parked: true as const } : {}) }
   }
 
   /** How a turn that ran in the terminal ended, read from the saved conversation. */
@@ -801,8 +809,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
 
   function look(rows: Data[] | null) {
-    const seen: (Seen & { agent: string; ask?: string })[] = [], blind = new Set<string>()
-    const collect = (agent: string, read: () => (Seen & { ask?: string })[]) => { try { for (const item of read()) if (item.id) seen.push({ ...item, agent }) } catch { blind.add(agent) } }
+    const seen: (Seen & { agent: string; ask?: string; parked?: true })[] = [], blind = new Set<string>()
+    const collect = (agent: string, read: () => (Seen & { ask?: string; parked?: true })[]) => { try { for (const item of read()) if (item.id) seen.push({ ...item, agent }) } catch { blind.add(agent) } }
     if (rows) collect('claude', () => rows.map(claudeSeen))
     else blind.add('claude')
     collect('antigravity', antigravitySeen)
@@ -818,7 +826,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const current = new Map(seen.map(item => [item.agent + ':' + item.id, item]))
     const open = [...terminal].filter(([key, state]) => state.live && !blind.has(key.split(':')[0])).map(([key]) => key)
     for (const key of new Set([...current.keys(), ...open, ...events.keys()])) {
-      const own = owned.get(key), item = current.get(key), event = events.get(key)
+      const own = owned.get(key), event = events.get(key)
+      // What went on from here left behind the question that the list of Claude Code still shows.
+      const item = own && current.get(key)?.parked ? undefined : current.get(key)
       let old = terminal.get(key)
       // A turn of the OTG itself, or its process still closing.
       if (own && (busy(own.id) || Date.now() - Number(own.finished ?? 0) < 30_000)) { watch(key, undefined); continue }
@@ -832,7 +842,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       // A listing made a moment ago may be older than the event.
       if (event && Date.now() - event.at < 15_000) continue
       const at = (situation: Situation) => old?.situation === situation ? old.at : watchedOnce || old ? Date.now() : item?.updatedAt || Date.now()
-      if (item?.live === 'busy') watch(key, { situation: 'working', text: 'Trabalhando na máquina.', at: at('working'), live: 'busy' })
+      if (item?.parked && item.live === 'waiting') {
+        // With the same time while it is the same question, so one that was given as finished does not come back.
+        const same = old?.parked || old?.live === 'waiting' ? old : undefined
+        watch(key, { situation: 'question', text: same?.situation === 'question' ? same.text : 'Espera sua resposta na máquina.', at: same?.at ?? at('question'), parked: true })
+      } else if (item?.live === 'busy') watch(key, { situation: 'working', text: 'Trabalhando na máquina.', at: at('working'), live: 'busy' })
       else if (item?.live === 'waiting') {
         const situation = item.ask ? /permiss|approv/i.test(item.ask) ? 'permission' : 'question' : old?.live === 'waiting' ? old.situation : 'question'
         watch(key, { situation, text: old?.live === 'waiting' && old.situation === situation ? old.text : 'Espera sua resposta na máquina.', at: at(situation), live: 'waiting' })
@@ -848,6 +862,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
           tellTerminal(owned)
         })
       } else if (item?.agent === 'claude' && !item.ended) watch(key, { ...(old ?? { situation: 'idle', text: 'Aberta no terminal da máquina.', at: item.updatedAt || Date.now() }), live: 'idle' })
+      else if (old?.parked) watch(key, undefined)
       else if (old?.live) watch(key, old.situation === 'idle' ? undefined : { ...old, live: undefined })
     }
   }
@@ -885,8 +900,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const sight = look(rows)
     for (const item of sight.seen) {
       const project = adopt(item.cwd)
-      const active = item.live !== 'idle' || (item.agent === 'claude' && !item.ended)
-      if (project) record(next, project, item.agent, { ...item, live: active ? item.live : undefined }, active ? 'ativa fora do OTG' : 'atividade desconhecida')
+      const active = !item.parked && (item.live !== 'idle' || (item.agent === 'claude' && !item.ended))
+      if (project) record(next, project, item.agent, { ...item, live: active ? item.live : undefined }, active ? 'ativa fora do OTG' : item.parked ? 'histórico local' : 'atividade desconhecida')
     }
     const owned = new Map(store.owned().map(row => [watchKey(row), row]))
     const before = external
@@ -1194,7 +1209,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const active = await liveClaude(0) ?? (chained ? await liveClaude(0) : null)
       if (!active) throw new Held(503, 'Não foi possível conferir se este Claude Code já está rodando.')
       // The program of the turn before may still be in the list.
-      const found = active.find(item => activeId(item) === providerId && isForeign(Number(item.pid)))
+      const found = active.find(item => activeId(item) === providerId && !isParked(item) && isForeign(Number(item.pid)))
       there = found && openAs(found)
     } else there = openPrograms().get(watchKey({ agent, providerId }))
     if (there) throw new Held(409, heldBy(agent, there))
@@ -1890,11 +1905,19 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
 
   /** What the owner said is over, with the time of it: whatever happens in the conversation later shows again. */
+  /** The copy made of each conversation that was open somewhere else, and how the original was then. */
+  const copies = new Map<string, { id: string; stamp?: string }>((() => { try { return JSON.parse(store.setting('copies') || '[]') } catch { return [] } })())
+  function noteCopy(from: string, made: { id: string; stamp?: string }) {
+    copies.delete(from)
+    copies.set(from, made)
+    for (const old of copies.keys()) { if (copies.size <= 300) break; copies.delete(old) }
+    store.configure('copies', JSON.stringify([...copies]))
+  }
   const dismissed = new Map<string, number>((() => { try { return JSON.parse(store.setting('dismissed') || '[]') } catch { return [] } })())
   const RESTING: Situation[] = ['blocked', 'error', 'interrupted', 'done', 'queued']
-  function resting<T extends { situation: Situation; text: string; at: number; by?: unknown }>(sessionId: string, state: T): T & { dismissed?: true } {
+  function resting<T extends { situation: Situation; text: string; at: number; by?: unknown; parked?: true }>(sessionId: string, state: T): T & { dismissed?: true } {
     const at = dismissed.get(sessionId)
-    return at === undefined || state.at > at || !RESTING.includes(state.situation) ? state : { ...state, situation: 'idle', text: 'Você disse que já terminou.', by: undefined, dismissed: true }
+    return at === undefined || state.at > at || !(RESTING.includes(state.situation) || state.parked) ? state : { ...state, situation: 'idle', text: 'Você disse que já terminou.', by: undefined, dismissed: true }
   }
   function dismiss(sessionId: string, on: boolean, who: Principal): Data {
     const outside = external.get(sessionId) ?? hooks().sessions.get(sessionId), row = outside ?? store.get(sessionId)
@@ -2190,15 +2213,28 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (!fork) await onlyHere(original)
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
       if (original.agent === 'claude') paid(input, data)
-      const existing = fork ? undefined : store.byProvider(original.agent, original.providerId)
+      // The same conversation answered again, from another screen or before this one showed the copy, goes on in the copy that there is. With
+      // something new said in the original since then, or when another one is asked for, a copy is made.
+      const from = watchKey(original), stamp = fork ? stampFor(original) : undefined
+      const existingNow = () => {
+        if (!fork) return store.byProvider(original.agent, original.providerId)
+        const made = data.another === true ? undefined : copies.get(from)
+        const row = made && made.stamp === stamp ? store.list().find(item => item.id === made.id) : undefined
+        return row && !row.archived && sees(who, row) ? row : undefined
+      }
+      let existing = existingNow()
       if (existing && !sees(who, existing)) throw new HttpError(404, 'Histórico local não encontrado.')
       // What was not chosen goes on as in the last answer, wherever it was given. Before anything is created: this may refuse.
       const last = await asUsed(original), chosen = await optionsFor(original, asked, last?.model ? last : { model: existing?.model ?? null, effort: existing?.effort ?? null })
       // Antigravity says it only through its own program, which may not offer it; then the conversation goes on with what is said from here.
       const history = existing ? [] : original.agent === 'antigravity' ? await transcript(original).catch(() => []) : await transcript(original)
-      const session: Data = existing || store.create(original.project, original.agent, (fork ? 'Cópia · ' : '') + original.title, original.providerId, original.cwd ?? null, { owner: ownerOf(who), kind: original.kind === 'general' ? 'general' : 'project' })
+      // Two answers at once: the first one may have made it while this one read the history. From here to the start nothing waits.
+      existing ??= existingNow()
+      if (existing && !sees(who, existing)) throw new HttpError(404, 'Histórico local não encontrado.')
+      const session: Data = existing || store.create(original.project, original.agent, (fork && !original.title.startsWith('Cópia · ') ? 'Cópia · ' : '') + original.title, original.providerId, original.cwd ?? null, { owner: ownerOf(who), kind: original.kind === 'general' ? 'general' : 'project' })
       if (!existing) {
         store.patch(session.id, { titleBy: original.titleBy ?? 'ai' })
+        if (fork) noteCopy(from, { id: session.id, stamp })
         // The card of the conversation follows it from the terminal to the OTG; a copy is other work.
         const card = fork ? undefined : cardRefs.get(sessionId)
         if (card) setCardRef(session.id, card)
@@ -2212,7 +2248,17 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const fresh = store.get(session.id)
       remember(session.id, who)
       if (!existing) await run(fresh, input, fork ? 'fork' : 'resume', attachments, { how: spokenIn(data) })
-      else if (input || attachments.length) await speak(fresh, input, 'resume', attachments, true, spokenIn(data))
+      else if (input || attachments.length) {
+        if (session.archived) store.patch(session.id, { archived: 0 })
+        if (activeOf(session.id)) {
+          store.enqueue(session.id, input, attachments.map(({ path: _path, ...item }) => item), false, chosen, spokenIn(data))
+          publishQueue(session.id)
+          void handOver(session.id)
+        }
+        // A copy that never got to begin still points to the original.
+        else if (fork && fresh.providerId === original.providerId) await run(fresh, input, 'fork', attachments, { how: spokenIn(data) })
+        else await speak(fresh, input, 'resume', attachments, !fork, spokenIn(data))
+      }
       publish(live.rows)
       return reply({ session: decorate(store.get(session.id)) })
     }
@@ -2224,6 +2270,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const text = attachments.length && !data.text ? '' : string(data.text, 'Mensagem', 32_000)
       if (session.agent === 'claude') paid(text, data)
       remember(session.id, who)
+      // One that was put away and is written to again is in use: it works in sight.
+      if (session.archived) store.patch(session.id, { archived: 0 })
       const mode = parseMode(data), asked = parseExecutionOptions(data)
       // Somebody went on with it in a terminal: what was used there stands, unless another choice came with the message.
       const used = usageOf(session).used, elsewhere = !busy(session.id) && used && Number(session.finished) > 0 && used.at > Number(session.finished) + 60_000

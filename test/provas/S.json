@@ -1482,6 +1482,54 @@
       "file": "src/host.ts",
       "remove": "    if (query?.artifacts === '1') return reply(artifactsOf(rawSession, Boolean(externalSession)))\n",
       "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "test/host.test.ts",
+      "name": "conversa em segundo plano que parou, sem processo, segue nela mesma: duas respostas não criam cópias, e a pergunta velha não volta",
+      "file": "src/host.ts",
+      "remove": "row.kind === 'background' && !(Number(row.pid) > 0)",
+      "put": "false"
+    },
+    {
+      "req": "R106",
+      "test": "test/host.test.ts",
+      "name": "conversa em segundo plano que parou, sem processo, segue nela mesma: duas respostas não criam cópias, e a pergunta velha não volta",
+      "file": "src/host.ts",
+      "remove": "      existing ??= existingNow()\n",
+      "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "test/host.test.ts",
+      "name": "conversa do OTG aberta no terminal mostra o que acontece lá",
+      "file": "src/host.ts",
+      "remove": "        if (fork) noteCopy(from, { id: session.id, stamp })\n",
+      "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "test/host.test.ts",
+      "name": "conversa arquivada volta à lista quando alguém escreve nela",
+      "file": "src/host.ts",
+      "remove": "      if (session.archived) store.patch(session.id, { archived: 0 })\n      const mode",
+      "put": "      const mode"
+    },
+    {
+      "req": "R106",
+      "test": "test/kanban/session-cards.test.ts",
+      "name": "arquivar a conversa conclui o card, mesmo com algo em aberto, e ele volta se ela trabalhar de novo",
+      "file": "src/session-cards.ts",
+      "remove": "...(away ? { archived: true } : {})",
+      "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "test/finish.test.ts",
+      "name": "quem confere recebe o que foi respondido a cada pedido, também quando a resposta está em outra página",
+      "file": "src/finish.ts",
+      "remove": "work.answers.unshift(told)",
+      "put": "work.answers.unshift('')"
     }
   ]
 }
