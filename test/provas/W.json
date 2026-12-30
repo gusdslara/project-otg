@@ -1552,7 +1552,7 @@
       "test": "webapp/e2e/recursos.spec.ts",
       "name": "um pedido da fila que é de outra frente vira sub-sessão, ligada à conversa de onde saiu",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "{bare ? null : <Branches pc={pc} id={id} parent={shown.parent} inner={helpers.total} onAgent={agent => { setHelper(agent ? { id: agent } : null); setPanel('agents') }} />}",
+      "remove": "{bare ? null : <Branches pc={pc} parent={shown.parent} />}",
       "put": ""
     },
     {
