@@ -2,11 +2,30 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
-## 0.8.3
+## 0.9.1
 
 ### Novo
 
 - **Link público dos arquivos gerados:** a aba **Gerados** continua privada, só para quem entra no OTG e alcança a conversa. Agora quem pode escrever nela tem o botão **Compartilhar**, que cria um link: quem tiver o endereço vê e baixa os arquivos gerados daquela conversa, sem conta, e nada mais dela. **Desligar o link** apaga o endereço na hora. O painel não guarda cópia: o link responde com a máquina ligada e enquanto quem compartilhou tiver acesso. Precisa do Postgres do painel; basta atualizar o painel, as máquinas não mudam.
+
+## 0.9.0
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas:** o Drive só chega às máquinas que têm esta versão. Atualize o painel primeiro, com o instalador da versão nova: ele ganha acesso de leitura às próprias cópias, para enviá-las ao Drive.
+
+### Novo
+
+- **Contas e Drive, em Ajustes:** Claude Code, Antigravity, Codex e GitHub de todas as máquinas em um lugar só, com **Conectar** em cada uma. Dá para entrar pelo celular numa máquina sem tela.
+- **Google Drive em todas as máquinas:** entre uma vez e ele vira a pasta `~/Drive` em cada uma, e `otg:` no rclone. O acesso fica no cofre do painel, e **Desconectar** corta todas na hora.
+- **Cópias diárias no Drive:** o banco do painel e as conversas de cada máquina, sem as chaves.
+- **Liberar espaço:** leva para o Drive o que ocupa o disco de uma máquina, confere a cópia antes de apagar e traz de volta quando você quiser.
+- **Endereço para os lançamentos:** `/baixar/…` entrega os APKs e instaladores da pasta Lançamentos a sites e launchers. Começa desligado.
+
+### Corrigido
+
+- **"Barra by the way" falado não cai mais na fila:** quem transcreve a voz raramente escreve isso direito; saía "Barra Bideway", "Barra Badaway" ou "Barra, vai deway", e a pergunta à parte virava mensagem na fila. Agora essas grafias valem, no relógio, no celular e no computador. Atualize as máquinas: é nelas que a frase é reconhecida.
+- **A resposta dita no terminal não some** quando o OTG e o terminal escrevem na mesma conversa ao mesmo tempo.
 
 ## 0.8.2
 

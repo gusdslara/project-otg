@@ -4,6 +4,7 @@ import { HOST_ROUTES, RELAY_ROUTES } from '../shared/contract.ts'
 import { FINANCE_ROUTES } from '../shared/finance.ts'
 import { POWER_ROUTES } from '../shared/power.ts'
 import { SHARE_ROUTES } from '../shared/share.ts'
+import { STORAGE_ROUTES } from '../shared/storage.ts'
 import type { Attempts, Credentials } from './access/credentials.ts'
 import type { Account, Directory } from './access/directory.ts'
 import type { Machines } from './access/machines.ts'
@@ -17,8 +18,9 @@ import type { Data, Reply, Request } from './common.ts'
 import { namesModule } from './names/index.ts'
 import type { NamesService } from './names/service.ts'
 import { powerModule } from './power/index.ts'
-import { shareModule } from './share/index.ts'
 import type { PushNotice } from './push.ts'
+import { shareModule } from './share/index.ts'
+import { storageModule } from './storage/index.ts'
 import type { Cipher, SecretBox } from './secret-box.ts'
 import type { Upgrade } from './upgrade.ts'
 
@@ -42,6 +44,8 @@ export interface RelayModule {
   routes?: Record<string, (call: RelayCall) => Reply | Promise<Reply>>
   /** Routes of the host the relay takes part in, such as "POST desktop": `next` sends the request, with extras, and gives back the answer to complete. */
   through?: Record<string, (call: RelayCall, next: (extras?: Pick<JobExtras, 'channel'>) => Promise<Reply>) => Promise<Reply>>
+  /** Paths outside /v1, by whoever holds something other than a login. */
+  handle?(request: Request): Promise<Reply>
   /** WebSocket paths. One nobody asked for is closed with 404. */
   upgrade?: Record<string, Upgrade>
   /** Adds to what the relay tells of a machine, already cut for this person. It never changes who the machine is, and it is asked at each reading, so it answers from memory. */
@@ -54,6 +58,8 @@ export interface RelayModule {
   open?(): Promise<void>
   close?(): void | Promise<void>
 }
+/** One value of each name, in the Postgres of the panel. */
+export interface KeptService { ready(): boolean; get<T>(name: string): T | undefined; change<T>(name: string, work: (value: T | undefined) => T): Promise<T | undefined> }
 export interface RelayContext {
   /** The credential in one machine, or null. Only here a token or a ticket becomes a person. */
   principal(token: string, machine: string): Principal | null
@@ -96,7 +102,7 @@ export interface RelayContext {
   /** Where the modules keep what is theirs. Without a Postgres, whoever needs it says so. */
   database?: Pool; stateDir?: string; secrets: SecretBox
   /** What one module offers to the others. It starts empty: whoever uses it handles the absence. */
-  services: { cloud?: CloudService; hostinger?: HostingerCaller; names?: NamesService; costs?: CostService }
+  services: { cloud?: CloudService; hostinger?: HostingerCaller; names?: NamesService; costs?: CostService; kept?: KeptService }
   /** A changed grant, an ended login, a removed device or a person turned off. Gives back the function that stops listening. */
   onAccessChange(listener: (user: string) => void): () => void
   audit(entry: Omit<AuditEntry, 'id' | 'at'>): void
@@ -124,9 +130,9 @@ export interface RelayContext {
 export type RelayModuleFactory = (context: RelayContext) => RelayModule
 
 /** What the relay answers itself: the frozen contract and the tables that came after it. */
-export const RELAY_TABLE = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...SHARE_ROUTES }
+export const RELAY_TABLE = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...STORAGE_ROUTES, ...SHARE_ROUTES }
 
-export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule, shareModule]
+export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule, storageModule, shareModule]
 
 /** Joins the modules. Two owners for the same key, or a route that is not in the contract, stop the service at the start. */
 export function joinRelayModules(modules: RelayModule[]) {

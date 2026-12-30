@@ -1,6 +1,6 @@
 import { Command } from 'cmdk'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, FolderGit2, Mic, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { Ban, FolderGit2, KeyRound, Mic, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { Dialog as Radix } from 'radix-ui'
 import { useDeferredValue, useState, type ReactNode } from 'react'
 import { iconOf } from '@/components/Origin'
@@ -93,6 +93,7 @@ function PaletteBody({ go }: { go(path: string): void }) {
           {person.may('cards.manage') ? <Item icon={Ban} value={'parada geral pausar automação kanban ' + t('Parada geral do Kanban')} onSelect={() => go('/kanban')}>{t('Parada geral do Kanban')}</Item> : null}
           {[...navItems.filter(item => !('needs' in item) || person.may(item.needs)), ...(finance.view ? [financeItem] : [])].map(item => <Item key={item.to} icon={item.icon} value={'ir para ' + t(item.label)} onSelect={() => go(item.to)}>{t(item.label)}</Item>)}
           <Item icon={Settings} value={'ir para ' + t('Ajustes')} onSelect={() => go('/ajustes')}>{t('Ajustes')}</Item>
+          {machines.some(machine => machine.can.includes('tools.manage')) ? <Item icon={KeyRound} value={'conectar conta login entrar claude codex antigravity agy github google drive ' + t('Contas e Drive')} onSelect={() => go('/ajustes/contas')}>{t('Contas e Drive')}</Item> : null}
         </Command.Group>
         {term && person.may('machines.view') ? <Command.Group heading={t('Máquinas')} className={group}>
           {machines.map(machine => <Item key={machine.id} icon={iconOf(machine)} value={'máquina ' + machine.name + ' ' + machine.id} onSelect={() => go(machinePath(machine.id))}>{machine.name}</Item>)}

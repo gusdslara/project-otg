@@ -7,6 +7,22 @@
  * Uma frase nova que não esteja aqui nem traduzida derruba src/lib/servidor.test.ts. As longas estão cortadas em 70 letras.
  */
 export const INNER: Record<string, readonly string[]> = {
+  "drive/index.ts": [
+    "Este sistema não abre o Drive como pasta. Use o rclone, com o nome {{}",
+  ],
+  "drive/move.ts": [
+    "Erro {{}}",
+    "{{}} {{}}.tar.gz",
+    "Está no Google Drive: {{}}\nPara trazer de volta: Project OTG, Ajustes,",
+  ],
+  "drive/rclone.ts": [
+    "Drive do OTG",
+  ],
+  "storage/google.ts": [
+    "{{}} in parents and name = {{}} and trashed = false and mimeType = '{{",
+    "{{}} in parents and name = {{}} and trashed = false",
+    "{{}} in parents and trashed = false",
+  ],
   "agents.ts": [
     "Claude Code",
     "Antigravity (AGY)",

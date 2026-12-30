@@ -9,6 +9,7 @@ import { firewallDisable } from './ops/firewall-disable.ts'
 import { firewallEnable } from './ops/firewall-enable.ts'
 import { machineReboot } from './ops/machine-reboot.ts'
 import { machineUser } from './ops/machine-user.ts'
+import { driveOffload, driveRecall } from '../drive/move.ts'
 import { otgUpdate } from './ops/otg-update.ts'
 import { packageInstall } from './ops/package-install.ts'
 import { remoteInstall } from './ops/remote.ts'
@@ -38,4 +39,5 @@ export const catalog: { [Id in OpId]: Operation<Id> } = {
   'desktop.install': desktopInstall, 'desktop.remove': desktopRemove,
   'otg.update': otgUpdate, 'remote.install': remoteInstall,
   'always.fix': alwaysFix, 'unit.always': unitAlways, 'dev.site': devSite,
+  'drive.offload': driveOffload, 'drive.recall': driveRecall,
 }

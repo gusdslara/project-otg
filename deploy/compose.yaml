@@ -19,6 +19,8 @@ services:
     volumes:
       - ${OTG_PANEL_DIR:-.}/relay.json:/run/otg/relay.json:ro
       - state:/var/lib/otg
+      # Only to send the copy of each day to the Google Drive, when it is connected.
+      - ${OTG_PANEL_DIR:-.}/backups:/backups:ro
     environment:
       OTG_STATE_DIR: /var/lib/otg
       OTG_KANBAN_DATABASE_URL: postgres://otg:${OTG_DB_PASSWORD:?defina em deploy/.env}@db:5432/otg
@@ -77,9 +79,10 @@ services:
     command:
       - |
         umask 077
+        # The folder is closed to the other users of the machine (700). Inside it, the relay reads the copy of the day.
         while true; do
           name=/backups/otg-$$(date +%F).dump
-          if pg_dump -Fc -f $$name.tmp; then mv $$name.tmp $$name; else rm -f $$name.tmp; echo 'Falha no backup do Kanban. Nova tentativa em 5 minutos.'; sleep 300; continue; fi
+          if pg_dump -Fc -f $$name.tmp; then chmod 644 $$name.tmp; mv $$name.tmp $$name; else rm -f $$name.tmp; echo 'Falha no backup do Kanban. Nova tentativa em 5 minutos.'; sleep 300; continue; fi
           find /backups -name 'otg-*.dump' -mtime +14 -delete
           sleep 86400
         done

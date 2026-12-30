@@ -1,9 +1,10 @@
-import { ArrowLeft, Bell, BellRing, ChevronRight, CircleUserRound, EyeOff, Info, Keyboard, Languages, Lock, LogOut, Palette, Plus, ScrollText, Server, Unplug, UsersRound, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Bell, BellRing, ChevronRight, CircleUserRound, EyeOff, Info, Keyboard, KeyRound, Languages, Lock, LogOut, Palette, Plus, ScrollText, Server, Unplug, UsersRound, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { machineRoles, Origin } from '@/components/Origin'
 import { Dot, Empty, Field, Hint, PageHead, Section, Select, Skeletons, Tabs, Toggle } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
+import { AccountsPart } from '@/features/accounts/AccountsPart'
 import { access, logout, unpair } from '@/features/auth/access'
 import { awayLabel, isAway } from '@/features/cloud/moment'
 import { chooseLanguage, themes } from '@/features/shell/AccountMenu'
@@ -28,9 +29,9 @@ import { DevicesSection } from './DevicesSection'
 import { PcSettings } from './PcSettings'
 import { setTheme, themeStore, type Theme } from './theme'
 
-type Part = 'geral' | 'conta' | 'maquinas' | 'usuarios' | 'registro' | 'sobre'
+type Part = 'geral' | 'conta' | 'contas' | 'maquinas' | 'usuarios' | 'registro' | 'sobre'
 const parts: Record<Part, { label: string; icon: LucideIcon }> = {
-  geral: { label: msg('Este aparelho'), icon: Palette }, conta: { label: msg('Minha conta'), icon: CircleUserRound }, maquinas: { label: msg('Máquinas'), icon: Server },
+  geral: { label: msg('Este aparelho'), icon: Palette }, conta: { label: msg('Minha conta'), icon: CircleUserRound }, contas: { label: msg('Contas e Drive'), icon: KeyRound }, maquinas: { label: msg('Máquinas'), icon: Server },
   usuarios: { label: msg('Usuários e grupos'), icon: UsersRound }, registro: { label: msg('Registro'), icon: ScrollText }, sobre: { label: msg('Sobre'), icon: Info },
 }
 
@@ -43,8 +44,9 @@ export default function SettingsPage() {
   const { secao } = useParams()
   const wanted = useSearchParams()[0].get('maquina') ?? ''
   const person = usePerson()
+  const { machines } = useMachines()
   const account = Boolean(person.me)
-  const shows: Record<Part, boolean> = { geral: true, conta: account, maquinas: true, usuarios: account && person.can('users.manage'), registro: account && person.can('audit.view'), sobre: true }
+  const shows: Record<Part, boolean> = { geral: true, conta: account, contas: machines.some(machine => machine.can.includes('tools.manage')), maquinas: true, usuarios: account && person.can('users.manage'), registro: account && person.can('audit.view'), sobre: true }
   const part: Part = secao && Object.hasOwn(parts, secao) && shows[secao as Part] ? secao as Part : 'geral'
   return (
     <Page width="max-w-5xl" className="gap-6">
@@ -59,7 +61,7 @@ export default function SettingsPage() {
           })}</ul>
         </nav>
         <div className="grid min-w-0 max-w-3xl content-start gap-7">
-          {part === 'maquinas' ? <MachinesPart key={wanted} wanted={wanted} /> : part === 'conta' ? <AccountSection /> : part === 'usuarios' ? <UsersSection /> : part === 'registro' ? <AuditSection /> : part === 'sobre' ? <AboutSection /> : <General account={account} />}
+          {part === 'maquinas' ? <MachinesPart key={wanted} wanted={wanted} /> : part === 'conta' ? <AccountSection /> : part === 'contas' ? <AccountsPart /> : part === 'usuarios' ? <UsersSection /> : part === 'registro' ? <AuditSection /> : part === 'sobre' ? <AboutSection /> : <General account={account} />}
         </div>
       </div>
     </Page>

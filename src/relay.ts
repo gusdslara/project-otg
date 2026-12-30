@@ -15,6 +15,7 @@ import { createPeople, type Identity } from './access/principal.ts'
 import { createSignIn } from './access/sign-in.ts'
 import { EventHub, eventStream, type Item } from './events.ts'
 import type { Kanban } from './kanban/index.ts'
+import { isStorage } from './storage/index.ts'
 import { kanbanRequest } from './kanban-routes.ts'
 import { scopeKanban, type Scope } from './kanban-scope.ts'
 import { SITUATIONS, type Situation } from './contract.ts'
@@ -1141,6 +1142,7 @@ export function createRelay(
     // Not a 401: the apps that were paired before would forget their machines.
     if (directory?.pending() && !path.startsWith('/host/') && !['GET /v1/access', 'POST /v1/setup'].includes(method + ' ' + path)) throw new HttpError(503, 'Ative a conta do administrador para começar a usar.', { setup: true })
     if (path.startsWith('/v1/')) return relayCall(path.slice(4), request)
+    if (isStorage(path)) for (const module of modules) if (module.handle) return module.handle(request)
     const route = /^\/(host|pc)\/([a-z0-9._-]+)\/(.+)$/i.exec(path)
     if (route?.[1] === 'host') return hostCall(route[2], route[3], request)
     if (route?.[1] === 'pc' && route[3].startsWith('v1/')) return clientCall(route[2], route[3].slice(3), request)
