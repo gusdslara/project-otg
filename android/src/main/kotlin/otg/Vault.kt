@@ -50,26 +50,51 @@ fun List<Machine>.forBoard() = filter { !it.viaPhone && it.remote.isNotEmpty() }
 abstract class Sealer {
     protected abstract fun key(): SecretKey
 
+    /**
+     * O que já foi aberto nesta execução. Cada abertura são várias idas ao cofre de chaves do Android, e as telas e o serviço
+     * releem as credenciais a toda hora, muitas vezes na thread principal: sem isto, o app trava enquanto o cofre demora.
+     * O texto cifrado muda a cada gravação (o iv é sorteado), então um valor guardado nunca fica velho.
+     */
+    private val opened = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > KEPT
+    }
+
     fun seal(plain: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val data = cipher.doFinal(plain.toByteArray())
-        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + "." + Base64.encodeToString(data, Base64.NO_WRAP)
+        return (Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + "." + Base64.encodeToString(data, Base64.NO_WRAP)).also { remember(it, plain) }
     }
 
     fun open(sealed: String): String {
+        synchronized(opened) { opened[sealed] }?.let { return it }
         val (iv, data) = sealed.split(".", limit = 2)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-        return String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP)))
+        // Só o que abriu fica guardado: uma falha passageira do cofre é tentada de novo na próxima leitura.
+        return String(cipher.doFinal(Base64.decode(data, Base64.NO_WRAP))).also { remember(sealed, it) }
+    }
+
+    private fun remember(sealed: String, plain: String) {
+        synchronized(opened) { opened[sealed] = plain }
+    }
+
+    private companion object {
+        /** Uma entrada por máquina e uma pela sessão da senha, com folga para as que acabaram de ser trocadas. */
+        const val KEPT = 64
     }
 }
 
 object KeystoreSealer : Sealer() {
     private const val ALIAS = "otg-device"
 
+    /** A chave é só uma referência ao cofre: buscá-la de novo a cada uso custa duas idas a ele. */
+    @Volatile private var known: SecretKey? = null
+
     @Synchronized
-    override fun key(): SecretKey {
+    override fun key(): SecretKey = known ?: find().also { known = it }
+
+    private fun find(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
