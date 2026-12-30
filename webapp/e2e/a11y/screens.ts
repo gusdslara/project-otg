@@ -159,7 +159,7 @@ export const screens: Screen[] = [
     await page.getByRole('button', { name: /^Mover para… \(está em (Ideias|A fazer)\)/ }).first().click(); await menu(page).waitFor()
   }, layer: menu, arrows: true },
   { name: 'kanban: parada geral', hash: '#/kanban', open: async page => { await page.getByRole('button', { name: 'Parada geral' }).first().click(); await page.getByRole('dialog').waitFor() }, layer: dialog() },
-  { name: 'kanban sem banco', hash: '#/kanban', dirty: true, open: async page => { await mock(page, 'kanban', { off: true }); await page.reload(); await login(page); await page.getByText('Kanban ainda não configurado').waitFor() } },
+  { name: 'kanban sem banco', hash: '#/kanban', dirty: true, open: async page => { await mock(page, 'kanban', { off: true }); await page.reload(); await page.getByText('Kanban ainda não configurado').waitFor() } },
   // Card aberto, em cada aba da linha do tempo e em cada situação.
   { name: 'card com testes que falharam', hash: card(11), open: async page => { await page.getByRole('dialog').getByRole('region', { name: 'Resumo' }).waitFor() }, layer: dialog() },
   { name: 'card pronto, aba Importantes', hash: card(7), open: async page => { await page.getByRole('dialog').getByRole('region', { name: 'Linha do tempo' }).waitFor() }, layer: dialog() },
@@ -202,7 +202,7 @@ export const screens: Screen[] = [
   sheetScreen('logs', '#/maquinas/vps?lado=logs:vps/docker:caddy', /^\d+ linhas$/),
   { ...sheetScreen('tarefa', '#/maquinas/vps?lado=tarefa:t-erro', 'Pedir a uma IA'), dirty: true, open: async page => {
     await mock(page, 'task', { pc: 'vps', task: { id: 't-erro', op: 'tool.install', title: { text: 'Instalar Go' }, state: 'failed', endedAt: Date.now(), output: 'sem espaço no disco\n', steps: [{ what: { text: 'Baixar' }, state: 'failed' }] } })
-    await page.reload(); await login(page); await sheet(page).getByText('Pedir a uma IA').waitFor()
+    await page.reload(); await sheet(page).getByText('Pedir a uma IA').waitFor()
   } },
   sheetScreen('conta da nuvem', '#/maquinas/vps?lado=nuvem:vps', 'Amazon EC2'),
   sheetScreen('avisos', '#/maquinas/vps?lado=avisos:vps', 'O ssh aceita senha.'),

@@ -140,7 +140,7 @@ async function audit(browser: Browser, group: Group): Promise<Report> {
       else if (!await page.waitForFunction(() => document.activeElement !== null && document.activeElement !== document.body, null, { timeout: 1500 }).then(() => true, () => false)) note(width, name, 'claro', [{ rule: 'Escape', where: 'camada fechada', detail: 'o foco ficou perdido depois de fechar' }])
     }
     // Começa do zero: sem rascunho nem preferência guardados por uma tela anterior.
-    const enter = async () => { await page.goto('about:blank'); await page.goto('/'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() }); await page.reload(); await page.getByLabel('Senha de acesso').waitFor() }
+    const enter = async () => { await page.goto('about:blank'); await page.goto('/'); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() }); await page.context().clearCookies(); await page.reload(); await page.getByLabel('Senha de acesso').waitFor() }
 
     // A tela de entrada, antes da senha e com a senha recusada.
     if (!process.env.OTG_A11Y_SCREENS) {

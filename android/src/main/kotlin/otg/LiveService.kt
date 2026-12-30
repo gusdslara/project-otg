@@ -143,7 +143,7 @@ class LiveService : Service() {
         for ((key, machine) in wanted) if (jobs[key]?.isActive != true) jobs[key] = scope.launch { follow(key, machine, api) }
         for ((key, list) in servers) if (jobs[key]?.isActive != true) jobs[key] = scope.launch { followBoard(list, api) }
         if (api.vault.account() != null) {
-            scope.launch(Dispatchers.IO) { if (Enrollment(api, Peer.deviceName).complete().added.isNotEmpty()) refresh() }
+            scope.launch(Dispatchers.IO) { if (AlertCenter.complete(this@LiveService, api).changed) refresh() }
         }
         describe()
     }

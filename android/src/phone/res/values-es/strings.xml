@@ -80,9 +80,13 @@
     <string name="lock_hide">Ocultar en la pantalla de bloqueo</string>
     <string name="battery_tip">¿Avisos con retraso? Optimización de batería</string>
     <string name="security">Seguridad</string>
-    <string name="lock_about">Biometría o bloqueo del aparato, tras 5 minutos fuera de la app. En Android 13 o posterior, también oculta la app en Recientes.</string>
+    <string name="lock_about">Huella o bloqueo del aparato, solo al abrir la app. En segundo plano sigue abierta. En Android 13 o posterior, también oculta la app en Recientes.</string>
     <string name="lock_missing">Configura un PIN, contraseña o biometría en Android para usarlo.</string>
     <string name="lock_on_open">Pedir desbloqueo al abrir</string>
+    <string name="offer_lock">¿Entrar solo con la huella?</string>
+    <string name="offer_lock_about">Este teléfono no volverá a pedir la contraseña. Al abrir la app basta la huella o el bloqueo del aparato. Después sigue abierta, también en segundo plano.</string>
+    <string name="offer_lock_yes">Usar la huella</string>
+    <string name="offer_lock_no">Abrir sin pedir nada</string>
     <string name="watch">Reloj</string>
     <string name="no_watch_near">Ningún reloj conectado ahora.</string>
     <string name="allow_watch">Permitir el reloj emparejado</string>

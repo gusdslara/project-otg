@@ -1738,6 +1738,38 @@
       "file": "src/share/index.ts",
       "remove": "    if (!who) throw new HttpError(404, GONE)\n",
       "put": ""
+    },
+    {
+      "req": "R110",
+      "test": "test/access/session.test.ts",
+      "name": "R110: atualizar a página retoma o login, por um cookie que nenhum script lê",
+      "file": "src/relay.ts",
+      "remove": ", ...(request.page ? { keep: token } : {})",
+      "put": ""
+    },
+    {
+      "req": "R110",
+      "test": "test/access/session.test.ts",
+      "name": "R110: outro site, um aplicativo ou uma conexão sem HTTPS não ganham nem usam o cookie",
+      "file": "src/common.ts",
+      "remove": "site === undefined ? said === origin : site === 'same-origin'",
+      "put": "true"
+    },
+    {
+      "req": "R110",
+      "test": "test/access/session.test.ts",
+      "name": "R110: sair encerra o login e apaga o cookie; o que venceu ou foi encerrado de outro lugar não volta",
+      "file": "src/relay.ts",
+      "remove": "...(kept && digest(kept) === who!.hash ? { keep: '' } : {})",
+      "put": ""
+    },
+    {
+      "req": "R110",
+      "test": "test/access/session.test.ts",
+      "name": "R110: o aplicativo troca a senha por uma credencial que não vence e vale também para a máquina desligada",
+      "file": "shared/contract.ts",
+      "remove": "account(null, { elevate: 'hour', audit: true }),\n  'GET push'",
+      "put": "account(null, { audit: true }),\n  'GET push'"
     }
   ]
 }

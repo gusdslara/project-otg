@@ -17,6 +17,10 @@ export type Request = { method: string; path: string; token: string; body?: Data
   channel?: JobExtras['channel']
   /** The address the client used, to write a command that works from outside. */
   origin?: string
+  /** The page of this address asked, by a connection that may keep a cookie. An app and another site never say it. */
+  page?: true
+  /** The login this browser keeps. Only the routes that resume or end one ever see it. */
+  kept?: string
   /** The time on the clock of the relay when it handed the request, since the clocks of the two machines may differ. */
   at?: number }
 export type Reply = {
@@ -26,6 +30,8 @@ export type Reply = {
   stream?: (write: (chunk: string) => boolean, signal: AbortSignal) => Promise<void>
   /** The bytes of a file instead of the body, as they come. */
   file?: { headers: Record<string, string>; content: ReadableStream<Uint8Array> | null }
+  /** The login the browser keeps from now on. Empty: it forgets the one it has. */
+  keep?: string
 }
 
 export class HttpError extends Error {
@@ -95,6 +101,21 @@ function originOf(req: IncomingMessage, secure: boolean): { origin?: string } {
   const host = String(req.headers.host ?? '')
   if (!/^[a-z0-9.-]{1,253}(:\d{1,5})?$/i.test(host)) return {}
   return { origin: (secure ? 'https://' : 'http://') + host }
+}
+
+/** With this prefix the browser itself refuses it without HTTPS, from another path or from a neighbour domain. */
+const COOKIE = '__Host-otg'
+/** Where it is read. Everywhere else a credential comes in Authorization, so a request another site makes the browser send opens nothing. */
+const RESUMES = ['/v1/session', '/v1/logout']
+const keptIn = (cookie = '') => cookie.split(';').map(part => part.trim()).find(part => part.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1)
+/** Scripts do not read it, and it ends with the browser or with the login, whichever comes first. */
+const cookieOf = (value: string) => `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict${value ? '' : '; Max-Age=0'}`
+
+/** The browser says where a request came from, and a page cannot change it. An old browser only sends the origin. */
+function fromPage(req: IncomingMessage, origin: string | undefined, secure: boolean): boolean {
+  const { origin: said, 'sec-fetch-site': site } = req.headers
+  if (!origin || !(secure || /^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin))) return false
+  return site === undefined ? said === origin : site === 'same-origin'
 }
 
 async function parseBody(req: IncomingMessage, limit = BODY_LIMIT): Promise<Data | undefined> {
@@ -194,12 +215,15 @@ export function serve(
       const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
       const gone = new AbortController()
       res.once('close', () => gone.abort())
+      const from = originOf(req, secure), page = fromPage(req, from.origin, secure), kept = page && RESUMES.includes(path) ? keptIn(req.headers.cookie) : undefined
       result = await handler({
         method: req.method ?? 'GET',
         path,
         token,
         ip: clientIp(req),
-        ...originOf(req, secure),
+        ...from,
+        ...(page ? { page } : {}),
+        ...(kept ? { kept } : {}),
         query: Object.fromEntries(url.searchParams),
         signal: gone.signal,
         range: req.headers.range,
@@ -210,6 +234,7 @@ export function serve(
       result = errorReply(error)
     }
     if (res.destroyed) return
+    if (result.keep !== undefined) res.setHeader('Set-Cookie', cookieOf(result.keep))
     if (result.stream) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
       const closed = new AbortController()

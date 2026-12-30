@@ -51,7 +51,7 @@ class PhoneTest {
         Otg.sealer = TestSealer
         AlertCenter.configure(context, enabled = false, live = false)
         // Cada teste é um processo novo: o anterior pode ter deixado o app recém-desbloqueado.
-        OtgActivity::class.java.getDeclaredField("lastSeen").apply { isAccessible = true }.setLong(null, 0)
+        OtgActivity::class.java.getDeclaredField("opened").apply { isAccessible = true }.setBoolean(null, false)
     }
 
     @After
@@ -93,6 +93,7 @@ class PhoneTest {
     @Config(shadows = [RefusingPrompt::class])
     fun `desbloqueio que o sistema recusa mostra o motivo em vez de derrubar o app`() {
         secure(true)
+        vault().save(server.machine())
         open { app ->
             app.unlock()
             assertEquals("O Android não abriu o desbloqueio. Tente de novo.", app.lockProblem)
@@ -103,12 +104,82 @@ class PhoneTest {
     @Test
     fun `sem PIN no aparelho o app não fica trancado para sempre`() {
         secure(true)
+        vault().save(server.machine())
         ActivityScenario.launch(OtgActivity::class.java).use { scenario ->
             scenario.onActivity { assertTrue(it.locked) }
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
             secure(false)
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
             scenario.onActivity { assertFalse(it.locked) }
+        }
+    }
+
+    /** O dono encosta o dedo. */
+    @Implements(BiometricPrompt::class)
+    class AcceptingPrompt {
+        @Implementation
+        @Suppress("unused", "UNUSED_PARAMETER")
+        fun authenticate(cancel: CancellationSignal, executor: Executor, callback: BiometricPrompt.AuthenticationCallback) {
+            asked++
+            callback.onAuthenticationSucceeded(org.robolectric.shadow.api.Shadow.newInstanceOf(BiometricPrompt.AuthenticationResult::class.java))
+        }
+        companion object { var asked = 0 }
+    }
+
+    @Test
+    @Config(shadows = [AcceptingPrompt::class])
+    fun `R110 a impressão digital é pedida só ao abrir o app, e não ao voltar do segundo plano`() {
+        secure(true)
+        vault().save(server.machine())
+        AcceptingPrompt.asked = 0
+        // O aparelho não acabou de ser ligado: nos primeiros instantes o pedido espera.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
+        ActivityScenario.launch(OtgActivity::class.java).use { scenario ->
+            scenario.onActivity { assertFalse(it.locked) }
+            assertEquals(1, AcceptingPrompt.asked)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            ShadowLooper.idleMainLooper(8, java.util.concurrent.TimeUnit.HOURS)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            // O sistema recria a tela, como ao trocar de idioma: o dono não fechou nada.
+            scenario.recreate()
+            scenario.onActivity { assertFalse(it.locked) }
+            assertEquals(1, AcceptingPrompt.asked)
+        }
+        // Fechado e aberto de novo, com o processo ainda vivo por causa dos avisos.
+        open { assertFalse(it.locked) }
+        assertEquals(2, AcceptingPrompt.asked)
+    }
+
+    @Test
+    fun `R110 depois da senha pergunta se basta a impressão digital, uma vez só`() {
+        server.answer = { call ->
+            when (call.path) {
+                "/v1/login" -> FakeServer.ok(json("token" to "conta", "machines" to list(json("id" to "casa", "online" to true))))
+                "/pc/casa/v1/devices" -> FakeServer.ok(json("token" to "nova", "id" to "x", "machine" to json("id" to "casa", "name" to "Casa")), 201)
+                else -> FakeServer.ok()
+            }
+        }
+        fun enter(app: OtgActivity) {
+            app.login(server.address, "senha", false)
+            wait({ "entrar: " + app.error }) { ShadowLooper.idleMainLooper(); !app.busy }
+        }
+        open { app ->
+            enter(app)
+            assertFalse("sem PIN no aparelho não há o que oferecer", app.offering)
+            secure(true)
+            enter(app)
+            assertTrue(app.offering)
+            assertFalse("a senha acabou de ser digitada", app.locked)
+            app.later()
+            assertTrue("sem resposta, continua pedindo ao abrir", app.lockEnabled)
+            enter(app)
+            app.answer(false)
+            assertFalse(app.lockEnabled)
+            enter(app)
+            assertFalse(app.offering)
+            app.answer(true)
+            assertTrue(app.lockEnabled)
+            assertFalse("escolher não tranca quem já está dentro", app.locked)
         }
     }
 

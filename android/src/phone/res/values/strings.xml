@@ -80,9 +80,13 @@
     <string name="lock_hide">Esconder na tela de bloqueio</string>
     <string name="battery_tip">Avisos atrasando? Otimização de bateria</string>
     <string name="security">Segurança</string>
-    <string name="lock_about">Biometria ou bloqueio do aparelho, depois de 5 minutos fora do app. No Android 13 ou mais novo, também esconde o app em Recentes.</string>
+    <string name="lock_about">Impressão digital ou bloqueio do aparelho, só ao abrir o app. Em segundo plano ele continua aberto. No Android 13 ou mais novo, também esconde o app em Recentes.</string>
     <string name="lock_missing">Configure um PIN, senha ou biometria no Android para usar.</string>
     <string name="lock_on_open">Pedir desbloqueio ao abrir</string>
+    <string name="offer_lock">Entrar só com a impressão digital?</string>
+    <string name="offer_lock_about">A senha não será pedida de novo neste celular. Ao abrir o app, basta a impressão digital ou o bloqueio do aparelho. Depois ele continua aberto, também em segundo plano.</string>
+    <string name="offer_lock_yes">Usar impressão digital</string>
+    <string name="offer_lock_no">Abrir sem pedir</string>
     <string name="watch">Relógio</string>
     <string name="no_watch_near">Nenhum relógio conectado agora.</string>
     <string name="allow_watch">Permitir o relógio pareado</string>

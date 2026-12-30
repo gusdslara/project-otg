@@ -1,9 +1,9 @@
 import { QueryClient } from '@tanstack/react-query'
 import { unsubscribePush } from '@/features/shell/push'
-import { ApiError, onUnauthorized, request } from '@/lib/api'
+import { ApiError, deadline, onUnauthorized, request } from '@/lib/api'
 import { native, nativeSession, tell } from '@/lib/native'
 import { tr, msg } from '@/lib/i18n'
-import { createStore, drafts } from '@/lib/store'
+import { createStore, drafts, saved } from '@/lib/store'
 import { uuid } from '@/lib/utils'
 import type { Language, LoginReply, Machine, RelayReply, Role } from '@/lib/contract'
 import type { Device } from '@/lib/types'
@@ -26,12 +26,15 @@ export interface Access {
   /** Entrou, e falta um passo antes do console: oferecer o segundo fator na conta que acabou de nascer, ou alcançar a primeira máquina. */
   waiting?: { device: Device; user: { name: string; role: Role }; devices: Device[]; step: 'factor' | 'machine' }
 }
+const EXPIRED = msg('Sessão expirada. Entre novamente.')
 export const access = createStore<Access>({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false })
 
 /** Alguém já abriu o console nesta página, então a memória dela tem coisas dessa pessoa. */
 let opened = false
 /** Guarda, só enquanto a página recarrega, o login de quem entrou no lugar de outra pessoa. */
 const HANDOVER = 'otg-handover'
+/** Quem saiu sem conexão: o cookie do login não se apaga daqui, então a próxima abertura encerra em vez de retomar. */
+const LEFT = 'otg-left'
 
 const lives = new Map<string, HostLive>()
 let kanban: KanbanLive | undefined
@@ -72,10 +75,24 @@ export async function loadAccess() {
     return
   }
   const next = handedOver()
-  const response = await fetch('/v1/access').catch(() => undefined)
+  const [response, back] = await Promise.all([fetch('/v1/access').catch(() => undefined), next ? undefined : resume()])
   const body = response?.ok ? await response.json().catch(() => ({})) as Partial<RelayReply['GET access']> : {}
-  access.set(current => ({ ...current, ready: true, passwordLogin: body.passwordLogin === true, accounts: body.accounts === true, setup: body.setup === true, email: body.email, locked: hasVault(), lost: !response, notice: response ? undefined : msg('Sem conexão com o OTG. Verifique a rede e tente de novo.') }))
+  // Junto do resto: a tela de entrada não pisca para quem já tinha entrado.
+  if (back?.token) enter(back)
+  access.set(current => ({ ...current, ready: true, passwordLogin: body.passwordLogin === true, accounts: body.accounts === true, setup: body.setup === true, email: body.email, locked: hasVault(), lost: !response, notice: !response ? msg('Sem conexão com o OTG. Verifique a rede e tente de novo.') : back?.expired ? EXPIRED : undefined }))
   if (next) enter(next.reply, next.fresh)
+}
+/** Atualizar a página não pede a senha de novo: o cookie, que nenhum script lê, diz ao servidor quem entrou, e ele responde como no login. */
+async function resume(): Promise<RelayReply['POST session'] | undefined> {
+  // Quem abre um convite ou a ativação veio criar outra senha, e não continuar de onde este navegador estava.
+  if (/^#\/(ativar|convite)\//.test(location.hash)) return
+  const end = saved.get(LEFT) !== null, limit = deadline(10_000)
+  try {
+    const response = await fetch('/v1/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(end ? { end } : {}), signal: limit.signal })
+    if (!response.ok) return
+    if (end) saved.remove(LEFT)
+    return await response.json() as RelayReply['POST session']
+  } catch { return } finally { limit.release() }
 }
 function handedOver() {
   try {
@@ -110,6 +127,7 @@ const toDevice = (token: string, { id, name, online }: { id: string; name?: stri
 function enter(reply: Partial<LoginReply>, fresh = false) {
   const { token, user } = reply
   if (!token) throw new Error(tr('Falha ao entrar'))
+  saved.remove(LEFT)
   const devices = (reply.machines ?? []).map(machine => toDevice(token, machine))
   // Um relay 0.3.1 não tem contas nem cadastro pela tela: sem máquina não há o que abrir.
   if (!user) { if (!devices.length) throw new Error(tr('Nenhuma máquina cadastrada.')); setDevices(devices); return }
@@ -180,7 +198,8 @@ export async function logout() {
   const token = (access.get().devices[0] ?? access.get().waiting?.device)?.token
   // Quem saiu não recebe mais avisos neste navegador.
   await unsubscribePush(access.get().devices[0])
-  if (token) await fetch('/v1/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(() => {})
+  const gone = token && await fetch('/v1/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).then(response => response.ok, () => false)
+  if (token && !gone) saved.set(LEFT, '1')
   drafts.clear()
   location.reload()
 }
@@ -191,7 +210,7 @@ onUnauthorized(device => {
   if (!current.passwordLogin || ![...current.devices, ...current.waiting ? [current.waiting.device] : []].some(d => d.token === device.token)) return
   setDevices([])
   queryClient.clear()
-  access.set(state => ({ ...state, waiting: undefined, notice: msg('Sessão expirada. Entre novamente.') }))
+  access.set(state => ({ ...state, waiting: undefined, notice: EXPIRED }))
 })
 
 function nudge() { for (const live of lives.values()) live.nudge(); kanban?.nudge() }

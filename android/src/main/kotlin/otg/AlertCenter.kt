@@ -125,6 +125,13 @@ object AlertCenter {
         if (error.pcOff) away(context, machine, error.data.optLong("since"))
     }
 
+    /** Completa o login das máquinas que faltavam. Quando nada mais depende da sessão que venceu, o aviso dela sai, seja quem for que tenha pedido. */
+    fun complete(context: Context, api: Api): Enrollment.Result {
+        val result = Enrollment(api, Peer.deviceName).complete()
+        if (result.renewed) forget(context, "conta")
+        return result
+    }
+
     fun refused(context: Context, machine: Machine) = apply(context) { it.refused(machine) }
 
     /** O servidor respondeu que a máquina está desligada. */

@@ -20,7 +20,7 @@ export const extras: Partial<Record<Capability, { label: string; hint: string }>
 
 /** O nome do que ficou no registro. O que não está aqui aparece como veio. */
 const actions: Record<string, string> = {
-  login: msg('Entrou'), setup: msg('Ativou este OTG'), invite: msg('Usou um convite'), elevate: msg('Confirmou a senha'),
+  login: msg('Entrou'), device: msg('Entrou pelo aplicativo'), setup: msg('Ativou este OTG'), invite: msg('Usou um convite'), elevate: msg('Confirmou a senha'),
   'PATCH me': msg('Mudou a própria conta'), 'me/password': msg('Trocou a senha'), 'me/totp': msg('Mudou o segundo fator'), 'DELETE me/logins/:id': msg('Encerrou um acesso'),
   users: msg('Convidou uma pessoa'), 'PATCH users/:id': msg('Mudou uma pessoa'), 'DELETE users/:id': msg('Removeu uma pessoa'), 'users/:id/invite': msg('Gerou um link de acesso'),
   groups: msg('Criou um grupo'), 'PATCH groups/:id': msg('Mudou um grupo'), 'DELETE groups/:id': msg('Removeu um grupo'),

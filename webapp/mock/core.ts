@@ -63,9 +63,12 @@ export interface Ask {
   /** O primeiro e o segundo trecho variáveis do caminho (:id, :cursor). */
   id: string; second: string
   body: Row; url: URL; token: string
+  /** O login que o cookie deste navegador guarda. */
+  kept?: string
 }
 /** Resposta com outro código que não 200. */
-export class Reply { status: number; body: Row; constructor(status: number, body: Row) { this.status = status; this.body = body } }
+/** keep: o login que o navegador passa a guardar no cookie; vazio, ele esquece. */
+export class Reply { status: number; body: Row; keep?: string; constructor(status: number, body: Row, keep?: string) { this.status = status; this.body = body; this.keep = keep } }
 export type Handler = (ask: Ask) => Row | Reply | Promise<Row | Reply>
 /** As rotas de uma área, com as mesmas chaves das tabelas do contrato ("GET machine/history"). */
 export interface Part {

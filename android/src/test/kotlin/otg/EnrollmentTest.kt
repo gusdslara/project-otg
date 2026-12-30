@@ -253,4 +253,85 @@ class EnrollmentTest {
         assertEquals("Sessão expirada. Entre de novo.", assertThrows(Failure::class.java) { api.get(vault.machine("casa")!!, "/v1/inventory") }.message)
         assertEquals("Sessão expirada. Entre de novo.", assertThrows(Failure::class.java) { api.kanban("/board") }.message)
     }
+
+    /** O servidor de agora: dá a credencial do aparelho, e a sessão da senha acaba depois de um tempo. */
+    private fun modern(session: () -> Boolean = { true }) {
+        val before = server.answer
+        server.answer = { call ->
+            when {
+                call.token == "conta" && call.path != "/v1/logout" && !session() -> FakeServer.status(401, "Sessão expirada. Entre de novo.")
+                call.path == "/v1/device" -> FakeServer.ok(json("token" to "do-aparelho", "id" to "x"), 201).also { valid += "do-aparelho" }
+                call.path == "/v1/me" -> if (call.token in valid) FakeServer.ok() else FakeServer.status(401)
+                else -> before(call)
+            }
+        }
+    }
+
+    @Test
+    fun `R110 máquina desligada no login não pede a senha de novo quando a sessão vence`() {
+        var open = true
+        modern { open }
+        online = setOf("casa")
+        enrollment.login(server.address, "senha", false)
+        val off = vault().machine("notebook")!!
+        assertEquals("do-aparelho" to true, off.token to off.lasting)
+        assertEquals("a chave é a mesma na repetição", 1, server.posts("/v1/device").size)
+        open = false
+        enrollment.complete()
+        enrollment.complete()
+        assertEquals("a do aparelho continua", "do-aparelho", vault().machine("notebook")!!.token)
+        assertEquals("", vault().account()!!.session)
+        online = setOf("casa", "notebook")
+        api.authorized(vault.machine("notebook")!!).let(::assertTrue)
+    }
+
+    @Test
+    fun `R110 a máquina que volta enquanto a sessão vale ganha a própria, e a do aparelho é encerrada`() {
+        modern()
+        online = setOf("casa")
+        enrollment.login(server.address, "senha", true)
+        online = setOf("casa", "notebook")
+        assertEquals(listOf("PC notebook"), enrollment.complete().added)
+        assertEquals(mapOf("casa" to "nova-casa", "notebook" to "nova-notebook"), tokens())
+        assertEquals(null, vault.account())
+        assertEquals(setOf("conta", "do-aparelho"), server.posts("/v1/logout").map { it.token }.toSet())
+        assertEquals("o terminal pedido no login vale também para ela", listOf("create", "terminal"), server.posts("/pc/notebook/v1/devices").map { it.body["action"] }.takeLast(2))
+    }
+
+    @Test
+    fun `R110 a sessão vencida de uma versão anterior do app dá lugar à credencial de outra máquina, sem a senha`() {
+        vault.save(server.machine("casa", "boa"))
+        valid += "boa"
+        vault.saveAccount(Vault.Account(server.address, "conta", listOf("notebook"), false))
+        modern { false }
+        val result = enrollment.complete()
+        assertTrue(result.renewed && result.changed)
+        assertEquals("boa" to true, vault().machine("notebook")!!.let { it.token to it.lasting })
+        // Tirar uma das duas não derruba a outra; tirar a última encerra a credencial.
+        assertTrue(enrollment.remove(vault.machine("casa")!!))
+        assertEquals(0, server.posts("/pc/casa/v1/revoke").size)
+        assertTrue(enrollment.remove(vault.machine("notebook")!!))
+        assertEquals(listOf("boa"), server.posts("/v1/logout").map { it.token }.filter { it == "boa" })
+        assertTrue(vault().machines().isEmpty())
+    }
+
+    @Test
+    fun `R110 sem outra credencial que valha em todas, a sessão vencida ainda pede para entrar`() {
+        vault.save(server.machine("casa", "do-codigo").copy(limited = true))
+        valid += "do-codigo"
+        vault.saveAccount(Vault.Account(server.address, "conta", listOf("notebook"), false))
+        modern { false }
+        assertTrue(!enrollment.complete().changed)
+        assertEquals("conta" to false, vault().machine("notebook")!!.let { it.token to it.lasting })
+    }
+
+    @Test
+    fun `R110 entrar de novo encerra a credencial do aparelho anterior`() {
+        modern()
+        online = emptySet()
+        vault.saveAccount(Vault.Account(server.address, "do-aparelho-antigo", listOf("casa", "notebook"), false, lasting = true))
+        enrollment.login(server.address, "senha", false)
+        assertEquals(setOf("do-aparelho"), tokens().values.toSet())
+        assertEquals(listOf("do-aparelho-antigo"), server.posts("/v1/logout").map { it.token })
+    }
 }

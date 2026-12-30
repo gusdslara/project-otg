@@ -11,10 +11,11 @@ const PASSWORD = 'quatro palavras bem soltas', ana = { id: 'u1', name: 'Ana Souz
 /** Responde como o relay; o que não está na tabela fica aberto, como um fluxo de eventos. */
 function relay(table: Record<string, Answer | (() => Answer)>) {
   const sent: { route: string; body: Record<string, unknown> }[] = []
+  table = { 'POST session': { body: {} }, ...table }
   vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit = {}) => {
     const route = (init.method ?? 'GET') + ' ' + url.replace('/v1/', ''), found = table[route]
     if (!found) return new Promise(() => {})
-    if (init.body) sent.push({ route, body: JSON.parse(String(init.body)) as Record<string, unknown> })
+    if (init.body && route !== 'POST session') sent.push({ route, body: JSON.parse(String(init.body)) as Record<string, unknown> })
     const { status = 200, body } = typeof found === 'function' ? found() : found
     return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
   }))
@@ -98,4 +99,33 @@ it('convite vencido diz o que fazer, e o convite aceito por quem não alcança n
 })
 it('o medidor não chama de boa uma senha curta ou repetida', () => {
   expect([strength('curta'), strength('aaaaaaaaaaaaaaaa'), strength('quatropalavras'), strength(PASSWORD)]).toEqual([0, 1, 1, 3])
+})
+it('atualizar a página volta de onde estava; o login que venceu diz por quê, e um convite não é aberto como outra pessoa', async () => {
+  const asked: unknown[] = []
+  let answer: object = { token: 't-9', user: ana, machines: [{ id: 'casa', online: true }] }
+  const base = { 'GET access': { body: { passwordLogin: true, protocol: 3, accounts: true, email: 'hidden' } }, 'POST invite': { body: { name: 'Bia Lima', email: 'bia' } } }
+  relay({ ...base, 'POST session': () => { asked.push(1); return { body: answer } } })
+  await loadAccess()
+  expect(access.get()).toMatchObject({ ready: true, user: { name: 'Ana Souza' }, devices: [{ id: 'casa', token: 't-9' }] })
+  act(() => { access.set({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false }) })
+  answer = { expired: true }
+  await open()
+  expect(screen.getByText('Sessão expirada. Entre novamente.')).toBeVisible()
+  expect(asked).toHaveLength(2)
+  location.hash = '#/convite/novo'
+  await act(() => loadAccess())
+  expect(await screen.findByText(/Bia Lima/)).toBeVisible()
+  expect(asked).toHaveLength(2)
+})
+it('quem saiu sem conexão é encerrado na próxima abertura, e não volta para dentro', async () => {
+  localStorage.setItem('otg-left', '1')
+  const bodies: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit = {}) => {
+    if (url === '/v1/session') bodies.push(JSON.parse(String(init.body)))
+    return Promise.resolve(Response.json(url === '/v1/session' ? {} : { passwordLogin: true, accounts: true, email: 'hidden' }))
+  }))
+  await open()
+  expect(bodies).toEqual([{ end: true }])
+  expect(localStorage.getItem('otg-left')).toBeNull()
+  expect(screen.getByLabelText('Senha de acesso')).toBeVisible()
 })

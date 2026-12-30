@@ -80,9 +80,13 @@
     <string name="lock_hide">Masquer sur l\'écran verrouillé</string>
     <string name="battery_tip">Avis en retard\u00a0? Optimisation de la batterie</string>
     <string name="security">Sécurité</string>
-    <string name="lock_about">Biométrie ou verrouillage de l\'appareil, après 5 minutes hors de l\'app. Sur Android 13 ou plus récent, masque aussi l\'app dans les applications récentes.</string>
+    <string name="lock_about">Empreinte ou verrouillage de l\'appareil, seulement à l\'ouverture de l\'app. Elle reste ouverte en arrière-plan. Sur Android 13 ou plus récent, masque aussi l\'app dans les applications récentes.</string>
     <string name="lock_missing">Configurez un code PIN, un mot de passe ou la biométrie dans Android pour l\'utiliser.</string>
     <string name="lock_on_open">Demander le déverrouillage à l\'ouverture</string>
+    <string name="offer_lock">Se connecter avec l\'empreinte seulement ?</string>
+    <string name="offer_lock_about">Ce téléphone ne redemandera pas le mot de passe. À l\'ouverture de l\'app, l\'empreinte ou le verrouillage de l\'appareil suffit. Elle reste ensuite ouverte, même en arrière-plan.</string>
+    <string name="offer_lock_yes">Utiliser l\'empreinte</string>
+    <string name="offer_lock_no">Ouvrir sans rien demander</string>
     <string name="watch">Montre</string>
     <string name="no_watch_near">Aucune montre connectée.</string>
     <string name="allow_watch">Autoriser la montre associée</string>

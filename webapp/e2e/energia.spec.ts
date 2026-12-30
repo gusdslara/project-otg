@@ -285,7 +285,7 @@ for (const language of ['pt-BR', 'en', 'es', 'fr'] as const) test('cada situa√ß√
     await mock(page, 'reset')
     await scene(page, name, more)
     await page.setViewportSize(touch ? { width: 390, height: 844 } : { width: 1440, height: 900 })
-    await page.goto('about:blank'); await page.goto('/#/' + hash)
+    await page.goto('about:blank'); await page.context().clearCookies(); await page.goto('/#/' + hash)
     await page.locator('input[type=password]').first().fill('otg-demo-1234'); await page.keyboard.press('Enter')
     await ready?.()
     await measure(page, touch, [name, hash].join(' '))

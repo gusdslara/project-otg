@@ -23,6 +23,8 @@ Só a versão publicada mais nova recebe consertos.
 
 - Nenhuma senha padrão. A primeira conta nasce de quem tem o terminal do servidor ou de um código que vale 24 horas e uma vez.
 - Senhas com scrypt e lista de senhas fáceis recusadas, segundo fator por aplicativo, espera crescente entre tentativas.
+- Login do navegador que se encerra em 8 horas, ou em 2 sem uso, e ao fechar o navegador. Atualizar a página o retoma por um cookie que nenhum script lê (`HttpOnly`, `Secure`, `SameSite=Strict`, só deste endereço) e que serve apenas para isso: nos outros pedidos a credencial vai no cabeçalho, então outro site não age em nome de quem entrou. **Sair** encerra o login no painel e apaga o cookie.
+- No aplicativo a senha é trocada por uma credencial do aparelho, que não vence, fica cifrada pelo cofre de chaves do Android e se encerra em **Ajustes → Minha conta**. A impressão digital protege a abertura do app, não o que ele guarda: com o telefone perdido, encerre o acesso.
 - Senha pedida de novo para o que muda a máquina, e registro de quem fez o quê, que só cresce.
 - Credenciais guardadas como resumo no painel; arquivos com segredo em modo 600.
 - Código de ativação e credencial da máquina fora da linha de comando, do histórico e dos registros: os dois só entram pela tela ou pela entrada do instalador.

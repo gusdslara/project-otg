@@ -28,6 +28,8 @@ data class Machine(
     val viaPhone: Boolean = false,
     /** Usa a sessão de 8 horas da senha, porque a máquina ainda não emitiu credencial própria. */
     val account: Boolean = false,
+    /** Com `account`: a credencial é a do aparelho, que não vence, e não a sessão. */
+    val lasting: Boolean = false,
     /** Feita pela própria máquina, por um código ou por uma versão anterior dela: só vale nela, também no quadro. A criada com a senha alcança os de todos. */
     val limited: Boolean = false,
     /** Pareado, mas um administrador ainda não aprovou este aparelho: tudo responde 403 até lá. A credencial vale, é só esperar. */
@@ -115,13 +117,18 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
     private val saved = context.getSharedPreferences("machines", Context.MODE_PRIVATE)
     private val login = context.getSharedPreferences("relayLogin", Context.MODE_PRIVATE)
 
-    /** Sessão da senha: vale 8 horas no servidor e só serve de ponte até cada máquina emitir a credencial própria. */
+    /**
+     * O acesso às máquinas que ainda não emitiram credencial própria. Começa como a sessão da senha, que vale 8 horas no servidor, e em
+     * seguida passa a ser uma credencial do aparelho, que não vence (`lasting`). Só a sessão emite as próprias: `session` a guarda enquanto vale.
+     */
     data class Account(
         val remote: String, val token: String, val pcs: List<String>, val terminal: Boolean,
         /** O nome que o servidor dá a cada máquina, para as telas e os avisos enquanto ela não responde. */
         val names: Map<String, String> = emptyMap(),
         /** Id de quem entrou, quando o servidor tem contas. */
         val owner: String = "",
+        val lasting: Boolean = false,
+        val session: String = "",
     ) {
         fun name(id: String) = names[id] ?: id
     }
@@ -142,7 +149,7 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
             for (id in session.pcs) {
                 if (result.any { it.id == id && !it.viaPhone }) continue
                 result.removeAll { it.id == id }
-                result += Machine(id, session.name(id), session.remote, token = session.token, account = true, owner = session.owner)
+                result += Machine(id, session.name(id), session.remote, token = session.token, account = true, lasting = session.lasting, owner = session.owner)
             }
         }
         return result.sortedBy { it.name.lowercase() }
@@ -172,7 +179,7 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
             val rows = data.getJSONArray("machines").objects().filter { ID.matches(it.text("id")) }
             Account(
                 data.getString("remote"), data.getString("token"), rows.map { it.text("id") }, data.optBoolean("terminal"),
-                rows.filter { it.text("name").isNotBlank() }.associate { it.text("id") to it.text("name") }, data.text("owner"),
+                rows.filter { it.text("name").isNotBlank() }.associate { it.text("id") to it.text("name") }, data.text("owner"), data.optBoolean("lasting"), data.text("session"),
             )
         }.getOrNull()
     }
@@ -184,7 +191,7 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
             edit.remove("session")
         } else {
             val data = json(
-                "remote" to account.remote, "token" to account.token, "terminal" to account.terminal, "owner" to account.owner,
+                "remote" to account.remote, "token" to account.token, "terminal" to account.terminal, "owner" to account.owner, "lasting" to account.lasting, "session" to account.session,
                 "machines" to org.json.JSONArray(account.pcs.map { json("id" to it, "name" to account.names[it]) }),
             )
             edit.putString("session", sealer.seal(data.toString()))

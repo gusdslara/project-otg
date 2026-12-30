@@ -41,7 +41,7 @@ export function mayReach(machine: string, place: Place): boolean {
 export const shared = (): Capability[] => ROLES[person().role].can.filter(can => /^(cards|users|audit|settings)\./.test(can))
 const reply = (token: string) => { const { id, name, role, language } = person(); return { token, ...(world.oldRelay ? {} : { user: { id, name, role, language } }), machines: [...world.pcs.values()].filter(pc => world.oldRelay || capsOn(pc.id).length).map(pc => ({ id: pc.id, online: pc.online })) } }
 /** sure: quem acabou de criar a senha não a confirma de novo em seguida. */
-const enter = (sure = false) => { const token = crypto.randomUUID(); world.tokens.set(token, { account: true }); if (sure) world.elevated.set(token, Date.now()); return reply(token) }
+const enter = (sure = false) => { const token = crypto.randomUUID(); world.tokens.set(token, { account: true }); if (sure) world.elevated.set(token, Date.now()); return new Reply(200, reply(token), world.oldRelay ? undefined : token) }
 const INVITE_DAYS = 3, WEAK = 'Use uma senha com 12 caracteres ou mais.', CODE = '123456', ACTIVATION = 'AAAAA-BBBBB-CCCCC-DDDDD'
 /** Só desta parte: a organização, os convites abertos (link → pessoa) e se a primeira conta ainda falta. */
 const state = { organization: 'Loja Modelo Ltda', invites: new Map<string, string>(), setup: false, ended: false }
@@ -88,7 +88,14 @@ export const contas: Part = {
       if (user) world.me = user.id
       return enter()
     },
-    'POST logout': ({ token }) => { world.tokens.delete(token); return { ok: true } },
+    'POST logout': ({ token, kept }) => { world.tokens.delete(token); return new Reply(200, { ok: true }, kept === token ? '' : undefined) },
+    'POST session': ({ kept, body }) => {
+      if (!kept) return {}
+      if (world.tokens.has(kept) && body.end !== true) return reply(kept)
+      world.tokens.delete(kept)
+      return new Reply(200, body.end === true ? {} : { expired: true }, '')
+    },
+    'POST device': ({ body }) => { const id = crypto.randomUUID(), token = 'mock-' + id; world.tokens.set(token, { account: true }); note('device', { target: body.name }); return new Reply(201, { token, id }) },
     'POST elevate': ({ body, token }) => { if (body.password !== PASSWORD) throw new Fail(401, 'Senha inválida.'); const now = Date.now(); world.elevated.set(token, now); return { ok: true, expiresAt: now + HOUR, ...(world.oldRelay ? {} : { freshUntil: now + 5 * 60_000 }) } },
     'POST setup': ({ body }) => {
       if (!state.setup) throw new Fail(409, 'Esta instalação já foi ativada. Entre com a sua conta.')

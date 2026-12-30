@@ -61,7 +61,7 @@ it('o login vence: a mesma pessoa reencontra o que escrevia; outra entra com tud
   let who = 'ana'
   vi.stubGlobal('location', { ...location, reload })
   vi.stubGlobal('fetch', vi.fn((url: string) => {
-    const body = url.endsWith('/login') ? { token: 't-' + who, user: { id: 'u-' + who, name: who, role: 'admin', language: 'pt-BR' }, machines: [{ id: 'casa', online: true }] } : url.endsWith('/access') ? { passwordLogin: true, accounts: true } : undefined
+    const body = url.endsWith('/login') ? { token: 't-' + who, user: { id: 'u-' + who, name: who, role: 'admin', language: 'pt-BR' }, machines: [{ id: 'casa', online: true }] } : url.endsWith('/access') ? { passwordLogin: true, accounts: true } : url.endsWith('/session') ? {} : undefined
     return body ? Promise.resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })) : new Promise(() => {})
   }))
   const expire = () => access.set(current => ({ ...current, devices: [] }))

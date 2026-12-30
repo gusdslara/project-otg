@@ -190,6 +190,11 @@ class WearModel(private val context: Context, private val api: Api, private val 
     }
 
     suspend fun refresh() {
+        // A sessão da senha vence; a credencial que a substitui, não. Aqui também, para quem usa o relógio sem os avisos na hora.
+        if (state.value.refused.any { it.account && !it.lasting }) {
+            withContext(Dispatchers.IO) { runCatching { AlertCenter.complete(context, api) } }
+            LiveService.sync(context)
+        }
         val machines = api.vault.machines()
         // Um login que caiu no meio já deixou a máquina aqui, e ninguém escolheu ficar sem avisos.
         if (machines.any { !it.viaPhone } && !AlertCenter.decided(context)) turnOn(false)
@@ -563,8 +568,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
     }
 
     fun remove(machine: Machine) = act(tr(R.string.removed)) {
-        if (!machine.viaPhone && !machine.account) runCatching { api.post(machine, "/v1/revoke", json()) }
-        api.vault.forget(machine.id)
+        Enrollment(api, Peer.deviceName).remove(machine)
         AlertCenter.forget(context, machine.id)
         refresh()
         open(BACK)

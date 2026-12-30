@@ -333,6 +333,14 @@ Para desligar, abra o Claude sem esse arquivo ou tire os hooks que copiou. Quand
 
 No primeiro uso, toque no endereço da tela de entrada, escreva o do seu painel e entre com a sua conta. No relógio, **Usar celular pareado** traz as máquinas pelo celular. Para uma máquina só, ou sem passar pelo painel, use **Parear por código** com o link que `node src/main.ts pair ~/.config/project-otg/host.json --qr` mostra: ele vale dez minutos e um aparelho.
 
+### Entrar uma vez só
+
+**No navegador**, atualizar a página ou abrir outra aba continua dentro. O login acaba em 8 horas, depois de 2 horas sem uso, ao fechar o navegador ou em **Sair**.
+
+**No telefone**, a senha é pedida uma vez. Depois dela o app pergunta se basta a impressão digital: com ela ligada, o desbloqueio é pedido só ao abrir o app, e em segundo plano ele continua aberto. Muda em **Este aparelho**, **Pedir desbloqueio ao abrir**. **No relógio**, a senha também é pedida uma vez, e quem o protege é o bloqueio do próprio relógio.
+
+O app só volta a pedir a senha quando alguém encerra o acesso dele: em **Ajustes → Minha conta**, ao trocar a senha encerrando os aparelhos, ou ao desativar a conta. Uma máquina desligada na hora do login não muda isso.
+
 ### Acesso direto na rede local
 
 Configure `bind`, `localUrl`, `tls.key` e `tls.cert` no `host.json`, com um certificado próprio e persistente. O app confere a impressão digital dele pelo link de pareamento, então pareie pelo link completo. Com Avahi instalado, `advertiseLan: true` ajuda a redescobrir a máquina quando o IP local muda.

@@ -94,7 +94,8 @@ function allow(rule: RouteRule, body: Row, token: string, path: string, pc?: Pc,
   } else if (one.elevate === 'fresh' ? age > 5 * 60_000 : one.elevate === 'hour' && age > 3_600_000) throw new Fail(403, one.lock === 'terminal' ? 'O terminal não está liberado para este aparelho. Confirme a senha do console para usar.' : 'Confirme a senha do console para continuar.', { elevate: true, ...(one.elevate === 'fresh' ? { fresh: true } : {}) })
 }
 
-const json = (body: Row, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+const COOKIE = '__Host-otg'
+const json = (body: Row, status = 200, keep?: string) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...(keep === undefined ? {} : { 'Set-Cookie': `${COOKIE}=${keep}; Path=/; Secure; HttpOnly; SameSite=Strict${keep ? '' : '; Max-Age=0'}` }) } })
 const server = Bun.serve({
   port: PORT, hostname: '127.0.0.1', idleTimeout: 0,
   async fetch(request) {
@@ -120,7 +121,7 @@ const server = Bun.serve({
       }
       // Entrar e sair não repetem nada: não precisam da chave. O resto que muda alguma coisa precisa.
       const key = request.headers.get('idempotency-key')
-      if (method !== 'GET' && !key && !['login', 'logout', 'elevate'].includes(path) && !/^hosts\//.test(path)) throw new Fail(400, 'Falta Idempotency-Key.')
+      if (method !== 'GET' && !key && !['login', 'logout', 'session', 'elevate'].includes(path) && !/^hosts\//.test(path)) throw new Fail(400, 'Falta Idempotency-Key.')
       const known = key ? world.replies.get(key) : undefined
       if (known) return json(known.body, known.status)
       let result: Row | Reply
@@ -139,11 +140,11 @@ const server = Bun.serve({
         const handler = onRelay && relayRoutes[onRelay.key]
         if (!onRelay || !handler || (world.oldRelay && !/^(access|login|logout|elevate|push|hosts\/.*)$/.test(path))) throw new Fail(404, 'Operação desconhecida.')
         if (!onRelay.rule.open && !world.oldRelay) allow(onRelay.rule, body, token, path, undefined, onRelay.id)
-        result = await handler({ pc: undefined as never, id: onRelay.id, second: onRelay.second, body, url, token })
+        result = await handler({ pc: undefined as never, id: onRelay.id, second: onRelay.second, body, url, token, kept: new RegExp(COOKIE + '=([^;]+)').exec(request.headers.get('cookie') ?? '')?.[1] })
       }
-      const reply = result instanceof Reply ? { status: result.status, body: result.body } : { status: 200, body: result }
+      const reply = result instanceof Reply ? { status: result.status, body: result.body, keep: result.keep } : { status: 200, body: result }
       if (key) world.replies.set(key, reply)
-      return json(reply.body, reply.status)
+      return json(reply.body, reply.status, 'keep' in reply ? reply.keep : undefined)
     } catch (error) {
       if (error instanceof Fail) return json({ error: error.message, ...error.extra }, error.status)
       console.error(error)

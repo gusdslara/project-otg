@@ -80,9 +80,13 @@
     <string name="lock_hide">Hide on the lock screen</string>
     <string name="battery_tip">Alerts arriving late? Battery optimization</string>
     <string name="security">Security</string>
-    <string name="lock_about">Biometrics or device lock, after 5 minutes away from the app. On Android 13 or later, it also hides the app in Recents.</string>
+    <string name="lock_about">Fingerprint or device lock, only when you open the app. It stays open in the background. On Android 13 or later, it also hides the app in Recents.</string>
     <string name="lock_missing">Set a PIN, password or biometrics in Android to use it.</string>
     <string name="lock_on_open">Ask to unlock when opening</string>
+    <string name="offer_lock">Sign in with just your fingerprint?</string>
+    <string name="offer_lock_about">This phone will not ask for the password again. When you open the app, your fingerprint or the device lock is enough. After that it stays open, also in the background.</string>
+    <string name="offer_lock_yes">Use fingerprint</string>
+    <string name="offer_lock_no">Open without asking</string>
     <string name="watch">Watch</string>
     <string name="no_watch_near">No watch connected now.</string>
     <string name="allow_watch">Allow the paired watch</string>
