@@ -93,7 +93,8 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             override fun shouldInterceptRequest(request: WebResourceRequest) = attachment(request.url)
         })
         WebViewCompat.addWebMessageListener(view, "OtgPort", setOf(origin.rule)) { _, message, source, main, reply ->
-            if (main && origin.contains(source)) message.data?.let { receive(JSONObject(it), reply) }
+            // Roda na thread principal: um recado que não é JSON, de qualquer script da página, não pode derrubar o app.
+            if (main && origin.contains(source)) message.data?.let { text -> runCatching { JSONObject(text) }.getOrNull()?.let { receive(it, reply) } }
         }
     }
 
