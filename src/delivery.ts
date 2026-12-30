@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import type { Data } from './common.ts'
 import type { createHost } from './host.ts'
-import { ASKED, dirtyOf, git, names, REFUSED, repositoriesOf, unsent, workOf, type Work } from './finish.ts'
+import { ASKED, dirtyOf, git, names, ownCommits, REFUSED, repositoriesOf, unsent, workOf, WRITES, type Work } from './finish.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -21,7 +21,6 @@ const FORBIDS = new RegExp([
 export const forbids = (text: string) => FORBIDS.test(text)
 
 const NATIVE = /(^|\/)(android|ios|wear|src-tauri)\/|\.(kt|swift)$/, ASIDE = /(^|\/)(docs?|tests?|e2e|__tests__|androidTest)\/|(^|\/)test[A-Z]?\w*\/|\.(md|txt)$|\.(test|spec)\.\w+$|(^|\/)\.[^/]+$/i
-const WRITES = /[^2&]>|\b(tee|patch|mv|cp|rm|python3?|node|perl|touch|write)\b|\bsed\s+-i|\bgit\s+(apply|restore|checkout|mv|rm)\b/
 
 /** The branch everything ends in, as the remote says. */
 async function mainOf(top: string): Promise<string | undefined> {
@@ -33,13 +32,19 @@ async function mainOf(top: string): Promise<string | undefined> {
 async function outsideMain(top: string, work: Work): Promise<{ main: string; count: number } | undefined> {
   const main = await mainOf(top)
   if (!main) return undefined
-  const left = async () => (await git(top, ['rev-list', '--no-merges', 'HEAD', '--not', main, '--since=' + new Date(work.since).toISOString()])).split('\n').filter(Boolean).length
+  const left = async () => (await ownCommits(top, work, ['--no-merges', 'HEAD', '--not', main])).length
   let count = await left()
   // A merge made on the site is not known here yet.
   if (count) { await git(top, ['fetch', '--quiet', 'origin']).catch(() => ''); count = await left() }
   if (!count) return undefined
   const [merged, tree] = await Promise.all([git(top, ['merge-tree', '--write-tree', main, 'HEAD']).catch(() => ''), git(top, ['rev-parse', main + '^{tree}'])])
   return merged.trim() === tree.trim() ? undefined : { main: main.replace(/^origin\//, ''), count }
+}
+
+/** The files of the commits this conversation made. */
+async function filesSent(top: string, work: Work): Promise<string[]> {
+  const own = await ownCommits(top, work, ['--no-merges', 'HEAD'])
+  return own.length ? (await git(top, ['show', '--format=', '--name-only', ...own.slice(0, 200)])).split('\n').filter(Boolean) : []
 }
 
 /** What stands between this work and the end of the delivery, in words for the person and for the AI. */
@@ -53,7 +58,7 @@ export async function missingOf(work: Work, cwd: string): Promise<string[]> {
       // A file changed by a command is told by its name in it. Any other may be of another conversation in the same folder.
       const dirty = [...mine, ...others.filter(file => commands.some(command => command.includes(basename(file))))]
       const edited = [...work.edited ?? []].filter(file => file.startsWith(top + '/'))
-      const sent = work.committed ? (await git(top, ['log', '--no-merges', '--name-only', '--format=', '--since=' + new Date(work.since).toISOString()]).catch(() => '')).split('\n').filter(Boolean) : []
+      const sent = work.committed ? await filesSent(top, work).catch(() => []) : []
       const here = [...new Set([...edited.map(file => relative(top, file)), ...dirty.map(file => relative(top, file)), ...sent])]
       if (!here.length) continue
       tops.push(top)
