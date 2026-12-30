@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,6 +73,7 @@ class LiveService : Service() {
         super.onCreate()
         current = this
         AlertCenter.channels(this)
+        // Recusado aqui, a partida que vem logo depois encerra o serviço.
         foreground(tr(R.string.connecting))
         registerReceiver(power, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         val connectivity = getSystemService(ConnectivityManager::class.java)
@@ -89,7 +91,11 @@ class LiveService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latest = startId
         // Cada pedido de partida exige o aviso fixo, até o que já vai desligar: sem ele o Android derruba o app inteiro.
-        foreground(shown.ifEmpty { tr(R.string.connecting) })
+        if (!foreground(shown.ifEmpty { tr(R.string.connecting) })) {
+            // Sem o aviso fixo o Android encerra o serviço de qualquer jeito. A verificação periódica cobre até o app ser aberto.
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == STOP) AlertCenter.configure(this, enabled = AlertCenter.enabled(this), live = false)
         if (!AlertCenter.live(this)) {
             stopSelf(startId)
@@ -194,7 +200,11 @@ class LiveService : Service() {
         if (text != shown) foreground(text)
     }
 
-    private fun foreground(text: String) {
+    /**
+     * Mostra o aviso fixo e devolve se o sistema aceitou. Ele recusa quando o serviço é religado com o app em segundo plano
+     * (o Android 12 ou mais novo faz isso depois de encerrar o processo): a recusa vem como exceção e derrubaria o app.
+     */
+    private fun foreground(text: String): Boolean {
         shown = text
         val stop = PendingIntent.getService(this, 0, Intent(this, LiveService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, AlertCenter.LINK_CHANNEL).setSmallIcon(R.drawable.otg_notification).setColor(AlertCenter.COLOR)
@@ -202,11 +212,25 @@ class LiveService : Service() {
             .setGroup("link")
             .setShowWhen(false).setVisibility(Notification.VISIBILITY_SECRET)
             .addAction(Notification.Action.Builder(null, tr(R.string.turn_off), stop).build()).build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(ID, notification)
+        return try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(ID, notification)
+            }
+            true
+        } catch (error: IllegalStateException) {
+            refused(error)
+        } catch (error: SecurityException) {
+            refused(error)
         }
+    }
+
+    private fun refused(error: Exception): Boolean {
+        Log.w("otg", "Aviso fixo recusado pelo sistema: " + error.javaClass.simpleName)
+        // O texto não chegou à bandeja: o próximo é publicado mesmo que seja igual.
+        shown = ""
+        return false
     }
 
     companion object {
