@@ -203,7 +203,7 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
     if (card.origin !== 'session') throw new Fail(409, 'Só cards de conversa são concluídos ou reabertos à mão.')
     const concluding = body.action === 'conclude'
     if (concluding === (card.column === 'delivered')) return { body: { card: view(card, true) } }
-    if (concluding && card.column === 'coding' && card.signal?.situation === 'working') throw new Fail(409, 'A IA ainda está trabalhando. Espere terminar ou interrompa a conversa.')
+    if (concluding && body.force !== true && card.column === 'coding' && card.signal?.situation === 'working') throw new Fail(409, 'A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.', { force: true })
     // Com pedido aberto na conversa o relay só conclui depois de o dono confirmar (force).
     const asked = card.signal?.situation
     if (concluding && body.force !== true && (asked === 'question' || asked === 'permission')) {

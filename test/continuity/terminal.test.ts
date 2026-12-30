@@ -54,11 +54,13 @@ if (args[0] !== '--input-format' && args[0] !== 'app-server' && args[0] !== 'acp
   const at = args.findIndex(item => ['--resume', 'resume', '--conversation'].includes(item)), id = at < 0 ? randomUUID() : args[at + 1];
   if (at >= 0 && !fs.existsSync(file(id))) { console.error('conversa não encontrada: ' + id); process.exit(1) }
   const mark = join(H, 'abertas-' + kind + '-' + process.pid + '.json');
-  if (kind === 'claude') fs.writeFileSync(mark, JSON.stringify({ pid: process.pid, sessionId: id, cwd, kind: 'interactive', status: 'idle', name: 'apelido', startedAt: Date.now() }));
+  const tell = status => { if (kind === 'claude') fs.writeFileSync(mark, JSON.stringify({ pid: process.pid, sessionId: id, cwd, kind: 'interactive', status, name: 'apelido', startedAt: Date.now() })) };
+  tell('idle');
+  process.on('SIGTERM', () => { fs.rmSync(mark, { force: true }); process.exit(143) });
   if (kind === 'agy') { const lock = join(H, '.gemini/antigravity-cli/presence', id + '.lock'); fs.mkdirSync(join(lock, '..'), { recursive: true }); fs.openSync(lock, 'a') }
   if (kind === 'codex') { fs.mkdirSync(join(H, '.codex/sessions'), { recursive: true }); fs.openSync(rollout(id), 'a') }
   console.log('aberta ' + id);
-  lines(text => console.log(reply('CLI', id, cwd, text))).on('close', () => { fs.rmSync(mark, { force: true }); process.exit() });
+  lines(text => { if (text === 'trabalha') { save(id, cwd, 'user', text); tell('busy'); console.log('CLI respondeu: trabalha') } else console.log(reply('CLI', id, cwd, text)) }).on('close', () => { fs.rmSync(mark, { force: true }); process.exit() });
 } else if (kind === 'claude') {
   const id = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : randomUUID();
   // Opened by the OTG, the real one is in its own list too, until it closes.
@@ -223,6 +225,32 @@ for (const [agent, program] of AGENTS) test('aberta na CLI, a mesma conversa vem
     history.push(...turn('CLI', 'de volta na CLI'), ...turn('OTG', 'e no console'))
     await same('a segunda vinda')
     assert.deepEqual((await w.sessions()).filter(item => item.providerId === first.id).map(item => item.id), [id], 'uma linha só')
+  } finally { await w.close() }
+})
+
+test('com a IA trabalhando na CLI, trazer a conversa ou encerrá-la pergunta antes, e com o sim fecha o programa de lá', { skip: linux, timeout: 240_000 }, async () => {
+  const w = world(), folder = join(w.path, 'ocupada')
+  try {
+    mkdirSync(folder)
+    await w.start()
+    const cli = await w.terminal('cd ' + folder + ' && claude')
+    await cli.say('começo na CLI'); await cli.say('trabalha')
+    const seen = await until(async () => (await w.sessions()).find(row => row.providerId === cli.id && row.live === 'busy'), 'a conversa trabalhando', 90_000)
+    const resume = (extra: Data = {}) => w.call('POST', 'resume', { session: seen.id, text: 'agora aqui', closedOnPc: true, take: true, ...extra })
+    const end = (session: string, extra: Data = {}) => w.call('POST', 'session', { session, action: 'dismiss', ...extra })
+    for (const refused of [await resume(), await end(seen.id)]) assert.deepEqual([refused.status, refused.body.force], [409, true], JSON.stringify(refused.body))
+    await cli.say('continua aberta')
+    const came = await resume({ interrupt: true }), { id, providerId } = came.body.session as Data
+    assert.deepEqual([came.status, providerId], [200, cli.id])
+    await until(async () => (await w.talk(id)).at(-1) === 'OTG respondeu: agora aqui', 'a resposta aqui', 60_000)
+
+    const row = (await w.sessions()).find(item => item.id === id)!, made = cliCommand({ agent: 'claude', path: row.cwd, id: row.providerId })
+    assert.ok('command' in made)
+    const again = await w.terminal(made.command)
+    await again.say('trabalha')
+    await until(async () => (await w.sessions()).find(item => item.id === id)?.live === 'busy', 'trabalhando na CLI de novo', 90_000)
+    const over = await end(id, { interrupt: true })
+    assert.deepEqual([over.status, over.body.session.situation, over.body.session.dismissed, over.body.session.openAt], [200, 'idle', true, null], JSON.stringify(over.body))
   } finally { await w.close() }
 })
 

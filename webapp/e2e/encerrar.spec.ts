@@ -65,3 +65,14 @@ test('os subagentes da conversa: quem trabalha, a conversa inteira de cada um, e
   expect(String(sent!.text)).toMatch(/um subagente para cada tarefa[\s\S]*\n\n1\. Revisar os testes\n2\. Traduzir a tela$/)
   expect(isMobile || await side.isVisible()).toBe(true)
 })
+
+test('uma conversa aberta no terminal continua por aqui, nela mesma e sem cópia, e a tela avisa o que acontece lá', async ({ page }) => {
+  await login(page, '#/s/notebook/s-term')
+  await expect(page.getByText('Enviar traz a conversa para cá e fecha o programa de lá.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Mensagem' }).fill('Siga por aqui')
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+  await expect.poll(async () => (await posts(page, '/resume')).length).toBe(1)
+  const [sent] = await posts(page, '/resume')
+  expect(sent).toMatchObject({ session: 's-term', text: 'Siga por aqui', take: true })
+  expect(sent).not.toHaveProperty('fork')
+})

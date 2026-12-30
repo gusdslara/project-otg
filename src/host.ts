@@ -1970,7 +1970,10 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const active = outside ? undefined : activeOf(row.id), asks = [...pending.values()].some(item => item.data.session === row.id)
       if (!interrupt && ((active && !asks) || (!active && terminal.get(watchKey(row))?.live === 'busy'))) throw new HttpError(409, 'A IA ainda trabalha nesta conversa. Encerrar agora interrompe o que ela faz.', { force: true })
       giveBack(watchKey(row))
-      if (active) {
+      if (!active && terminal.get(watchKey(row))?.live === 'busy') {
+        mayWork(row, who)
+        await bringHere(row, true)
+      } else if (active) {
         mayWork(row, who)
         halt(row.id, active)
         for (const until = Date.now() + 15_000; busy(row.id) && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 50))
@@ -2329,10 +2332,10 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       const session = mayWork(sessionFor(data.session, who), who)
       // With the AI at work the message waits in the queue, which is kept.
       if (!busy(session.id)) refuseStopping()
-      if (data.take === true && session.providerId && !busy(session.id)) await bringHere(session, data.interrupt === true)
       const attachments = attachmentsOf(data.attachments, who)
       const text = attachments.length && !data.text ? '' : string(data.text, 'Mensagem', 32_000)
       if (session.agent === 'claude') paid(text, data)
+      if (data.take === true && session.providerId && !busy(session.id)) await bringHere(session, data.interrupt === true)
       remember(session.id, who)
       // One that was put away and is written to again is in use: it works in sight.
       if (session.archived) store.patch(session.id, { archived: 0 })

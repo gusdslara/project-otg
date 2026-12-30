@@ -29,7 +29,7 @@ export const quiet = (card: Pick<Card, 'session' | 'origin'>, interrupt = false)
 export async function bring<T>(send: (extra: { interrupt?: true }) => Promise<T>): Promise<T> {
   try { return await send({}) } catch (error) {
     if (!needsForce(error)) throw error
-    if (!await confirmDialog(tr('Continuar aqui?'), heard(errorText(error)), tr('Continuar aqui'))) throw new Error(tr('Envio cancelado.'))
+    if (!await confirmDialog(tr('Continuar aqui?'), heard(errorText(error)), tr('Continuar aqui'))) throw new Error(tr('Envio cancelado.'), { cause: error })
     return send({ interrupt: true })
   }
 }
