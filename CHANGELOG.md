@@ -2,6 +2,19 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.7.1
+
+### Antes de atualizar
+
+- **Atualize o painel antes das máquinas:** é ele que conclui os cards das conversas arquivadas quando cada máquina volta.
+
+### Corrigido
+
+- **Responder não cria mais uma “Cópia” a cada vez:** uma conversa do Claude Code em segundo plano que já parou, sem programa aberto, continua nela mesma. A que está mesmo aberta num terminal ganha uma cópia só, e as respostas seguintes vão para ela. Para outra de propósito, use `/fork`.
+- **Conversa arquivada ou encerrada não pede mais atenção:** o card dela é concluído e sai de Sessões, do Painel e do quadro, também os que já tinham ficado para trás. Se você escrever nela, ela volta à lista.
+- **“Já terminou” vale para a pergunta esquecida** numa conversa em segundo plano, que antes voltava sempre.
+- **Menos “Falta terminar” sem motivo:** quem confere vê o que a IA respondeu a cada pedido, e não só a última resposta. Um plano entregue antes não aparece mais como não feito.
+
 ## 0.7.0
 
 ### Antes de atualizar
@@ -23,10 +36,6 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 
 ### Corrigido
 
-- **Responder não cria mais uma “Cópia” a cada vez:** uma conversa do Claude Code em segundo plano que já parou, sem programa aberto, continua nela mesma. A que está mesmo aberta num terminal ganha uma cópia só, e as respostas seguintes vão para ela. Para outra de propósito, use `/fork`.
-- **Conversa arquivada ou encerrada não pede mais atenção:** o card dela é concluído e sai de Sessões, do Painel e do quadro, também os que já tinham ficado para trás. Se você escrever nela, ela volta à lista.
-- **“Já terminou” vale para a pergunta esquecida** numa conversa em segundo plano, que antes voltava sempre.
-- **Menos “Falta terminar” sem motivo:** quem confere vê o que a IA respondeu a cada pedido, e não só a última resposta. Um plano entregue antes não aparece mais como não feito.
 - **Pedido enviado não volta mais para o rascunho da Nova sessão:** com a máquina ocupada, a resposta de que a conversa começou demorava, o console desistia e devolvia o texto e os anexos ao rascunho com a conversa já criada. Agora ele espera a resposta da mesma operação.
 
 ## 0.6.1
