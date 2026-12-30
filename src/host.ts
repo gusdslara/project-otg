@@ -2242,7 +2242,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       // Two answers at once: the first one may have made it while this one read the history. From here to the start nothing waits.
       existing ??= existingNow()
       if (existing && !sees(who, existing)) throw new HttpError(404, 'Histórico local não encontrado.')
-      const session: Data = existing || store.create(original.project, original.agent, (fork && !original.title.startsWith('Cópia · ') ? 'Cópia · ' : '') + original.title, original.providerId, original.cwd ?? null, { owner: ownerOf(who), kind: original.kind === 'general' ? 'general' : 'project' })
+      const session: Data = existing || store.create(original.project, original.agent, (fork && !/^Cópia · /.test(original.title) ? 'Cópia · ' : '') + original.title, original.providerId, original.cwd ?? null, { owner: ownerOf(who), kind: original.kind === 'general' ? 'general' : 'project' })
       if (!existing) {
         store.patch(session.id, { titleBy: original.titleBy ?? 'ai' })
         if (fork) noteCopy(from, { id: session.id, stamp })
