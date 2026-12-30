@@ -6,7 +6,7 @@ import { request } from '@/lib/api'
 import { msg, tr } from '@/lib/i18n'
 import type { Device } from '@/lib/types'
 
-export { isPaid, isReview, slashOf, slashRun, type Slash } from '../../../../shared/slash'
+export { asideOf, isPaid, isReview, slashOf, slashRun, type Slash } from '../../../../shared/slash'
 
 export const groupNames: Record<SlashGroup, string> = { review: msg('Revisar e investigar'), work: msg('Trabalhar'), talk: msg('Esta conversa'), own: msg('Seus e do projeto'), terminal: msg('Só no terminal') }
 

@@ -14,6 +14,7 @@
     <string name="sent_next_round">Enviado: a IA lê na próxima rodada</string>
     <string name="sent_reopened">Enviado: o card voltou a andar</string>
     <string name="sent_queued">Enviado: entrou na fila</string>
+    <string name="sent_aside">Enviado: pergunta à parte</string>
     <string name="machine_gone">Esta máquina não está mais neste aparelho.</string>
     <string name="language">pt-BR</string>
     <string name="all_quiet">Tudo parado</string>

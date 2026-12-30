@@ -144,7 +144,7 @@ class ActionReceiver : BroadcastReceiver() {
                 }
             }
             val reply = api.post(machine(api, alert), "/v1/message", json("session" to alert.session, "text" to text.trim()), key)
-            return if (reply.optBoolean("queued")) tr(R.string.sent_queued) else tr(R.string.sent)
+            return if (reply.has("aside")) tr(R.string.sent_aside) else if (reply.optBoolean("queued")) tr(R.string.sent_queued) else tr(R.string.sent)
         }
 
         private fun machine(api: Api, alert: Alert) = api.vault.machine(alert.pc) ?: throw Failure(404, tr(R.string.machine_gone))

@@ -13,6 +13,7 @@
     <string name="sent_next_round">Sent: the AI reads it in the next round</string>
     <string name="sent_reopened">Sent: the card is moving again</string>
     <string name="sent_queued">Sent: it is in the queue</string>
+    <string name="sent_aside">Sent: question on the side</string>
     <string name="machine_gone">This machine is no longer on this device.</string>
     <string name="language">en</string>
     <string name="all_quiet">All quiet</string>

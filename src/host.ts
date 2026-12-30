@@ -20,7 +20,7 @@ import type { Extra } from './agents.ts'
 import { createBeside } from './beside.ts'
 import { cardDrafts, suggestCards } from './card-drafts.ts'
 import { createSlash } from './slash.ts'
-import { isPaid, type Aside, type CardDraft, type SlashReport } from '../shared/slash.ts'
+import { asideOf, isPaid, type Aside, type CardDraft, type SlashReport } from '../shared/slash.ts'
 import { COMPACT_MIN, compactOf, contextOf, readContext, RESERVE } from './context.ts'
 import { subagentsOf, subagentTalk } from './subagents.ts'
 import { cloudIdentity } from './cloud/host-id.ts'
@@ -2331,11 +2331,14 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (request.path === '/v1/message') {
       const session = mayWork(sessionFor(data.session, who), who)
       // With the AI at work the message waits in the queue, which is kept.
-      if (!busy(session.id)) refuseStopping()
       const attachments = attachmentsOf(data.attachments, who)
       const text = attachments.length && !data.text ? '' : string(data.text, 'Mensagem', 32_000)
+      // Asked at the side, written or spoken, from any screen: a watch, a notification or an app that does not know the command.
+      const question = attachments.length ? undefined : asideOf(text)
+      if (question !== undefined) return reply({ aside: beside.ask(session, string(question, 'Pergunta', 4000).trim()), session: decorate(store.get(session.id)) }, 202)
       if (session.agent === 'claude') paid(text, data)
       if (data.take === true && session.providerId && !busy(session.id)) await bringHere(session, data.interrupt === true)
+      if (!busy(session.id)) refuseStopping()
       remember(session.id, who)
       // One that was put away and is written to again is in use: it works in sight.
       if (session.archived) store.patch(session.id, { archived: 0 })
@@ -2566,7 +2569,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       messages, before: older ? messages[0].sequence : null, running: busy(row.id), draft: drafts.get(row.id) ?? null, now: Date.now(),
       epoch: hub.epoch, seq: hub.seq, activity: activity.get(row.id) ?? null, queue: isExternal ? [] : queueView(row.id),
       usage: usageOf(row).usage, todos: isExternal ? talks.get(watchKey(row))?.todos ?? [] : list(row.todos), mode: row.mode ?? usualMode(row.agent),
-      cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null, ...(problem ? { folderProblem: problem } : {}),
+      cwd, branch: cwd ? await branchOf(cwd) : null, card: row.card ?? null, asides: isExternal ? [] : beside.list(row.id).filter(item => Date.now() - item.at < 6 * 3_600_000).slice(-3), ...(problem ? { folderProblem: problem } : {}),
       pending: [...allPending().map(item => item.data), ...(lost.get(row.id) ?? [])].filter(data => data.session === row.id).map(data => pendingView(data, false)),
     }
   }

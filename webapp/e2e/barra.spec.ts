@@ -146,3 +146,18 @@ test.describe('na tela de 360 px', () => {
     await shot(page, '360', info.project.name)
   })
 })
+
+test('/btw com a pergunta, escrito ou ditado, já pergunta: não vai para a conversa nem para a fila', async ({ page }) => {
+  await login(page, '#/s/casa/s-relay')
+  for (const text of ['/btw que arquivo é esse?', 'Barra By The Way que arquivo é esse?']) {
+    await field(page).fill(text)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Perguntar à parte' })
+    await expect(dialog.getByText('que arquivo é esse?', { exact: true }).first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
+  expect((await posted(page, 'ask')).map(body => body!.question)).toEqual(['que arquivo é esse?', 'que arquivo é esse?'])
+  expect((await mock(page, 'log')).items!.filter(item => item.path.endsWith('/message'))).toEqual([])
+})

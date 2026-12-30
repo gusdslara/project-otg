@@ -65,7 +65,7 @@ import { AsideDialog, putAside, useAsides } from './Aside'
 import { CommandsDialog } from './CommandsDialog'
 import { reviewCards, Talk, type TalkTools } from './makeCards'
 import { ReviewCard } from './ReviewCard'
-import { findSlash, isReview, payFor, slashOf, useSlash, type Slash } from './slash'
+import { asideOf, findSlash, isReview, payFor, slashOf, useSlash, type Slash } from './slash'
 import { OpenAgent, ToolGroup } from './ToolView'
 import { openSound } from '@/features/voice/device'
 import { UsageMeter } from './UsageMeter'
@@ -279,6 +279,13 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   }
 
   const send = async ({ text, attachments, now, voice = wasSpoken(text) }: { text: string; attachments: Attachment[]; now: boolean; /** Transcrito: a IA precisa saber que pode haver palavra trocada. */ voice?: boolean }) => {
+    const question = attachments.length || !beside ? undefined : asideOf(text)
+    // Com a pergunta já dita não falta nada: ela vai, e a tela abre esperando a resposta.
+    if (question) {
+      const { aside } = await request<{ aside: Aside }>(device, 'session', { session: id, action: 'ask', question })
+      queries.setQueryData<Aside[] | null>(keys.asides(device.id, id), list => putAside(list ?? undefined, aside))
+    }
+    if (question !== undefined) return setAsking('')
     const asked = attachments.length ? undefined : slashOf(text), known = asked && findSlash(slash, asked.name)
     if (known && await act(known, asked.args)) return
     const price = await payFor(session.agent, text)

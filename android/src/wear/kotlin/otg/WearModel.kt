@@ -68,6 +68,15 @@ data class Line(val role: String, val text: String, val truncated: Boolean, val 
 /** Mensagem esperando a IA terminar o que está fazendo. */
 data class Queued(val id: String, val text: String)
 
+/** Pergunta à parte: a IA responde sem parar o trabalho, e nada disto entra na conversa. */
+data class Aside(val id: String, val question: String, val answer: String, val state: String, val reason: String) {
+    val asking get() = state == "asking"
+
+    companion object {
+        fun of(row: JSONObject) = Aside(row.text("id"), row.text("question"), row.text("answer"), row.text("state"), row.text("reason"))
+    }
+}
+
 data class Chat(
     val machine: Machine, val id: String, val title: String = tr(R.string.talk), val session: Session? = null, val lines: List<Line> = emptyList(), val before: Long? = null,
     val running: Boolean = false, val draft: String = "", val pending: List<Pending> = emptyList(), val queue: List<Queued> = emptyList(),
@@ -75,6 +84,7 @@ data class Chat(
     val steps: Steps? = null,
     /** O plano da IA, com o estado de cada tarefa agora. */
     val todos: List<Todo> = emptyList(),
+    val asides: List<Aside> = emptyList(),
     val loaded: Boolean = false, val error: String? = null,
 ) {
     val external get() = session?.external == true
@@ -172,7 +182,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
             refresh()
             val now = wake.value
             val current = state.value
-            val busy = current.asks.isNotEmpty() || current.sessions.any { it.session.running } || current.chat?.running == true
+            val busy = current.asks.isNotEmpty() || current.sessions.any { it.session.running } || current.chat?.running == true || current.chat?.asides.orEmpty().any { it.asking }
             withTimeoutOrNull(if (busy) 4_000L else 12_000L) { wake.first { it != now } }
         }
     } finally {
@@ -314,7 +324,8 @@ class WearModel(private val context: Context, private val api: Api, private val 
             },
             if (data.isNull("before")) null else data.optLong("before"), data.optBoolean("running"), data.text("draft").takeLast(600),
             data.optJSONArray("pending").objects().mapNotNull(Pending::of), data.optJSONArray("queue").objects().map { Queued(it.text("id"), it.text("text")) },
-            Steps.of(data.optJSONObject("tools")), data.optJSONArray("todos").objects().map { Todo(it.text("text"), it.text("state")) }, loaded = true,
+            Steps.of(data.optJSONObject("tools")), data.optJSONArray("todos").objects().map { Todo(it.text("text"), it.text("state")) },
+            data.optJSONArray("asides").objects().map(Aside::of), loaded = true,
         )
     }
 
@@ -336,7 +347,7 @@ class WearModel(private val context: Context, private val api: Api, private val 
     /** Com a IA ocupada a mensagem entra na fila, e o dono fica sabendo. */
     fun message(machine: Machine, session: String, text: String) = act(tr(R.string.sent)) {
         val result = api.post(machine, "/v1/message", json("session" to session, "text" to text))
-        if (result.optBoolean("queued")) say(tr(R.string.queued_reads_later))
+        if (result.has("aside")) say(tr(R.string.asked_aside)) else if (result.optBoolean("queued")) say(tr(R.string.queued_reads_later))
         load(machine, session)
     }
 

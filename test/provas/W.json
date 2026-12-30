@@ -1690,6 +1690,14 @@
       "file": "webapp/src/features/sessions/StartComposer.tsx",
       "remove": "name: p.name, root: p.root, reason:",
       "put": "name: p.name, reason:"
+    },
+    {
+      "req": "R86",
+      "test": "webapp/e2e/barra.spec.ts",
+      "name": "/btw com a pergunta, escrito ou ditado, já pergunta: não vai para a conversa nem para a fila",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "    if (question !== undefined) return setAsking('')\n",
+      "put": ""
     }
   ]
 }

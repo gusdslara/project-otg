@@ -20,6 +20,8 @@ object Trim {
     private const val ROOM = 60_000
     private const val IMAGES = 6
     private const val TODOS = 40
+    private const val ASIDES = 2
+    private const val ANSWER = 1500
 
     /** Trechos de mudança de um grupo de ferramentas: arquivos, linhas e largura de cada um, e o total em caracteres. */
     private const val FILES = 8
@@ -68,6 +70,7 @@ object Trim {
             if (last != null) put("tools", last)
             if (todos.length() > 0) put("todos", todos)
             put("pending", pending(source.optJSONArray("pending")))
+            put("asides", JSONArray(source.optJSONArray("asides").objects().takeLast(ASIDES).map { json("id" to it.text("id"), "question" to it.text("question").take(200), "answer" to it.text("answer").take(ANSWER), "state" to it.text("state"), "reason" to it.text("reason").take(200)) }))
             put("queue", JSONArray(source.optJSONArray("queue").objects().map { json("id" to it.text("id"), "text" to it.text("text").take(200)) }))
         }
     }

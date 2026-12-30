@@ -187,6 +187,9 @@
     <string name="offline">Sin conexión</string>
     <string name="board_unavailable">Kanban no disponible</string>
     <string name="queued_reads_later">En cola: la IA lo lee al terminar</string>
+    <string name="asked_aside">Pregunté aparte</string>
+    <string name="aside">Aparte</string>
+    <string name="aside_asking">Respondiendo…</string>
     <string name="unqueued">Quitada de la cola</string>
     <string name="interrupted">Interrumpido</string>
     <string name="session_started">Sesión iniciada</string>

@@ -1642,6 +1642,14 @@
       "file": "src/elsewhere.ts",
       "remove": "    process.kill(pid, 'SIGTERM')\n",
       "put": ""
+    },
+    {
+      "req": "R86",
+      "test": "test/slash.test.ts",
+      "name": "pergunta à parte pedida na mensagem, escrita ou falada: não entra na fila nem na conversa, venha de que tela vier",
+      "file": "src/host.ts",
+      "remove": "if (question !== undefined) return reply({ aside:",
+      "put": "if (question === '') return reply({ aside:"
     }
   ]
 }

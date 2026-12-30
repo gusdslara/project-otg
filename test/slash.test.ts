@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { arrange, isPaid, slashOf } from '../shared/slash.ts'
+import { arrange, asideOf, isPaid, slashOf } from '../shared/slash.ts'
 import { askAside } from '../src/aside.ts'
 import type { Data } from '../src/common.ts'
 import { codexAside, codexSkills, reviewTarget } from '../src/codex.ts'
@@ -127,6 +127,27 @@ test('pergunta à parte: no meio do trabalho, no mesmo programa, sem parar nada 
     await w.a.line(w.id, 'done')
     assert.equal((await w.act({ action: 'forget-asides', thread: first.thread })).status, 200)
     assert.deepEqual(await w.asides(), [])
+  } finally { w.a.close() }
+})
+
+test('pergunta à parte pedida na mensagem, escrita ou falada: não entra na fila nem na conversa, venha de que tela vier', async () => {
+  for (const text of ['/btw que arquivo é esse?', '/BTW: que arquivo é esse?', 'Barra By The Way que arquivo é esse?', 'barra by the way, que arquivo é esse?', 'barra btw que arquivo é esse?', 'Barra b t w que arquivo é esse?', 'barra bai de uei que arquivo é esse?', 'Slash by the way que arquivo é esse?', 'Barrabás do Rio que arquivo é esse?'])
+    assert.equal(asideOf(text), 'que arquivo é esse?', text)
+  assert.equal(asideOf('Barra by the way'), '')
+  for (const text of ['By the way, arrume o menu', 'A barra by the way sumiu', 'barra de rolagem some', 'barra lateral', '/btwx oi', 'Barrabás foi solto', 'use o /btw'] ) assert.equal(asideOf(text), undefined, text)
+  const w = await world('demora')
+  try {
+    await until(() => fake.programs[0]?.go && w.a.store.get(w.id).providerId)
+    const asked = await w.send('Barra By The Way que arquivo é esse?')
+    assert.deepEqual([asked.status, asked.body.aside.question, asked.body.queued], [202, 'que arquivo é esse?', undefined])
+    assert.equal((await w.settled())[0]!.answer, 'À parte: que arquivo é esse?')
+    assert.deepEqual([w.a.store.queue(w.id), w.a.store.page(w.id).map(row => row.text)], [[], ['demora']])
+    // The watch reads the conversation in one request, and the answer comes in it.
+    const { body } = await w.a.call('GET', 'sessions/' + w.id, {}, { query: { full: '1' } })
+    assert.deepEqual(body.asides.map((item: Data) => item.answer), ['À parte: que arquivo é esse?'])
+    assert.equal((await w.send('barra by the way')).status, 400)
+    assert.deepEqual(w.a.store.queue(w.id), [])
+    fake.programs[0]!.go!()
   } finally { w.a.close() }
 })
 

@@ -135,7 +135,7 @@ O Antigravity só diz os comandos dele depois que uma conversa começa; antes di
 
 ### Perguntar à parte
 
-O balão com interrogação, no canto do campo de mensagem, faz uma pergunta sem interromper a IA. Serve também com ela trabalhando. `/btw` seguido da pergunta faz o mesmo.
+O balão com interrogação, no canto do campo de mensagem, faz uma pergunta sem interromper a IA. Serve também com ela trabalhando. `/btw` seguido da pergunta faz o mesmo, escrito ou falado (“barra by the way, que arquivo é esse?”), em qualquer tela, na notificação e no relógio, que mostra a resposta na própria conversa.
 
 A IA responde com o que já sabe da conversa, sem usar ferramentas, e nada disso entra na conversa nem na fila. Dá para continuar o assunto, copiar, apagar ou **Levar para a conversa**, que põe a pergunta e a resposta no campo para você completar. Cada pergunta gasta do plano como uma mensagem curta.
 
