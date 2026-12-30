@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { until } from './kanban/support.ts'
 import { alsoSent, type Known, type Open, saidElsewhere, sentAs } from '../src/elsewhere.ts'
+import { HOST_MARK } from '../src/orphans.ts'
 import { isWorkFolder, mainFolder } from '../src/repos.ts'
 import { temporaryFolder } from './temporary.ts'
 
@@ -80,7 +81,8 @@ for (const [program, agent, args] of [['agy', 'antigravity', '--conversation'], 
   { skip: process.platform !== 'linux' && 'só no Linux' || !existsSync('/usr/bin/script') && 'sem o script(1), que abre o terminal' }, async () => {
     const at = temporaryFolder('otg-tty-'), id = randomUUID()
     writeFileSync(join(at, program + '.cjs'), 'process.stdin.resume()')
-    const child = spawn('/usr/bin/script', ['-qec', 'tty; exec "' + process.execPath + '" "' + join(at, program + '.cjs') + '" ' + args + ' ' + id, '/dev/null'], { stdio: ['pipe', 'pipe', 'ignore'] })
+    // These tests may run inside a conversation of the OTG, and what it opened itself does not count.
+    const child = spawn('/usr/bin/script', ['-qec', 'tty; exec "' + process.execPath + '" "' + join(at, program + '.cjs') + '" ' + args + ' ' + id, '/dev/null'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, [HOST_MARK]: undefined } })
     // Asked by another process, as the service is: what it opened itself does not count.
     const seen = () => (JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', 'import { openPrograms } from ' + JSON.stringify(new URL('../src/elsewhere.ts', import.meta.url).href) + '; console.log(JSON.stringify([...openPrograms()]))'], { encoding: 'utf8' })) as [string, Open][]).find(([key]) => key === agent + ':' + id)?.[1]
     let said = ''

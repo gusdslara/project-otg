@@ -16,6 +16,8 @@ async function world(options: Parameters<typeof machine>[0], body: (host: Machin
   host.publish(published.folder)
   try { await body(host, relay, ['--relay', relay.url, '--host', 'vps-dev']) } finally { await host.close(); await relay.close() }
 }
+/** What the installation asked of the system. The host that opens at the end only looks at the machine of the test itself, which may have an OTG of its own. */
+const asked = (host: Machine) => host.calls().split('\n').filter(line => !/^(sudo -n \/usr\/local\/lib\/otg\/otg-admin (ready|read check)|loginctl (list-sessions|show-session)\b.*)$/.test(line)).join('\n')
 /** Nothing of the OTG in the home nor in the system. */
 const untouched = (host: Machine) => { assert.deepEqual(readdirSync(host.home), []); assert.deepEqual(readdirSync(join(host.sys, 'etc/sudoers.d')), []) }
 
@@ -53,7 +55,7 @@ test('sem systemd e sem root: liga pelo otg-host, e o Node.js vem conferido para
   assert.match(out, /ligado, por otg-host/)
   assert.match(out, /Tudo certo\./)
   assert.ok(lstatSync(join(host.home, '.local/share/otg/node')).isSymbolicLink())
-  assert.doesNotMatch(host.calls(), /^sudo /m)
+  assert.doesNotMatch(asked(host), /^sudo /m)
 }))
 
 test('Termux: os pacotes vêm do pkg, sem sudo nem pergunta de root', () => world({ termux: true, node: false }, async (host, relay, args) => {
@@ -63,8 +65,7 @@ test('Termux: os pacotes vêm do pkg, sem sudo nem pergunta de root', () => worl
   assert.match(host.calls(), /^pkg install -y tmux nodejs$/m)
   assert.match(host.calls(), /^npm ci .*--omit=optional/m)
   assert.match(out, /Tudo certo\./)
-  // The host that opens at the end looks at who is inside this machine, which has systemd: in a phone there is nobody to ask.
-  assert.doesNotMatch(host.calls(), /^sudo |^loginctl (?!list-sessions |show-session )/m)
+  assert.doesNotMatch(asked(host), /^(sudo|loginctl) /m)
   assert.ok(existsSync(join(host.base, 'usr/bin/otg')))
 }))
 
