@@ -70,6 +70,16 @@ test('a pasta de um projeto é a do repositório, e um worktree é do repositór
   assert.equal(mainFolder(lie), lie)
 })
 
+test('a mensagem do OTG gravada entre a pergunta e a resposta do terminal não faz a resposta sumir', () => {
+  const said = (answers: string[], ...texts: string[]) => saidElsewhere(talk(...texts), { base: 0, sent: [sentAs('segura', false)] }, 0, answers).map(entry => entry.text)
+  assert.deepEqual(said(['OTG: segura'], '> dito na CLI', '> segura', 'CLI: dito', 'OTG: segura'), ['dito na CLI', 'CLI: dito'])
+  assert.deepEqual(said(['OTG: segura'], '> dito na CLI', '> segura', 'OTG: segura', 'CLI: dito'), ['dito na CLI', 'CLI: dito'])
+  // Already answered there, what comes after the message of the OTG is of the OTG, even when its words are not the ones kept here.
+  assert.deepEqual(said(['outras palavras'], '> dito na CLI', 'CLI: dito', '> segura', 'OTG: segura'), ['dito na CLI', 'CLI: dito'])
+  // Without the answer of the OTG here, nobody knows of whom the only one is: once is better than twice.
+  assert.deepEqual(said([], '> dito na CLI', '> segura', 'uma resposta'), ['dito na CLI'])
+})
+
 test('nem toda pasta em que uma CLI abriu é um projeto', () => {
   const works = (folder: string, home = '/home/ana') => isWorkFolder(folder, home, ['/home/ana/estado'])
   for (const folder of ['/home/ana/loja', '/home/ana/dev/loja', '/srv/loja', '/data/x/loja']) assert.equal(works(folder), true, folder)
