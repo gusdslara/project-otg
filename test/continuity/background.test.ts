@@ -97,8 +97,11 @@ test('queda enquanto a IA só esperava o segundo plano: a conversa não vira con
     w.a.restart()
     await until(() => fake.programs.length === 2 && fake.programs[1]!.heard.length)
     assert.match(fake.programs[1]!.heard[0]!, /segundo plano e pode ter sido cortado antes do fim: Rodar as suítes\./)
-    await until(() => w.said().at(-1)?.startsWith('assistant: Ouvi:'))
+    // Told to go on, it leaves the command in background again, and now that one ends.
+    await resting(w)
+    w.end()
     await w.a.line(w.id, 'done')
+    assert.equal(w.said().at(-1), 'assistant: As suítes passaram.')
     assert.deepEqual(w.a.store.restOf(w.id), [], 'terminou, não resta nada')
     // One that ended for real stays as it is after a fall.
     w.a.restart()
