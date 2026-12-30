@@ -1502,7 +1502,7 @@
     {
       "req": "R106",
       "test": "test/host.test.ts",
-      "name": "conversa em segundo plano que parou, sem processo, segue nela mesma: duas respostas não criam cópias, e a pergunta velha não volta",
+      "name": "conversa do OTG aberta no terminal mostra o que acontece lá",
       "file": "src/host.ts",
       "remove": "      existing ??= existingNow()\n",
       "put": ""
@@ -1529,7 +1529,7 @@
       "name": "arquivar a conversa conclui o card, mesmo com algo em aberto, e ele volta se ela trabalhar de novo",
       "file": "src/session-cards.ts",
       "remove": "...(away ? { archived: true } : {})",
-      "put": ""
+      "put": "...{}"
     },
     {
       "req": "R106",

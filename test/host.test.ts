@@ -389,7 +389,9 @@ test('conversa do OTG aberta no terminal mostra o que acontece lá', async () =>
     const refused = await a.call('POST', 'message', { session: session.id, text: 'oi' })
     assert.equal(refused.status, 409)
     assert.match(refused.body.error, /Continuar em cópia/)
-    const copy = await a.call('POST', 'resume', { session: session.id, fork: true })
+    // From two screens at once, before there is any copy.
+    const [copy, twin] = await Promise.all([1, 2].map(() => a.call('POST', 'resume', { session: session.id, fork: true }))) as unknown as [Data, Data]
+    assert.equal(twin.body.session?.id, copy.body.session.id, 'as duas telas chegam à mesma cópia')
     assert.equal(copy.status, 200)
     assert.notEqual(copy.body.session.id, session.id)
     assert.match(copy.body.session.title, /^Cópia · Minha/)
