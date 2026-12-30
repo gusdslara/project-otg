@@ -423,5 +423,11 @@
   "{{port}}: {{process}}, aberta pelo Docker": "{{port}}: {{process}}, abierto por Docker",
   "{{security}} de segurança e {{others}} comuns esperam.": "{{security}} de seguridad y {{others}} comunes esperan.",
   "Área de trabalho aberta": "Escritorio abierto",
-  "O arquivo passa de 64 MB. Copie pelo terminal da máquina.": "El archivo supera los 64 MB. Cópialo por el terminal de la máquina."
+  "O arquivo passa de 64 MB. Copie pelo terminal da máquina.": "El archivo supera los 64 MB. Cópialo por el terminal de la máquina.",
+  "Os links de compartilhamento ficam no Postgres. Configure o banco do painel para usar isto.": "Los enlaces para compartir se guardan en Postgres. Configura la base de datos del panel para usar esto.",
+  "Este link não existe ou foi desligado.": "Este enlace no existe o fue desactivado.",
+  "A máquina que guarda estes arquivos está desligada ou sem conexão. Tente de novo mais tarde.": "La máquina que guarda estos archivos está apagada o sin conexión. Inténtalo de nuevo más tarde.",
+  "Este arquivo não faz parte do que foi compartilhado.": "Este archivo no forma parte de lo compartido.",
+  "O OTG desta máquina ainda não lista o que foi gerado. Atualize-o para compartilhar.": "El OTG de esta máquina aún no lista lo generado. Actualízalo para compartir.",
+  "Muitas tentativas. Espere alguns minutos.": "Demasiados intentos. Espera unos minutos."
 }

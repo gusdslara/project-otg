@@ -40,6 +40,10 @@ Uma soma só vale tanto quanto o lugar de onde ela veio.
 - **A primeira instalação do painel, `--version` com outra versão e `atualizar-pc.sh` direto do GitHub:** a soma vem da mesma release que o pacote. Ela pega download cortado ou trocado no caminho, **não** quem tenha tomado a conta do projeto no GitHub. Para não depender disso, leia o código da etiqueta e gere o pacote com `sh scripts/pacote.sh`: a mesma versão dá sempre o mesmo arquivo, e a soma tem de ser igual à publicada.
 - **Um clone do git:** o atualizador segue a ponta da `main` por HTTPS, sem soma nem assinatura. Em servidor de produção, prefira o pacote.
 
+## O que abre sem conta
+
+Só uma coisa: o **link público dos arquivos gerados** de uma conversa, e só depois que alguém com permissão de escrever nela o liga. O endereço traz um segredo de 256 bits, guardado cifrado no banco do painel. Quem o tem lê a lista de gerados daquela conversa e baixa só o que está nela: nenhuma mensagem, nenhum outro arquivo da pasta, nada de outra conversa. A leitura é feita na máquina em nome de quem compartilhou, cortada para leitura, então o link acaba quando essa pessoa perde o acesso, e desligá-lo apaga o endereço. Quem erra endereços seguidos espera. Trate o link como o próprio arquivo: quem o recebe pode repassá-lo.
+
 ## O que sai da sua rede
 
 O que o OTG manda à internet vai por HTTPS. Quem recebe vê, como em qualquer acesso, o endereço IP de onde ele veio.

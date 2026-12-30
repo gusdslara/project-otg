@@ -3,6 +3,7 @@ import type { AuditEntry, Capability, Enrollment, JobExtras, Machine, PollInfo, 
 import { HOST_ROUTES, RELAY_ROUTES } from '../shared/contract.ts'
 import { FINANCE_ROUTES } from '../shared/finance.ts'
 import { POWER_ROUTES } from '../shared/power.ts'
+import { SHARE_ROUTES } from '../shared/share.ts'
 import type { Attempts, Credentials } from './access/credentials.ts'
 import type { Account, Directory } from './access/directory.ts'
 import type { Machines } from './access/machines.ts'
@@ -16,6 +17,7 @@ import type { Data, Reply, Request } from './common.ts'
 import { namesModule } from './names/index.ts'
 import type { NamesService } from './names/service.ts'
 import { powerModule } from './power/index.ts'
+import { shareModule } from './share/index.ts'
 import type { PushNotice } from './push.ts'
 import type { Cipher, SecretBox } from './secret-box.ts'
 import type { Upgrade } from './upgrade.ts'
@@ -56,11 +58,16 @@ export interface RelayContext {
   /** The credential in one machine, or null. Only here a token or a ticket becomes a person. */
   principal(token: string, machine: string): Principal | null
   /** requestId: the same one sent again gets the first answer of the host, and the work is not repeated. */
-  ask(machine: string, who: Principal, call: { method: string; path: string; body?: Data; requestId?: string }, extras?: Pick<JobExtras, 'channel'>): Promise<Reply>
+  ask(machine: string, who: Principal, call: { method: string; path: string; body?: Data; query?: Record<string, string>; requestId?: string }, extras?: Pick<JobExtras, 'channel'>): Promise<Reply>
   /** The credential again, by its hash, for a request that was kept: the account is on and the grant stands. Otherwise, nothing. It throws while the accounts cannot be read. */
   person(credential: string, machine: string): Principal | null
   /** The OTG itself, for what nobody asked at the moment. It throws while a request is being answered: that one is always of a person. In the log it has no person. */
   system(machine: string): Principal
+  /**
+   * The person themself, by the id of the account, for what they left open on purpose and outlives their login: a public link. It only reads
+   * conversations and files, whatever else the role gives. Null when the account is off or does not reach the machine any more.
+   */
+  standing(user: string, machine: string): Principal | null
   /**
    * The last each machine told, also when it is away. Only for the modules: none of it goes to a browser as it is.
    * work is absent when the machine could not say what runs on it, which counts as busy. workAt is when it said it: an old reading decides nothing.
@@ -117,9 +124,9 @@ export interface RelayContext {
 export type RelayModuleFactory = (context: RelayContext) => RelayModule
 
 /** What the relay answers itself: the frozen contract and the tables that came after it. */
-export const RELAY_TABLE = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES }
+export const RELAY_TABLE = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...SHARE_ROUTES }
 
-export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule]
+export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule, shareModule]
 
 /** Joins the modules. Two owners for the same key, or a route that is not in the contract, stop the service at the start. */
 export function joinRelayModules(modules: RelayModule[]) {

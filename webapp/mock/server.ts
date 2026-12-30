@@ -4,10 +4,12 @@
 import { join, normalize } from 'node:path'
 import { FINANCE_ROUTES } from '../../shared/finance.ts'
 import { POWER_ROUTES } from '../../shared/power.ts'
+import { SHARE_ROUTES } from '../../shared/share.ts'
 import { EVENT_RULES, HOST_ROUTES, KANBAN_ROUTES, OPERATIONS, RELAY_ROUTES, type Lock, type OpId, type RouteRule, type Rule } from '../../shared/contract.ts'
 import { Fail, Hub, isOld, makePc, Reply, world, type Handler, type Part, type Pc } from './core'
 import type { Row } from './data'
 import { casca } from './parts/casca'
+import { compartilhar } from './parts/compartilhar'
 import { capsOn, contas, shared } from './parts/contas'
 import { conversa } from './parts/conversa'
 import { dev } from './parts/dev'
@@ -32,9 +34,9 @@ const DIST = process.argv.includes('--dist')
 const PORT = Number(process.env.OTG_MOCK_PORT ?? 4871)
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
-const parts: Part[] = [casca, painel, sessoes, conversa, kanbans, projetos, maquina, ferramentas, terminais, tela, contas, instalar, servidor, financeiro, nuvem, dev, energia, sempre, recursos]
+const parts: Part[] = [casca, painel, sessoes, conversa, kanbans, projetos, maquina, ferramentas, terminais, tela, contas, instalar, servidor, financeiro, nuvem, dev, energia, sempre, recursos, compartilhar]
 /** O contrato congelado e o que veio depois dele, como no relay. */
-const RELAY_TABLE: Record<string, Rule> = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES }
+const RELAY_TABLE: Record<string, Rule> = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...SHARE_ROUTES }
 const merge = (pick: 'host' | 'relay') => Object.assign({}, ...parts.map(part => part[pick] ?? {})) as Record<string, Handler>
 export const hostRoutes = merge('host'), relayRoutes = merge('relay')
 const controls = Object.assign({}, ...parts.map(part => part.control ?? {})) as NonNullable<Part['control']>

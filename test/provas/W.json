@@ -1714,6 +1714,14 @@
       "file": "webapp/src/features/sessions/places.ts",
       "remove": "if (same) same.places.push(project)",
       "put": "if (false) {}"
+    },
+    {
+      "req": "R108",
+      "test": "webapp/e2e/gerados.spec.ts",
+      "name": "os gerados são privados; quem pode liga um link, e quem só tem o endereço vê e baixa sem entrar; desligado, o link morre",
+      "file": "webapp/src/features/chat/ArtifactsPanel.tsx",
+      "remove": " action={<ShareLinkButton pc={pc} device={device} session={session} />}",
+      "put": ""
     }
   ]
 }

@@ -3,7 +3,7 @@ import { closeSync, fchmodSync, fstatSync, openSync, readFileSync, writeFileSync
 import { HttpError } from './common.ts'
 
 /** What a secret is for. Each purpose has a key of its own, made from the same file: what is closed for one never opens as another. */
-export type Purpose = 'second-factor' | 'cloud' | 'wake'
+export type Purpose = 'second-factor' | 'cloud' | 'wake' | 'share'
 /** Says that the text was closed with the key of a purpose. The second factor came before it and has no mark. */
 const MARK = 'v1.'
 const SAID: Record<'second-factor' | 'other', Record<'folder' | 'read' | 'write' | 'changed', string>> = {

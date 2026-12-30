@@ -1666,6 +1666,14 @@
       "file": "src/relay.ts",
       "remove": "if (['GET inventory', 'GET machine'].includes(key) && ",
       "put": "if (false && "
+    },
+    {
+      "req": "R108",
+      "test": "test/share/link.test.ts",
+      "name": "só compartilha quem vê a conversa e pode escrever; o link acaba com o acesso de quem compartilhou",
+      "file": "src/share/index.ts",
+      "remove": "    if (!who) throw new HttpError(404, GONE)\n",
+      "put": ""
     }
   ]
 }

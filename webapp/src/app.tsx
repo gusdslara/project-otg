@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react'
 import { createHashRouter, Navigate, RouterProvider, useLocation, useParams, useRouteError, useSearchParams, type RouteObject } from 'react-router'
 import { CircleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import '@/features/auth/elevate'
 import { HomePage } from '@/features/home/HomePage'
 import { newSession } from '@/features/sessions/NewSession'
 import { SessionsPage } from '@/features/sessions/SessionsPage'
+import { sharedToken } from '@/features/shared/token'
 import { Dialogs, Toasts } from '@/features/shell/feedback'
 import { chatPath } from '@/features/shell/nav'
 import { withSheet } from '@/features/shell/sheets'
@@ -29,6 +30,7 @@ const TerminalPage = lazy(() => import('@/features/terminal/TerminalPage'))
 const DesktopPage = lazy(() => import('@/features/desktop/DesktopPage'))
 const FinancePage = lazy(() => import('@/features/finance/FinancePage'))
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'))
+const SharedPage = lazy(() => import('@/features/shared/SharedPage'))
 
 /** #/s/<sessão>?pc=<id> vem do app; os endereços antigos não dizem a máquina, então procura em todas. */
 function OldSessionLink() {
@@ -103,9 +105,14 @@ export const routes: RouteObject[] = [{
 }]
 const router = createHashRouter(routes)
 
+const onHash = (listener: () => void) => { addEventListener('hashchange', listener); return () => removeEventListener('hashchange', listener) }
+
 export function App() {
   const state = useStore(access)
-  useEffect(() => { void loadAccess() }, [])
+  // Um link público abre sem conta, e sem carregar nada do console: nem as máquinas de quem por acaso já entrou neste navegador.
+  const shared = sharedToken(useSyncExternalStore(onHash, () => location.hash))
+  useEffect(() => { if (!shared) void loadAccess() }, [shared])
+  if (shared) return <><Suspense fallback={<div className="mx-auto grid h-full max-w-sm content-center px-4"><Skeletons count={2} /></div>}><SharedPage token={shared} /></Suspense><Dialogs /><Toasts /></>
   if (!state.ready) return <div className="mx-auto grid h-full max-w-sm content-center px-4"><Skeletons count={2} /></div>
   const inside = state.devices.length > 0 && !state.adding
   return (

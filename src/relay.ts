@@ -1155,11 +1155,19 @@ export function createRelay(
       if (!machines.has(machine)) throw new HttpError(404, 'Máquina indisponível.')
       return people.system()
     },
-    async ask(hostId, who, { method, path, body, requestId = randomUUID() }, extras) {
+    standing(user, hostId) {
+      if (directory?.blocked()) throw new HttpError(503, 'As contas não puderam ser lidas. Tente de novo em um minuto.')
+      const account = user === LOCAL_OWNER ? directory?.owner() : directory?.user(user)
+      // With accounts, only somebody who is still there and active. Without them there is only the owner.
+      if (directory?.known() ? account?.state !== 'active' : user !== LOCAL_OWNER) return null
+      const principal = reachOf({ hash: digest('link:' + user), kind: 'web', ...(account ? { account } : {}) }, hostId)
+      return principal && { ...principal, can: principal.can.filter(item => item === 'sessions.view' || item === 'files.read') }
+    },
+    async ask(hostId, who, { method, path, body, query, requestId = randomUUID() }, extras) {
       const machine = machines.get(hostId)
       if (!machine) throw new HttpError(404, 'Máquina indisponível.')
       if (machine.protocol < PROTOCOL) return outdated()
-      return send(machine, who.credential, { method, path, body, requestId, elevated: credentials.confirmation(who.credential).hour, webLogin: true, token: digest(hostId + ':' + who.credential), ...extrasFor(machine, who, extras) })
+      return send(machine, who.credential, { method, path, body, ...(query ? { query } : {}), requestId, elevated: credentials.confirmation(who.credential).hour, webLogin: true, token: digest(hostId + ':' + who.credential), ...extrasFor(machine, who, extras) })
     },
     onAccessChange(listener) { accessListeners.add(listener); return () => { accessListeners.delete(listener) } },
     relist(id) { machines.get(id)?.hub.live({ type: 'machine.power' }) },

@@ -2,6 +2,12 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.8.3
+
+### Novo
+
+- **Link público dos arquivos gerados:** a aba **Gerados** continua privada, só para quem entra no OTG e alcança a conversa. Agora quem pode escrever nela tem o botão **Compartilhar**, que cria um link: quem tiver o endereço vê e baixa os arquivos gerados daquela conversa, sem conta, e nada mais dela. **Desligar o link** apaga o endereço na hora. O painel não guarda cópia: o link responde com a máquina ligada e enquanto quem compartilhou tiver acesso. Precisa do Postgres do painel; basta atualizar o painel, as máquinas não mudam.
+
 ## 0.8.2
 
 ### Novo
