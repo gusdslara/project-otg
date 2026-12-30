@@ -1,6 +1,5 @@
 {
   "A conversa mexeu em mais pastas do que dá para conferir.": "La conversación tocó más carpetas de las que se pueden comprobar.",
-  "A IA ainda está trabalhando. Espere terminar ou interrompa a conversa.": "La IA todavía está trabajando. Espera a que termine o interrumpe la conversación.",
   "A IA ainda não criou a sessão deste card.": "La IA aún no creó la sesión de esta tarjeta.",
   "A IA está trabalhando. Para parar, use Interromper.": "La IA está trabajando. Para detenerla, usa Interrumpir.",
   "A IA ficou impedida de continuar.": "La IA no pudo continuar.",
@@ -245,10 +244,7 @@
   "Esperando vaga para continuar.": "Esperando un lugar libre para continuar.",
   "Esta branch não tem um repositório remoto configurado.": "Esta rama no tiene un repositorio remoto configurado.",
   "Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui.": "Esta conversación está abierta en un terminal de la máquina. Ciérrala allí para continuar desde aquí.",
-  "Esta conversa está aberta no terminal da máquina. Responda por lá ou continue em cópia pelo OTG.": "Esta conversación está abierta en el terminal de la máquina. Responde allí o continúa en una copia por OTG.",
-  "Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.": "Esta conversación está abierta en el terminal de la máquina. Usa “Continuar en una copia” para seguir desde aquí.",
   "Esta conversa está aberta no terminal {{tty}} da máquina. Feche lá para continuar daqui.": "Esta conversación está abierta en el terminal {{tty}} de la máquina. Ciérrala allí para continuar desde aquí.",
-  "Esta conversa está aberta no terminal {{tty}} da máquina. Feche lá, ou use “Continuar em cópia” para seguir daqui.": "Esta conversación está abierta en el terminal {{tty}} de la máquina. Ciérrala allí o usa “Continuar en copia” para seguir desde aquí.",
   "Esta conversa não está esperando para continuar.": "Esta conversación no está esperando para continuar.",
   "Esta conversa é de um card. Retome o card, e o OTG prepara uma pasta nova.": "Esta conversación es de una tarjeta. Reanuda la tarjeta y OTG prepara una carpeta nueva.",
   "Esta mensagem já saiu da fila.": "Este mensaje ya salió de la cola.",
@@ -267,7 +263,6 @@
   "Esta pasta não é um repositório do GitHub. Os quadros da conta continuam disponíveis.": "Esta carpeta no es un repositorio de GitHub. Los tableros de la cuenta siguen disponibles.",
   "Esta pasta não é um repositório git.": "Esta carpeta no es un repositorio git.",
   "Esta pasta é parte de um repositório maior, com projetos fora do seu alcance. Commit, push e pull valem para ele inteiro: peça a um administrador.": "Esta carpeta es parte de un repositorio mayor, con proyectos fuera de tu alcance. Commit, push y pull valen para todo él: pídelo a un administrador.",
-  "Esta sessão já está rodando fora do OTG.": "Esta sesión ya está corriendo fuera de OTG.",
   "Esta versão do OTG ainda não informa {{what}}.": "Esta versión de OTG aún no informa {{what}}.",
   "Esta versão do intermediador ainda não tem isto. Atualize o intermediador.": "Esta versión del intermediario aún no tiene esto. Actualiza el intermediario.",
   "Estado desconhecido.": "Estado desconocido.",
@@ -803,7 +798,6 @@
   "Áudio longo demais para transcrever.": "Audio demasiado largo para transcribir.",
   "às {{time}}": "a las {{time}}",
   "área de trabalho": "escritorio",
-  "A IA ainda está trabalhando nesta conversa. Interrompa antes.": "La IA todavía está trabajando en esta conversación. Interrúmpela antes.",
   "A conversa deste subagente é grande demais para abrir aqui.": "La conversación de este subagente es demasiado grande para abrirla aquí.",
   "Subagente não encontrado nesta conversa.": "Subagente no encontrado en esta conversación.",
   "Você disse que já terminou.": "Dijiste que ya terminó.",
@@ -889,5 +883,9 @@
   "Ícone desconhecido.": "Icono desconocido.",
   "{{project}}: {{title}}, em {{machine}}": "{{project}}: {{title}}, en {{machine}}",
   "{{project}}, em {{machine}}": "{{project}}, en {{machine}}",
-  "{{why}} O card #{{card}} está em Ideias com os registros.": "{{why}} La tarjeta #{{card}} está en Ideas con los registros."
+  "{{why}} O card #{{card}} está em Ideias com os registros.": "{{why}} La tarjeta #{{card}} está en Ideas con los registros.",
+  "Esta conversa é do terminal da máquina. Abra a conversa para continuar por aqui.": "Esta conversación es del terminal de la máquina. Abre la conversación para continuar por aquí.",
+  "A IA ainda trabalha nesta conversa no terminal da máquina. Continuar aqui interrompe o que ela faz lá.": "La IA todavía trabaja en esta conversación en el terminal de la máquina. Continuar aquí interrumpe lo que hace allí.",
+  "A IA ainda trabalha nesta conversa. Encerrar agora interrompe o que ela faz.": "La IA todavía trabaja en esta conversación. Terminar ahora interrumpe lo que hace.",
+  "A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.": "La última noticia de esta conversación es que la IA estaba trabajando. Espera a que termine, o confirma para concluir de todos modos."
 }

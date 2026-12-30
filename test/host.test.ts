@@ -369,7 +369,7 @@ test('conversa aberta no terminal com uma conferência já a caminho também é 
     await wait(200)
     rmSync(join(a.path, 'lendo'))
     const answer = await sending
-    assert.deepEqual([answer.status, answer.body?.error ?? answer.message], [409, 'Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.'])
+    assert.deepEqual([answer.status, answer.body?.error ?? answer.message], [409, 'Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui.'])
   } finally { a.close() }
 })
 
@@ -389,7 +389,9 @@ test('conversa do OTG aberta no terminal mostra o que acontece lá', async () =>
     assert.equal(sessions.filter((item: Data) => item.providerId === 'prov-1').length, 1, 'não aparece duas vezes')
     const refused = await a.call('POST', 'message', { session: session.id, text: 'oi' })
     assert.equal(refused.status, 409)
-    assert.match(refused.body.error, /Continuar em cópia/)
+    assert.match(refused.body.error, /aberta em um terminal/)
+    // What is not a program of an AI is never closed, whatever the list says.
+    assert.deepEqual([(await a.call('POST', 'message', { session: session.id, text: 'oi', take: true })).status, a.store.queue(session.id).length], [409, 0])
     // From two screens at once, before there is any copy.
     const [copy, twin] = await Promise.all([1, 2].map(() => a.call('POST', 'resume', { session: session.id, fork: true }))) as unknown as [Data, Data]
     assert.equal(twin.body.session?.id, copy.body.session.id, 'as duas telas chegam à mesma cópia')
@@ -402,6 +404,30 @@ test('conversa do OTG aberta no terminal mostra o que acontece lá', async () =>
     assert.equal(a.store.list().length, 2, 'uma cópia só')
     const other = await a.call('POST', 'resume', { session: session.id, fork: true, another: true })
     assert.notEqual(other.body.session.id, copy.body.session.id, 'pedida de propósito, há outra')
+  } finally { a.close() }
+})
+
+test('dar por terminada uma conversa com pergunta em aberto: a daqui para, a do terminal deixa de avisar; trabalhando, só com a confirmação', async () => {
+  const a = hostApp()
+  const end = async (session: string, extra: Data = {}) => await a.call('POST', 'session', { session, action: 'dismiss', ...extra }).catch(error => ({ status: error.status, body: { error: error.message, ...error.data } })) as Data
+  try {
+    const { id } = await a.start('permissão')
+    await a.line(id, 'permission')
+    const over = await end(id)
+    assert.deepEqual([over.status, over.body.session.situation, over.body.session.dismissed], [200, 'idle', true], JSON.stringify(over.body))
+    assert.equal((await a.call('GET', 'inventory')).body.pending.length, 0)
+
+    const other = await a.start('espera')
+    await a.line(other.id, 'working')
+    const refused = await end(other.id)
+    assert.deepEqual([refused.status, refused.body.force], [409, true])
+    assert.deepEqual([(await end(other.id, { interrupt: true })).body.session.situation, a.store.get(other.id).status], ['idle', 'interrompida'])
+
+    a.claude([{ pid: 1, cwd: a.project, kind: 'interactive', startedAt: Date.now(), sessionId: 'term-9', name: 'No terminal', status: 'waiting', waitingFor: 'question' }])
+    const seen = await until(() => a.items.findLast(item => item.type === 'session' && item.session.providerId === 'term-9' && item.session.situation === 'question')?.session)
+    assert.equal((await end(seen.id)).body.session.dismissed, true)
+    await wait(250)
+    assert.equal((await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.id === seen.id).situation, 'idle', 'a mesma pergunta não volta a avisar')
   } finally { a.close() }
 })
 

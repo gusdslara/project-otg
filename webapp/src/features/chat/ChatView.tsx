@@ -29,7 +29,7 @@ import { pause } from '@/features/resources/data'
 import { HoldNotice } from '@/features/resources/HoldNotice'
 import { PrioritySub } from '@/features/resources/Priority'
 import { askForDocs, interrupt, sessionAction, toCard } from '@/features/sessions/actions'
-import { finish, isStopped } from '@/features/sessions/over'
+import { bring, finish, isStopped } from '@/features/sessions/over'
 import { acceptsOf } from '@/features/sessions/capabilities'
 import { newSession } from '@/features/sessions/NewSession'
 import { progressSaid, sessionCard, sessionProgress, type ShownProgress } from '@/features/sessions/progress'
@@ -287,18 +287,16 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
       ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}),
       ...(voice ? { voice: true } : {}), ...sends, ...(choice.mode ? { mode: choice.mode } : {}), ...price,
     }
-    if (mode === 'resume' && session.status === 'atividade desconhecida'
-      && !await confirmDialog(tr('Continuar pelo OTG?'), tr('Confirme que nenhum turno desta conversa está em execução na IDE ou no terminal da máquina.'), tr('Continuar'))) throw new Error(tr('Envio cancelado.'))
     const queued = data.running && !now
     if (!queued) setOptimistic({ text, attachments, after: data.messages.at(-1)?.sequence ?? -1 })
     try {
-      if (mode === 'resume' || mode === 'fork') {
-        const result = await request<{ session: Session }>(device, 'resume', { session: id, text, closedOnPc: true, fork: mode === 'fork', ...options })
+      if (session.external) {
+        const result = await bring(extra => request<{ session: Session }>(device, 'resume', { session: id, text, closedOnPc: true, take: true, ...options, ...extra }))
         void queries.invalidateQueries({ queryKey: keys.inventory(pc) })
         onReplaced(result.session.id)
         return
       }
-      const result = await request<{ queued?: boolean; session?: Session }>(device, 'message', { session: id, text, ...(now ? { now: true } : {}), ...options })
+      const result = await bring(extra => request<{ queued?: boolean; session?: Session }>(device, 'message', { session: id, text, ...(now ? { now: true } : {}), ...(mode === 'take' ? { take: true } : {}), ...options, ...extra }))
       if (result.queued) setOptimistic(null)
       choices.set(map => { const next = new Map(map); next.delete(key); return next })
       void queries.invalidateQueries({ queryKey: ['session-usage', pc, id] })
@@ -337,7 +335,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const waiting = useAway(machine, id, addFiles, { ...sends, ...(choice.mode ? { mode: choice.mode } : {}) }), offer = mode === 'message' && !data.folderProblem ? waiting.offer : undefined
   const lost = !status.error && !failure && status.link === 'reconnecting'
   const note = asleep ? undefined : status.error || failure || lost ? (status.error === GONE ? t('Máquina sem conexão. Tentando de novo…') : lost ? t('Conexão perdida. Tentando de novo…') : t('Sem conexão com a máquina. Tentando de novo…'))
-    : mode === 'fork' ? session.openAt?.tty ? t('Aberta no terminal {{tty}} da máquina. Enviar cria uma cópia desta conversa.', { tty: session.openAt.tty }) : t('Aberta no terminal da máquina. Enviar cria uma cópia desta conversa.')
+    : mode === 'take' ? session.openAt?.tty ? t('Aberta no terminal {{tty}} da máquina. Enviar traz a conversa para cá e fecha o programa de lá.', { tty: session.openAt.tty }) : t('Aberta no terminal da máquina. Enviar traz a conversa para cá e fecha o programa de lá.')
     : mode === 'resume' ? t('Histórico da máquina. Enviar continua esta conversa pelo OTG.') : undefined
   const agentName = agentNames[session.agent] ?? session.agent
   const facts = [general ? t('Conversa geral') : projectName(session.project), general ? t('não vira card') : data.branch].filter(Boolean)
@@ -400,14 +398,13 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
               } : undefined} onLost={put} onClose={() => setSpeaking(null)} /></Suspense> : null}
             {write && agent && run ? <RunNotice agent={agent} run={run} notices={notices} onUndo={undo} onNew={() => newSession({ pc, ...(general ? { general: true } : { project: session.project }), agent: session.agent })} /> : null}
             {write && agent && !notices.length && !data.running && away ? <p className="px-1 text-xs text-muted">{t('Você pediu {{asked}}, mas a última resposta usou {{used}}.', { ...away })}{sends && run?.model ? ' ' + t('A próxima vai com {{model}}.', { model: nameOf(run.model) }) : ''}</p> : null}
-            {!write ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">{t('Você pode ler esta conversa, mas não escrever nela.')}</p>
-              : mode === 'hook' ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">{t('Esta conversa roda no terminal da máquina. Por aqui você responde permissões e perguntas; para conversar, use o terminal.')}</p> : (
+            {!write ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">{t('Você pode ler esta conversa, mas não escrever nela.')}</p> : (
               <Composer draftKey={'otg-draft/' + key} device={device} target={{ session: id }} slash={slash} onSlash={item => void attempt(() => act(item))} onCommands={() => setCommanding(true)} localCommands={localCommands}
                 aside={beside ? <><AsideButton items={asides.items} open={asking !== null} onOpen={() => setAsking('')} />
                   <IconButton icon={AudioLines} label={speaking ? t('Encerrar a conversa por voz') : pcs.ears ? t('Conversar por voz') : t('Conversa por voz indisponível: {{reason}}', { reason: pcs.reason })} aria-pressed={Boolean(speaking)} aria-disabled={!pcs.ears || undefined} className={cn('hover:text-ink', speaking ? 'text-accent' : 'text-muted')} onClick={converse} /></> : undefined} onReady={onReady}
-                label={t('Mensagem')} placeholder={mode === 'fork' ? t('Continuar em uma cópia…') : t('Mensagem para {{agent}}', { agent: agentName })} sendLabel={mode === 'fork' ? t('Enviar em uma cópia') : t('Enviar')}
+                label={t('Mensagem')} placeholder={t('Mensagem para {{agent}}', { agent: agentName })} sendLabel={t('Enviar')}
                 busy={canStop} onStop={() => void interrupt(pc, id)} autoFocus={!several} accepts={acceptsOf(agent, inventory)}
-                away={offer} blocked={offer ? undefined : asleep ? t('A máquina não está ligada agora. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : offline ? t('A máquina está sem conexão. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : mode === 'blocked' ? session.openAt?.tty ? t('Aberta no terminal {{tty}} da máquina. Feche lá para continuar daqui.', { tty: session.openAt.tty }) : t('Esta sessão já está rodando fora do OTG. Encerre na máquina para continuar daqui.') : data.folderProblem ? t('A pasta desta conversa não existe mais.') : undefined} note={note}
+                away={offer} blocked={offer ? undefined : asleep ? t('A máquina não está ligada agora. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : offline ? t('A máquina está sem conexão. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : data.folderProblem ? t('A pasta desta conversa não existe mais.') : undefined} note={note}
                 controls={agent ? narrow => {
                   const onMode = (value: Mode) => choose({ mode: value })
                   return <>

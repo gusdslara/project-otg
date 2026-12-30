@@ -29,6 +29,25 @@ function ours(pid: number): boolean {
  */
 export const isForeign = (pid: number) => !(pid > 0) || stat(process.pid) === undefined || (stat(pid) !== undefined && !ours(pid))
 
+/** Whether the processes of this system can be looked at. Without that nobody knows if a conversation is open in another program. */
+export const seesPrograms = () => stat(process.pid) !== undefined
+/**
+ * Closes the program of an AI that holds a conversation, as closing its window does: it saves what it has and ends. Only a program of an AI is
+ * closed, and one that does not end stays as it is.
+ */
+export async function closeProgram(pid: number, within = 8000): Promise<boolean> {
+  const gone = () => { const [state] = stat(pid) ?? []; return state === undefined || state === 'Z' }
+  if (!(pid > 1) || !seesPrograms() || ours(pid)) return false
+  if (gone()) return true
+  try {
+    const args = readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0').slice(0, 2)
+    if (!args.some(item => /^(claude|codex|agy)\b/.test(basename(item)) || /[/\\]claude-code[/\\]/.test(item))) return false
+    process.kill(pid, 'SIGTERM')
+  } catch { return gone() }
+  for (const until = Date.now() + within; Date.now() < until;) { if (gone()) return true; await new Promise(resolve => setTimeout(resolve, 50)) }
+  return gone()
+}
+
 const ID = /[0-9a-f]{8}-[0-9a-f-]{27,}/i
 /**
  * The conversations of Antigravity and Codex that a program of this user has open now, also the ones that only wait for a new message. Each

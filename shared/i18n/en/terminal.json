@@ -127,7 +127,5 @@
   "Entrar por ssh": "Enter by ssh",
   "A IA trabalha nesta conversa pelo OTG. Enter abre mesmo assim; Ctrl+C desiste.": "The AI is working on this conversation through the OTG. Enter opens it anyway; Ctrl+C gives up.",
   "Copiado. A IA ainda trabalha nesta conversa pelo OTG: espere ela terminar.": "Copied. The AI is still working on this conversation through the OTG: wait for it to finish.",
-  "Aberta no terminal {{tty}} da máquina. Feche lá para continuar daqui.": "Open in terminal {{tty}} of the machine. Close it there to continue from here.",
-  "Aberta no terminal {{tty}} da máquina. Enviar cria uma cópia desta conversa.": "Open in terminal {{tty}} of the machine. Sending creates a copy of this conversation.",
   "A IA ainda não respondeu nesta conversa, então a CLI não a conhece.": "The AI has not answered in this conversation yet, so the CLI does not know it."
 }

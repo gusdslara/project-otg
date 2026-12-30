@@ -1,6 +1,5 @@
 {
   "A conversa mexeu em mais pastas do que dá para conferir.": "The conversation touched more folders than can be checked.",
-  "A IA ainda está trabalhando. Espere terminar ou interrompa a conversa.": "The AI is still working. Wait for it to finish or interrupt the conversation.",
   "A IA ainda não criou a sessão deste card.": "The AI has not created this card's session yet.",
   "A IA está trabalhando. Para parar, use Interromper.": "The AI is working. To stop it, use Interrupt.",
   "A IA ficou impedida de continuar.": "The AI was kept from going on.",
@@ -245,10 +244,7 @@
   "Esperando vaga para continuar.": "Waiting for a free slot to continue.",
   "Esta branch não tem um repositório remoto configurado.": "This branch has no remote repository set up.",
   "Esta conversa está aberta em um terminal da máquina. Feche lá para continuar daqui.": "This conversation is open in a terminal of the machine. Close it there to continue from here.",
-  "Esta conversa está aberta no terminal da máquina. Responda por lá ou continue em cópia pelo OTG.": "This conversation is open in the machine's terminal. Answer there or continue in a copy through OTG.",
-  "Esta conversa está aberta no terminal da máquina. Use “Continuar em cópia” para seguir daqui.": "This conversation is open in the machine's terminal. Use “Continue in a copy” to go on from here.",
   "Esta conversa está aberta no terminal {{tty}} da máquina. Feche lá para continuar daqui.": "This conversation is open in terminal {{tty}} of the machine. Close it there to continue from here.",
-  "Esta conversa está aberta no terminal {{tty}} da máquina. Feche lá, ou use “Continuar em cópia” para seguir daqui.": "This conversation is open in terminal {{tty}} of the machine. Close it there, or use “Continue in a copy” to go on from here.",
   "Esta conversa não está esperando para continuar.": "This conversation is not waiting to go on.",
   "Esta conversa é de um card. Retome o card, e o OTG prepara uma pasta nova.": "This conversation belongs to a card. Resume the card and OTG prepares a new folder.",
   "Esta mensagem já saiu da fila.": "This message already left the queue.",
@@ -267,7 +263,6 @@
   "Esta pasta não é um repositório do GitHub. Os quadros da conta continuam disponíveis.": "This folder is not a GitHub repository. The account's boards are still available.",
   "Esta pasta não é um repositório git.": "This folder is not a git repository.",
   "Esta pasta é parte de um repositório maior, com projetos fora do seu alcance. Commit, push e pull valem para ele inteiro: peça a um administrador.": "This folder is part of a larger repository, with projects out of your reach. Commit, push and pull apply to all of it: ask an administrator.",
-  "Esta sessão já está rodando fora do OTG.": "This session is already running outside OTG.",
   "Esta versão do OTG ainda não informa {{what}}.": "This OTG version doesn't report {{what}} yet.",
   "Esta versão do intermediador ainda não tem isto. Atualize o intermediador.": "This version of the relay doesn't have this yet. Update the relay.",
   "Estado desconhecido.": "Unknown state.",
@@ -803,7 +798,6 @@
   "Áudio longo demais para transcrever.": "The audio is too long to transcribe.",
   "às {{time}}": "at {{time}}",
   "área de trabalho": "desktop",
-  "A IA ainda está trabalhando nesta conversa. Interrompa antes.": "The AI is still working in this conversation. Stop it first.",
   "A conversa deste subagente é grande demais para abrir aqui.": "This subagent’s conversation is too large to open here.",
   "Subagente não encontrado nesta conversa.": "Subagent not found in this conversation.",
   "Você disse que já terminou.": "You said it is finished.",
@@ -889,5 +883,9 @@
   "Ícone desconhecido.": "Unknown icon.",
   "{{project}}: {{title}}, em {{machine}}": "{{project}}: {{title}}, on {{machine}}",
   "{{project}}, em {{machine}}": "{{project}}, on {{machine}}",
-  "{{why}} O card #{{card}} está em Ideias com os registros.": "{{why}} Card #{{card}} is in Ideas with the logs."
+  "{{why}} O card #{{card}} está em Ideias com os registros.": "{{why}} Card #{{card}} is in Ideas with the logs.",
+  "Esta conversa é do terminal da máquina. Abra a conversa para continuar por aqui.": "This conversation is from the machine's terminal. Open the conversation to continue here.",
+  "A IA ainda trabalha nesta conversa no terminal da máquina. Continuar aqui interrompe o que ela faz lá.": "The AI is still working in this conversation in the machine's terminal. Continuing here interrupts what it is doing there.",
+  "A IA ainda trabalha nesta conversa. Encerrar agora interrompe o que ela faz.": "The AI is still working in this conversation. Ending now interrupts what it is doing.",
+  "A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.": "The last news of this conversation is that the AI was working. Wait for it to finish, or confirm to complete anyway."
 }

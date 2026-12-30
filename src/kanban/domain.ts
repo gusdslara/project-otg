@@ -483,7 +483,8 @@ export function act(before: Card, value: unknown, project: Project, now: number,
     if (card.origin !== 'session') throw new Conflict('Só cards de conversa são concluídos ou reabertos à mão.')
     if (action === 'conclude') {
       if (card.column === 'delivered') return same
-      if (card.column === 'coding' && card.signal?.situation === 'working') throw new Conflict('A IA ainda está trabalhando. Espere terminar ou interrompa a conversa.')
+      // The machine may be gone in the middle of the work, and then nobody will ever tell how it ended: who confirms is believed.
+      if (!force && card.column === 'coding' && card.signal?.situation === 'working') throw new Conflict('A última notícia desta conversa é que a IA estava trabalhando. Espere terminar, ou confirme para concluir mesmo assim.', { force: true })
       const asked = card.signal?.situation
       if (!force && (asked === 'question' || asked === 'permission')) {
         throw new Conflict('A conversa ainda espera ' + (asked === 'question' ? 'a resposta de uma pergunta' : 'uma permissão') + '. Responda antes, ou confirme para concluir mesmo assim.', { force: true })
@@ -592,7 +593,7 @@ export function message(before: Card, project: Project, context: Context): { car
   const card = copy(before)
   const keep = (delivered: Delivered) => ({ card, delivered })
   if (card.origin === 'session') {
-    if (card.signal?.extern) throw new Conflict('Esta conversa está aberta no terminal da máquina. Responda por lá ou continue em cópia pelo OTG.')
+    if (card.signal?.extern) throw new Conflict('Esta conversa é do terminal da máquina. Abra a conversa para continuar por aqui.')
     // While the conversation waits for an answer to its own request, the message stays in its queue.
     const waits = card.signal !== null && ['question', 'permission'].includes(card.signal.situation)
     return keep(!context.seen(card.sessionHost!) || waits ? 'next_round' : card.column === 'delivered' ? 'reopened' : 'now')
@@ -806,6 +807,7 @@ export function spoke(before: Card, session: string, now: number): Change | unde
   return { card, events: [{ author: 'user', kind: 'state', text: 'Você escreveu na conversa. A IA continua o card.' }] }
 }
 
+const ACTIVE: Situation[] = ['working', 'question', 'permission']
 /** Shows in the card what happened in the conversation. The conversation leads; the card never starts or stops anything. */
 export function follow(before: Card, report: SessionReport): Change {
   if (before.origin !== 'session') throw new Conflict('Este card é do quadro, não de uma conversa.')
@@ -818,14 +820,20 @@ export function follow(before: Card, report: SessionReport): Change {
   // The first real name stays: the owner looks for the card by the name they saw.
   if (card.titleBy === 'auto') Object.assign(card, { title: report.title, titleBy: report.titleBy })
   if (!card.spec && report.spec) card.spec = report.spec
-  if (report.archived && !['working', 'question', 'permission'].includes(report.situation)) {
+  if (report.archived && !ACTIVE.includes(report.situation)) {
     if (card.column === 'delivered') return { card, events }
     unflag(card)
     Object.assign(card, { column: 'delivered', stage: 'done', signal, doing: null })
     card.version++
     return { card, events: [{ author: 'user', kind: 'state', text: 'Conversa arquivada: o card foi concluído.' }] }
   }
-  if (report.situation === 'idle' || (repeated && card.column === 'delivered')) return { card, events }
+  // Concluded while it still worked or asked: how that same turn ended, or was cut, is no news for the owner.
+  if (card.column === 'delivered' && card.signal && ACTIVE.includes(card.signal.situation) && report.situation !== 'question' && report.situation !== 'permission') {
+    if (report.situation !== 'working') card.signal = signal
+    return { card, events }
+  }
+  // Neither is one that stopped without having worked again.
+  if (report.situation === 'idle' || (card.column === 'delivered' && (repeated || ['blocked', 'interrupted', 'error'].includes(report.situation)))) return { card, events }
   if (report.situation === 'done') {
     // A machine that began again and still checks does not take back what it had already told.
     if (repeated && signal.check?.state === 'checking' && card.signal!.check) signal.check = card.signal!.check

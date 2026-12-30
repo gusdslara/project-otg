@@ -198,6 +198,34 @@ for (const [agent, program] of AGENTS) test('ida e volta duas vezes, começando 
   } finally { await w.close() }
 })
 
+for (const [agent, program] of AGENTS) test('aberta na CLI, a mesma conversa vem para o console sem cópia, e volta: ' + agent, { skip: linux, timeout: 240_000 }, async () => {
+  const w = world(), folder = join(w.path, 'troca')
+  try {
+    mkdirSync(folder)
+    await w.start()
+    const first = await w.terminal('cd ' + folder + ' && ' + program)
+    await first.say('começo na CLI')
+    const seen = await until(async () => (await w.sessions()).find(row => row.providerId === first.id && row.openAt), 'a conversa aberta na lista', 90_000)
+    // Nobody closed anything over there.
+    const came = await w.call('POST', 'resume', { session: seen.id, text: 'agora no console', closedOnPc: true, take: true })
+    assert.equal(came.status, 200, JSON.stringify(came.body))
+    const { id, providerId, title } = came.body.session as Data, history = [...turn('CLI', 'começo na CLI'), ...turn('OTG', 'agora no console')]
+    assert.deepEqual([providerId, /^Cópia/.test(title)], [first.id, false])
+    const same = (what: string) => until(async () => JSON.stringify(await w.talk(id)) === JSON.stringify(history), what, 60_000)
+    await same('a mensagem do console')
+    const row = (await w.sessions()).find(item => item.id === id)!, made = cliCommand({ agent, path: row.cwd, id: row.providerId })
+    assert.ok('command' in made)
+    const again = await until(() => w.terminal(made.command).catch(() => undefined), 'a CLI de novo')
+    assert.equal(again.id, first.id)
+    await again.say('de volta na CLI')
+    const back = await w.call('POST', 'message', { session: id, text: 'e no console', take: true })
+    assert.equal(back.status, 202, JSON.stringify(back.body))
+    history.push(...turn('CLI', 'de volta na CLI'), ...turn('OTG', 'e no console'))
+    await same('a segunda vinda')
+    assert.deepEqual((await w.sessions()).filter(item => item.providerId === first.id).map(item => item.id), [id], 'uma linha só')
+  } finally { await w.close() }
+})
+
 for (const [agent, program] of AGENTS) test('a conversa de um card segue pela CLI na pasta do card, e volta: ' + agent, { skip: linux, timeout: 180_000 }, async () => {
   const w = world(), folder = join(w.path, 'estado-dos-cards/loja/card-7')
   try {

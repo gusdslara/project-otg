@@ -197,13 +197,13 @@ test('card de conversa: acompanha, espera o dono concluir e volta quando a conve
   assert.equal(tell({ situation: 'question', situationText: 'Qual banco?' }), 'question')
   assert.equal(card.flag, 'needs_you')
   conflict(() => act({ ...card, signal: { situation: 'working', text: '' } }, 'conclude', project, 0))
-  // An open request is not concluded by accident; who confirms is believed, but never while the agent works.
+  // An open request is not concluded by accident; who confirms is believed, also when the last news is that the AI was working.
   for (const [situation, words] of [['question', /resposta de uma pergunta/], ['permission', /espera uma permissão/]] as const) {
     const asking = { ...card, signal: { situation, text: '' } }
     assert.throws(() => act(asking, 'conclude', project, 0), (error: any) => error.status === 409 && error.extra.force === true && words.test(error.message))
     assert.equal(act(asking, 'conclude', project, 0, true).card.column, 'delivered')
   }
-  conflict(() => act({ ...card, signal: { situation: 'working', text: '' } }, 'conclude', project, 0, true))
+  assert.equal(act({ ...card, signal: { situation: 'working', text: '' } }, 'conclude', project, 0, true).card.column, 'delivered')
   assert.equal(tell({ situation: 'done', situationText: 'Terminei.', progress: list(3, 3), check: checked }), 'done')
   assert.deepEqual([card.column, percent(), card.flag], ['ready', 95, null])
   card = settle(act(card, 'conclude', project, 0).card)
@@ -251,6 +251,22 @@ test('a IA parou sem terminar: o card não fica pronto, diz o que falta e só co
   card = act(card, 'conclude', project, 0).card
   say(missing)
   assert.equal(card.column, 'delivered')
+})
+
+test('máquina que caiu no meio: o card se conclui com a confirmação, e o que ela conta ao voltar não o reabre', () => {
+  const base = cardOf({ origin: 'session', sessionHost: 'casa', sessionId: 's1', column: 'coding', stage: 'coding', fence: 0, titleBy: 'auto' })
+  for (const situation of ['working', 'question', 'permission'] as const) {
+    const before = follow(base, told({ situation, situationText: 'Antes da queda' })).card
+    assert.throws(() => act(before, 'conclude', project, 0), (error: any) => error.status === 409 && error.extra.force === true)
+    const over = settle(act(before, 'conclude', project, 0, true).card)
+    for (const end of ['interrupted', 'error', 'blocked', 'done', 'idle'] as const) {
+      const back = follow(over, told({ situation: end, situationText: 'Voltou', ...(end === 'done' ? { check: checked } : {}) }))
+      assert.deepEqual([back.card.column, back.card.flag, back.events], ['delivered', null, []], situation + ' → ' + end)
+      // Working again is news, and so is a new question.
+      assert.equal(follow(back.card, told({ situation: 'working', situationText: 'De novo' })).card.column, 'coding')
+      assert.equal(follow(back.card, told({ situation: 'question', situationText: 'Qual?' })).card.column, 'coding')
+    }
+  }
 })
 
 test('máquina que não confere: concluir pede confirmação; o que diz que parou no meio segue como era', () => {

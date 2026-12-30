@@ -1594,6 +1594,54 @@
       "file": "src/host.ts",
       "remove": "      store.keepRest(sessionId, null)\n",
       "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "test/kanban/state.test.ts",
+      "name": "máquina que caiu no meio: o card se conclui com a confirmação, e o que ela conta ao voltar não o reabre",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (!force && card.column === 'coding' && card.signal?.situation === 'working')",
+      "put": "if (card.column === 'coding' && card.signal?.situation === 'working')"
+    },
+    {
+      "req": "R106",
+      "test": "test/kanban/state.test.ts",
+      "name": "máquina que caiu no meio: o card se conclui com a confirmação, e o que ela conta ao voltar não o reabre",
+      "file": "src/kanban/domain.ts",
+      "remove": "if (card.column === 'delivered' && card.signal && ACTIVE.includes(card.signal.situation)",
+      "put": "if (false && card.signal && ACTIVE.includes(card.signal.situation)"
+    },
+    {
+      "req": "R106",
+      "test": "test/host.test.ts",
+      "name": "dar por terminada uma conversa com pergunta em aberto: a daqui para, a do terminal deixa de avisar; trabalhando, só com a confirmação",
+      "file": "src/host.ts",
+      "remove": "        halt(row.id, active)\n        for",
+      "put": "        for"
+    },
+    {
+      "req": "R106",
+      "test": "test/host.test.ts",
+      "name": "dar por terminada uma conversa com pergunta em aberto: a daqui para, a do terminal deixa de avisar; trabalhando, só com a confirmação",
+      "file": "src/host.ts",
+      "remove": "'queued', 'question', 'permission']\n  function resting",
+      "put": "'queued']\n  function resting"
+    },
+    {
+      "req": "R106",
+      "test": "test/continuity/terminal.test.ts",
+      "name": "aberta na CLI, a mesma conversa vem para o console sem cópia, e volta: claude",
+      "file": "src/host.ts",
+      "remove": "        await bringHere(original, data.interrupt === true)\n",
+      "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "test/continuity/terminal.test.ts",
+      "name": "aberta na CLI, a mesma conversa vem para o console sem cópia, e volta: claude",
+      "file": "src/elsewhere.ts",
+      "remove": "    process.kill(pid, 'SIGTERM')\n",
+      "put": ""
     }
   ]
 }

@@ -4,7 +4,7 @@ import { awaitsAnswer, doubtOf, proofOf } from '@/features/kanban/model'
 import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
 import { chatPath, openHash } from '@/features/shell/nav'
 import { sendMode } from '@/lib/agents'
-import { ApiError, request } from '@/lib/api'
+import { ApiError, errorText, request } from '@/lib/api'
 import { heard } from '@/lib/heard'
 import { tr } from '@/lib/i18n'
 import type { Board, Card, Inventory, Session, SessionDetail, Situation } from '@/lib/types'
@@ -14,16 +14,25 @@ import { goOn } from './actions'
 /** Parou sem terminar: dá para seguir de onde estava ou dizer que já acabou. */
 export const isStopped = (situation: Situation | undefined) => situation === 'blocked' || situation === 'error' || situation === 'interrupted'
 
-const tell = async (pc: string, id: string, action: 'dismiss' | 'restore') => {
+const tell = async (pc: string, id: string, action: 'dismiss' | 'restore', interrupt = false) => {
   const device = liveFor(pc)?.device
   if (!device) throw new Error(tr('A máquina está sem conexão.'))
-  const { session } = await request<{ session?: Session }>(device, 'session', { session: id, action })
+  const { session } = await request<{ session?: Session }>(device, 'session', { session: id, action, ...(interrupt ? { interrupt } : {}) })
   if (!session) return
   queryClient.setQueryData<Inventory>(keys.inventory(pc), inv => inv && { ...inv, sessions: inv.sessions.map(item => item.id === id ? { ...item, ...session } : item) })
   queryClient.setQueryData<SessionDetail>(keys.session(pc, id), detail => detail && { ...detail, session: { ...detail.session, ...session } })
 }
 /** Card concluído: a conversa dele não volta a pedir atenção no Painel. A máquina pode estar desligada, ou ser de uma versão que não sabe disso, e o card vale do mesmo jeito. */
-export const quiet = (card: Pick<Card, 'session' | 'origin'>) => { if (card.session && card.origin === 'session') void tell(card.session.host, card.session.id, 'dismiss').catch(() => {}) }
+export const quiet = (card: Pick<Card, 'session' | 'origin'>, interrupt = false) => { if (card.session && card.origin === 'session') void tell(card.session.host, card.session.id, 'dismiss', interrupt).catch(() => {}) }
+
+/** Traz para cá uma conversa que outro programa tem aberta. Quando isso corta o que a IA faz lá, a pessoa decide antes. */
+export async function bring<T>(send: (extra: { interrupt?: true }) => Promise<T>): Promise<T> {
+  try { return await send({}) } catch (error) {
+    if (!needsForce(error)) throw error
+    if (!await confirmDialog(tr('Continuar aqui?'), heard(errorText(error)), tr('Continuar aqui'))) throw new Error(tr('Envio cancelado.'))
+    return send({ interrupt: true })
+  }
+}
 
 /** O card que acompanha a conversa, do quadro que a tela já tem. O do motor segue o caminho dele. */
 export const followerOf = (pc: string, id: string): Card | undefined => queryClient.getQueryData<Board>(keys.board)?.cards.find(card => card.origin === 'session' && card.session?.host === pc && card.session.id === id)
@@ -31,8 +40,13 @@ export const followerOf = (pc: string, id: string): Card | undefined => queryCli
 /** Recusado pelo quadro: a tela podia estar atrasada, e o que a conferência achou depois a pessoa ainda não leu. */
 class Unseen extends Error {}
 async function close(pc: string, id: string, card: Card | undefined, sure?: (doubt: string) => Promise<boolean>) {
-  // Uma máquina de versão anterior não sabe dispensar; o card, que é do painel, se conclui assim mesmo.
-  await tell(pc, id, 'dismiss').catch(error => { if (!card || !(error instanceof ApiError) || error.status !== 400) throw error })
+  try { await tell(pc, id, 'dismiss') } catch (error) {
+    if (needsForce(error)) {
+      if (!await sure?.(heard(errorText(error)))) throw new Unseen()
+      await tell(pc, id, 'dismiss', true)
+    // Uma conversa que não existe mais já terminou. E o card é do painel: a máquina sem conexão, ou de versão anterior, não impede de concluir.
+    } else if (!card && !(error instanceof ApiError && error.status === 404)) throw error
+  }
   if (!card || card.column === 'delivered') return false
   const send = (force: boolean) => kanban('cards/' + card.id + '/action', { action: 'conclude', ...(force ? { force } : {}) })
   try { await send(false) } catch (error) {
@@ -60,7 +74,7 @@ export const finish = (pc: string, id: string, card = followerOf(pc, id)) => att
   toast(tr('Certo, não aviso mais desta conversa.'), 'info', { label: tr('Desfazer'), run: () => void restore(pc, id, concluded ? card : undefined) })
 })
 export const restore = (pc: string, id: string, card?: Card) => attempt(async () => {
-  await tell(pc, id, 'restore')
+  await tell(pc, id, 'restore').catch(error => { if (!card) throw error })
   if (card) await kanban('cards/' + card.id + '/action', { action: 'reopen' })
   refresh()
 })
@@ -83,17 +97,15 @@ export function goOnText(card?: Pick<Card, 'check'>): string {
   return items.length ? tr('Continue e termine o que falta: {{items}} Só encerre quando tudo estiver feito e conferido.', { items: items.join(' ') }) : tr('Continue de onde parou.')
 }
 
-/** A conversa segue de onde parou, onde quer que tenha começado. Aberta em outro programa, quem decide como seguir é a pessoa, na tela dela. */
+/** A conversa segue de onde parou, onde quer que tenha começado e onde quer que esteja aberta. */
 export const carryOn = (pc: string, id: string, text: string) => attempt(async () => {
   const device = liveFor(pc)?.device
   if (!device) throw new Error(tr('A máquina está sem conexão.'))
   const session = queryClient.getQueryData<Inventory>(keys.inventory(pc))?.sessions.find(item => item.id === id)
     ?? (await request<SessionDetail>(device, 'sessions/' + encodeURIComponent(id) + '?full=1')).session
   if (session.retry) return void await goOn(pc, id)
-  const mode = sendMode(session)
-  if (mode === 'message') return void await request(device, 'message', { session: id, text })
-  if (mode !== 'resume' || session.status === 'atividade desconhecida') return openHash(chatPath(pc, id))
-  const { session: next } = await request<{ session: Session }>(device, 'resume', { session: id, text, closedOnPc: true })
+  if (!session.external) return void await bring(extra => request(device, 'message', { session: id, text, ...(sendMode(session) === 'take' ? { take: true } : {}), ...extra }))
+  const { session: next } = await bring(extra => request<{ session: Session }>(device, 'resume', { session: id, text, closedOnPc: true, take: true, ...extra }))
   void queryClient.invalidateQueries({ queryKey: keys.inventory(pc) })
   openHash(chatPath(pc, next.id))
 })

@@ -51,6 +51,13 @@ describe('Entrada', () => {
     const sessions = [row({ id: 'arq', archived: true, situation: 'done' }), row({ id: 'fim', dismissed: true, situation: 'idle' }), row({ id: 'quadro', archived: true, situation: 'done' })]
     expect(keys(build({ sessions, cards: [open('arq', 'session'), open('fim', 'session'), open('quadro', 'board'), open('outra', 'session')] }).needs)).toEqual(['cc-quadro', 'cc-outra'])
   })
+  it('a conversa de um card concluído não volta a pedir atenção quando para, nem com a máquina sem conexão; trabalhando, aparece', () => {
+    const over = card({ id: 'c59', number: 59, origin: 'session', column: 'delivered', situation: 'delivered', session: { host: 'casa', id: 's-caiu' } })
+    const all = (change: Partial<Session>, offline?: string[]) => { const inbox = build({ sessions: [row({ id: 's-caiu', ...change })], cards: [over], offline }); return [...inbox.needs, ...inbox.stuck, ...inbox.working].map(item => item.key) }
+    for (const situation of ['blocked', 'error', 'interrupted'] as const) expect(all({ situation }), situation).toEqual([])
+    expect(all({ situation: 'working', status: 'em execução' }, ['casa'])).toEqual([])
+    expect(all({ situation: 'working', status: 'em execução' })).toEqual(['scasa/s-caiu'])
+  })
   it('um card que espera review aparece mesmo com a conversa dele já concluída', () => {
     const done = row({ id: 's-relay', situation: 'done', finished: NOW - 120_000, situationAt: NOW - 120_000 })
     const inbox = build({ sessions: [done], cards: [card({ id: 'c7', situation: 'review', session: { host: 'casa', id: 's-relay' } })] })

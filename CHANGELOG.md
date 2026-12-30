@@ -2,6 +2,22 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.7.5
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas:** trazer uma conversa do terminal e encerrar a que tem pergunta aberta dependem da versão nova na máquina.
+
+### Mudou
+
+- **A mesma conversa no terminal e aqui, sem cópia:** começou no Claude Code, no Codex ou no Antigravity, é só enviar pelo OTG. O programa de lá fecha e a conversa segue nela mesma; para voltar, copie o comando e continue no terminal. Se a IA estiver trabalhando lá, o OTG pergunta antes de interromper. O `/fork` continua criando uma cópia quando você quiser.
+
+### Corrigido
+
+- **Concluir não trava mais quando a máquina caiu:** com a última notícia dizendo que a IA trabalhava, o card recusava ser concluído até com a confirmação. Agora ele diz o que não se sabe e conclui. Ao voltar, a máquina não reabre o card só para contar como aquilo parou.
+- **Encerrar uma conversa com pergunta em aberto:** “Já terminou” retira a pergunta e para a conversa, também na aberta em um terminal. Com a IA trabalhando, pergunta antes de interromper.
+- **Conversa que não existe mais ou máquina sem conexão** não impedem de concluir o card.
+
 ## 0.7.4
 
 ### Novo
