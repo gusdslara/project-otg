@@ -1546,6 +1546,14 @@
       "file": "src/host.ts",
       "remove": "      if (!closed) try { lookInside(projects.get(String(session.project))) } catch { /* The list stays as it was. */ }\n",
       "put": ""
+    },
+    {
+      "req": "R106",
+      "test": "test/host.test.ts",
+      "name": "a pergunta de uma conversa em segundo plano some quando ela sai da lista do Claude Code, e a conversa fica",
+      "file": "src/host.ts",
+      "remove": "(state.live || state.parked) && !blind",
+      "put": "state.live && !blind"
     }
   ]
 }

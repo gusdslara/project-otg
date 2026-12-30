@@ -2,6 +2,12 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.7.2
+
+### Corrigido
+
+- **A pergunta de uma conversa em segundo plano some junto com ela:** tirada da lista do Claude Code, ela continuava em Sessões como se esperasse resposta.
+
 ## 0.7.1
 
 ### Antes de atualizar

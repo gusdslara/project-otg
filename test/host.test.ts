@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -421,6 +422,23 @@ test('conversa em segundo plano que parou, sem processo, segue nela mesma: duas 
     await until(async () => !['working', 'queued'].includes((await a.line(own!.id)).situation))
     await wait(250)
     assert.notEqual((await a.line(own!.id)).situation, 'question')
+  } finally { a.close() }
+})
+
+test('a pergunta de uma conversa em segundo plano some quando ela sai da lista do Claude Code, e a conversa fica', async () => {
+  const id = randomUUID()
+  const a = hostApp({ before: path => {
+    const cwd = join(path, 'projeto'), folder = join(path, '.claude', 'projects', cwd.replace(/[^a-z0-9]/gi, '-'))
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, id + '.jsonl'), [{ type: 'user', message: { role: 'user', content: 'Planeje o site' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Posso publicar?' }] } }]
+      .map(row => JSON.stringify({ sessionId: id, cwd, uuid: randomUUID(), timestamp: new Date().toISOString(), ...row }) + '\n').join(''))
+  } })
+  try {
+    const now = async () => (await a.call('GET', 'inventory')).body.sessions.find((item: Data) => item.providerId === id)?.situation
+    a.claude([{ id, sessionId: id, cwd: a.project, kind: 'background', startedAt: Date.now(), name: 'Parada', state: 'blocked' }])
+    await until(async () => await now() === 'question')
+    a.claude([])
+    await until(async () => await now() === 'idle')
   } finally { a.close() }
 })
 

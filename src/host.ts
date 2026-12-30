@@ -834,7 +834,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     // What Claude Code itself told through its hooks is more exact than what a look from outside can find out.
     const events = new Map(config.claudeHooks ? terminalEvents(store).map(event => ['claude:' + event.session, event]) : [])
     const current = new Map(seen.map(item => [item.agent + ':' + item.id, item]))
-    const open = [...terminal].filter(([key, state]) => state.live && !blind.has(key.split(':')[0])).map(([key]) => key)
+    const open = [...terminal].filter(([key, state]) => (state.live || state.parked) && !blind.has(key.split(':')[0])).map(([key]) => key)
     for (const key of new Set([...current.keys(), ...open, ...events.keys()])) {
       const own = owned.get(key), event = events.get(key)
       // What went on from here left behind the question that the list of Claude Code still shows.
