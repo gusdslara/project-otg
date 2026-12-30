@@ -986,6 +986,30 @@
       "file": "android/src/main/kotlin/otg/AlertBook.kt",
       "remove": "said(session.situationText)",
       "put": "session.situationText"
+    },
+    {
+      "req": "R110",
+      "test": "android/src/testPhone/kotlin/otg/PhoneTest.kt",
+      "name": "R110 a impressão digital é pedida só ao abrir o app, e não ao voltar do segundo plano",
+      "file": "android/src/phone/kotlin/otg/OtgActivity.kt",
+      "remove": "        if (state == null) opened = false\n",
+      "put": ""
+    },
+    {
+      "req": "R110",
+      "test": "android/src/testPhone/kotlin/otg/PhoneTest.kt",
+      "name": "R110 depois da senha pergunta se basta a impressão digital, uma vez só",
+      "file": "android/src/phone/kotlin/otg/OtgActivity.kt",
+      "remove": "offering = deviceSecure && !prefs.contains(\"lock\")",
+      "put": "offering = false"
+    },
+    {
+      "req": "R110",
+      "test": "android/src/test/kotlin/otg/EnrollmentTest.kt",
+      "name": "R110 a sessão vencida de uma versão anterior do app dá lugar à credencial de outra máquina, sem a senha",
+      "file": "android/src/main/kotlin/otg/Enrollment.kt",
+      "remove": "        vault.saveAccount(account.copy(token = token, lasting = true))\n",
+      "put": ""
     }
   ]
 }

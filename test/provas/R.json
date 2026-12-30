@@ -898,6 +898,14 @@
       "file": "android/src/main/kotlin/otg/Model.kt",
       "remove": "said(now.ifBlank { situationText })",
       "put": "now.ifBlank { situationText }"
+    },
+    {
+      "req": "R110",
+      "test": "android/src/test/kotlin/otg/EnrollmentTest.kt",
+      "name": "R110 máquina desligada no login não pede a senha de novo quando a sessão vence",
+      "file": "android/src/main/kotlin/otg/Enrollment.kt",
+      "remove": "            else -> last(left)\n",
+      "put": "            else -> false\n"
     }
   ]
 }

@@ -146,9 +146,13 @@ class OtgActivity : ComponentActivity() {
         enableEdgeToEdge()
         AlertCenter.channels(this)
         File(cacheDir, "captures").listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000 }?.forEach { it.delete() }
-        locked = lockEnabled && !recentlyUnlocked()
-        protect()
+        // Aberto pelo dono, pede o desbloqueio, mesmo com o serviço de avisos mantendo o processo vivo. Recriado pelo sistema, não.
+        if (state == null) opened = false
         reload()
+        // Antes do primeiro login não há o que proteger: a senha vem primeiro.
+        locked = lockEnabled && !opened && machines.isNotEmpty()
+        opened = !locked
+        protect()
         screen = if (machines.isEmpty()) Screen.LOGIN else landing()
         // Recriada pelo sistema, volta para onde estava; o pedido que a abriu da primeira vez já foi atendido.
         if (state == null) receive(intent) else pendingHash = state.getString(ROUTE)
@@ -177,7 +181,6 @@ class OtgActivity : ComponentActivity() {
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
         // Sem PIN no aparelho não há mais com o que desbloquear.
         if (locked && !lockEnabled) unlocked()
-        if (lockEnabled && !recentlyUnlocked()) locked = true
         if (locked && !prompting && SystemClock.elapsedRealtime() - dismissed > 1500) unlock()
         lan.start()
     }
@@ -190,8 +193,8 @@ class OtgActivity : ComponentActivity() {
         // O componente que mostra páginas pode ter sido atualizado enquanto o app esperava.
         if (screen == Screen.CONSOLE && console == null && !locked) show()
         lifecycleScope.launch {
-            val added = withContext(Dispatchers.IO) { runCatching { Enrollment(api, Peer.deviceName).complete().added }.getOrDefault(emptyList()) }
-            if (added.isNotEmpty()) changed(tr(R.string.own_access, added.joinToString()))
+            val result = withContext(Dispatchers.IO) { runCatching { AlertCenter.complete(this@OtgActivity, api) }.getOrNull() }
+            if (result?.changed == true) changed(result.added.takeIf { it.isNotEmpty() }?.let { tr(R.string.own_access, it.joinToString()) })
             LiveService.sync(this@OtgActivity)
             findWatch()
         }
@@ -207,7 +210,6 @@ class OtgActivity : ComponentActivity() {
         super.onStop()
         voice.close()
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks)
-        if (!locked) lastSeen = SystemClock.elapsedRealtime()
         lan.stop()
     }
 
@@ -239,7 +241,19 @@ class OtgActivity : ComponentActivity() {
             protect()
         }
 
-    private fun recentlyUnlocked() = lastSeen != 0L && SystemClock.elapsedRealtime() - lastSeen < TOLERANCE
+    /** Depois da primeira senha, enquanto o dono não escolheu: abrir só com a impressão digital? */
+    var offering by mutableStateOf(false)
+        private set
+
+    fun answer(fingerprint: Boolean) {
+        offering = false
+        lockEnabled = fingerprint
+    }
+
+    /** Sem resposta o bloqueio segue ligado, como vem de fábrica, e a pergunta volta no próximo login. */
+    fun later() {
+        offering = false
+    }
 
     /** O bloqueio esconde a miniatura em Recentes (Android 13+). A captura de tela fica sempre livre: é com ela que se mostra a tela à IA. */
     private fun protect() {
@@ -251,6 +265,7 @@ class OtgActivity : ComponentActivity() {
 
     private fun unlocked() {
         locked = false
+        opened = true
         lockProblem = null
         AlertCenter.visible = true
         if (screen == Screen.CONSOLE && console == null) show() else deliver()
@@ -278,7 +293,6 @@ class OtgActivity : ComponentActivity() {
             object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
                     prompting = false
-                    lastSeen = SystemClock.elapsedRealtime()
                     unlocked()
                 }
 
@@ -386,6 +400,7 @@ class OtgActivity : ComponentActivity() {
         }, { refused(more) }) {
             form = Enrollment.Asks()
             entered(it)
+            offering = deviceSecure && !prefs.contains("lock")
         }
     }
 
@@ -443,8 +458,7 @@ class OtgActivity : ComponentActivity() {
 
     fun remove(machine: Machine) = work({
         // Sem rede a credencial some só daqui; o aviso explica como revogar na máquina.
-        val revoked = machine.account || runCatching { api.post(machine, "/v1/revoke", json()) }.isSuccess
-        api.vault.forget(machine.id)
+        val revoked = Enrollment(api, Peer.deviceName).remove(machine)
         AlertCenter.forget(this, machine.id)
         tr(if (revoked) R.string.removed_name else R.string.removed_here_only, machine.name)
     }) { message ->
@@ -782,13 +796,12 @@ class OtgActivity : ComponentActivity() {
     fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private companion object {
-        const val TOLERANCE = 5 * 60_000L
         const val ROUTE = "route"
         const val FIRST_RETRY = 2_000L
         const val LAST_RETRY = 30_000L
 
-        /** Quando o app saiu da frente. Vive só no processo: abrir do zero sempre pede o desbloqueio. */
-        var lastSeen = 0L
+        /** O dono já desbloqueou, e o app não foi fechado desde então. Vive só no processo: abrir do zero sempre pede o desbloqueio. */
+        var opened = false
     }
 }
 

@@ -60,7 +60,7 @@ private fun PcRow(app: OtgActivity, machine: Machine, remove: () -> Unit) = Row(
         val state = when {
             refused -> tr(R.string.refused_sign_in)
             machine.pending -> tr(R.string.waiting_approval_about)
-            machine.account -> tr(R.string.temporary_access)
+            machine.account && !machine.lasting -> tr(R.string.temporary_access)
             machine.remote.isEmpty() -> tr(R.string.lan_only)
             else -> machine.remote.removePrefix("https://")
         }

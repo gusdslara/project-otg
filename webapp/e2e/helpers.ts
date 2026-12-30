@@ -21,9 +21,13 @@ export const test = base.extend<{ page: Page }>({
 export { expect }
 export async function login(page: Page, hash = '#/') {
   await page.goto('/' + hash)
-  await page.getByLabel('Senha de acesso').fill(PASSWORD)
+  const password = page.getByLabel('Senha de acesso')
+  await expect(password.or(page.locator('#conteudo'))).toBeVisible()
+  // Quem só atualizou a página continua dentro.
+  if (!await password.isVisible()) return
+  await password.fill(PASSWORD)
   await page.getByRole('button', { name: 'Entrar' }).click()
-  await expect(page.getByLabel('Senha de acesso')).toBeHidden()
+  await expect(password).toBeHidden()
 }
 /** O pedido de senha que uma ação sensível abre. As ações seguintes passam sem perguntar enquanto a confirmação vale. */
 export async function confirmPassword(page: Page, password = PASSWORD) {

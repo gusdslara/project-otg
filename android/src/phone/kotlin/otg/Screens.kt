@@ -99,6 +99,7 @@ fun PhoneApp(app: OtgActivity) = OtgTheme {
                     OtgActivity.Screen.SETTINGS -> SettingsScreen(app)
                 }
                 app.invite?.let { InviteDialog(app, it) }
+                if (app.offering) LockOffer(app)
             }
             SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp))
         }
@@ -108,6 +109,15 @@ fun PhoneApp(app: OtgActivity) = OtgTheme {
 @Composable
 private fun LockScreen(app: OtgActivity) = Message(
     R.drawable.otg_lock, tr(R.string.app_locked), app.lockProblem ?: tr(R.string.unlock_how), tr(R.string.unlock), app::unlock,
+)
+
+/** A senha foi a última: daqui em diante o próprio aparelho abre o app. */
+@Composable
+private fun LockOffer(app: OtgActivity) = AlertDialog(
+    app::later, icon = { Glyph(R.drawable.otg_lock, MaterialTheme.colorScheme.primary) },
+    title = { Text(tr(R.string.offer_lock)) }, text = { Text(tr(R.string.offer_lock_about)) },
+    confirmButton = { TextButton({ app.answer(true) }, Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.offer_lock_yes)) } },
+    dismissButton = { TextButton({ app.answer(false) }, Modifier.heightIn(min = 48.dp)) { Text(tr(R.string.offer_lock_no)) } },
 )
 
 @Composable

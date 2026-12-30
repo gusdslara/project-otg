@@ -808,8 +808,11 @@ export function createRelay(
   }
 
   function signedIn(account: Identity['account'], request: Request): Reply {
-    const token = credentials.signIn(account?.id ?? null, { ip: request.ip }), who = people.identify(token)!, now = Date.now()
-    const { id, name, role, language } = userOf(who)
+    const token = credentials.signIn(account?.id ?? null, { ip: request.ip })
+    return { ...entered(people.identify(token)!, token), ...(request.page ? { keep: token } : {}) }
+  }
+  function entered(who: Identity, token: string): Reply {
+    const { id, name, role, language } = userOf(who), now = Date.now()
     return reply({ token, user: { id, name, role, language }, machines: seenBy(who).map(({ key, machine }) => {
       const online = isOnline(machine, now), name = nameOf(machine)
       return { id: key, online, ...(name !== key ? { name } : {}), ...(machine.seen && !online ? { since: machine.seen } : {}) }
@@ -828,7 +831,25 @@ export function createRelay(
     async 'POST login'(call) {
       return signedIn(await signIn.login(call.body ?? {}, call.ip), call)
     },
-    'POST logout': ({ who }) => { if (credentials.get(who!.hash)) end(who!.hash); return reply({ ok: true }) },
+    'POST logout': ({ who, kept }) => {
+      if (credentials.get(who!.hash)) end(who!.hash)
+      // Somebody else may have entered in another tab since: that login stays.
+      return { ...reply({ ok: true }), ...(kept && digest(kept) === who!.hash ? { keep: '' } : {}) }
+    },
+    /** The page was loaded again: whoever had entered goes on, for as long as that login lasts. `end`: the page left while there was no connection. */
+    'POST session': ({ kept, body, ip }) => {
+      if (!kept) return reply({})
+      const who = identify({ token: kept, ip }), leaving = body?.end === true
+      if (who?.kind === 'web' && !leaving) return entered(who, kept)
+      if (who?.kind === 'web') end(who.hash)
+      return { ...reply(leaving ? {} : { expired: true }), keep: '' }
+    },
+    /** The app trades the password for this: it does not expire, is in the list of devices of the person and ends there. */
+    'POST device': ({ who, body, ip, requestId }) => {
+      const token = tokenFor(who!, '', requestId), hash = digest(token)
+      credentials.addDevice(hash, { user: who!.account?.id ?? null, name: string(body?.name, 'Nome do aparelho', 100), ip })
+      return reply({ token, id: hash }, 201)
+    },
     async 'POST elevate'({ who, body }) {
       await signIn.confirm(who!, body?.password)
       return reply({ ok: true, ...credentials.confirm(who!.hash) })

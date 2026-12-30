@@ -291,8 +291,6 @@ test('as seções dos ajustes: lista ao lado no computador, uma por tela no celu
   await mock(page, 'me', { user: 'u-caio' })
   await page.evaluate(() => { location.hash = '#/ajustes/usuarios' })
   await page.reload()
-  await page.getByLabel('Senha de acesso').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Entrar' }).click()
   await expect(page.getByRole('switch', { name: /^Ocultar endereços/ })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Usuários e grupos' })).toHaveCount(0)
 })

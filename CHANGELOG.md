@@ -2,6 +2,23 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.10.0
+
+### Antes de atualizar
+
+- **Atualize o painel antes do aplicativo.** As máquinas não mudam nesta versão.
+- **Quem está com o aviso amarelo no celular** deixa de vê-lo ao instalar este aplicativo, sem digitar a senha, desde que alguma máquina ainda abra nele.
+
+### Novo
+
+- **Entrar uma vez só no navegador:** atualizar a página ou abrir outra aba continua dentro. O login ainda acaba em 8 horas, com 2 horas sem uso, ao fechar o navegador ou em **Sair**, que agora também vale quando a saída foi sem conexão. Quem retoma é um cookie que nenhum script lê e que só serve para isso.
+- **Só a impressão digital no celular:** depois da senha, o app pergunta se basta a impressão digital. Ela é pedida só ao abrir o app; em segundo plano ele continua aberto, sem o limite de 5 minutos.
+
+### Corrigido
+
+- **O app do celular e o do relógio não pedem mais a senha de novo:** uma máquina desligada na hora do login prendia o aplicativo a uma sessão de 8 horas, e depois vinha o aviso amarelo. Agora elas entram com uma credencial do aparelho, que não vence e se encerra em **Ajustes → Minha conta**.
+- **O app não pede o desbloqueio antes do primeiro login**, quando ainda não há nada a proteger.
+
 ## 0.9.1
 
 ### Novo

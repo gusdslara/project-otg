@@ -58,7 +58,7 @@ class SessionAlerts : JobService() {
         /** Lê o estado de cada máquina e do quadro uma vez. */
         fun check(context: Context, api: Api) {
             if (!Peer.shouldPoll(context)) return
-            runCatching { Enrollment(api, Peer.deviceName).complete() }
+            runCatching { AlertCenter.complete(context, api) }
             val machines = api.vault.machines()
             for (machine in machines) {
                 if (Thread.currentThread().isInterrupted) return

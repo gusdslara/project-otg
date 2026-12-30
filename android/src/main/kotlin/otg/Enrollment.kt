@@ -6,14 +6,17 @@ import otg.project.R
 
 /**
  * Troca a senha do console, que só dá uma sessão de 8 horas, por uma credencial durável e revogável em cada máquina.
- * A senha nunca é guardada. Uma máquina desligada no momento entra depois, enquanto a sessão ainda permite.
+ * A senha nunca é guardada, e não é pedida de novo: as máquinas desligadas no momento ficam com uma credencial do aparelho, que não vence.
  *
  * `swapped` é chamado assim que outra pessoa entra em um servidor, com as máquinas que eram da anterior: o que ela deixou nas telas e
  * nos avisos também tem de sair, mesmo que o resto da entrada falhe.
  */
 class Enrollment(private val api: Api, private val device: String, private val swapped: (remote: String, machines: Set<String>) -> Unit = { _, _ -> }) {
-    /** Os nomes das máquinas que já deram a credencial e os das que faltam. */
-    data class Result(val added: List<String>, val waiting: List<String>)
+    /** Os nomes das máquinas que já deram a credencial e os das que faltam. `renewed`: as que faltavam deixaram de depender da sessão. */
+    data class Result(val added: List<String>, val waiting: List<String>, val renewed: Boolean = false) {
+        /** As credenciais guardadas mudaram: quem está conectado com as de antes precisa das novas. */
+        val changed get() = added.isNotEmpty() || renewed
+    }
 
     /** O que o formulário precisa pedir além da senha. */
     data class Asks(
@@ -73,7 +76,8 @@ class Enrollment(private val api: Api, private val device: String, private val s
             close(remote, token)
             throw Failure(404, tr(R.string.no_machines_server))
         }
-        val before = vault.account()?.takeIf { it.remote == remote && !belongs(remote, it.token, it.owner, user) }
+        val last = vault.account()?.takeIf { it.remote == remote }
+        val before = last?.takeIf { !belongs(remote, it.token, it.owner, user) }
         val (mine, others) = vault.machines().filter { !it.viaPhone && !it.account && it.remote == remote }.partition { belongs(remote, it.token, it.owner, user) }
         if (user.isNotEmpty()) for (machine in mine) if (machine.owner != user) vault.save(machine.copy(owner = user))
         val own = mine.map { it.copy(owner = user) }
@@ -91,7 +95,8 @@ class Enrollment(private val api: Api, private val device: String, private val s
         // Quem só esperava aprovação ainda não tinha visto nem escrito nada aqui.
         if (before != null || others.any { !it.pending }) swapped(remote, others.map { it.id }.toSet() + before?.pcs.orEmpty())
         for (machine in others) runCatching { api.post(machine, "/v1/revoke", json()) }
-        if (before != null) close(remote, before.token)
+        // O que o login anterior deixou já não serve a ninguém daqui.
+        for (old in setOf(last?.token, last?.session)) if (!old.isNullOrEmpty() && old != token && !used(remote, old)) close(remote, old)
         if (wanted.isEmpty()) {
             close(remote, token)
             return Result(emptyList(), emptyList())
@@ -126,13 +131,16 @@ class Enrollment(private val api: Api, private val device: String, private val s
 
     private fun issue(online: (String) -> Boolean): Result {
         val account = vault.account() ?: return Result(emptyList(), emptyList())
+        // Já entra com a credencial do aparelho, e a sessão que emitiria as próprias acabou: não falta nada.
+        val session = if (account.lasting) account.session.ifEmpty { return Result(emptyList(), emptyList()) } else account.token
         val added = mutableListOf<String>()
+        var ended = false
         for (id in account.pcs.filter(online)) {
             try {
                 val route = "${account.remote}/pc/$id/v1/devices"
                 // "direct": na rede local vai o nome da credencial, e não ela. Sem dizer isso, o servidor só dá uma que vale na própria máquina.
                 // A mesma chave na repetição: uma resposta perdida não cria dois aparelhos na máquina.
-                val reply = call(route, account.token, json("action" to "create", "name" to device, "direct" to true), "enroll-" + digest(account.token + id).take(40))
+                val reply = call(route, session, json("action" to "create", "name" to device, "direct" to true), "enroll-" + digest(session + id).take(40))
                 val identity = reply.optJSONObject("machine") ?: JSONObject()
                 val name = identity.text("name").ifEmpty { account.name(id) }
                 val old = vault.machine(id)?.takeIf { !it.viaPhone && !it.account && it.remote == account.remote }
@@ -143,17 +151,59 @@ class Enrollment(private val api: Api, private val device: String, private val s
                 added += name
                 vault.saveAccount(vault.account()?.let { it.copy(pcs = it.pcs - id) })
                 if (account.terminal) {
-                    runCatching { call(route, account.token, json("action" to "terminal", "device" to reply.text("id"), "allowed" to true)) }
+                    runCatching { call(route, session, json("action" to "terminal", "device" to reply.text("id"), "allowed" to true)) }
                 }
             } catch (error: Failure) {
-                if (error.status == 401) break
+                ended = error.status == 401
+                if (ended) break
             } catch (_: IOException) {
                 // Sem rede agora: fica para a próxima.
             }
         }
         val waiting = vault.account()?.pcs.orEmpty()
-        if (waiting.isEmpty()) close(account.remote, account.token)
-        return Result(added, waiting.map(account::name))
+        val left = account.copy(pcs = waiting, session = if (ended) "" else session)
+        val renewed = when {
+            waiting.isEmpty() -> false
+            account.lasting -> false.also { if (ended) vault.saveAccount(left) }
+            else -> last(left)
+        }
+        if (waiting.isEmpty()) {
+            close(account.remote, session)
+            if (account.lasting && !used(account.remote, account.token)) close(account.remote, account.token)
+        }
+        return Result(added, waiting.map(account::name), renewed)
+    }
+
+    /**
+     * As máquinas que não responderam passam da sessão da senha para uma credencial que não vence. Quando a sessão venceu antes disso, como na
+     * de uma versão anterior do app, serve a de outra máquina daqui que valha em todas.
+     */
+    private fun last(account: Vault.Account): Boolean {
+        // Quem já tem a credencial de um código entra com ela.
+        if (vault.machines().none { it.id in account.pcs && it.account }) return false
+        val token = if (account.session.isNotEmpty()) {
+            runCatching { call(account.remote + "/v1/device", account.session, json("name" to device), "device-" + digest(account.session).take(40)).text("token") }.getOrDefault("")
+        } else {
+            vault.machines().firstOrNull { !it.viaPhone && !it.account && !it.limited && !it.pending && it.remote == account.remote && it.owner == account.owner && wide(it) }?.token.orEmpty()
+        }
+        if (token.isEmpty()) return false
+        vault.saveAccount(account.copy(token = token, lasting = true))
+        return true
+    }
+
+    /** O servidor confirma agora que a credencial vale, e não só na máquina dela. */
+    private fun wide(machine: Machine) = runCatching { !Api.fetch(Api.shared, machine.remote + "/v1/me", machine.token, "GET", null, null).optBoolean("limited") }.getOrDefault(false)
+
+    private fun used(remote: String, token: String) = vault.machines().any { it.remote == remote && it.token == token }
+
+    /** Tira a máquina deste aparelho e encerra a credencial que nenhuma outra daqui usa. Falso: ela só saiu daqui, sem o servidor saber. */
+    fun remove(machine: Machine): Boolean = synchronized(LOCK) {
+        vault.forget(machine.id)
+        when {
+            machine.viaPhone || used(machine.remote, machine.token) -> true
+            machine.account -> runCatching { call(machine.remote + "/v1/logout", machine.token, JSONObject()) }.isSuccess || !machine.lasting
+            else -> runCatching { api.post(machine, "/v1/revoke", json()) }.isSuccess
+        }
     }
 
     private fun close(remote: String, token: String) {

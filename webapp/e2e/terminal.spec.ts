@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { confirmPassword, expect, login, mock, PASSWORD, test } from './helpers'
+import { confirmPassword, expect, login, mock, test } from './helpers'
 
 const wide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 1024
 /** Entra na página de terminais da máquina e confirma a senha, que o terminal sempre pede. */
@@ -48,10 +48,8 @@ test('áreas, divisões e nomes voltam iguais depois de recarregar, e o arranjo 
   expect([before.areas, before.groups, before.tabs.at(-1)]).toEqual([['Geral', 'Servidor'], 2, 'logs da api'])
   // O arranjo é gravado pouco depois da última mudança.
   await page.waitForTimeout(1200)
-  // Recarregar derruba a entrada do simulador: a pessoa entra de novo e encontra tudo onde deixou.
+  // Recarregar não pede a senha, e tudo está onde a pessoa deixou.
   await page.reload()
-  await page.getByLabel('Senha de acesso').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Entrar' }).click()
   const again = page.getByRole('button', { name: 'Confirmar senha' })
   await expect(again.or(page.locator('.dv-tab').first())).toBeVisible()
   if (await again.isVisible()) { await again.click(); await confirmPassword(page) }

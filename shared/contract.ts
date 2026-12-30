@@ -616,6 +616,7 @@ const onOf = (can: Capability, more: Omit<Rule, 'can' | 'account' | 'machine'> =
 /** O que o próprio relay responde, em /v1/…. O quadro segue KANBAN_ROUTES. */
 export const RELAY_ROUTES: Record<string, Rule> = {
   'GET access': { can: null, open: true }, 'POST login': { can: null, open: true, audit: true }, 'POST logout': view(null), 'POST elevate': { can: null, audit: true },
+  'POST session': { can: null, open: true }, 'POST device': account(null, { elevate: 'hour', audit: true }),
   'GET push': account(null), 'POST push': account(null),
   'POST setup': { can: null, open: true, audit: true }, 'POST invite': { can: null, open: true, audit: true },
   'GET me': view(null), 'PATCH me': account(null), 'POST me/password': account(null, { audit: true }), 'POST me/totp': account(null, { elevate: 'fresh', audit: true }),
@@ -724,6 +725,10 @@ export interface RelayInput {
   /** Aceita o convite ou troca a senha perdida; o link leva o token depois do #, que não vai para log de servidor. */
   'POST invite': { token: string; password?: string; language?: Language }
   'POST login': LoginInput
+  /** Só o cookie da própria página responde. end: encerra o login em vez de retomá-lo. */
+  'POST session': { end?: boolean }
+  /** A credencial do aplicativo: não vence, alcança as máquinas da pessoa mesmo desligadas agora, e se encerra na lista de aparelhos dela. */
+  'POST device': { name: string }
   /** A senha da conta desta credencial; em aparelho pareado por código, a do dono dele. O código do segundo fator só se pede no login. */
   'POST elevate': { password: string }
   /** email: com que a pessoa entra. organization: só administrador. */
@@ -761,6 +766,9 @@ export interface RelayReply {
   /** Sem password, só confere o convite e diz para quem é. */
   'POST invite': { name: string; email: string | null } | LoginReply
   'POST login': LoginReply
+  /** Vazio: ninguém tinha entrado neste navegador. expired: tinha, e o login acabou. */
+  'POST session': Partial<LoginReply> & { expired?: true }
+  'POST device': { token: string; id: string }
   'POST elevate': { ok: true; expiresAt: number; freshUntil: number }
   'GET me': Me
   'PATCH me': { user: User; organization: string | null }

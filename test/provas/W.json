@@ -1738,6 +1738,22 @@
       "file": "webapp/src/features/chat/ArtifactsPanel.tsx",
       "remove": " action={<ShareLinkButton pc={pc} device={device} session={session} />}",
       "put": ""
+    },
+    {
+      "req": "R110",
+      "test": "webapp/e2e/entrar.spec.ts",
+      "name": "R110: atualizar a página continua dentro, na mesma tela, e nada do login fica ao alcance de um script",
+      "file": "webapp/src/features/auth/access.ts",
+      "remove": "  if (back?.token) enter(back)\n",
+      "put": ""
+    },
+    {
+      "req": "R110",
+      "test": "webapp/e2e/entrar.spec.ts",
+      "name": "R110: depois de sair, atualizar não volta para dentro, nem quando a saída foi sem conexão",
+      "file": "webapp/src/features/auth/access.ts",
+      "remove": "  if (token && !gone) saved.set(LEFT, '1')\n",
+      "put": ""
     }
   ]
 }

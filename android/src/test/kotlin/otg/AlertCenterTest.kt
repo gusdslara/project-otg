@@ -219,6 +219,21 @@ class AlertCenterTest {
     }
 
     @Test
+    fun `R110 o aviso da sessão vencida sai sozinho quando outra credencial do aparelho assume`() {
+        val server = FakeServer()
+        server.answer = { call -> if (call.token == "boa") FakeServer.ok() else FakeServer.status(401) }
+        val vault = vault()
+        vault.save(server.machine("casa", "boa"))
+        vault.saveAccount(Vault.Account(server.address, "vencida", listOf("notebook"), false))
+        AlertCenter.refused(context, vault.machine("notebook")!!)
+        assertEquals(setOf("conta"), AlertCenter.refusals.value)
+        assertTrue(AlertCenter.complete(context, Api(vault)).renewed)
+        assertEquals(emptySet<String>(), AlertCenter.refusals.value)
+        assertEquals(emptySet<String>(), shown().keys)
+        server.close()
+    }
+
+    @Test
     fun `abrir o app volta a agendar a verificação apagada pela parada forçada`() {
         val scheduler = context.getSystemService(JobScheduler::class.java)
         assertEquals(1, scheduler.allPendingJobs.size)

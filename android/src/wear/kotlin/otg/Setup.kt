@@ -255,7 +255,7 @@ internal fun PcScreen(state: WearState, model: WearModel) {
             for (agent in about.agents) ability(agent.name, agent.ability)
         }
         button(tr(R.string.remove), R.drawable.otg_log_out, if (machine.viaPhone) tr(R.string.back_with_phone) else tr(R.string.back_with_sign_in), !state.busy, colors = { danger() }) {
-            confirm = Confirm(tr(R.string.remove_ask, machine.name), if (machine.viaPhone || machine.account) tr(R.string.leaves_watch) else tr(R.string.credential_erased)) { model.remove(machine) }
+            confirm = Confirm(tr(R.string.remove_ask, machine.name), if (machine.viaPhone || machine.account && !machine.lasting) tr(R.string.leaves_watch) else tr(R.string.credential_erased)) { model.remove(machine) }
         }
     }
     Confirmation(confirm) { confirm = null }
