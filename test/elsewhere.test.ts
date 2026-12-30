@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { until } from './kanban/support.ts'
 import { alsoSent, type Known, type Open, saidElsewhere, sentAs } from '../src/elsewhere.ts'
+import { HOST_MARK } from '../src/orphans.ts'
 import { isWorkFolder, mainFolder } from '../src/repos.ts'
 import { temporaryFolder } from './temporary.ts'
 
@@ -69,6 +70,16 @@ test('a pasta de um projeto é a do repositório, e um worktree é do repositór
   assert.equal(mainFolder(lie), lie)
 })
 
+test('a mensagem do OTG gravada entre a pergunta e a resposta do terminal não faz a resposta sumir', () => {
+  const said = (answers: string[], ...texts: string[]) => saidElsewhere(talk(...texts), { base: 0, sent: [sentAs('segura', false)] }, 0, answers).map(entry => entry.text)
+  assert.deepEqual(said(['OTG: segura'], '> dito na CLI', '> segura', 'CLI: dito', 'OTG: segura'), ['dito na CLI', 'CLI: dito'])
+  assert.deepEqual(said(['OTG: segura'], '> dito na CLI', '> segura', 'OTG: segura', 'CLI: dito'), ['dito na CLI', 'CLI: dito'])
+  // Already answered there, what comes after the message of the OTG is of the OTG, even when its words are not the ones kept here.
+  assert.deepEqual(said(['outras palavras'], '> dito na CLI', 'CLI: dito', '> segura', 'OTG: segura'), ['dito na CLI', 'CLI: dito'])
+  // Without the answer of the OTG here, nobody knows of whom the only one is: once is better than twice.
+  assert.deepEqual(said([], '> dito na CLI', '> segura', 'uma resposta'), ['dito na CLI'])
+})
+
 test('nem toda pasta em que uma CLI abriu é um projeto', () => {
   const works = (folder: string, home = '/home/ana') => isWorkFolder(folder, home, ['/home/ana/estado'])
   for (const folder of ['/home/ana/loja', '/home/ana/dev/loja', '/srv/loja', '/data/x/loja']) assert.equal(works(folder), true, folder)
@@ -80,7 +91,8 @@ for (const [program, agent, args] of [['agy', 'antigravity', '--conversation'], 
   { skip: process.platform !== 'linux' && 'só no Linux' || !existsSync('/usr/bin/script') && 'sem o script(1), que abre o terminal' }, async () => {
     const at = temporaryFolder('otg-tty-'), id = randomUUID()
     writeFileSync(join(at, program + '.cjs'), 'process.stdin.resume()')
-    const child = spawn('/usr/bin/script', ['-qec', 'tty; exec "' + process.execPath + '" "' + join(at, program + '.cjs') + '" ' + args + ' ' + id, '/dev/null'], { stdio: ['pipe', 'pipe', 'ignore'] })
+    // These tests may run inside a conversation of the OTG, and what it opened itself does not count.
+    const child = spawn('/usr/bin/script', ['-qec', 'tty; exec "' + process.execPath + '" "' + join(at, program + '.cjs') + '" ' + args + ' ' + id, '/dev/null'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, [HOST_MARK]: undefined } })
     // Asked by another process, as the service is: what it opened itself does not count.
     const seen = () => (JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', 'import { openPrograms } from ' + JSON.stringify(new URL('../src/elsewhere.ts', import.meta.url).href) + '; console.log(JSON.stringify([...openPrograms()]))'], { encoding: 'utf8' })) as [string, Open][]).find(([key]) => key === agent + ':' + id)?.[1]
     let said = ''
