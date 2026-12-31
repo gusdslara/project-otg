@@ -152,6 +152,9 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const projectName = useProjectName(pc)
   const skew = liveFor(pc)?.skew ?? 0
   const [panel, setPanel] = useState<PanelTab | null>(null), [helper, setHelper] = useState<AgentPick>(null)
+  // Pelo botão, pelo menu ou por /terminal, ele já abre; passar pela aba do painel não abre nada.
+  const [direct, setDirect] = useState(false), onDirect = () => setDirect(false)
+  const show = (tab: PanelTab) => { setDirect(tab === 'terminal'); setPanel(tab) }
   const openHelper = useCallback((tool: string) => { setHelper({ tool }); setPanel('agents') }, [])
   // #/s/pc/id?agente=<id>: a conversa já abre no subagente pedido (ou na lista deles, com "1"); é como a barra lateral e o Escritório chegam a ele.
   const wantedAgent = new URLSearchParams(useLocation().search).get('agente'), route = useParams()
@@ -333,7 +336,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const localCommands: LocalCommand[] = [
     ...(hunt ? [{ name: 'bugs', description: t('Procura bugs e cria um card para cada um'), run: hunt }] : []),
     ...(divide ? [{ name: 'dividir', description: t('Divide tarefas entre subagentes'), run: divide }] : []),
-    ...tabs.map(tab => ({ name: t(tab.label).toLowerCase().normalize('NFD').replace(/[^a-z]/g, ''), description: t('Abre o painel {{name}}', { name: t(tab.label) }), run: () => setPanel(tab.id) })),
+    ...tabs.map(tab => ({ name: t(tab.label).toLowerCase().normalize('NFD').replace(/[^a-z]/g, ''), description: t('Abre o painel {{name}}', { name: t(tab.label) }), run: () => show(tab.id) })),
     { name: 'planejar', description: t('Muda para o modo de plano'), run: () => choose({ mode: 'plan' }) },
     ...(session.agent === 'antigravity' ? [] : [{ name: 'automatico', description: t('Muda para o modo automático'), run: () => choose({ mode: 'auto' }) }]),
     { name: 'renomear', description: t('Muda o título da conversa'), run: () => void sessionAction(pc, session, 'rename') },
@@ -348,6 +351,10 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
     : mode === 'resume' ? t('Histórico da máquina. Enviar continua esta conversa pelo OTG.') : undefined
   const agentName = agentNames[session.agent] ?? session.agent
   const facts = [general ? t('Conversa geral') : projectName(session.project), general ? t('não vira card') : data.branch].filter(Boolean)
+
+  /** Um toque abre o terminal na pasta da conversa. No celular o cabeçalho não tem lugar para ele, e o botão fica no campo de mensagem. */
+  const terminal = tabs.some(tab => tab.id === 'terminal')
+  const terminalButton = (className: string) => terminal ? <IconButton icon={SquareTerminal} label={t('Terminal')} className={className} aria-pressed={panel === 'terminal'} disabled={offline && panel !== 'terminal'} onClick={() => { if (panel === 'terminal') closePanel(); else show('terminal') }} /> : null
 
   return (
     <div className="@container flex h-full min-w-0 flex-col" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); addFiles.current?.(event.dataTransfer.files) } }}>
@@ -364,9 +371,10 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         {canStop ? <Button size="sm" variant="danger" icon={Square} className="hidden @md:inline-flex" onClick={() => void interrupt(pc, id)}>{t('Interromper')}</Button> : null}
         {general ? null : <SessionAddress pc={pc} project={session.project} session={id} card={cardId ?? undefined} />}
         <CommandMenu machine={machine} session={shown} path={data.cwd ?? session.cwd} running={data.running} />
+        {terminalButton('max-sm:hidden')}
         {tabs.length ? <IconButton ref={panelToggle} className="max-sm:hidden" icon={PanelRight} label={panel ? t('Fechar painel') : t('Abrir painel')} aria-pressed={Boolean(panel)} disabled={offline && !panel} onClick={() => setPanel(panel ? null : tabs[0]!.id)} /> : null}
         <Menu label={t('Ações da conversa')} trigger={<IconButton ref={actions} icon={Ellipsis} label={t('Ações da conversa')} />}>
-          {tabs.map(tab => <MenuItem key={tab.id} icon={tab.icon} disabled={offline} onSelect={() => setPanel(tab.id)}>{t(tab.label)}</MenuItem>)}
+          {tabs.map(tab => <MenuItem key={tab.id} icon={tab.icon} disabled={offline} onSelect={() => show(tab.id)}>{t(tab.label)}</MenuItem>)}
           {mayCommand(machine) ? <MenuItem icon={SquareTerminal} onSelect={() => openCommands(pc, { session: id })}>{t('Continuar no terminal')}</MenuItem> : null}
           <MenuSeparator />
           {write ? <>
@@ -410,8 +418,8 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
             {write && agent && !notices.length && !data.running && away ? <p className="px-1 text-xs text-muted">{t('Você pediu {{asked}}, mas a última resposta usou {{used}}.', { ...away })}{sends && run?.model ? ' ' + t('A próxima vai com {{model}}.', { model: nameOf(run.model) }) : ''}</p> : null}
             {!write ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">{t('Você pode ler esta conversa, mas não escrever nela.')}</p> : (
               <Composer draftKey={'otg-draft/' + key} device={device} target={{ session: id }} slash={slash} onSlash={item => void attempt(() => act(item))} onCommands={() => setCommanding(true)} localCommands={localCommands}
-                aside={beside ? <><AsideButton items={asides.items} open={asking !== null} onOpen={() => setAsking('')} />
-                  <IconButton icon={AudioLines} label={speaking ? t('Encerrar a conversa por voz') : pcs.ears ? t('Conversar por voz') : t('Conversa por voz indisponível: {{reason}}', { reason: pcs.reason })} aria-pressed={Boolean(speaking)} aria-disabled={!pcs.ears || undefined} className={cn('hover:text-ink', speaking ? 'text-accent' : 'text-muted')} onClick={converse} /></> : undefined} onReady={onReady}
+                asideRoom={!terminal ? undefined : beside ? 'pr-24 max-sm:pr-36' : 'max-sm:pr-14'} aside={<>{terminalButton('text-muted hover:text-ink sm:hidden')}{beside ? <><AsideButton items={asides.items} open={asking !== null} onOpen={() => setAsking('')} />
+                  <IconButton icon={AudioLines} label={speaking ? t('Encerrar a conversa por voz') : pcs.ears ? t('Conversar por voz') : t('Conversa por voz indisponível: {{reason}}', { reason: pcs.reason })} aria-pressed={Boolean(speaking)} aria-disabled={!pcs.ears || undefined} className={cn('hover:text-ink', speaking ? 'text-accent' : 'text-muted')} onClick={converse} /></> : null}</>} onReady={onReady}
                 label={t('Mensagem')} placeholder={t('Mensagem para {{agent}}', { agent: agentName })} sendLabel={t('Enviar')}
                 busy={canStop} onStop={() => void interrupt(pc, id)} autoFocus={!several} accepts={acceptsOf(agent, inventory)}
                 away={offer} blocked={offer ? undefined : asleep ? t('A máquina não está ligada agora. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : offline ? t('A máquina está sem conexão. O que você escrever fica guardado aqui e dá para enviar quando ela voltar.') : data.folderProblem ? t('A pasta desta conversa não existe mais.') : undefined} note={note}
@@ -430,7 +438,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         </div>
         {asking !== null ? <AsideDialog device={device} session={id} {...asides} first={asking} onUse={text => { setAsking(null); put(text) }} onClose={() => setAsking(null)} /> : null}
         {commanding ? <CommandsDialog agent={agentName} items={slash} onPick={pickCommand} onClose={() => setCommanding(false)} /> : null}
-        {panel ? <Suspense fallback={<div className="absolute inset-0 bg-bg p-4 @3xl:static @3xl:w-96"><Skeletons /></div>}><SidePanel tabs={tabs} tab={panel} onTab={setPanel} onClose={closePanel} pc={pc} device={device} data={data} agents={{ pick: helper, onPick: setHelper, onAsk: divide }} /></Suspense> : null}
+        {panel ? <Suspense fallback={<div className="absolute inset-0 bg-bg p-4 @3xl:static @3xl:w-96"><Skeletons /></div>}><SidePanel tabs={tabs} tab={panel} onTab={setPanel} onClose={closePanel} pc={pc} device={device} data={data} agents={{ pick: helper, onPick: setHelper, onAsk: divide }} terminal={{ direct, onDirect }} /></Suspense> : null}
       </div>
     </div>
   )

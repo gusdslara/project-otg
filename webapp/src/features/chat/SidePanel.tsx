@@ -17,7 +17,7 @@ const ArtifactsPanel = lazy(() => import('./ArtifactsPanel'))
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
 /** tabs são as que valem para esta conversa: sem git não há Mudanças; sem permissão, não há Terminal. */
-export default function SidePanel({ tabs, tab, onTab, onClose, pc, device, data, agents }: { agents: { pick: AgentPick; onPick(pick: AgentPick): void; onAsk?(): void }; tabs: typeof panelTabs; tab: PanelTab; onTab(tab: PanelTab): void; onClose(): void; pc: string; device: Device; data: SessionDetail }) {
+export default function SidePanel({ tabs, tab, onTab, onClose, pc, device, data, agents, terminal }: { /** O terminal foi pedido por um botão, e abre sozinho. */ terminal: { direct: boolean; onDirect(): void }; agents: { pick: AgentPick; onPick(pick: AgentPick): void; onAsk?(): void }; tabs: typeof panelTabs; tab: PanelTab; onTab(tab: PanelTab): void; onClose(): void; pc: string; device: Device; data: SessionDetail }) {
   const t = useT()
   const [width, setWidth] = useState(() => Number(saved.get('otg-panel')) || 440)
   const target = { session: data.session.id }
@@ -45,7 +45,7 @@ export default function SidePanel({ tabs, tab, onTab, onClose, pc, device, data,
             {tab === 'changes' ? <GitPanel device={device} target={target} busy={data.running} />
               : tab === 'files' ? <FilesPanel device={device} target={target} root={data.cwd ?? data.session.cwd} />
               : tab === 'made' ? <ArtifactsPanel pc={pc} device={device} session={data.session.id} running={data.running} />
-              : tab === 'terminal' ? <TerminalPanel pc={pc} device={device} target={target} />
+              : tab === 'terminal' ? <TerminalPanel pc={pc} device={device} target={target} {...terminal} />
               : tab === 'plan' ? <div className="p-4">{data.todos?.length ? <><p className="mb-3 text-sm text-muted">{t('{{done}} de {{total}} concluídas', { done: data.todos.filter(item => item.state === 'completed').length, total: data.todos.length })}</p><TodoList todos={data.todos} /></> : <Empty icon={ListChecks} title={t('Sem plano ainda')}>{t('A lista de tarefas do agente aparece aqui quando ele cria uma.')}</Empty>}</div>
               : <Agents pc={pc} device={device} session={data.session.id} running={data.running} known={data.session.subagents ?? []} {...agents} />}
           </Suspense>
