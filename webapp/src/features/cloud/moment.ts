@@ -28,6 +28,11 @@ export function isAway(machine: Pick<MachineView, 'state' | 'power'>): boolean {
 }
 /** Parada, ligando ou parando pelo provedor: não é falta de conexão. A que foi apagada lá não conta, porque não volta. */
 export const isAsleep = (machine: Pick<MachineView, 'state' | 'power'>) => isAway(machine) && momentOf(machine) !== 'gone'
+/** Ligada, ou ligando e parando neste momento pelo provedor: é a que o Painel mostra. A parada, a que caiu e a que não ligou ficam na página de máquinas. */
+export function isLit(machine: Pick<MachineView, 'state' | 'power'>): boolean {
+  const moment = momentOf(machine)
+  return machine.state === 'online' || moment === 'moving' || moment === 'late' || moment === 'between'
+}
 /** A frase de por que ela não responde agora, para o que depende dela. */
 export const offText = (machine: Pick<MachineView, 'state' | 'power'>) => isAsleep(machine) ? tr('A máquina não está ligada agora.') : tr('A máquina está sem conexão.')
 /** Ligando ou parando neste momento, pelo pedido daqui ou pelo que o provedor diz. */

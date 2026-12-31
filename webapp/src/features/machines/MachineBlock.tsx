@@ -101,7 +101,7 @@ export function MachineMeters({ machine, wide, compact, ready = true }: { machin
   const reasons = missingReasons(metrics)
   return (
     <div className="grid gap-1">
-      <div className={cn('grid grid-cols-3 gap-x-1', compact ? 'gap-y-1' : '-mx-1 gap-y-1.5', wide && '@min-[56rem]/page:grid-cols-6', compact && '@min-[48rem]/machine:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} compact={compact} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
+      <div className={cn('grid grid-cols-3 gap-x-1', compact ? 'gap-y-1' : '-mx-1 gap-y-1.5', wide && '@min-[56rem]/page:grid-cols-6', compact && '@max-[16.5rem]/machine:grid-cols-2 @min-[48rem]/machine:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} compact={compact} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
       {reasons.map(reason => <p key={reason} className="px-1 text-xs text-muted">{reason}</p>)}
       {late ? <p className="px-1 text-xs text-muted">{t('Medido {{when}}', { when: ago(metrics.at, now) })}</p> : null}
     </div>
@@ -162,7 +162,17 @@ function useDrop(machine: MachineView) {
 }
 const Dropping = () => { const t = useT(); return <p className="pointer-events-none absolute inset-0.5 z-10 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-accent bg-accent-soft text-sm font-medium"><FileUp className="size-5" aria-hidden />{t('Solte para pedir algo com este arquivo')}</p> }
 
-/** O cartão de uma máquina, no topo do Painel: quem é, o endereço e o custo; os atalhos e, ao lado, as seis medidas ou o que falta para tê-las; embaixo, só quando há, o aviso. O resto dela mora na página da máquina. Sem machines.view, só o nome. */
+/** Colunas da grade pela quantidade: duas no celular, três ou quatro onde cada cartão ainda tem uns 18rem. O que sobra na última fileira cresce até o fim dela, sem buraco. */
+const columns = (count: number) => count === 1 ? 'basis-full' : cn('basis-[calc(50%-0.5rem)]', (count === 3 || count > 4) && '@min-[61rem]/page:basis-[calc(33.333%-0.55rem)]', (count === 4 || count > 6) && '@min-[82rem]/page:basis-[calc(25%-0.6rem)]')
+/** Os cartões das máquinas, no Painel e em "Máquinas". Uma só ocupa a largura toda. */
+export function MachineGrid({ machines, fleet }: { machines: MachineView[]; fleet: Fleet }) {
+  const t = useT()
+  return <section aria-label={t('Máquinas')} className="flex flex-wrap gap-2 sm:gap-3">{machines.map(machine => <MachineStrip key={machine.id} machine={machine} known={fleet.inventories.has(machine.id)} className={columns(machines.length)} />)}</section>
+}
+/**
+ * O cartão de uma máquina: quem é, o endereço e o custo; os atalhos e as seis medidas, ou o que falta para tê-las; embaixo, só quando há, o aviso. O resto dela mora na página da máquina. Sem machines.view, só o nome.
+ * Nada nele é cortado: o que não cabe quebra a linha. O desenho segue a largura do próprio cartão: até 16.5rem (dois por linha no celular) o nome fica em cima e as medidas em 2x3; de 24rem em diante os atalhos vão para a esquerda das medidas.
+ */
 export function MachineStrip({ machine, known, className }: { machine: MachineView; /** O inventário já disse que ela é v3: antes disso nada é pedido, senão uma 0.3.1 responderia que não sabe. */ known: boolean; className?: string }) {
   const t = useT()
   const view = machine.can.includes('machines.view'), online = machine.state === 'online'
@@ -170,20 +180,23 @@ export function MachineStrip({ machine, known, className }: { machine: MachineVi
   const role = machineRoles[machine.role] ?? machineRoles.other
   const measured = view && online && !machine.outdated && !isAway(machine)
   return (
-    <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('@container/machine relative grid min-w-0 content-start gap-2 rounded-2xl border bg-side p-3 max-sm:gap-1.5 max-sm:py-2', className)}>
-      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5">
-        <Plate className="row-span-2" id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
-        <h2 className="flex min-w-0 items-center gap-1.5 text-[0.92rem] leading-5"><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="truncate">{machine.name}</span></Link><MachineGlyph machine={machine} className="size-3.5 shrink-0 text-muted" role="img" aria-label={t(role.label)} /></h2>
+    <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('@container/machine relative grid min-w-0 grow content-start gap-2 rounded-2xl border bg-side p-3 max-sm:gap-1.5 max-sm:p-2 [&_.line-clamp-2]:line-clamp-none', className)}>
+      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 @max-[16.5rem]/machine:gap-x-2">
+        <Plate className={cn('row-span-2 self-start pointer-coarse:mt-1.5', view && '@max-[16.5rem]/machine:row-span-1 @max-[16.5rem]/machine:row-start-2')} id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
+        <h2 className={cn('flex min-w-0 items-center gap-1.5 text-[0.92rem] leading-5', view && '@max-[16.5rem]/machine:col-span-2 @max-[16.5rem]/machine:col-start-1 @max-[16.5rem]/machine:row-start-1')}><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="min-w-0">{machine.name}</span></Link><MachineGlyph machine={machine} className="size-3.5 shrink-0 text-muted" role="img" aria-label={t(role.label)} /></h2>
         <div className="empty:hidden pointer-fine:-my-1"><MachineMenu machine={machine} /></div>
-        {/* Por baixo do menu também: o endereço cabe inteiro e o custo ganha a largura toda. */}
-        <div className="col-span-2 col-start-2 flex min-w-0 items-center gap-3 pointer-coarse:min-h-11"><span className="shrink-0"><Address machine={machine} /></span><MachineCost pc={machine.id} line /></div>
+        {/* Por baixo do menu também: o endereço e o custo ganham a largura toda, um embaixo do outro onde não cabem lado a lado. */}
+        <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 @max-[16.5rem]/machine:contents">
+          <span className="flex min-w-0 items-center empty:hidden pointer-fine:min-h-6 pointer-coarse:min-h-11 @max-[16.5rem]/machine:col-span-2 @max-[16.5rem]/machine:col-start-2 @max-[16.5rem]/machine:row-start-2"><Address machine={machine} whole /></span>
+          <MachineCost pc={machine.id} className="pointer-fine:min-h-6 @max-[16.5rem]/machine:col-span-3 @max-[16.5rem]/machine:col-start-1" />
+        </div>
       </div>
-      {/* Os atalhos vêm antes das medidas: à esquerda, em duas linhas; no celular, uma fileira por cima delas. */}
-      <div className="flex min-w-0 flex-col gap-1.5 empty:hidden @min-[36rem]/page:flex-row @min-[36rem]/page:items-center @min-[36rem]/page:gap-3">
-        {online ? <div data-actions className="flex gap-1 empty:hidden @max-[36rem]/page:[&>*]:flex-1 @min-[36rem]/page:grid @min-[36rem]/page:shrink-0 @min-[36rem]/page:grid-flow-col @min-[36rem]/page:grid-cols-none @min-[36rem]/page:grid-rows-2 @min-[48rem]/machine:grid-rows-1 [&>:only-child]:row-span-full"><MachineActions machine={machine} compact /></div> : null}
-        <div className="grid min-w-0 flex-1 gap-1.5 empty:hidden [&>[role=status]]:bg-transparent [&>[role=status]]:p-0"><MachineGap machine={machine} />{measured ? <MachineMeters machine={machine} ready={known} compact /> : null}</div>
+      {/* Os atalhos vêm antes das medidas: à esquerda, em duas linhas; no cartão estreito, por cima delas. */}
+      <div className="flex min-w-0 flex-col gap-1.5 empty:hidden @min-[24rem]/machine:flex-row @min-[24rem]/machine:items-center @min-[24rem]/machine:gap-3">
+        {online ? <div data-actions className="flex gap-1 empty:hidden @max-[24rem]/machine:[&>*]:flex-1 @max-[16.5rem]/machine:grid @max-[16.5rem]/machine:grid-cols-2 @max-[16.5rem]/machine:[&>*]:w-full @max-[16.5rem]/machine:[&>:last-child:nth-child(odd)]:col-span-2 @min-[24rem]/machine:grid @min-[24rem]/machine:shrink-0 @min-[24rem]/machine:grid-flow-col @min-[24rem]/machine:grid-cols-none @min-[24rem]/machine:grid-rows-2 @min-[48rem]/machine:grid-rows-1 @min-[24rem]/machine:[&>:only-child]:row-span-full"><MachineActions machine={machine} compact /></div> : null}
+        <div className="grid min-w-0 flex-1 gap-1.5 empty:hidden [&_button]:max-w-full [&>[role=status]]:bg-transparent [&>[role=status]]:p-0"><MachineGap machine={machine} />{measured ? <MachineMeters machine={machine} ready={known} compact /> : null}</div>
       </div>
-      <div className="grid min-w-0 gap-1.5 empty:hidden">
+      <div className="grid min-w-0 gap-1.5 empty:hidden [&_a]:max-w-full [&_button]:max-w-full">
         <WakePanel machine={machine} />
         {measured ? <><Holding machine={machine} /><ReturnLine machine={machine} /><MachineAlertLine machine={machine} />{known ? <RunningTasks pc={machine.id} /> : null}</> : null}
       </div>
@@ -192,7 +205,7 @@ export function MachineStrip({ machine, known, className }: { machine: MachineVi
   )
 }
 /** O trabalho de uma máquina: as duas listas do papel dela. Quem não tem nenhuma para mostrar some. */
-export function MachineWork({ machine, fleet, inbox, className }: { machine: MachineView; fleet: Fleet; inbox: Inbox; className?: string }) {
+export function MachineWork({ machine, fleet, inbox }: { machine: MachineView; fleet: Fleet; inbox: Inbox }) {
   const t = useT()
   const running = inbox.working.filter(item => itemMachine(item) === machine.id)
   const online = machine.state === 'online'
@@ -207,7 +220,7 @@ export function MachineWork({ machine, fleet, inbox, className }: { machine: Mac
   const last = usePortrait(machine)
   const list = last ? <Portrait key="last" machine={machine} last={last} few /> : known ? <Places key="projects" machine={machine} fleet={fleet} deploy={deploy} /> : online ? <Waiting key="projects" /> : null
   return (
-    <section aria-label={machine.name} data-work={machine.id} {...area} className={cn('relative grid content-start gap-2 rounded-2xl border bg-side p-3 has-[>[data-lists]:empty]:hidden', over && 'border-accent', className)}>
+    <section aria-label={machine.name} data-work={machine.id} {...area} className={cn('relative grid min-w-0 content-start gap-2 rounded-2xl border bg-side p-3 has-[>[data-lists]:empty]:hidden', over && 'border-accent')}>
       <h2 className="flex min-w-0 text-[0.92rem]"><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="truncate">{machine.name}</span></Link></h2>
       <div data-lists className="grid min-w-0 gap-3">{deploy ? [list, sessions] : [sessions, list]}</div>
       {over ? <Dropping /> : null}

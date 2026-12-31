@@ -4,7 +4,7 @@ import { confirmPassword, expect, login, mock, PASSWORD, sideways, test } from '
 
 const go = (page: Page, hash: string) => page.evaluate(to => { location.hash = to }, hash)
 const sheet = (page: Page) => page.locator('[data-sheet]')
-const vps = async (page: Page, mobile: boolean) => { if (mobile) await page.getByRole('main').getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /VPS de produção/ }).click(); return page.getByRole('article', { name: 'VPS de produção', exact: true }) }
+const vps = (page: Page) => page.getByRole('article', { name: 'VPS de produção', exact: true })
 
 test('no computador o Financeiro tem lugar na barra; no celular, nos três pontinhos do topo', async ({ page, isMobile }) => {
   await login(page)
@@ -23,10 +23,10 @@ test('no computador o Financeiro tem lugar na barra; no celular, nos três ponti
   await expect(page.getByRole('region', { name: 'Aparelhos', exact: true })).toContainText('Grátis')
 })
 
-test('custo informado pela máquina: aparece no bloco na hora, e a troca de preço guarda o anterior', async ({ page, isMobile }) => {
+test('custo informado pela máquina: aparece no bloco na hora, e a troca de preço guarda o anterior', async ({ page }) => {
   await mock(page, 'financeiro', { empty: true })
   await login(page)
-  const block = await vps(page, isMobile)
+  const block = vps(page)
   await block.getByRole('button', { name: 'Informar custo' }).click()
   await sheet(page).getByRole('button', { name: 'Já tinha ou ganhei' }).click()
   await expect(sheet(page)).toContainText('Grátis')
@@ -62,12 +62,12 @@ test('o aparelho planejado vira a máquina que chegou, com tudo o que já estava
   await expect(sheet(page).getByLabel('Observação')).toHaveValue('Com 32 GB de memória')
 })
 
-test('quem não tem acesso não vê item, linha nem valor, e nenhum pedido de valores sai; o administrador libera ali mesmo', async ({ page, isMobile }) => {
+test('quem não tem acesso não vê item, linha nem valor, e nenhum pedido de valores sai; o administrador libera ali mesmo', async ({ page }) => {
   const asked: string[] = []
   page.on('request', request => { if (/\/v1\/finance/.test(request.url())) asked.push(new URL(request.url()).pathname) })
   await mock(page, 'me', { user: 'u-caio' })
   await login(page)
-  const block = await vps(page, isMobile)
+  const block = vps(page)
   await expect(block.getByRole('heading', { name: 'VPS de produção' })).toBeVisible()
   await expect.poll(() => asked).toEqual(['/v1/finance/access'])
   await expect(page.locator('[data-cost]')).toHaveCount(0)

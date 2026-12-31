@@ -10,10 +10,10 @@ import { ROLES, type Machine, type Me, type Role } from '@/lib/contract'
 import { LANGUAGES, setLanguage } from '@/lib/i18n'
 import { setPref } from '@/lib/prefs'
 import { createStore } from '@/lib/store'
-import { keys } from '@/live/live'
+import { GONE, keys } from '@/live/live'
 import { enter, inventory, leave, online, pc, touchScreen } from '@/test/app'
 import { card, session } from '@/test/helpers'
-import { listMachines, machine } from '@/test/machines'
+import { listMachines, machine, stopped } from '@/test/machines'
 import { routes } from './app'
 
 /** O nome em inglês de cada coluna do quadro. */
@@ -47,7 +47,8 @@ describe('endereços', () => {
     ['/kanban', '/kanban', 'Kanban'],
     ['/projetos', '/projetos', 'Projetos'],
     ['/projetos/casa/p1', '/projetos?lado=projeto%3Acasa%2Fp1', 'Projetos'],
-    ['/maquinas', '/maquinas/casa', /Notebook de casa/],
+    ['/maquinas', '/maquinas', 'Máquinas'],
+    ['/maquinas?lado=nova-maquina', '/maquinas?lado=nova-maquina', 'Máquinas'],
     ['/maquinas/vps-dev?aba=seguranca', '/maquinas/vps-dev?aba=seguranca', /VPS de testes/],
     ['/ajustes', '/ajustes', 'Ajustes'],
     ['/ajustes/maquinas', '/ajustes/maquinas', 'Ajustes'],
@@ -57,7 +58,7 @@ describe('endereços', () => {
     ['/quadro', '/quadro', /GitHub/],
     // De antes da v3.
     ['/pcs/casa', '/maquinas/casa?lado=conectar%3Acasa', /Notebook de casa/],
-    ['/servidores', '/maquinas/casa', /Notebook de casa/],
+    ['/servidores', '/maquinas', 'Máquinas'],
     ['/mais', '/ajustes', 'Ajustes'],
     ['/inexistente', '/', 'Painel'],
   ])('#%s abre %s', async (path, end, title) => {
@@ -115,10 +116,31 @@ describe('endereços', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Máquina' })).toHaveDisplayValue('Notebook de casa')
     await userEvent.keyboard('{Escape}')
   })
-  it('#/maquinas volta à última máquina vista', async () => {
+  it('#/maquinas lista todas, as ligadas primeiro, com Adicionar só para quem administra', async () => {
+    const all = [machine({ role: 'deploy' }), stopped({ id: 'vps-dev', name: 'VPS de testes' })]
+    vi.spyOn(access, 'liveFor').mockImplementation(id => ({ device: pc(id), skew: 0, status: createStore({ link: id === 'casa' ? 'live' : 'offline', lastSync: 0, ...(id === 'casa' ? {} : { error: GONE }) }), on: () => () => {} }) as never)
+    open('/maquinas', { machines: all })
+    const main = await screen.findByRole('main')
+    expect(await within(main).findByRole('button', { name: 'Adicionar máquina' }, { timeout: 5000 })).toBeVisible()
+    expect([...main.querySelectorAll<HTMLElement>('[data-machine]')].map(item => item.dataset.machine)).toEqual(['casa', 'vps-dev'])
+    const off = within(main).getByRole('article', { name: 'VPS de testes' })
+    expect(within(off).getByRole('button', { name: 'Ligar a máquina' })).toBeVisible()
+    expect(within(off).getByRole('link', { name: 'VPS de testes' })).toHaveAttribute('href', '/maquinas/vps-dev')
+  })
+  it('#/maquinas sem machines.manage não oferece Adicionar', async () => {
+    open('/maquinas', { role: 'dev' })
+    expect(await screen.findByRole('article', { name: 'Notebook de casa' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Adicionar máquina' })).toBeNull()
+  })
+  it('#/maquinas com uma máquina só abre ela', async () => {
+    enter(pc('casa', 'Notebook de casa'))
+    const { at } = open('/maquinas', { machines: [machine()] })
+    await waitFor(() => expect(at()).toBe('/maquinas/casa'))
+  })
+  it('#/maquinas?aba=ferramentas, dos links antigos, volta à última máquina vista', async () => {
     keepMachine('vps-dev')
-    const { at } = open('/maquinas')
-    await waitFor(() => expect(at()).toBe('/maquinas/vps-dev'))
+    const { at } = open('/maquinas?aba=ferramentas')
+    await waitFor(() => expect(at()).toBe('/maquinas/vps-dev?aba=ferramentas'))
   })
 })
 

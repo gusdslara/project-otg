@@ -242,8 +242,9 @@ test('com a máquina parada o painel segue útil: como ela estava, as conversas 
   await expect(page.getByRole('main').getByText(/sem conexão/i)).toHaveCount(0)
 })
 test('a máquina que para com a página aberta deixa a última lista lida, uma vez só, com o endereço para copiar', async ({ page, isMobile }) => {
-  await login(page)
-  await page.getByRole('button', { name: 'Máquina: todas' }).first().click()
+  // No celular o filtro está em Projetos.
+  await login(page, isMobile ? '#/projetos' : '#/')
+  await page.getByRole('button', { name: 'Máquina: todas' }).filter({ visible: true }).click()
   await page.locator('[role^=menuitem]').filter({ hasText: 'Desktop de casa' }).click()
   await page.goto('/#/maquinas/casa')
   const units = page.getByRole('region', { name: 'No ar e rodando' })

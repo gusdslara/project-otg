@@ -766,10 +766,10 @@
     {
       "req": "R50",
       "test": "webapp/src/features/home/HomePage.test.tsx",
-      "name": "em tela estreita só a máquina escolhida é montada e lida; a outra, quando a aba dela é tocada",
+      "name": "as ligadas aparecem juntas, montadas e lidas sem nenhum toque, também em tela estreita",
       "file": "webapp/src/features/home/HomePage.tsx",
-      "remove": "room || !current ? machines : [current]",
-      "put": "machines"
+      "remove": "machines.filter(isLit)",
+      "put": "machines.filter(isLit).slice(0, 1)"
     },
     {
       "req": "R51",
@@ -784,8 +784,8 @@
       "test": "webapp/e2e/casca.spec.ts",
       "name": "ocultar endereços vale em todas as telas, e copiar ainda leva o endereço",
       "file": "webapp/src/components/Origin.tsx",
-      "remove": "const shown = hideAddresses ? '•••' : shortAddress(machine.address)",
-      "put": "const shown = shortAddress(machine.address)"
+      "remove": "const shown = hideAddresses ? '•••' : whole ? machine.address : shortAddress(machine.address)",
+      "put": "const shown = whole ? machine.address : shortAddress(machine.address)"
     },
     {
       "req": "R52",
