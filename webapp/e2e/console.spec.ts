@@ -167,8 +167,10 @@ test('rede da máquina: túnel, logs, domínio local e DNS público', async ({ p
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar', exact: true }).last().click()
   await page.getByRole('button', { name: 'Domínio local' }).first().click()
   await expect(page.getByLabel('Slug')).toHaveValue('project-otg')
+  // O projeto do servidor tem o mesmo nome do domínio: o que se espera é um a mais.
+  const names = page.getByText('project-otg', { exact: true }), before = await names.count()
   await page.getByRole('button', { name: 'Expor domínio local' }).click()
-  await expect(page.getByText('project-otg', { exact: true })).toBeVisible()
+  await expect(names).toHaveCount(before + 1)
   await page.getByRole('button', { name: 'Carregar domínios' }).click()
   await expect(page.getByLabel('Domínio', { exact: true })).toHaveValue('exemplo.com.br')
   await page.getByLabel('Subdomínio (@ é a raiz)').fill('loja')

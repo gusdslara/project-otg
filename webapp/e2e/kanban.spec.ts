@@ -543,7 +543,7 @@ test('a lista de projetos diz o que espera por você, leva aos ajustes e desliga
   await expect(row('Notas').getByRole('button', { name: /^Nova sessão/ })).toHaveCount(0)
   await row('lojamodelo').getByRole('button', { name: 'Ações de lojamodelo' }).click()
   await page.getByRole('menuitem', { name: 'Ajustes e domínio' }).click()
-  await expect(page.getByRole('dialog', { name: 'Ajustes do projeto' }).getByRole('combobox').first()).toHaveValue(uid(902))
+  await expect(page.getByRole('dialog', { name: 'Ajustes do projeto' }).getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('lojamodelo')
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click()
   await expect(page).toHaveURL(new RegExp('#/kanban\\?projeto=' + uid(902) + '$'))
   await expect(page.getByRole('combobox', { name: 'Projeto' })).toHaveValue(uid(902))

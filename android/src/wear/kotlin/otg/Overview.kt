@@ -66,7 +66,7 @@ object Overview {
 
     fun folder(state: WearState, pc: String, project: String): Folder? = everywhere(state).firstOrNull { it.machine.id == pc && it.project.id == project }
 
-    private val order = compareBy<Folder> { it.project.root }.thenByDescending { it.project.ability.ready }.thenByDescending { it.last }.thenBy { it.project.name }
+    private val order = compareBy<Folder> { it.project.root }.thenByDescending { it.project.ability.ready }.thenByDescending { it.last }.thenBy { it.project.name.lowercase() }
 
     /**
      * O projeto é o repositório, com o nome dele, esteja em quantas máquinas estiver. Sem repositório, valem como a mesma as pastas de
