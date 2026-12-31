@@ -16,7 +16,7 @@ import { saved } from '@/lib/store'
 import type { Device } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useMachine } from '@/live/machines'
-import { addDoor, doorHint, doorName, useDoors } from './doors'
+import { addDoor, doorHint, doorName, useDoors, type Door } from './doors'
 
 const WARNED = 'otg.terminal.aviso'
 
@@ -31,23 +31,32 @@ const VIA = 'otg.terminal.via.', HERE = 'aqui', OTG = 'OTG'
 export default function TerminalPanel({ pc, device, target, direct = false, onDirect }: { pc: string; device: Device; target: object; direct?: boolean; onDirect?(): void }) {
   const t = useT()
   const { machine, doors, keepers, settled } = useDoors(pc)
-  const [via, setVia] = useState(() => saved.get(VIA + pc))
+  // Decidido uma vez, ao abrir: uma máquina que cai ou volta com o terminal na tela não o fecha nem troca a conta de quem digita.
+  const [place, setPlace] = useState<Door | typeof HERE | null>(null)
   const [picked, setPicked] = useState(false)
-  if (!settled) return <div className="p-4"><Skeletons /></div>
-  const door = via === HERE ? undefined : doors.find(item => item.key === via) ?? doors[0]
+  if (!place) {
+    const via = saved.get(VIA + pc)
+    if (settled) setPlace(via === HERE ? HERE : doors.find(item => item.key === via) ?? doors[0] ?? HERE)
+    return <div className="p-4"><Skeletons /></div>
+  }
+  const door = place === HERE ? undefined : place
   const name = machine?.name ?? device.name
-  const pick = (next: string) => { if (next === (door?.key ?? HERE)) return; saved.set(VIA + pc, next); setVia(next); setPicked(true) }
-  const add = machine && keepers.length ? () => void attempt(async () => { const key = await addDoor(machine, keepers); if (key) pick(key) }) : undefined
+  const pick = (next: Door | typeof HERE) => {
+    const key = next === HERE ? HERE : next.key
+    saved.set(VIA + pc, key)
+    if (key !== (door?.key ?? HERE)) { setPlace(next); setPicked(true) }
+  }
+  const add = machine && keepers.length ? () => void attempt(async () => { const made = await addDoor(machine, keepers); if (made) pick(made) }) : undefined
   const user = door ? door.target.user : machine?.user
   const picker = doors.length || add ? (
     <Menu label={t('Com qual conta entrar')} trigger={<Button size="sm" variant="ghost" icon={door ? KeyRound : FolderGit2} aria-label={t('Com qual conta entrar') + ': ' + (user ?? OTG)} title={t('Com qual conta entrar')} className="max-w-36 shrink-0 pointer-coarse:min-h-11"><span className="truncate">{user ?? OTG}</span><ChevronDown aria-hidden /></Button>}>
-      {doors.map(item => <MenuItem key={item.key} icon={KeyRound} checked={item.key === door?.key} hint={doorHint(item)} onSelect={() => pick(item.key)}>{t('{{user}}, por ssh', { user: item.target.user })}</MenuItem>)}
+      {doors.map(item => <MenuItem key={item.key} icon={KeyRound} checked={item.key === door?.key} hint={doorHint(item)} onSelect={() => pick(item)}>{t('{{user}}, por ssh', { user: item.target.user })}</MenuItem>)}
       <MenuItem icon={FolderGit2} checked={!door} hint={t('Conta do OTG, com as travas dela')} onSelect={() => pick(HERE)}>{t('Na pasta da conversa')}</MenuItem>
       {add ? <><MenuSeparator /><MenuItem icon={Plus} disabled={!machine?.address} hint={machine?.address ? undefined : t('O endereço desta máquina não é conhecido.')} onSelect={add}>{t('Entrar por ssh com outra conta')}</MenuItem></> : null}
     </Menu>
   ) : null
-  const place = door ? { pc: door.from.id, device: door.device, target: { ssh: door.target.id }, name: doorName(door, name) } : { pc, device, target }
-  return <Terms key={door?.key ?? HERE} {...place} machine={name} picker={picker} direct={direct || picked} onDirect={() => { setPicked(false); onDirect?.() }} />
+  const where = door ? { pc: door.from.id, device: door.device, target: { ssh: door.target.id }, name: doorName(door, name) } : { pc, device, target }
+  return <Terms key={door?.key ?? HERE} {...where} machine={name} picker={picker} direct={direct || picked} onDirect={() => { setPicked(false); onDirect?.() }} />
 }
 
 /** Os terminais abertos em um lugar: a pasta da conversa, ou um acesso por ssh. pc é a máquina que os guarda; machine, a que recebe o que se digita. */

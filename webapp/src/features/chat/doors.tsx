@@ -34,20 +34,20 @@ export function useDoors(pc: string) {
   return { machine, doors, keepers, settled: lists.every(list => !list.isPending) }
 }
 
-function NewDoor({ machine, keepers, onDone, onCancel }: { machine: MachineView; keepers: MachineView[]; onDone(key: string): void; onCancel(): void }) {
+function NewDoor({ machine, keepers, onDone, onCancel }: { machine: MachineView; keepers: MachineView[]; onDone(door: Door): void; onCancel(): void }) {
   const t = useT(), devices = useDevices(), queries = useQueryClient()
   const [reached, setReached] = useState<Reached>(), [busy, setBusy] = useState(false)
   const deviceOf = (id: string) => devices.find(item => item.id === id)
   const save = () => attempt(async () => {
-    const device = reached && deviceOf(reached.from)
-    if (!device) return
+    const device = reached && deviceOf(reached.from), from = keepers.find(item => item.id === reached?.from)
+    if (!device || !from) return
     const { address, user, port, fingerprint } = reached.probe.target
     setBusy(true)
     try {
       const answer = await request<{ items: SshTarget[] }>(device, 'ssh', { action: 'save', name: machine.name.slice(0, 60), address, user, port, fingerprint }, { timeout: 45_000 })
       const target = answer.items.find(item => item.address === address && item.port === port && item.user === user)
-      queries.setQueryData(['ssh', reached.from], answer)
-      if (target) onDone(doorKey(reached.from, target.id))
+      queries.setQueryData(['ssh', from.id], answer)
+      if (target) onDone({ key: doorKey(from.id, target.id), from, device, target })
     } finally { setBusy(false) }
   })
   return (
@@ -61,7 +61,7 @@ function NewDoor({ machine, keepers, onDone, onCancel }: { machine: MachineView;
     </Dialog>
   )
 }
-/** Cadastra um acesso por ssh a esta máquina e devolve a chave dele, ou null se a pessoa desistiu. */
-export const addDoor = (machine: MachineView, keepers: MachineView[]) => openDialog<string | null>(null, (finish, cancel) => <NewDoor machine={machine} keepers={keepers} onDone={finish} onCancel={cancel} />)
+/** Cadastra um acesso por ssh a esta máquina e o devolve, ou null se a pessoa desistiu. */
+export const addDoor = (machine: MachineView, keepers: MachineView[]) => openDialog<Door | null>(null, (finish, cancel) => <NewDoor machine={machine} keepers={keepers} onDone={finish} onCancel={cancel} />)
 export const doorName = (door: Door, machine: string) => (door.target.user + '@' + machine).slice(0, 60)
 export const doorHint = (door: Door) => tr('Login comum, com a chave de {{machine}}', { machine: door.from.name })

@@ -269,8 +269,8 @@ describe('acesso por ssh', () => {
       if (data?.action === 'snapshot') read.push(device.id)
       return (data?.action === 'snapshot' ? { data: btoa('$ '), offset: 2 } : {}) as never
     })
-    mount(<><TerminalPanel pc="vps" device={pc('vps', 'VPS')} target={{ session: 's1' }} direct onDirect={() => {}} /><Dialogs /></>, '/', queries => listMachines(queries, [listed(prod), listed({ id: 'casa', name: 'Casa', address: '203.0.113.20' })]))
-    return { opened, posted, read }
+    const { queries } = mount(<><TerminalPanel pc="vps" device={pc('vps', 'VPS')} target={{ session: 's1' }} direct onDirect={() => {}} /><Dialogs /></>, '/', queries => listMachines(queries, [listed(prod), listed({ id: 'casa', name: 'Casa', address: '203.0.113.20' })]))
+    return { opened, posted, read, queries }
   }
 
   it('com um acesso cadastrado para a máquina, um toque entra por ele, a partir de quem tem a chave; a pasta da conversa continua à mão', async () => {
@@ -284,6 +284,17 @@ describe('acesso por ssh', () => {
     await screen.findByRole('button', { name: 'Com qual conta entrar: projectotg' })
     await screen.findByRole('group', { name: 'Terminal' })
     expect(opened).toHaveLength(2)
+  })
+
+  it('a máquina da chave cai e volta com o terminal aberto: ele fica na tela, na mesma conta, sem abrir outro', async () => {
+    const { opened, queries } = two([target])
+    const screened = await screen.findByRole('group', { name: 'Terminal' })
+    const list = (state: 'online' | 'offline') => act(async () => { listMachines(queries, [listed(prod), listed({ id: 'casa', name: 'Casa', address: '203.0.113.20', state })], ['vps', 'casa']) })
+    await list('offline')
+    expect(screen.getByRole('group', { name: 'Terminal' })).toBe(screened)
+    await list('online')
+    expect(screen.getByRole('group', { name: 'Terminal' })).toBe(screened)
+    expect(opened).toEqual([['casa', { ssh: 'ssh-1' }]])
   })
 
   it('sem nenhum, cadastra ali mesmo depois de conferir a impressão digital, e já entra', async () => {

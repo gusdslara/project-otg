@@ -1912,8 +1912,8 @@
       "test": "webapp/src/features/chat/TerminalPanel.test.tsx",
       "name": "com um acesso cadastrado para a máquina, um toque entra por ele, a partir de quem tem a chave; a pasta da conversa continua à mão",
       "file": "webapp/src/features/chat/TerminalPanel.tsx",
-      "remove": "doors.find(item => item.key === via) ?? doors[0]",
-      "put": "doors.find(item => item.key === via)"
+      "remove": "doors.find(item => item.key === via) ?? doors[0] ?? HERE",
+      "put": "doors.find(item => item.key === via) ?? HERE"
     },
     {
       "req": "R117",
