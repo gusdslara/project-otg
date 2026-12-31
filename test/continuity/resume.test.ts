@@ -17,14 +17,17 @@ test('três quedas seguidas: a conversa ainda retoma, esperando mais a cada vez,
     await a.call('POST', 'message', { session: id, text: 'da fila' })
     const waits: number[] = []
     for (let fall = 1; fall <= 3; fall++) {
+      // Counted from before the fall: on a slow machine part of the wait is already gone when it is read.
+      const fell = Date.now()
       a.restart()
       const [row] = a.store.retries()
       assert.deepEqual([row!.attempts, row!.reason], [fall, 'restart'])
-      waits.push(row!.next! - Date.now())
+      if (fall === 1) assert.ok(row!.next! - Date.now() <= 30, 'a primeira não espera como as outras')
+      waits.push(row!.next! - fell)
       await begun(a, fall + 1)
       await until(() => a.store.retries()[0]?.next === null)
     }
-    assert.ok(waits[0]! <= 30 && waits[1]! > 100 && waits[2]! > 300, 'esperas: ' + waits.join(', '))
+    assert.ok(waits[0]! >= 30 && waits[1]! >= 150 && waits[2]! >= 400, 'esperas: ' + waits.join(', '))
     // The person sees why, and the message that waited is still there.
     assert.equal(a.store.queue(id).length, 1)
     writeFileSync(join(a.path, 'pode'), '')
