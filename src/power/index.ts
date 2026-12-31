@@ -8,7 +8,7 @@ import { requireCapability } from '../routes.ts'
 import { complain, createCycle, quietly, ruleClock } from './cycle.ts'
 import { actionMark, createLast } from './last.ts'
 import { createReach } from './reach.ts'
-import { changed, DAY, HOUR, midnight, MINUTE } from './rule.ts'
+import { acts, changed, DAY, HOUR, midnight, MINUTE, nightOf } from './rule.ts'
 import { createPowerStore, type KeptHold } from './store.ts'
 import { createWake } from './wake.ts'
 
@@ -49,13 +49,13 @@ export const powerModule: RelayModuleFactory = (context): RelayModule => {
   async function setRule(machine: string, who: Principal, input: Data, { store, cycle }: All) {
     if (who.paired) throw new HttpError(403, PAIRED)
     const lead = cycle.leadOf(machine), before = store.rule(lead), production = services.cloud?.production(lead) ?? true, now = ruleClock.now(), rule = changed(before, input, production, now)
-    if (production && rule.mode === 'idle') {
+    if (production && acts(rule)) {
       const name = cycle.nameOf(machine)
       if (input.confirm === undefined) throw new HttpError(409, 'Esta é uma máquina de produção. Digite o nome dela para deixá-la parar sozinha.', { confirm: name, down: await downOf(cycle.groupOf(machine)) })
       if (typeof input.confirm !== 'string' || input.confirm.trim() !== name) throw new HttpError(400, 'O nome digitado não é o do alvo. Nada foi feito.')
     }
     // A list from another time says nothing about the rule that begins now.
-    if (rule.mode === 'idle' && (before?.mode ?? 'never') === 'never') await store.clearObservations(lead)
+    if (acts(rule) && !(before && acts(before))) await store.clearObservations(lead)
     await store.saveRule(lead, rule, who.id)
     await store.forgetCycle(lead, now)
     // Whatever changed, the count begins again with the rule of now, and a stop decided by the one of before does not go on.
@@ -78,7 +78,11 @@ export const powerModule: RelayModuleFactory = (context): RelayModule => {
       return
     }
     const mine: KeptHold = { id: randomUUID(), machine, kind: 'hold', until: null, by: { id: who.id, name: who.name }, at: now, note: null }
-    if (input.action === 'today') Object.assign(mine, { kind: 'today', until: midnight(now, cycle.ruleOf(machine)?.rule.zone ?? 'UTC') })
+    if (input.action === 'today') {
+      // Said at the warning of the hour, or in the middle of it, it is of that whole stretch: midnight would come right away.
+      const rule = cycle.ruleOf(machine)?.rule, night = rule && nightOf(rule, now), end = midnight(now, rule?.zone ?? 'UTC')
+      Object.assign(mine, { kind: 'today', until: rule && night && night.from - rule.warnMin * MINUTE <= now ? Math.max(end, night.to) : end })
+    }
     else if (input.action === 'hold') {
       const longest = manages ? 7 * DAY : 24 * HOUR
       if (input.until === null) requireCapability(who, 'machines.manage')

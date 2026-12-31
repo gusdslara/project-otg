@@ -32,8 +32,10 @@ export const hourOf = (at: number) => isToday(at) ? clock(at) : when(at)
 /** O que os botões do aviso fazem, na faixa e na notificação do sistema. Devolve o que dizer a quem tocou. */
 export async function postpone(send: CloudSend, { id, name }: Pick<MachineView, 'id' | 'name'>, action: 'delay' | 'today'): Promise<string> {
   const until = Date.now() + HOUR
-  await sendHold(send, id, action === 'today' ? { action } : { action: 'hold', until })
-  return action === 'today' ? tr('{{machine}} fica ligada até o fim do dia.', { machine: name }) : tr('{{machine}} fica ligada até {{time}}.', { machine: name, time: hourOf(until) })
+  const report = await sendHold(send, id, action === 'today' ? { action } : { action: 'hold', until })
+  // Dito no horário de desligar, vale pelo horário inteiro, que passa da meia-noite.
+  const kept = action === 'today' ? Math.max(0, ...(report.holds ?? []).filter(({ kind }) => kind === 'today').map(hold => hold.until ?? 0)) : until
+  return action === 'today' && !(kept > Date.now() && !isToday(kept - 1)) ? tr('{{machine}} fica ligada até o fim do dia.', { machine: name }) : tr('{{machine}} fica ligada até {{time}}.', { machine: name, time: hourOf(kept) })
 }
 /** 90 vira "1 h 30 min". */
 export function minutesText(minutes: number): string { const hours = Math.floor(minutes / 60), rest = minutes % 60; return [hours ? hours + ' h' : '', rest || !hours ? rest + ' min' : ''].filter(Boolean).join(' ') }

@@ -102,7 +102,9 @@ export interface RelayContext {
   /** Where the modules keep what is theirs. Without a Postgres, whoever needs it says so. */
   database?: Pool; stateDir?: string; secrets: SecretBox
   /** What one module offers to the others. It starts empty: whoever uses it handles the absence. */
-  services: { cloud?: CloudService; hostinger?: HostingerCaller; names?: NamesService; costs?: CostService; kept?: KeptService }
+  services: { cloud?: CloudService; hostinger?: HostingerCaller; names?: NamesService; costs?: CostService; kept?: KeptService
+    /** What somebody wrote that each machine costs in that month, not counting what stays when it is off, like a domain. */
+    informed?(month: string): Promise<{ machine: string; currency: string; cents: number }[]> }
   /** A changed grant, an ended login, a removed device or a person turned off. Gives back the function that stops listening. */
   onAccessChange(listener: (user: string) => void): () => void
   audit(entry: Omit<AuditEntry, 'id' | 'at'>): void

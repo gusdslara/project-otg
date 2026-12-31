@@ -20,7 +20,9 @@ export interface PowerView {
    * A parada sozinha. until: em watching, quando a observação já tem dias para se ler; em idle, quando vem o aviso; em warning, quando ela para.
    * since: desde quando nada a segura. fix: o que fazer para liberar, só em blocked, com a chave do motivo em block.
    */
-  idle?: { phase: 'off' | 'watching' | 'busy' | 'idle' | 'warning' | 'blocked'; until?: number; since?: number; why?: Text; fix?: Text; block?: PowerBlock }
+  idle?: { phase: 'off' | 'watching' | 'busy' | 'idle' | 'warning' | 'blocked'; until?: number; since?: number; why?: Text; fix?: Text; block?: PowerBlock
+    /** O aviso é do horário de ficar desligada, até quando ele vai. */
+    asleep?: number }
   /** Já cortado pelo alcance. */
   holding?: Text[]
   /** O OTG dela é de uma versão que não recebe pedidos guardados: a tela não oferece guardar. */
@@ -32,6 +34,7 @@ export type PowerBlock = (typeof POWER_BLOCKS)[number]
 /**
  * hours e startAt são horas da parede no fuso zone; days, de 0 (domingo) a 6. hours: quando ela pode parar; sem ele, a qualquer hora. Uma faixa que passa
  * da meia-noite é do dia em que começa. observing: só anota quando teria parado, e continua assim até alguém mandar começar.
+ * mode: a parada por falta de uso. sleep: o horário de ficar desligada, que vale com ela ou sem ela.
  * cards: o que fazer com um card solto para ela parada. schedule: liga sozinha, fora do horário em que pode parar. backForLimit: parar com um card à espera do limite da IA, e voltar na hora.
  */
 export interface PowerRule {
@@ -40,14 +43,20 @@ export interface PowerRule {
   observing?: { until: number }; startsPerDay: number; cards: 'never' | 'ask' | 'schedule'; backForLimit: boolean
   /** Por quantas horas, até 12, um card à espera de uma pessoa segura a máquina. */
   personHours: number
+  sleep?: PowerSleep
 }
+/**
+ * Chegou from, ela desliga, com aviso antes, e nada a liga sozinho até to: só uma pessoa, um pedido dela ou uma hora marcada. Desligado (on: false), guarda as horas escolhidas.
+ * busy: o que fazer com o que está rodando. wait: desliga quando terminar. force: interrompe na hora, menos uma publicação; o que parou segue quando ela voltar.
+ */
+export interface PowerSleep { on: boolean; days: number[]; from: string; to: string; busy: 'wait' | 'force' }
 /** GET machines/:id/power. */
 export interface PowerReport { power: PowerView; rule: PowerRule | null; busy: Busy[]; actions: PowerEntry[]; production: boolean; wouldStop?: { at: number; until?: number; why: Text }[]
   /** Pedidos de "Manter ligada" e "Hoje não" feitos no painel. can: esta pessoa pode cancelar. Os do terminal vêm em busy, com id, e se cancelam pela mesma rota. */
   holds?: (PowerHold & { kind: 'hold' | 'today'; can: boolean })[]
   /**
-   * Só onde o provedor deixa de cobrar. hours: dos últimos 30 dias, somadas de wouldStop, ou das paradas de verdade. cents: só para quem administra, e só com
-   * o custo medido do mês. É um teto ("até"), porque disco e IP fixo continuam cobrados e vêm na mesma conta.
+   * Só onde o provedor deixa de cobrar. hours: dos últimos 30 dias, somadas de wouldStop, ou das paradas de verdade. cents: só para quem administra, com o custo
+   * medido do mês ou, sem ele, com a parte do valor mensal escrito no Financeiro. É um teto ("até"), porque disco e IP fixo continuam cobrados e vêm na mesma conta.
    */
   savings?: { hours: number; cents?: number; currency?: string }
   /** Uma sugestão sobre a regra, como aumentar o tempo. */
@@ -68,8 +77,8 @@ export interface PowerRunInput { plan: string; when: 'now' | 'idle'; confirm?: s
 export type PowerHoldInput = { action: 'hold'; until: number | null; note?: string } | { action: 'today' } | { action: 'cancel'; id: string }
 export interface PowerHold { id: string; until: number | null; by: { id: string; name: string } | null; at: number; note?: string }
 /**
- * Produção só sai de "nunca parar" com o nome digitado e um horário. Sem o nome a resposta é 409 com { confirm, down }: o nome e o que sai do ar junto.
- * Toda regra começa observando. observe false, numa regra que já existe: começar a parar.
+ * Produção só sai de "nunca parar" com o nome digitado. Sem o nome a resposta é 409 com { confirm, down }: o nome e o que sai do ar junto.
+ * Uma regra nova só observa, a não ser que venha com observe false: a pessoa ligou a chave, e ela vale já. observe false, numa que observa: começar a parar.
  */
 export type PowerRuleInput = Partial<Omit<PowerRule, 'observing'>> & { observe?: boolean; confirm?: string }
 

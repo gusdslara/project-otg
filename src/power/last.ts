@@ -139,4 +139,4 @@ export function createLast({ context, store, reach }: { context: RelayContext; s
     async close() { if (closed) return; closed = true; clearInterval(timer); for (const stop of listening) stop(); await saving?.catch(() => {}); await this.flush().catch(complain) },
   }
 }
-export const actionMark = ({ action, by }: { action: string; by: { kind: string } }): Text => say(action === 'start' ? 'Ligada' : action === 'restart' ? 'Reiniciada' : by.kind === 'idle' ? 'Parada para economizar' : 'Parada')
+export const actionMark = ({ action, by }: { action: string; by: { kind: string } }): Text => say(action === 'start' ? 'Ligada' : action === 'restart' ? 'Reiniciada' : by.kind === 'idle' || by.kind === 'schedule' ? 'Parada para economizar' : 'Parada')

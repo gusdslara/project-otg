@@ -782,7 +782,7 @@
     {
       "req": "R72",
       "test": "test/power/bloqueios.test.ts",
-      "name": "produção não sai de nunca parar sem senha de agora, nome digitado e horário, nem por rota chamada à mão",
+      "name": "produção não sai de nunca parar sem senha de agora, e nome digitado, nem por rota chamada à mão",
       "file": "src/power/index.ts",
       "remove": "if (production && rule.mode === 'idle') {",
       "put": "if (false) {"

@@ -45,6 +45,21 @@ export function mayStopAt({ hours, zone }: Pick<PowerRule, 'hours' | 'zone'>, at
     return start < end ? days.includes(day) && minute >= start && minute < end : (days.includes(day) && minute >= start) || (days.includes((day + 6) % 7) && minute < end)
   })
 }
+/** Whether anything of the rule stops the machine: the lack of use, the hour, or both. */
+export const acts = ({ mode, sleep }: Pick<PowerRule, 'mode' | 'sleep'>) => mode === 'idle' || sleep?.on === true
+/** The stretch in which it stays off: the one of now, or the next one. It is of the day it begins in. */
+export function nightOf({ sleep, zone }: Pick<PowerRule, 'sleep' | 'zone'>, at: number): { from: number; to: number } | undefined {
+  if (!sleep?.on) return undefined
+  const start = minuteOf(sleep.from), end = minuteOf(sleep.to), today = wall(at, zone).date
+  for (let day = -1; day <= 7; day++) {
+    const date = plus(today, day)
+    if (!sleep.days.includes(new Date(date + 'T00:00:00Z').getUTCDay())) continue
+    const from = instant(date, start, zone), to = instant(end > start ? date : plus(date, 1), end, zone)
+    if (to > at) return { from, to }
+  }
+  return undefined
+}
+export const asleepAt = (rule: Pick<PowerRule, 'sleep' | 'zone'>, at: number): boolean => { const night = nightOf(rule, at); return night !== undefined && night.from <= at }
 /** The last hour to turn on in (from, to], if any. */
 export function dueStart({ startAt = [], zone }: Pick<PowerRule, 'startAt' | 'zone'>, from: number, to: number): number | undefined {
   let found: number | undefined
@@ -100,12 +115,18 @@ export function changed(before: KeptRule | undefined, input: Data, production: b
   if (input.cards !== undefined) { if (!['never', 'ask', 'schedule'].includes(input.cards)) throw refuse('Escolha o que fazer com um card solto para a máquina parada.'); rule.cards = input.cards }
   if (input.personHours !== undefined) { if (!Number.isInteger(input.personHours) || input.personHours < 1 || input.personHours > 12) throw refuse('Um card à espera de alguém segura a máquina de 1 a 12 horas.'); rule.personHours = input.personHours }
   if (input.backForLimit !== undefined) { if (typeof input.backForLimit !== 'boolean') throw refuse('Diga sim ou não para parar com um card à espera do limite da IA.'); rule.backForLimit = input.backForLimit }
+  if (input.sleep === null) delete rule.sleep
+  else if (input.sleep !== undefined) {
+    const { on, days, from, to, busy } = (input.sleep && typeof input.sleep === 'object' ? input.sleep : {}) as Data
+    if (typeof on !== 'boolean' || !TIME.test(from) || !TIME.test(to) || from === to) throw refuse('Horário inválido.')
+    if (busy !== 'wait' && busy !== 'force') throw refuse('Escolha entre esperar terminar e parar tudo na hora.')
+    rule.sleep = { on, days: daysOf(days), from, to, busy }
+  }
   if (input.observe !== undefined && typeof input.observe !== 'boolean') throw refuse('Diga sim ou não para só observar.')
-  if (rule.mode === 'never') delete rule.observing
-  // Every rule begins by only writing down. It begins to stop when somebody says so, about a rule that is already there.
-  else if (base.mode === 'never' || input.observe === true) rule.observing = { until: now + WATCH_MS }
-  else if (input.observe === false) delete rule.observing
-  if (production && rule.mode === 'idle') { if (!rule.hours) throw refuse('Em produção, escolha em que horário ela pode parar.'); rule.production = true } else delete rule.production
+  // It stops from now on only when somebody says so, turning it on or later. Without a word about it, a new one only writes down.
+  if (!acts(rule) || input.observe === false) delete rule.observing
+  else if (!acts(base) || input.observe === true) rule.observing = { until: now + WATCH_MS }
+  if (production && acts(rule)) rule.production = true; else delete rule.production
   return rule
 }
 /** What the screens get of it. */
