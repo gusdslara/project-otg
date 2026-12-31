@@ -91,9 +91,6 @@ export const INNER: Record<string, readonly string[]> = {
     "Confirmação inválida.",
     "Ação inválida.",
   ],
-  "names/book.ts": [
-    "O DNS de {{}} mudou agora. Confira de novo.",
-  ],
   "otg-tools.ts": [
     "Muda a prioridade do trabalho nesta máquina. Use quando a pessoa pedir",
     "Nomes ou ids de projetos: vale para todas as conversas deles que não t",

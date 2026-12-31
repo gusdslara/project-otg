@@ -159,7 +159,7 @@ export function createBook(store: NamesStore, caller: () => HostingerCaller | un
   const replace = (zone: string, wanted: Wanted, expected: Found[], owner: Owner): Promise<void> => turn(zone, async () => {
     const { name, type, value } = wanted, fqdn = fqdnOf(name, zone), key = (row: Found) => row.type + ' ' + row.raw, list = (rows: Found[]) => rows.map(key).sort().join('\n')
     const now = surrounds(await read(zone, true), name).addresses, is = (row: Found) => row.type === type && row.value === plain(type, value)
-    if (list(now) !== list(expected) || now.some(row => row.disabled)) throw refusal(409, 'O DNS de {{name}} mudou agora. Confira de novo.', { name: fqdn })
+    if (list(now) !== list(expected) || now.some(row => row.disabled)) throw new HttpError(409, 'O DNS mudou desde a prévia. Confira a nova antes de continuar.')
     const add = (row: { type: string; content: string; ttl: number }) => request(zone, 'POST', '/records', { name, ...row })
     const kept = now.find(is), turned = kept ? undefined : now.find(row => row.type === type), old = now.filter(row => row !== kept && row !== turned), notes = (await store.notes()).filter(note => note.zone === zone && note.name === name)
     const id = await store.add({ zone, name, type, value }, owner), gone: Found[] = []

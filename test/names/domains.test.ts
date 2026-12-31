@@ -62,9 +62,9 @@ test('o que já está no ar só muda com o que a pessoa leu, e o e-mail do domí
     assert.deepEqual([a.values('@'), a.values('@', 'MX'), a.values('@', 'TXT')], [[IP], ['10 mx.exemplo.net.'], ['"v=spf1 -all"']])
     assert.equal((await agreed(a, { action: 'point', name: 'www.' + ZONE })).body.state, 'done')
     assert.deepEqual([a.values('www', 'CNAME'), a.values('www')], [[], [IP]])
-    assert.equal((await agreed(a, { action: 'point', name: 'www.' + ZONE, value: 'site.exemplo.net' })).body.state, 'done')
-    assert.deepEqual([a.values('www', 'CNAME'), a.values('www')], [['site.exemplo.net'], []])
-    assert.equal((await ask(a, { action: 'point', name: ZONE, value: 'site.exemplo.net' })).status, 409, 'o domínio com e-mail não vira CNAME')
+    assert.equal((await agreed(a, { action: 'point', name: 'www.' + ZONE, value: 'site.exemplo.com' })).body.state, 'done')
+    assert.deepEqual([a.values('www', 'CNAME'), a.values('www')], [['site.exemplo.com'], []])
+    assert.equal((await ask(a, { action: 'point', name: ZONE, value: 'site.exemplo.com' })).status, 409, 'o domínio com e-mail não vira CNAME')
   } finally { await a.close() }
 })
 
