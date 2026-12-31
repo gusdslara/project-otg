@@ -27,7 +27,7 @@ test('conferir mostra a máquina e a impressão digital, sem mudar nada lá', as
   assert.deepEqual(args.slice(-3), ['--', '203.0.113.10', 'sh -s'])
   assert.doesNotMatch(a.told('enviado')!, /203\.0\.113|\brm\b|mkdir|>\s*[^/&\s]/)
   assert.equal((await a.app.call('GET', 'ssh', {}, a.as())).body.items.length, 0)
-  assert.equal((await a.app.call('GET', 'ssh', {}, a.as())).body.publicKey, 'ssh-ed25519 AAAApublica otg')
+  assert.equal((await a.app.call('GET', 'ssh', {}, a.as())).body.publicKey, null, 'entrou com o que a pessoa já tinha: nenhuma chave a mais')
 })
 
 test('guardar pede a impressão conferida; se a de lá mudou, não conecta', async t => {
@@ -38,6 +38,10 @@ test('guardar pede a impressão conferida; se a de lá mudou, não conecta', asy
   assert.deepEqual([saved.name, saved.fingerprint], ['vps-deploy', GOOD])
   const ssh = createSsh(a.app.host.context), args = ssh.argsOf(ssh.get(saved.id)!), known = args.find(item => item.startsWith('UserKnownHostsFile='))!.slice(19)
   assert.match(readFileSync(known, 'utf8'), /AAAAexemplo/)
+  assert.equal(saved.machine, undefined)
+  const [linked] = (await a.send({ action: 'save', ...target, fingerprint: GOOD, machine: 'vps-prod' })).body.items, [kept] = (await a.send({ action: 'save', ...target, fingerprint: GOOD })).body.items
+  assert.deepEqual([linked.id, linked.machine, kept.machine], [saved.id, 'vps-prod', 'vps-prod'], 'salvar de novo sem dizer a máquina não a apaga')
+  assert.equal((await a.send({ action: 'save', ...target, fingerprint: GOOD, machine: '../x' })).status, 400)
   a.say('impressao', OTHER); a.forget()
   const changed = await a.send({ action: 'probe', ...target })
   assert.deepEqual([changed.status, a.calls('ssh').length], [409, 0])
@@ -71,4 +75,13 @@ test('usa a chave que a pessoa já tem, sem criar outra', async t => {
   assert.equal((await a.send({ action: 'probe', ...target })).status, 200)
   assert.equal(existsSync(join(a.home, '.ssh/id_ed25519_otg')), false)
   assert.ok(!a.calls('ssh')[0].args.includes('-i'))
+})
+
+test('a conferência usa o ssh-agent da pessoa', async t => {
+  const a = remote(t), before = process.env.SSH_AUTH_SOCK
+  t.after(() => { if (before === undefined) delete process.env.SSH_AUTH_SOCK; else process.env.SSH_AUTH_SOCK = before })
+  process.env.SSH_AUTH_SOCK = '/run/exemplo/agente.sock'
+  a.tool('ssh', 'cat >/dev/null; [ "$SSH_AUTH_SOCK" = /run/exemplo/agente.sock ] || { echo "Permission denied (publickey)." >&2; exit 255; }; echo kernel=Linux')
+  assert.equal((await a.send({ action: 'probe', ...target })).status, 200)
+  assert.equal(existsSync(join(a.home, '.ssh/id_ed25519_otg')), false)
 })

@@ -1,11 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as access from '@/features/auth/access'
 import { Dialogs } from '@/features/shell/feedback'
 import * as api from '@/lib/api'
 import { createStore } from '@/lib/store'
+import type { Device } from '@/lib/types'
 import { enter, leave, pc, touchScreen } from '@/test/app'
+import { listMachines, machine as listed } from '@/test/machines'
 import { mount } from '@/test/render'
 import TerminalPanel from './TerminalPanel'
 
@@ -36,9 +38,10 @@ let tell: (event: object) => void = () => {}
 let status = createStore<{ link: string; lastSync: number }>({ link: 'live', lastSync: 0 })
 /** A máquina de mentira: um terminal, com o que lhe mandaram. refuse faz a senha ter vencido. */
 const machine = { opened: false, refuse: false as boolean | 'rede', screen: 'ana@casa:~/loja$ ', more: {} as object }
-const sent = (request: { mock: { calls: unknown[][] } }) => request.mock.calls.map(call => call[2] as { action: string; data?: string }).filter(body => body.action === 'input').map(body => atob(body.data!))
+const sent = (request: { mock: { calls: unknown[][] } }) => request.mock.calls.map(call => call[2] as { action: string; data?: string } | undefined).filter(body => body?.action === 'input').map(body => atob(body!.data!))
 function serve() {
-  return vi.spyOn(api, 'request').mockImplementation(async (_device, _path, body) => {
+  return vi.spyOn(api, 'request').mockImplementation(async (_device, path, body) => {
+    if (path === 'ssh') return { items: [] } as never
     const { action } = body as { action: string }
     if (machine.refuse === 'rede' && action !== 'list') throw new api.ApiError('Sem conexão com o OTG.', 0)
     if (machine.refuse && action !== 'list') throw new api.ApiError('Confirme a senha.', 403, { elevate: true })
@@ -136,7 +139,7 @@ it('senha vencida: o terminal para sem abrir janela a cada tecla, e volta ao mes
 
 it('o OTG da máquina reiniciou com a tela aberta: a contagem é outra, e ela relê em vez de descartar o que chega', async () => {
   machine.more = { epoch: 'e1' }
-  const request = await opened(), reads = () => request.mock.calls.filter(call => (call[2] as { action: string }).action === 'snapshot').length
+  const request = await opened(), reads = () => request.mock.calls.filter(call => (call[2] as { action: string } | undefined)?.action === 'snapshot').length
   await output('ls\r\n', 17, { epoch: 'e1' })
   expect([term.text, reads()]).toEqual(['ana@casa:~/loja$ ls\r\n', 1])
   Object.assign(machine, { screen: 'ana@casa:~/loja$ DEPOIS-42\r\n', more: { epoch: 'e2' } })
@@ -148,7 +151,7 @@ it('o OTG da máquina reiniciou com a tela aberta: a contagem é outra, e ela re
 })
 
 it('na 0.3.1, que não conta a época, a posição que volta para trás também faz reler; o repetido, não', async () => {
-  const request = await opened(), reads = () => request.mock.calls.filter(call => (call[2] as { action: string }).action === 'snapshot').length
+  const request = await opened(), reads = () => request.mock.calls.filter(call => (call[2] as { action: string } | undefined)?.action === 'snapshot').length
   await output('ls\r\n', 17)
   await output('ls\r\n', 17)
   expect([term.text, reads()]).toEqual(['ana@casa:~/loja$ ls\r\n', 1])
@@ -180,7 +183,7 @@ it('sem rede na leitura da tela: avisa, não manda o que se digita às cegas e v
 it('sair logo depois de digitar não perde o fim, e o terminal reaberto não passa na frente', async () => {
   let free: () => void = () => {}
   const request = await opened(), slow = request.getMockImplementation()!
-  request.mockImplementation(async (...args) => { if ((args[2] as { action: string }).action === 'input') await new Promise<void>(resolve => { free = resolve }); return slow(...args) })
+  request.mockImplementation(async (...args) => { if ((args[2] as { action: string } | undefined)?.action === 'input') await new Promise<void>(resolve => { free = resolve }); return slow(...args) })
   await act(async () => { term.type('echo PEDIDO') })
   await waitFor(() => expect(sent(request)).toEqual(['echo PEDIDO']))
   await act(async () => { term.type('-INTEIRO\r') })
@@ -207,7 +210,7 @@ it('as setas da barra seguem o modo que o programa pediu', async () => {
 it('duas telas no mesmo terminal: esta desenha no tamanho da outra, diz por quê e toma o dela de volta ao digitar', async () => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800); vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
   machine.more = { epoch: 'e1', cols: 80, rows: 24, turn: 0 }
-  const request = await opened(), asked = () => request.mock.calls.map(call => call[2] as { action: string; cols?: number; screen?: string; leave?: boolean }).filter(body => body.action === 'resize')
+  const request = await opened(), asked = () => request.mock.calls.map(call => call[2] as { action: string; cols?: number; screen?: string; leave?: boolean } | undefined).filter(body => body?.action === 'resize')
   await waitFor(() => expect(asked()).toEqual([{ action: 'resize', id: 'otg-000000000001', cols: 80, rows: 24, screen: expect.any(String) }]))
   await output('', 17, { epoch: 'e1', turn: 2, cols: 47, rows: 33, screen: 'celular' })
   expect(term.size).toBe('47x33')
@@ -224,7 +227,7 @@ it('duas telas no mesmo terminal: esta desenha no tamanho da outra, diz por quê
 })
 
 it('pedido por um botão, o terminal já abre, uma vez só; só passar pela aba não abre nada', async () => {
-  const request = serve(), done = vi.fn(), opens = () => request.mock.calls.filter(call => (call[2] as { action: string }).action === 'open').length
+  const request = serve(), done = vi.fn(), opens = () => request.mock.calls.filter(call => (call[2] as { action: string } | undefined)?.action === 'open').length
   const panel = mount(<TerminalPanel pc="casa" device={pc()} target={target} />)
   await screen.findByRole('button', { name: 'Abrir terminal' })
   expect(opens()).toBe(0)
@@ -240,5 +243,81 @@ it('pedido por um botão com um terminal já aberto na conversa, mostra esse em 
   mount(<><TerminalPanel pc="casa" device={pc()} target={target} direct onDirect={() => {}} /><Dialogs /></>)
   await waitFor(() => expect(term.text).toBe('ana@casa:~/loja$ '))
   await act(async () => { await new Promise(done => setTimeout(done, 50)) })
-  expect(request.mock.calls.some(call => (call[2] as { action: string }).action === 'open')).toBe(false)
+  expect(request.mock.calls.some(call => (call[2] as { action: string } | undefined)?.action === 'open')).toBe(false)
+})
+
+describe('acesso por ssh', () => {
+  const prod = { id: 'vps', name: 'VPS', user: 'projectotg', address: '10.0.0.7', sshPort: 22 }
+  const target = { id: 'ssh-1', name: 'VPS', user: 'ubuntu', address: '203.0.113.10', port: 22, fingerprint: 'SHA256:x', machine: 'vps' }
+  /** Duas máquinas: "vps", a da conversa, e "casa", que tem a chave. */
+  function two(targets: object[]) {
+    localStorage.clear(); touchScreen()
+    enter(pc('vps', 'VPS'), pc())
+    machine.opened = false
+    const opened: [string, object][] = [], posted: object[] = [], read: string[] = []
+    let saved = targets
+    vi.spyOn(api, 'request').mockImplementation(async (who, path, body) => {
+      const device = who as Device, data = body as { action?: string; target?: object } | undefined
+      if (path === 'ssh') {
+        if (data) posted.push(data)
+        if (data?.action === 'probe') return { target: { ...target, id: '' }, os: { id: 'ubuntu', name: 'Ubuntu', arch: 'x86_64' }, supported: true, hasOtg: true, root: true } as never
+        if (data?.action === 'save') saved = [target]
+        return { items: device.id === 'casa' ? saved : [] } as never
+      }
+      if (data?.action === 'open') { opened.push([device.id, data.target!]); return { id: 'otg-00000000000' + opened.length } as never }
+      if (data?.action === 'list') return { items: opened.flatMap(([id, target], index) => id === device.id ? [{ id: 'otg-00000000000' + (index + 1), cwd: '/home', target, owner: null, name: null }] : []) } as never
+      if (data?.action === 'snapshot') read.push(device.id)
+      return (data?.action === 'snapshot' ? { data: btoa('$ '), offset: 2 } : {}) as never
+    })
+    const { queries } = mount(<><TerminalPanel pc="vps" device={pc('vps', 'VPS')} target={{ session: 's1' }} direct onDirect={() => {}} /><Dialogs /></>, '/', queries => listMachines(queries, [listed(prod), listed({ id: 'casa', name: 'Casa', address: '203.0.113.20' })]))
+    return { opened, posted, read, queries }
+  }
+
+  it('com um acesso cadastrado para a máquina, um toque entra por ele, a partir de quem tem a chave; a pasta da conversa continua à mão', async () => {
+    const { opened } = two([target, { ...target, id: 'ssh-2', address: '203.0.113.99', user: 'outra', machine: 'casa' }])
+    await waitFor(() => expect(opened).toEqual([['casa', { ssh: 'ssh-1' }]]))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Com qual conta entrar: ubuntu' }))
+    expect(screen.getAllByRole('menuitemcheckbox')).toHaveLength(2)
+    await user.click(screen.getByRole('menuitemcheckbox', { name: /Na pasta da conversa/ }))
+    await waitFor(() => expect(opened.at(-1)).toEqual(['vps', { session: 's1' }]))
+    await screen.findByRole('button', { name: 'Com qual conta entrar: projectotg' })
+    await screen.findByRole('group', { name: 'Terminal' })
+    expect(opened).toHaveLength(2)
+  })
+
+  it('a máquina da chave cai e volta com o terminal aberto: ele fica na tela, na mesma conta, sem abrir outro', async () => {
+    const { opened, queries } = two([target])
+    const screened = await screen.findByRole('group', { name: 'Terminal' })
+    const list = (state: 'online' | 'offline') => act(async () => { listMachines(queries, [listed(prod), listed({ id: 'casa', name: 'Casa', address: '203.0.113.20', state })], ['vps', 'casa']) })
+    await list('offline')
+    expect(screen.getByRole('group', { name: 'Terminal' })).toBe(screened)
+    await list('online')
+    expect(screen.getByRole('group', { name: 'Terminal' })).toBe(screened)
+    expect(opened).toEqual([['casa', { ssh: 'ssh-1' }]])
+  })
+
+  it('sem nenhum, cadastra ali mesmo depois de conferir a impressão digital, e já entra', async () => {
+    const { opened, posted, read } = two([])
+    await waitFor(() => expect(opened).toEqual([['vps', { session: 's1' }]]))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Com qual conta entrar: projectotg' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Entrar por ssh com outra conta' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Entrar em VPS por ssh' }))
+    expect([(dialog.getByLabelText('Endereço') as HTMLInputElement).value, (dialog.getByRole('combobox') as HTMLSelectElement).value]).toEqual(['10.0.0.7', 'casa'])
+    // O endereço que a máquina informa é o da rede interna: a pessoa troca pelo que a outra alcança.
+    await user.clear(dialog.getByLabelText('Endereço')); await user.type(dialog.getByLabelText('Endereço'), '203.0.113.10')
+    await user.type(dialog.getByLabelText('Usuário do ssh'), 'ubuntu')
+    await user.click(dialog.getByRole('button', { name: 'Testar conexão' }))
+    expect(await dialog.findByText('Esta conta usa o sudo sem senha.')).toBeTruthy()
+    const save = dialog.getByRole('button', { name: 'Salvar e entrar' })
+    expect((save as HTMLButtonElement).disabled).toBe(true)
+    await user.click(dialog.getByRole('switch', { name: /É a mesma impressão digital/ }))
+    await user.click(save)
+    await waitFor(() => expect(opened.at(-1)).toEqual(['casa', { ssh: 'ssh-1' }]))
+    await waitFor(() => expect(read).toContain('casa'))
+    expect(posted.at(-1)).toMatchObject({ action: 'save', user: 'ubuntu', address: '203.0.113.10', fingerprint: 'SHA256:x', machine: 'vps' })
+    await screen.findByRole('button', { name: 'Com qual conta entrar: ubuntu' })
+    await screen.findByRole('group', { name: 'Terminal' })
+  })
 })

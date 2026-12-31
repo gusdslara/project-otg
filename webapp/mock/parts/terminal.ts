@@ -68,7 +68,7 @@ export const terminais: Part = {
     'POST ssh': ({ pc, body }) => {
       const items: Row[] = pc.data.ssh ??= []
       if (body.action === 'remove') { pc.data.ssh = items.filter(item => item.id !== body.id); return { items: pc.data.ssh } }
-      const target = { id: 'ssh-' + (items.length + 1), name: body.name, user: body.user, address: body.address, port: body.port ?? 22, fingerprint: body.fingerprint ?? 'SHA256:novo0123456789novo0123456789novo0123456789n' }
+      const target = { id: 'ssh-' + (items.length + 1), name: body.name, user: body.user, address: body.address, port: body.port ?? 22, ...(body.machine ? { machine: body.machine } : {}), fingerprint: body.fingerprint ?? 'SHA256:novo0123456789novo0123456789novo0123456789n' }
       if (body.action === 'probe') return { target, os: { id: 'ubuntu', name: 'Ubuntu', version: '26.04', arch: 'x86_64' }, cores: 4, ram: 8 * 1024 ** 3, supported: true, hasOtg: false, root: true }
       items.push(target)
       return { items }

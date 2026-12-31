@@ -2,6 +2,20 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.16.0
+
+### Antes de atualizar
+
+- **Atualize o painel e a máquina que guarda a sua chave.** Com ela na versão antiga o acesso também abre, mas só é lembrado no navegador que o cadastrou, e a conferência não usa o ssh-agent. O aplicativo não muda.
+
+### Novo
+
+- **Terminal da conversa por ssh, com a sua conta.** O terminal do OTG usa a conta dele, que pode não ter `sudo`. Agora, no botão da conta ao lado das abas, **Entrar por ssh com outra conta** abre um login comum, com a chave ou o ssh-agent que outra máquina sua já tem. Depois de cadastrado, o ícone de terminal entra direto por ele.
+
+### Corrigido
+
+- **Conferência de ssh** ao adicionar uma máquina: usa o ssh-agent, e só cria uma chave do OTG quando as que você já tem são recusadas.
+
 ## 0.15.0
 
 ### Antes de atualizar

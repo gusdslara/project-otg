@@ -10,6 +10,7 @@ import { text, word } from './operation.ts'
 
 const ADDRESS = /^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?|[0-9a-fA-F:]+:[0-9a-fA-F:.]*)$/
 const USER = /^[a-z_][a-zA-Z0-9._-]{0,31}$/
+const MACHINE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/
 const KEYS = ['id_ed25519', 'id_ecdsa', 'id_rsa', 'id_ed25519_otg']
 
@@ -22,13 +23,16 @@ if [ -d "$HOME/.config/project-otg" ] || [ -e "$HOME/.config/systemd/user/otg-ho
 if [ "$(id -u)" = 0 ] || sudo -n true >/dev/null 2>&1; then echo root=1; fi
 `
 
+/** The ssh-agent of this service, when there is one: "run" keeps it out of every other command. */
+export const agentSocket = (): Record<string, string> => process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}
+
 export function createSsh({ db, stateDir }: Pick<HostContext, 'db' | 'stateDir'>) {
   const folder = join(stateDir, 'ssh'), known = (id: string) => join(folder, id + '.known')
   const read = (row: Data): SshTarget => ({ id: row.id, name: row.name, user: row.user, address: row.address, port: row.port, fingerprint: row.fingerprint ?? null, ...(row.machine ? { machine: row.machine } : {}) })
   const items = (): SshTarget[] => (db.prepare('SELECT * FROM ssh_targets ORDER BY name').all() as Data[]).map(read)
   const publicKey = () => { for (const name of KEYS) try { return readFileSync(join(homedir(), '.ssh', name + '.pub'), 'utf8').trim() } catch { /* The next one. */ } return null }
 
-  /** The keys the person already has are used; only without any does the OTG make its own. */
+  /** Whatever the person already has goes first: keys, ssh-agent and ~/.ssh/config. The OTG makes its own only after a refusal, to have one to show. */
   async function needKey() {
     if (publicKey() || KEYS.some(name => existsSync(join(homedir(), '.ssh', name)))) return
     mkdirSync(join(homedir(), '.ssh'), { recursive: true, mode: 0o700 })
@@ -75,14 +79,15 @@ export function createSsh({ db, stateDir }: Pick<HostContext, 'db' | 'stateDir'>
 
   async function probe(data: Data): Promise<SshProbe> {
     const wanted = asked(data)
-    await needKey()
     const key = await trusted(wanted), id = 'probe-' + randomBytes(4).toString('hex')
     keepKnown(id, key.line)
     try {
       const target: SshTarget = { id, name: wanted.name, user: wanted.user, address: wanted.address, port: wanted.port, fingerprint: key.fingerprint }
-      const { code, out, err } = await run('ssh', [...argsOf(target), 'sh -s'], { input: LOOK, timeout: 18_000 })
+      const { code, out, err } = await run('ssh', [...argsOf(target), 'sh -s'], { input: LOOK, timeout: 18_000, env: agentSocket() })
       if (code !== 0 && !out.includes('kernel=')) {
-        throw new HttpError(409, /Permission denied/i.test(err) ? 'A máquina respondeu, mas não aceitou a chave desta. Ponha a chave pública no authorized_keys de lá.' : 'Não consegui entrar por ssh nesta máquina.', { publicKey: publicKey() })
+        const denied = /Permission denied/i.test(err)
+        if (denied) await needKey()
+        throw new HttpError(409, denied ? 'A máquina respondeu, mas não aceitou a chave desta. Ponha a chave pública no authorized_keys de lá.' : 'Não consegui entrar por ssh nesta máquina.', { publicKey: publicKey() })
       }
       const facts = new Map(out.split('\n').flatMap(line => { const cut = line.indexOf('='); return cut > 0 ? [[line.slice(0, cut), line.slice(cut + 1).trim().replace(/^["']|["']$/g, '').slice(0, 200)] as const] : [] }))
       const kernel = facts.get('kernel') ?? '', system = facts.get('os.ID') || kernel.toLowerCase() || 'unknown', supported = kernel === 'Linux' || kernel === 'Darwin'
@@ -98,12 +103,12 @@ export function createSsh({ db, stateDir }: Pick<HostContext, 'db' | 'stateDir'>
   async function save(data: Data) {
     const wanted = asked(data)
     if (!wanted.fingerprint) throw new HttpError(400, 'Confira a impressão digital antes de salvar.')
-    await needKey()
+    const machine = data.machine === undefined ? null : word(data.machine, MACHINE, 'máquina')
     const key = await trusted(wanted), same = items().find(item => item.address === wanted.address && item.port === wanted.port && item.user === wanted.user)
     const id = same?.id ?? 'ssh-' + randomBytes(5).toString('hex')
     keepKnown(id, key.line)
-    db.prepare('INSERT INTO ssh_targets(id, name, user, address, port, fingerprint, machine) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, fingerprint = excluded.fingerprint')
-      .run(id, wanted.name, wanted.user, wanted.address, wanted.port, key.fingerprint, null)
+    db.prepare('INSERT INTO ssh_targets(id, name, user, address, port, fingerprint, machine) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, fingerprint = excluded.fingerprint, machine = COALESCE(excluded.machine, machine)')
+      .run(id, wanted.name, wanted.user, wanted.address, wanted.port, key.fingerprint, machine)
     return { items: items() }
   }
   function remove(data: Data) {

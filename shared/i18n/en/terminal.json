@@ -127,5 +127,19 @@
   "Entrar por ssh": "Enter by ssh",
   "A IA trabalha nesta conversa pelo OTG. Enter abre mesmo assim; Ctrl+C desiste.": "The AI is working on this conversation through the OTG. Enter opens it anyway; Ctrl+C gives up.",
   "Copiado. A IA ainda trabalha nesta conversa pelo OTG: espere ela terminar.": "Copied. The AI is still working on this conversation through the OTG: wait for it to finish.",
-  "A IA ainda não respondeu nesta conversa, então a CLI não a conhece.": "The AI has not answered in this conversation yet, so the CLI does not know it."
+  "A IA ainda não respondeu nesta conversa, então a CLI não a conhece.": "The AI has not answered in this conversation yet, so the CLI does not know it.",
+  "Com qual conta entrar": "Which account to use",
+  "Conta do OTG, com as travas dela": "The OTG account, with its restrictions",
+  "Na pasta da conversa": "In the conversation folder",
+  "{{user}}, por ssh": "{{user}}, over ssh",
+  "Entrar por ssh com outra conta": "Sign in over ssh with another account",
+  "Entrar em {{machine}} por ssh": "Sign in to {{machine}} over ssh",
+  "Um login comum como {{name}}, com a chave de {{from}}. Continua aberto quando você sai desta tela.": "An ordinary login as {{name}}, with the key of {{from}}. It stays open when you leave this screen.",
+  "Login comum, com a chave de {{machine}}": "Ordinary login, with the key of {{machine}}",
+  "Salvar e entrar": "Save and sign in",
+  "A chave continua na máquina que já a tem. Nada é copiado para {{machine}}.": "The key stays on the machine that already has it. Nothing is copied to {{machine}}.",
+  "Entrar a partir de": "Sign in from",
+  "A máquina que tem a sua chave de ssh ou o seu ssh-agent.": "The machine that has your ssh key or your ssh-agent.",
+  "Esta conta usa o sudo sem senha.": "This account uses sudo without a password.",
+  "Nesta conta o sudo pede senha ou não existe.": "On this account sudo asks for a password or does not exist."
 }

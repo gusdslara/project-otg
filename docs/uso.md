@@ -304,9 +304,11 @@ Para transcrever a fala sem chave e sem mandar o áudio para fora, rode `scripts
 
 ## Terminal dentro da conversa
 
-Para um comando que a IA não consegue rodar, como um `sudo` que pede senha ou um login que faz perguntas, toque no ícone de terminal da conversa: no computador ele está no cabeçalho; no celular, no campo de mensagem. **⋯ → Terminal** e `/terminal` fazem o mesmo.
+Para um comando que a IA não consegue rodar, como um `sudo` ou um login que faz perguntas, toque no ícone de terminal da conversa: no computador ele está no cabeçalho; no celular, no campo de mensagem. **⋯ → Terminal** e `/terminal` fazem o mesmo.
 
-- Abre um terminal de verdade na máquina da conversa, já na pasta dela, ao lado do que a IA escreve; no celular, por cima. É o mesmo que entrar por ssh, sem precisar de chave nem de outro programa.
+- Abre um terminal de verdade na máquina da conversa, já na pasta dela, ao lado do que a IA escreve; no celular, por cima. É a conta com que o OTG roda, com as travas dela: numa instalação sem ajudante com root, o `sudo` responde `The "no new privileges" flag is set`.
+- **Para entrar como num ssh comum**, com a sua conta e a sua chave, toque na conta ao lado das abas → **Entrar por ssh com outra conta**. Escolha a máquina que tem a chave ou o ssh-agent, escreva o usuário, troque o endereço se o informado for o da rede interna, teste, confira a impressão digital e salve. A partir daí o ícone de terminal já entra por esse acesso, na pasta inicial da conta. **Na pasta da conversa**, no mesmo botão, volta ao terminal do OTG, e a escolha fica lembrada neste navegador.
+- A chave não é copiada: quem entra é a máquina que já a tem, também com o que estiver no `~/.ssh/config` dela. Guarde-a fora da máquina de destino, onde a IA poderia usá-la. Uma chave com senha é pedida no próprio terminal.
 - Pede a senha do site na primeira vez. Ela vale por 1 hora e se renova com o uso.
 - Fechar o painel não encerra o que está rodando: tocar de novo volta ao mesmo terminal. O **×** da aba encerra, e o **+** abre outro.
 - No celular há uma barra com Esc, Tab, Ctrl, Alt, setas e **Colar**.
