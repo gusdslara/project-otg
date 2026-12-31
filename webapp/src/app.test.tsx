@@ -176,6 +176,19 @@ describe('topo do celular', () => {
     expect(await screen.findByRole('dialog', { name: 'Nova sessão' })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
   })
+  it('ao voltar da conversa o título não passa pela página, que perderia o lugar da rolagem', async () => {
+    const { router } = open('/sessoes', { wide: false })
+    await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Sessões'))
+    await act(() => router.navigate('/s/casa/s1'))
+    await waitFor(() => expect(document.querySelector('main > header')).toBeNull())
+    const strays: string[] = []
+    const watch = new MutationObserver(list => { for (const { addedNodes, removedNodes } of list) for (const node of [...addedNodes, ...removedNodes]) if (node instanceof Element) for (const title of [...node.matches('h1') ? [node] : [], ...node.querySelectorAll('h1')]) if (title.textContent === 'Sessões' && !title.closest('main > header')) strays.push(title.outerHTML) })
+    watch.observe(document.body, { childList: true, subtree: true })
+    await act(() => router.navigate(-1))
+    await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Sessões'))
+    watch.disconnect()
+    expect(strays).toEqual([])
+  })
   it('quem não abre sessão não vê Nova', async () => {
     open('/', { role: 'sales', wide: false })
     await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Painel'))

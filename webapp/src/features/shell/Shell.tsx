@@ -270,7 +270,7 @@ export function Shell() {
         <Sidebar fleet={fleet} counts={counts} talks={talks} canStart={canStart} focus={focus} />
         <main id="conteudo" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
           {wide || whole ? null : <TopBar slot={setSlot} />}
-          <div className="min-h-0 flex-1"><TopSlot value={slot}><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></TopSlot></div>
+          <div className="min-h-0 flex-1"><TopSlot value={wide || whole ? undefined : slot}><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></TopSlot></div>
         </main>
         <SideSheet />
       </div>

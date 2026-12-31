@@ -85,18 +85,19 @@ export function Expires({ until, skew = 0 }: { until: number; skew?: number }) {
   const now = useNow() + skew
   return <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted">{t('expira em {{time}}', { time: remaining(until, now) })}</span>
 }
-/** O lado esquerdo do topo fixo do celular, que a casca oferece à tela aberta. No computador não há topo: é null, e o título fica na página. */
-export const TopSlot = createContext<HTMLElement | null>(null)
+/** O lado esquerdo do topo fixo do celular, que a casca oferece à tela aberta. No computador não há topo: é undefined, e o título fica na página. É null só até o topo entrar na tela: o título espera por ele, porque passar pela página mudaria a altura dela e o lugar da rolagem. */
+export const TopSlot = createContext<HTMLElement | null | undefined>(undefined)
 /** O título da tela e o resumo dela: no celular vão para o topo fixo; no computador ficam onde a página os põe. `brief` é um resumo que só o topo mostra. */
 export function Heading({ title, subtitle, brief }: { title: ReactNode; subtitle?: ReactNode; brief?: ReactNode }) {
   const slot = use(TopSlot), said = subtitle ?? brief
+  if (slot === null) return null
   if (slot) return createPortal(<><h1 className="truncate text-base leading-tight">{title}</h1>{said ? <p className="line-clamp-2 text-xs leading-tight text-muted short:line-clamp-1">{said}</p> : null}</>, slot)
   return <div className="min-w-0 flex-1"><h1>{title}</h1>{subtitle ? <Hint className="mt-0.5">{subtitle}</Hint> : null}</div>
 }
 export function PageHead({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
   const heading = <Heading title={title} subtitle={subtitle} />, tools = children ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">{children}</div> : null
   // Sem o título, que está no topo fixo, sobra a linha das ações, e nem ela quando não há nenhuma.
-  if (use(TopSlot)) return <>{heading}{tools}</>
+  if (use(TopSlot) !== undefined) return <>{heading}{tools}</>
   return <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">{heading}{tools}</header>
 }
 export function Section({ title, count, icon: Icon, action, children, className }: { title: string; count?: ReactNode; icon?: LucideIcon; action?: ReactNode; children: ReactNode; className?: string }) {

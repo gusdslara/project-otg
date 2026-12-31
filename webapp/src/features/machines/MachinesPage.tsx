@@ -34,7 +34,7 @@ export default function MachinesPage() {
   const { machines, loading } = useMachines()
   const person = usePerson()
   const navigate = useNavigate()
-  const machine = machines.find(item => item.id === pc), top = use(TopSlot)
+  const machine = machines.find(item => item.id === pc), top = use(TopSlot) !== undefined
   useEffect(() => { if (machine) keepMachine(machine.id) }, [machine])
   // No celular as abas rolam para o lado: a escolhida fica à vista.
   const wanted = params.get('aba')

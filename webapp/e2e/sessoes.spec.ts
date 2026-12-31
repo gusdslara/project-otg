@@ -14,9 +14,8 @@ test('a lista vem por situação, na ordem do que pede atenção, e o que termin
   await expect(done.getByRole('article')).toHaveCount(0)
   await done.getByRole('button', { name: /^Concluído/ }).click()
   await expect(done.getByRole('article').first()).toBeVisible()
-  // No computador o Kanban tem item próprio no menu.
-  if (!isMobile) return
-  await main.getByRole('tab', { name: 'Kanban' }).click()
+  // No celular o Kanban está na barra de baixo; no computador, também no topo da lista.
+  await (isMobile ? page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Kanban' }) : main.getByRole('tab', { name: 'Kanban' })).click()
   await expect(page).toHaveURL(/#\/kanban/)
 })
 
