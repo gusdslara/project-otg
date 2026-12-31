@@ -147,7 +147,7 @@ describe('menu', () => {
     expect(screen.getByRole('menuitem', { name: 'Ajustes' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('menuitem', { name: /^Todas as máquinas/ }))
     await waitFor(() => expect(at()).toMatch(/^\/maquinas/))
-    expect(more()).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(more()).toHaveAttribute('aria-current', 'page'))
     expect(within(top()).getByRole('link', { name: /^Painel/ })).not.toHaveAttribute('aria-current')
   })
   it('Vendas não vê o que nunca vai ter: nem Sessões, nem Projetos, nem Máquinas, nem Nova', async () => {
