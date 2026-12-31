@@ -29,7 +29,7 @@ public final class UpdateReceiver extends BroadcastReceiver {
                     String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                     Log.w(AppUpdater.TAG, "instalação falhou: " + status + " " + msg);
                     AppUpdater.prefs(c).edit().remove("pending_name").remove("pending_notes").apply();
-                    if (status != PackageInstaller.STATUS_FAILURE_ABORTED) AppUpdater.onInstallFailed(c, msg); // cancelado pelo usuário: sem aviso
+                    AppUpdater.onInstallFailed(c, status, msg);
                 }
                 break;
             }
