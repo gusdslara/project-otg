@@ -16,6 +16,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 ### Corrigido
 
 - **O botão do bloco abre e fecha tudo.** Antes ele só escondia os totais, e os cartões ficavam sempre abertos.
+- **A hora de renovar não é mais cortada** nas colunas estreitas.
 
 ## 0.17.2
 

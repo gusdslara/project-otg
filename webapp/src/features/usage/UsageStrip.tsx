@@ -19,8 +19,8 @@ const windowName = (limit: PlanLimit) => limit.window === '5h' ? tr('5 horas') :
 const windowShort = (limit: PlanLimit) => limit.window === '5h' ? tr('5 h') : limit.window === 'week' ? tr('Sem.') : tr('Limite')
 /** "às 14:10", ou "seg. às 14:10" quando é outro dia. */
 const renewal = (at: number) => isToday(at) ? tr('renova às {{time}}', { time: clock(at) }) : tr('renova {{day}} às {{time}}', { day: new Intl.DateTimeFormat(language(), { weekday: 'short', day: '2-digit' }).format(at), time: clock(at) })
-/** O mesmo, em poucas letras: "14:10" ou "seg 14:10". */
-const shortly = (at: number) => (isToday(at) ? '' : new Intl.DateTimeFormat(language(), { weekday: 'short' }).format(at).replace('.', '') + ' ') + clock(at)
+/** O mesmo, em poucas letras: "14:10" ou "seg 14:10". A de 5 horas dispensa o dia: ela renova sempre nas próximas horas. */
+const shortly = ({ window }: PlanLimit, at: number) => (window === '5h' || isToday(at) ? '' : new Intl.DateTimeFormat(language(), { weekday: 'short' }).format(at).replace('.', '') + ' ') + clock(at)
 const toneOf = (used: number) => used >= 90 ? 'danger' : used >= 75 ? 'warn' : 'busy'
 
 export function LimitBar({ limit, scope }: { limit: PlanLimit; scope?: boolean }) {
@@ -31,8 +31,8 @@ export function LimitBar({ limit, scope }: { limit: PlanLimit; scope?: boolean }
   return (
     <div data-tone={used === null ? 'muted' : toneOf(used)} className="@container/bar grid min-w-0 content-start gap-1 text-xs">
       <span className="flex min-w-0 items-baseline gap-1">
-        {scope ? <span className="min-w-0 truncate text-muted">{name}</span> : <><span className="shrink-0 text-muted @max-[11rem]/bar:sr-only">{name}</span><span aria-hidden className="shrink-0 text-muted @min-[11rem]/bar:hidden">{windowShort(limit)}</span></>}
-        {when ? <span title={when} className="inline-flex min-w-0 items-center gap-0.5 text-[0.7rem] text-muted"><RefreshCw className="size-2.5 shrink-0" aria-hidden /><span className="sr-only">{when}</span><span aria-hidden className="truncate">{old ? when : shortly(limit.resetsAt!)}</span></span> : null}
+        {scope ? <span className="min-w-0 truncate text-muted">{name}</span> : <><span className="shrink-0 text-muted @max-[12.5rem]/bar:sr-only">{name}</span><span aria-hidden className="shrink-0 text-muted @min-[12.5rem]/bar:hidden">{windowShort(limit)}</span></>}
+        {when ? <span title={when} className="inline-flex min-w-0 items-center gap-0.5 text-[0.7rem] text-muted"><RefreshCw className="size-2.5 shrink-0 @max-[7rem]/bar:hidden" aria-hidden /><span className="sr-only">{when}</span><span aria-hidden className="truncate">{old ? when : shortly(limit, limit.resetsAt!)}</span></span> : null}
         <strong className="ml-auto shrink-0 font-semibold">{value}</strong>
       </span>
       {used === null ? null : <span role="meter" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)} aria-valuetext={[value, when].filter(Boolean).join(', ')}><Bar percent={used} /></span>}
