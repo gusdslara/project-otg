@@ -20,14 +20,15 @@ const doorKey = (from: string, target: string) => from + '/' + target
  * O terminal do OTG herda a conta e as travas do serviço: sem sudo, por exemplo. Por ssh a sessão é a de um login comum. Quem guarda a
  * chave é outra máquina da pessoa, e não a da conversa, onde a IA também a usaria.
  */
-export function useDoors(pc: string) {
+export function useDoors(pc: string, chosen: string | null) {
   const devices = useDevices(), { machines } = useMachines()
   const machine = machines.find(item => item.id === pc)
   const deviceOf = (id: string) => devices.find(item => item.id === id)
   const near = machines.filter(item => item.state === 'online' && !item.outdated && item.role !== 'phone' && item.can.includes('terminal.open') && deviceOf(item.id))
   const lists = useQueries({ queries: near.map(from => ({ queryKey: ['ssh', from.id], retry: false, staleTime: 60_000, queryFn: ({ signal }: { signal: AbortSignal }) => request<{ items: SshTarget[] }>(deviceOf(from.id)!, 'ssh', undefined, { signal, password: false }) })) })
   const doors: Door[] = near.flatMap((from, index) => (lists[index]?.data?.items ?? [])
-    .filter(item => item.machine === pc || (machine?.address !== undefined && item.address === machine.address))
+    // Sem a máquina no cadastro (o host é antigo, ou foi feito em outra tela): vale o endereço, ou o que a pessoa já escolheu aqui.
+    .filter(item => item.machine ? item.machine === pc : (machine?.address !== undefined && item.address === machine.address) || doorKey(from.id, item.id) === chosen)
     .map(target => ({ key: doorKey(from.id, target.id), from, device: deviceOf(from.id)!, target })))
   // A própria máquina por último: a chave de quem está fora dela é a que a pessoa costuma usar.
   const keepers = near.filter(item => item.can.includes('machines.manage')).sort((a, b) => Number(a.id === pc) - Number(b.id === pc))
@@ -44,7 +45,7 @@ function NewDoor({ machine, keepers, onDone, onCancel }: { machine: MachineView;
     const { address, user, port, fingerprint } = reached.probe.target
     setBusy(true)
     try {
-      const answer = await request<{ items: SshTarget[] }>(device, 'ssh', { action: 'save', name: machine.name.slice(0, 60), address, user, port, fingerprint }, { timeout: 45_000 })
+      const answer = await request<{ items: SshTarget[] }>(device, 'ssh', { action: 'save', name: machine.name.slice(0, 60), address, user, port, fingerprint, machine: machine.id }, { timeout: 45_000 })
       const target = answer.items.find(item => item.address === address && item.port === port && item.user === user)
       queries.setQueryData(['ssh', from.id], answer)
       if (target) onDone({ key: doorKey(from.id, target.id), from, device, target })
@@ -56,7 +57,7 @@ function NewDoor({ machine, keepers, onDone, onCancel }: { machine: MachineView;
       <Button variant="primary" busy={busy} disabled={!reached?.checked} onClick={() => void save()}>{t('Salvar e entrar')}</Button></>}>
       <div className="grid gap-3">
         <Hint>{t('A chave continua na máquina que já a tem. Nada é copiado para {{machine}}.', { machine: machine.name })}</Hint>
-        <SshStep machines={keepers} deviceOf={deviceOf} reached={reached} onReached={setReached} entry={{ address: machine.address!, port: machine.sshPort }} />
+        <SshStep machines={keepers} deviceOf={deviceOf} reached={reached} onReached={setReached} entry={{ address: machine.address, port: machine.sshPort }} />
       </div>
     </Dialog>
   )

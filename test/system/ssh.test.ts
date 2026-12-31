@@ -38,6 +38,10 @@ test('guardar pede a impressão conferida; se a de lá mudou, não conecta', asy
   assert.deepEqual([saved.name, saved.fingerprint], ['vps-deploy', GOOD])
   const ssh = createSsh(a.app.host.context), args = ssh.argsOf(ssh.get(saved.id)!), known = args.find(item => item.startsWith('UserKnownHostsFile='))!.slice(19)
   assert.match(readFileSync(known, 'utf8'), /AAAAexemplo/)
+  assert.equal(saved.machine, undefined)
+  const [linked] = (await a.send({ action: 'save', ...target, fingerprint: GOOD, machine: 'vps-prod' })).body.items, [kept] = (await a.send({ action: 'save', ...target, fingerprint: GOOD })).body.items
+  assert.deepEqual([linked.id, linked.machine, kept.machine], [saved.id, 'vps-prod', 'vps-prod'], 'salvar de novo sem dizer a máquina não a apaga')
+  assert.equal((await a.send({ action: 'save', ...target, fingerprint: GOOD, machine: '../x' })).status, 400)
   a.say('impressao', OTHER); a.forget()
   const changed = await a.send({ action: 'probe', ...target })
   assert.deepEqual([changed.status, a.calls('ssh').length], [409, 0])

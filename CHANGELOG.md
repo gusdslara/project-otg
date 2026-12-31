@@ -6,7 +6,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 
 ### Antes de atualizar
 
-- **Atualize o painel.** Atualize também a máquina que guarda a sua chave só se ela depender do ssh-agent sem um `~/.ssh/config`. O aplicativo não muda.
+- **Atualize o painel e a máquina que guarda a sua chave.** Com ela na versão antiga o acesso também abre, mas só é lembrado no navegador que o cadastrou, e a conferência não usa o ssh-agent. O aplicativo não muda.
 
 ### Novo
 

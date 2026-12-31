@@ -30,7 +30,7 @@ const VIA = 'otg.terminal.via.', HERE = 'aqui', OTG = 'OTG'
  */
 export default function TerminalPanel({ pc, device, target, direct = false, onDirect }: { pc: string; device: Device; target: object; direct?: boolean; onDirect?(): void }) {
   const t = useT()
-  const { machine, doors, keepers, settled } = useDoors(pc)
+  const { machine, doors, keepers, settled } = useDoors(pc, saved.get(VIA + pc))
   // Decidido uma vez, ao abrir: uma máquina que cai ou volta com o terminal na tela não o fecha nem troca a conta de quem digita.
   const [place, setPlace] = useState<Door | typeof HERE | null>(null)
   const [picked, setPicked] = useState(false)
@@ -52,7 +52,7 @@ export default function TerminalPanel({ pc, device, target, direct = false, onDi
     <Menu label={t('Com qual conta entrar')} trigger={<Button size="sm" variant="ghost" icon={door ? KeyRound : FolderGit2} aria-label={t('Com qual conta entrar') + ': ' + (user ?? OTG)} title={t('Com qual conta entrar')} className="max-w-36 shrink-0 pointer-coarse:min-h-11"><span className="truncate">{user ?? OTG}</span><ChevronDown aria-hidden /></Button>}>
       {doors.map(item => <MenuItem key={item.key} icon={KeyRound} checked={item.key === door?.key} hint={doorHint(item)} onSelect={() => pick(item)}>{t('{{user}}, por ssh', { user: item.target.user })}</MenuItem>)}
       <MenuItem icon={FolderGit2} checked={!door} hint={t('Conta do OTG, com as travas dela')} onSelect={() => pick(HERE)}>{t('Na pasta da conversa')}</MenuItem>
-      {add ? <><MenuSeparator /><MenuItem icon={Plus} disabled={!machine?.address} hint={machine?.address ? undefined : t('O endereço desta máquina não é conhecido.')} onSelect={add}>{t('Entrar por ssh com outra conta')}</MenuItem></> : null}
+      {add ? <><MenuSeparator /><MenuItem icon={Plus} onSelect={add}>{t('Entrar por ssh com outra conta')}</MenuItem></> : null}
     </Menu>
   ) : null
   const where = door ? { pc: door.from.id, device: door.device, target: { ssh: door.target.id }, name: doorName(door, name) } : { pc, device, target }

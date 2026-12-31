@@ -13,8 +13,8 @@ import type { MachineView } from '@/live/machines'
 const USUAL = 'ubuntu'
 export interface Reached { from: string; probe: SshProbe; checked: boolean }
 /** Onde ela está e quem chega até lá. Só vale depois de testar e de a pessoa conferir a impressão digital. */
-/** entry: não é para instalar, e sim para entrar por ssh numa máquina que já está aqui; o endereço é o dela. */
-export function SshStep({ machines, deviceOf, reached, onReached, entry }: { entry?: { address: string; port?: number }; machines: MachineView[]; deviceOf(id: string): Device | undefined; reached?: Reached; onReached(next?: Reached): void }) {
+/** entry: não é para instalar, e sim para entrar por ssh numa máquina que já está aqui. O endereço que ela informa é só o ponto de partida: o da rede interna pode não servir. */
+export function SshStep({ machines, deviceOf, reached, onReached, entry }: { entry?: { address?: string; port?: number }; machines: MachineView[]; deviceOf(id: string): Device | undefined; reached?: Reached; onReached(next?: Reached): void }) {
   const t = useT()
   const [from, setFrom] = useState(machines[0]?.id ?? '')
   const [address, setAddress] = useState(entry?.address ?? ''), [user, setUser] = useState(''), [port, setPort] = useState(String(entry?.port ?? 22))
@@ -36,7 +36,7 @@ export function SshStep({ machines, deviceOf, reached, onReached, entry }: { ent
     <div className="grid gap-3">
       <Field label={entry ? t('Entrar a partir de') : t('Instalar a partir de')} hint={entry ? t('A máquina que tem a sua chave de ssh ou o seu ssh-agent.') : t('Uma máquina que já está aqui e alcança a nova por ssh.')}><Select value={from} onChange={edit(setFrom)}>{machines.map(machine => <option key={machine.id} value={machine.id}>{machine.name}</option>)}</Select></Field>
       <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-3">
-        <Field label={t('Endereço')}><Input value={address} readOnly={Boolean(entry)} onChange={edit(setAddress)} placeholder="203.0.113.20" autoComplete="off" autoCapitalize="none" spellCheck={false} inputMode="url" /></Field>
+        <Field label={t('Endereço')}><Input value={address} onChange={edit(setAddress)} placeholder="203.0.113.20" autoComplete="off" autoCapitalize="none" spellCheck={false} inputMode="url" /></Field>
         <Field label={t('Porta')}><Input type="number" min={1} max={65535} value={port} onChange={edit(setPort)} /></Field>
       </div>
       <Field label={t('Usuário do ssh')}><Input value={user} onChange={edit(setUser)} placeholder={USUAL} autoComplete="off" autoCapitalize="none" spellCheck={false} /></Field>

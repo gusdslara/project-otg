@@ -133,7 +133,6 @@
   "Na pasta da conversa": "En la carpeta de la conversación",
   "{{user}}, por ssh": "{{user}}, por ssh",
   "Entrar por ssh com outra conta": "Entrar por ssh con otra cuenta",
-  "O endereço desta máquina não é conhecido.": "No se conoce la dirección de esta máquina.",
   "Entrar em {{machine}} por ssh": "Entrar en {{machine}} por ssh",
   "Um login comum como {{name}}, com a chave de {{from}}. Continua aberto quando você sai desta tela.": "Un inicio de sesión normal como {{name}}, con la clave de {{from}}. Sigue abierto cuando sales de esta pantalla.",
   "Login comum, com a chave de {{machine}}": "Inicio de sesión normal, con la clave de {{machine}}",

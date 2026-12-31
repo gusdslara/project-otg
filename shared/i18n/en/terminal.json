@@ -133,7 +133,6 @@
   "Na pasta da conversa": "In the conversation folder",
   "{{user}}, por ssh": "{{user}}, over ssh",
   "Entrar por ssh com outra conta": "Sign in over ssh with another account",
-  "O endereço desta máquina não é conhecido.": "The address of this machine is not known.",
   "Entrar em {{machine}} por ssh": "Sign in to {{machine}} over ssh",
   "Um login comum como {{name}}, com a chave de {{from}}. Continua aberto quando você sai desta tela.": "An ordinary login as {{name}}, with the key of {{from}}. It stays open when you leave this screen.",
   "Login comum, com a chave de {{machine}}": "Ordinary login, with the key of {{machine}}",

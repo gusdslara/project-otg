@@ -676,7 +676,7 @@ export interface HostInput {
   'POST ops': OpsInput
   'POST tasks/:id': TaskInput
   'POST terminal': TerminalInput
-  'POST ssh': { action: 'probe' | 'save'; name: string; user: string; address: string; port?: number; fingerprint?: string } | { action: 'remove'; id: string }
+  'POST ssh': { action: 'probe' | 'save'; name: string; user: string; address: string; port?: number; fingerprint?: string; /** Ao salvar: a máquina do painel a que este acesso leva, que pode informar outro endereço. */ machine?: string } | { action: 'remove'; id: string }
   'POST desktop': DesktopInput
   'POST dev': DevInput
 }

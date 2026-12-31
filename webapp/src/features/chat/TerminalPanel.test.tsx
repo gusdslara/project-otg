@@ -247,8 +247,8 @@ it('pedido por um botão com um terminal já aberto na conversa, mostra esse em 
 })
 
 describe('acesso por ssh', () => {
-  const prod = { id: 'vps', name: 'VPS', user: 'projectotg', address: '203.0.113.10', sshPort: 22 }
-  const target = { id: 'ssh-1', name: 'VPS', user: 'ubuntu', address: '203.0.113.10', port: 22, fingerprint: 'SHA256:x' }
+  const prod = { id: 'vps', name: 'VPS', user: 'projectotg', address: '10.0.0.7', sshPort: 22 }
+  const target = { id: 'ssh-1', name: 'VPS', user: 'ubuntu', address: '203.0.113.10', port: 22, fingerprint: 'SHA256:x', machine: 'vps' }
   /** Duas máquinas: "vps", a da conversa, e "casa", que tem a chave. */
   function two(targets: object[]) {
     localStorage.clear(); touchScreen()
@@ -274,7 +274,7 @@ describe('acesso por ssh', () => {
   }
 
   it('com um acesso cadastrado para a máquina, um toque entra por ele, a partir de quem tem a chave; a pasta da conversa continua à mão', async () => {
-    const { opened } = two([target, { ...target, id: 'ssh-2', address: '203.0.113.99', user: 'outra' }])
+    const { opened } = two([target, { ...target, id: 'ssh-2', address: '203.0.113.99', user: 'outra', machine: 'casa' }])
     await waitFor(() => expect(opened).toEqual([['casa', { ssh: 'ssh-1' }]]))
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Com qual conta entrar: ubuntu' }))
@@ -304,7 +304,9 @@ describe('acesso por ssh', () => {
     await user.click(await screen.findByRole('button', { name: 'Com qual conta entrar: projectotg' }))
     await user.click(screen.getByRole('menuitem', { name: 'Entrar por ssh com outra conta' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Entrar em VPS por ssh' }))
-    expect([(dialog.getByLabelText('Endereço') as HTMLInputElement).value, (dialog.getByRole('combobox') as HTMLSelectElement).value]).toEqual(['203.0.113.10', 'casa'])
+    expect([(dialog.getByLabelText('Endereço') as HTMLInputElement).value, (dialog.getByRole('combobox') as HTMLSelectElement).value]).toEqual(['10.0.0.7', 'casa'])
+    // O endereço que a máquina informa é o da rede interna: a pessoa troca pelo que a outra alcança.
+    await user.clear(dialog.getByLabelText('Endereço')); await user.type(dialog.getByLabelText('Endereço'), '203.0.113.10')
     await user.type(dialog.getByLabelText('Usuário do ssh'), 'ubuntu')
     await user.click(dialog.getByRole('button', { name: 'Testar conexão' }))
     expect(await dialog.findByText('Esta conta usa o sudo sem senha.')).toBeTruthy()
@@ -314,7 +316,7 @@ describe('acesso por ssh', () => {
     await user.click(save)
     await waitFor(() => expect(opened.at(-1)).toEqual(['casa', { ssh: 'ssh-1' }]))
     await waitFor(() => expect(read).toContain('casa'))
-    expect(posted.at(-1)).toMatchObject({ action: 'save', user: 'ubuntu', address: '203.0.113.10', fingerprint: 'SHA256:x' })
+    expect(posted.at(-1)).toMatchObject({ action: 'save', user: 'ubuntu', address: '203.0.113.10', fingerprint: 'SHA256:x', machine: 'vps' })
     await screen.findByRole('button', { name: 'Com qual conta entrar: ubuntu' })
     await screen.findByRole('group', { name: 'Terminal' })
   })

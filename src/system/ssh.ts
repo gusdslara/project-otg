@@ -10,6 +10,7 @@ import { text, word } from './operation.ts'
 
 const ADDRESS = /^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?|[0-9a-fA-F:]+:[0-9a-fA-F:.]*)$/
 const USER = /^[a-z_][a-zA-Z0-9._-]{0,31}$/
+const MACHINE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/
 const KEYS = ['id_ed25519', 'id_ecdsa', 'id_rsa', 'id_ed25519_otg']
 
@@ -102,11 +103,12 @@ export function createSsh({ db, stateDir }: Pick<HostContext, 'db' | 'stateDir'>
   async function save(data: Data) {
     const wanted = asked(data)
     if (!wanted.fingerprint) throw new HttpError(400, 'Confira a impressão digital antes de salvar.')
+    const machine = data.machine === undefined ? null : word(data.machine, MACHINE, 'máquina')
     const key = await trusted(wanted), same = items().find(item => item.address === wanted.address && item.port === wanted.port && item.user === wanted.user)
     const id = same?.id ?? 'ssh-' + randomBytes(5).toString('hex')
     keepKnown(id, key.line)
-    db.prepare('INSERT INTO ssh_targets(id, name, user, address, port, fingerprint, machine) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, fingerprint = excluded.fingerprint')
-      .run(id, wanted.name, wanted.user, wanted.address, wanted.port, key.fingerprint, null)
+    db.prepare('INSERT INTO ssh_targets(id, name, user, address, port, fingerprint, machine) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, fingerprint = excluded.fingerprint, machine = COALESCE(excluded.machine, machine)')
+      .run(id, wanted.name, wanted.user, wanted.address, wanted.port, key.fingerprint, machine)
     return { items: items() }
   }
   function remove(data: Data) {
