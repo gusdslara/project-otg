@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { after, describe, test } from 'node:test'
 import type { Data, Reply } from '../../src/common.ts'
+import { matchRoute } from '../../src/routes.ts'
 import { shareTiming } from '../../src/share/index.ts'
+import { SHARE_ROUTES } from '../../shared/share.ts'
 import { addUser } from '../access/world.ts'
 import { fakeCloud } from '../cloud/fake.ts'
 import { fastPower, fleet, relayIn, written, type Fleet } from '../cloud/support.ts'
@@ -41,6 +43,14 @@ function machine(f: Fleet) {
 const open = (f: Fleet, token: string) => f.call('GET', '/v1/shared/' + token, undefined, '')
 const file = (f: Fleet, token: string, body: Data) => f.call('POST', '/v1/shared/' + token + '/file', body, '')
 const text = (answer: Reply) => Buffer.from(String(answer.body.data), 'base64').toString()
+
+test('o endereço do link abre com qualquer começo que o sorteio der', () => {
+  for (const start of ['-', '_', 'a', '7']) for (const [method, end] of [['GET', ''], ['POST', '/file']]) {
+    const token = start + 'x'.repeat(42)
+    assert.equal(matchRoute(SHARE_ROUTES, method, 'shared/' + token + end)?.params.token, token)
+  }
+  for (const wrong of ['..', '%2e', 'a.b', '']) assert.equal(matchRoute(SHARE_ROUTES, 'GET', 'shared/' + wrong), undefined, wrong)
+})
 
 describe('link público dos arquivos gerados', { skip }, () => {
   test('é privado até alguém ligar o link; ligado, quem tem o endereço vê a lista e baixa só o que está nela, sem conta', () => scene(async f => {

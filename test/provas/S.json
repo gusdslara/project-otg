@@ -1734,6 +1734,14 @@
     {
       "req": "R109",
       "test": "test/share/link.test.ts",
+      "name": "o endereço do link abre com qualquer começo que o sorteio der",
+      "file": "src/routes.ts",
+      "remove": ", ':token': /^[a-z0-9_-]{1,128}$/i",
+      "put": ""
+    },
+    {
+      "req": "R109",
+      "test": "test/share/link.test.ts",
       "name": "só compartilha quem vê a conversa e pode escrever; o link acaba com o acesso de quem compartilhou",
       "file": "src/share/index.ts",
       "remove": "    if (!who) throw new HttpError(404, GONE)\n",
