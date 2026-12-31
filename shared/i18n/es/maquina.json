@@ -6,7 +6,6 @@
   "1 hora": "1 hora",
   "1 média": "1 media",
   "1. Copie o código": "1. Copia el código",
-  "2. Abra o endereço, entre e cole o código": "2. Abre la dirección, entra y pega el código",
   "24 horas": "24 horas",
   "30 dias": "30 días",
   "7 dias": "7 días",
@@ -17,10 +16,8 @@
   "A tarefa \"{{title}}\" falhou nesta máquina: {{reason}} Descubra o motivo e diga como resolver antes de mudar qualquer coisa.": "La tarea \"{{title}}\" falló en esta máquina: {{reason}} Averigua el motivo y di cómo resolverlo antes de cambiar nada.",
   "A última leitura falhou.": "La última lectura falló.",
   "Abaixo está só o que o Docker publica.": "Abajo está solo lo que publica Docker.",
-  "Abra o endereço e entre na sua conta": "Abre la dirección y entra en tu cuenta",
   "Abrir a máquina": "Abrir la máquina",
   "Abrir no GitHub": "Abrir en GitHub",
-  "Abrir o endereço": "Abrir la dirección",
   "Abrir o projeto": "Abrir el proyecto",
   "Agora": "Ahora",
   "Ainda não há histórico para esta janela. A medida começa a ser guardada quando a máquina conecta.": "Aún no hay historial para este período. La medida empieza a guardarse cuando la máquina se conecta.",
@@ -257,5 +254,11 @@
   "Estrela": "Estrella",
   "Ícone": "Icono",
   "O do papel": "El del rol",
-  "Nome e ícone": "Nombre e icono"
+  "Nome e ícone": "Nombre e icono",
+  "1. Abra o link e entre na sua conta": "1. Abre el enlace y entra en tu cuenta",
+  "2. Abra o link, entre na sua conta e cole o código lá": "2. Abre el enlace, entra en tu cuenta y pega allí el código",
+  "2. No fim o site mostra um código. Copie e cole aqui": "2. Al final el sitio muestra un código. Cópialo y pégalo aquí",
+  "Abra o link e entre na sua conta": "Abre el enlace y entra en tu cuenta",
+  "Abrir link": "Abrir enlace",
+  "Copiar link": "Copiar enlace"
 }

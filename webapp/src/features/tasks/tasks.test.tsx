@@ -104,7 +104,18 @@ it('entrar em um agente: código para copiar e endereço para abrir', async () =
   open()
   const box = await screen.findByRole('region', { name: 'Falta você entrar' })
   expect(within(box).getByRole('button', { name: 'Copiar ABCD-1234' })).toBeTruthy()
-  expect(within(box).getByRole('link', { name: 'Abrir o endereço' }).getAttribute('href')).toBe('https://exemplo.com/entrar')
+  expect(within(box).getByRole('link', { name: 'Abrir link' }).getAttribute('href')).toBe('https://exemplo.com/entrar')
+})
+it('entrar no Claude ou no Antigravity: o link é um botão, e o campo diz o que colar', async () => {
+  const label = { text: 'Abra {{url}} em qualquer aparelho, entre na conta e cole aqui o código que aparecer.', params: { url: 'https://exemplo.com/entrar?code=true' } }
+  answer = task({ state: 'waiting', asks: { kind: 'input', label } })
+  open()
+  const box = within(await screen.findByRole('region', { name: 'Falta você entrar' }))
+  expect(box.getByRole('link', { name: 'Abrir link' })).toHaveAttribute('href', 'https://exemplo.com/entrar?code=true')
+  expect(screen.queryByText(/exemplo\.com/)).toBeNull()
+  await userEvent.type(box.getByLabelText(/Copie e cole aqui/), ' abc#123 ')
+  await userEvent.click(box.getByRole('button', { name: 'Enviar' }))
+  await waitFor(() => expect(posted).toEqual([{ action: 'answer', text: 'abc#123' }]))
 })
 it('endereço que não é http não vira botão', async () => {
   answer = task({ state: 'waiting', asks: { kind: 'link', url: 'javascript:alert(1)' } })

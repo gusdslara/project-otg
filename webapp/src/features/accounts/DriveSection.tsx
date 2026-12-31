@@ -28,6 +28,7 @@ export function DriveSection() {
 
 /** Exemplos do formato, iguais em todo idioma. */
 const SAMPLES = { back: 'http://127.0.0.1:53682/?state=…', client: '….apps.googleusercontent.com', path: '/home/…' }
+const OpenLink = ({ href }: { href: string }) => { const t = useT(); return <LinkButton size="sm" className="mt-1.5 flex w-fit" href={href} target="_blank" rel="noreferrer" icon={ExternalLink}>{t('Abrir link')}</LinkButton> }
 const NEW_APP = 'novo', KEPT = 'guardado'
 /** Dois passos: escolher o app do Google e entrar. O Google volta para um endereço que não abre, e ele é colado aqui. */
 function Connect({ report, onDone, onCancel }: { report: StorageReport; onDone(): void; onCancel?: () => void }) {
@@ -62,10 +63,10 @@ function Connect({ report, onDone, onCancel }: { report: StorageReport; onDone()
           </Select></Field> : null}
           {chosen === NEW_APP ? <>
             <details className="text-sm" open={!apps.length && !report.app}><summary className="min-h-11 content-center font-medium">{t('Como criar o app do Google')}</summary>
-              <ol className="grid list-decimal gap-1.5 pl-5 text-muted">
-                <li>{t('No console do Google Cloud, crie um projeto e ative a API do Google Drive.')} <a className="hit underline" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">{t('Abrir')}</a></li>
-                <li>{t('Em Público-alvo, publique o app. Em teste, o acesso vence a cada 7 dias.')} <a className="hit underline" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">{t('Abrir')}</a></li>
-                <li>{t('Em Clientes, crie um do tipo App para computador e copie o ID e a chave secreta.')} <a className="hit underline" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">{t('Abrir')}</a></li>
+              <ol className="grid list-decimal gap-3 pl-5 text-muted">
+                <li>{t('No console do Google Cloud, crie um projeto e ative a API do Google Drive.')}<OpenLink href="https://console.cloud.google.com/apis/library/drive.googleapis.com" /></li>
+                <li>{t('Em Público-alvo, publique o app. Em teste, o acesso vence a cada 7 dias.')}<OpenLink href="https://console.cloud.google.com/auth/audience" /></li>
+                <li>{t('Em Clientes, crie um do tipo App para computador e copie o ID e a chave secreta.')}<OpenLink href="https://console.cloud.google.com/auth/clients" /></li>
               </ol></details>
             <Field label={t('ID do cliente')}><Input value={id} onChange={event => setId(event.target.value)} placeholder={SAMPLES.client} autoComplete="off" spellCheck={false} required /></Field>
             <Field label={t('Chave secreta do cliente')} hint={t('Fica fechada no cofre do painel e não aparece de novo.')}><Input type="password" value={secret} onChange={event => setSecret(event.target.value)} autoComplete="off" required /></Field>

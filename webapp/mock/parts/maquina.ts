@@ -146,7 +146,9 @@ async function work(pc: Pc, item: Row, reverts: boolean, after = () => {}) {
     step.state = 'running'; tell(pc, item)
     say('> ' + step.what.text)
     await sleep(STEP * 12)
-    if (item.op === 'agent.connect' && at === 0 && item.steps.length > 1) await wait({ kind: 'link', url: 'https://exemplo.com/entrar', code: 'ABCD-1234' })
+    if (item.op === 'agent.connect' && at === 0 && item.steps.length > 1) await wait(['claude', 'antigravity'].includes(item.title.params?.name)
+      ? { kind: 'input', label: { text: 'Abra {{url}} em qualquer aparelho, entre na conta e cole aqui o código que aparecer.', params: { url: 'https://exemplo.com/entrar?code=true' } } }
+      : { kind: 'link', url: 'https://exemplo.com/entrar', code: 'ABCD-1234' })
     if (item.state === 'cancelled') return
     step.state = 'done'
   }

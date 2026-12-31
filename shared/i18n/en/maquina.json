@@ -6,7 +6,6 @@
   "1 hora": "1 hour",
   "1 média": "1 medium",
   "1. Copie o código": "1. Copy the code",
-  "2. Abra o endereço, entre e cole o código": "2. Open the address, sign in and paste the code",
   "24 horas": "24 hours",
   "30 dias": "30 days",
   "7 dias": "7 days",
@@ -17,10 +16,8 @@
   "A tarefa \"{{title}}\" falhou nesta máquina: {{reason}} Descubra o motivo e diga como resolver antes de mudar qualquer coisa.": "The task \"{{title}}\" failed on this machine: {{reason}} Find out why and say how to fix it before changing anything.",
   "A última leitura falhou.": "The last reading failed.",
   "Abaixo está só o que o Docker publica.": "Below is only what Docker publishes.",
-  "Abra o endereço e entre na sua conta": "Open the address and sign in to your account",
   "Abrir a máquina": "Open the machine",
   "Abrir no GitHub": "Open on GitHub",
-  "Abrir o endereço": "Open the address",
   "Abrir o projeto": "Open the project",
   "Agora": "Now",
   "Ainda não há histórico para esta janela. A medida começa a ser guardada quando a máquina conecta.": "No history for this window yet. Readings start being kept when the machine connects.",
@@ -257,5 +254,11 @@
   "Estrela": "Star",
   "Ícone": "Icon",
   "O do papel": "From the role",
-  "Nome e ícone": "Name and icon"
+  "Nome e ícone": "Name and icon",
+  "1. Abra o link e entre na sua conta": "1. Open the link and sign in to your account",
+  "2. Abra o link, entre na sua conta e cole o código lá": "2. Open the link, sign in to your account and paste the code there",
+  "2. No fim o site mostra um código. Copie e cole aqui": "2. At the end the site shows a code. Copy it and paste it here",
+  "Abra o link e entre na sua conta": "Open the link and sign in to your account",
+  "Abrir link": "Open link",
+  "Copiar link": "Copy link"
 }

@@ -88,30 +88,42 @@ export default function TaskSheet({ item: address, onClose }: SheetProps) {
   )
 }
 
-/** O que a tarefa espera da pessoa: entrar num endereço com um código, ou responder uma pergunta do programa. */
+/** Abre a página de entrada num toque. Quem prefere entrar em outro aparelho copia o link. */
+function OpenLink({ address }: { address: string }) {
+  const t = useT(), url = safeUrl(address)
+  if (!url) return <p role="alert" className="text-danger">{t('A máquina mandou um endereço que não dá para abrir com segurança.')}</p>
+  return <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><LinkButton variant="primary" icon={ExternalLink} href={url} target="_blank" rel="noopener noreferrer">{t('Abrir link')}</LinkButton><Copy value={url} label={t('Copiar link')} className="min-h-11 text-muted"><span>{t('Copiar link')}</span></Copy></div>
+}
+/** O que a tarefa espera da pessoa: entrar num endereço com um código, trazer de lá um código, ou responder uma pergunta do programa. */
 function Asks({ task, act }: { task: Task; act(body: TaskInput): Promise<unknown> }) {
   const t = useT()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const { asks } = task
   if (!asks || asks.kind === 'keep') return null
-  if (asks.kind === 'link') {
-    const url = safeUrl(asks.url)
-    return (
-      <section aria-label={t('Falta você entrar')} className="grid justify-items-start gap-3 rounded-xl border border-warn/60 bg-surface p-4 text-sm">
-        <h3>{t('Falta você entrar')}</h3>
-        {asks.code ? <div className="grid gap-1"><p>{t('1. Copie o código')}</p><Copy value={asks.code} className="font-mono text-lg font-semibold tracking-wider"><span>{asks.code}</span></Copy></div> : null}
-        <div className="grid min-w-0 max-w-full justify-items-start gap-1.5"><p>{asks.code ? t('2. Abra o endereço, entre e cole o código') : t('Abra o endereço e entre na sua conta')}</p>
-          {url ? <><LinkButton variant="primary" icon={ExternalLink} href={url} target="_blank" rel="noopener noreferrer">{t('Abrir o endereço')}</LinkButton><Copy value={url} className="font-mono text-[0.78rem] text-muted"><span className="min-w-0 truncate">{url}</span></Copy></> : <p role="alert" className="text-danger">{t('A máquina mandou um endereço que não dá para abrir com segurança.')}</p>}</div>
-        <Hint>{t('Pode ser em qualquer aparelho. Esta tela segue sozinha depois que você entrar.')}</Hint>
-      </section>
-    )
-  }
+  if (asks.kind === 'link') return (
+    <section aria-label={t('Falta você entrar')} className="grid justify-items-start gap-3 rounded-xl border border-warn/60 bg-surface p-4 text-sm">
+      <h3>{t('Falta você entrar')}</h3>
+      {asks.code ? <div className="grid justify-items-start gap-1.5"><p>{t('1. Copie o código')}</p><Copy value={asks.code} className="min-h-11 rounded-lg border px-3 font-mono text-lg font-semibold tracking-wider"><span>{asks.code}</span></Copy></div> : null}
+      <div className="grid min-w-0 max-w-full gap-1.5"><p>{asks.code ? t('2. Abra o link, entre na sua conta e cole o código lá') : t('Abra o link e entre na sua conta')}</p><OpenLink address={asks.url} /></div>
+      <Hint>{t('Pode ser em qualquer aparelho. Esta tela segue sozinha depois que você entrar.')}</Hint>
+    </section>
+  )
   const answer = async () => { setSending(true); try { await act({ action: 'answer', text: text.trim() }); setText('') } finally { setSending(false) } }
-  return (
-    <form className="grid gap-3 rounded-xl border border-warn/60 bg-surface p-4" onSubmit={event => { event.preventDefault(); if (text.trim()) void answer() }}>
-      <Field label={said(asks.label)}><Input value={text} onChange={event => setText(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} /></Field>
+  // A pergunta que cita um endereço é a de entrar numa conta: ele vira botão, em vez de ficar escrito no meio da frase.
+  const url = asks.label.params?.url
+  const form = (
+    <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (text.trim()) void answer() }}>
+      <Field label={url ? t('2. No fim o site mostra um código. Copie e cole aqui') : said(asks.label)}><Input value={text} onChange={event => setText(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} /></Field>
       <Button type="submit" variant="primary" className="justify-self-start" busy={sending} disabled={!text.trim()}>{t('Enviar')}</Button>
     </form>
+  )
+  if (!url) return <div className="rounded-xl border border-warn/60 bg-surface p-4">{form}</div>
+  return (
+    <section aria-label={t('Falta você entrar')} className="grid gap-4 rounded-xl border border-warn/60 bg-surface p-4 text-sm">
+      <h3>{t('Falta você entrar')}</h3>
+      <div className="grid gap-1.5"><p>{t('1. Abra o link e entre na sua conta')}</p><OpenLink address={String(url)} /></div>
+      {form}
+    </section>
   )
 }

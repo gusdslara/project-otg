@@ -421,7 +421,7 @@ export interface Task {
   id: string; op: OpId | 'project.clone' | 'project.test' | 'drive.setup'; machine: string; owner: string | null; title: Text
   state: 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
   steps: { what: Text; state: 'pending' | 'running' | 'done' | 'failed' }[]
-  /** A tarefa espera a pessoa: abrir um link e digitar o código, colar um código, ou confirmar que ainda alcança a máquina. */
+  /** A tarefa espera a pessoa: abrir um link e digitar o código, colar um código, ou confirmar que ainda alcança a máquina. O endereço de onde sai o código vai em `label.params.url`, e a tela o mostra como botão. */
   asks?: { kind: 'link'; url: string; code?: string } | { kind: 'input'; label: Text } | { kind: 'keep'; until: number }
   startedAt: number; endedAt?: number; error?: Text
   /** A conversa que a tarefa preparou e começou. */

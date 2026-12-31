@@ -1741,6 +1741,14 @@
     },
     {
       "req": "R108",
+      "test": "webapp/src/features/tasks/tasks.test.tsx",
+      "name": "entrar no Claude ou no Antigravity: o link é um botão, e o campo diz o que colar",
+      "file": "webapp/src/features/tasks/TaskSheet.tsx",
+      "remove": "const url = asks.label.params?.url",
+      "put": "const url = ''"
+    },
+    {
+      "req": "R108",
       "test": "webapp/e2e/drive.spec.ts",
       "name": "Google Drive: libera espaço de uma máquina pela prévia e traz de volta",
       "file": "webapp/src/features/accounts/DriveSection.tsx",

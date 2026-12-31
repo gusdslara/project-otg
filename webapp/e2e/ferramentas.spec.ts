@@ -36,7 +36,7 @@ test('conectar por link: mostra o endereço e o código, e a conta aparece quand
   await confirmPassword(page)
   const enter = page.getByRole('region', { name: 'Falta você entrar' })
   await expect(enter).toContainText('ABCD-1234')
-  await expect(enter.getByRole('link', { name: 'Abrir o endereço' })).toHaveAttribute('href', 'https://exemplo.com/entrar')
+  await expect(enter.getByRole('link', { name: 'Abrir link' })).toHaveAttribute('href', 'https://exemplo.com/entrar')
   // Nada a apertar aqui depois de entrar: a tarefa segue sozinha.
   await mock(page, 'entered', { pc: 'vps' })
   await expect(sheet(page)).toContainText('pronto', { timeout: 15_000 })

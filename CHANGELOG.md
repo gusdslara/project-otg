@@ -2,6 +2,17 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.11.2
+
+### Antes de atualizar
+
+- **Atualize só o painel.** O aplicativo e as máquinas continuam valendo como estão.
+
+### Corrigido
+
+- **Conectar o Claude Code e o Antigravity:** o endereço para entrar vinha escrito no meio de uma frase, sem ter onde tocar. Agora é o botão **Abrir link**, e o campo embaixo diz que código colar.
+- **Codex, GitHub, Google Drive e provedores de nuvem:** todo endereço que é preciso abrir para conectar virou botão, com **Copiar link** nas contas de IA e do GitHub para quem vai entrar em outro aparelho.
+
 ## 0.11.1
 
 ### Antes de atualizar
