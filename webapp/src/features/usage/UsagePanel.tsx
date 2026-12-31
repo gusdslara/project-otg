@@ -29,21 +29,20 @@ export function UsagePanel({ pc, project, className }: { pc?: string; project?: 
   const progress = reports.map(item => item.report.reading).filter(item => item !== null)
   const scoped = project === undefined ? limitsOf(reports).filter(item => !quotas(item.limits) && item.limits.length > tightest(item.limits).length) : []
   return (
-    <div className={cn('grid min-w-0 gap-4', className)}>
+    <div className={cn('@container/usage grid min-w-0 gap-3', className)}>
       <div className="flex flex-wrap items-center gap-2">
         <Tabs<Period> label={t('Período')} className="max-sm:w-full" value={period} onChange={setPeriod} items={[{ id: 'today', label: t('Hoje') }, { id: 'week', label: t('7 dias') }, { id: 'month', label: t('30 dias') }]} />
         {groups.length > 1 ? <Tabs<GroupBy> label={t('Somar por')} className="max-sm:w-full" value={by} onChange={setBy} items={groups} /> : null}
+        {list.length ? <p className="min-w-0 text-sm @min-[52rem]/usage:ml-auto @min-[52rem]/usage:text-right"><strong className="font-semibold">{t('{{total}} tokens', { total: compact(allTokens(all)) })}</strong> <span className="text-muted">{t('em {{count}} respostas', { count: all.calls })}<br /><Flow tokens={all} /></span></p> : null}
       </div>
-      {list.length ? <>
-        <p className="text-sm"><strong className="text-lg font-semibold">{t('{{total}} tokens', { total: compact(allTokens(all)) })}</strong> <span className="text-muted">{t('em {{count}} respostas', { count: all.calls })}<br /><Flow tokens={all} /></span></p>
-        <ul className="grid gap-3">{list.map(item => (
+      {list.length ? <ul className="grid gap-x-6 gap-y-3 @min-[34rem]/usage:grid-cols-2 @min-[56rem]/usage:grid-cols-3">{list.map(item => (
           <li key={item.key} data-tone="busy" className="grid min-w-0 gap-1 text-sm">
             <span className="flex min-w-0 items-center gap-2">{item.agent ? <Brand id={item.agent} title="" /> : null}<span className="min-w-0 truncate font-medium">{item.name}</span><span className="ml-auto shrink-0 font-mono text-[0.8rem]">{compact(allTokens(item.tokens))} · {percent(allTokens(item.tokens) / Math.max(1, allTokens(all)) * 100)}</span></span>
             <Bar percent={allTokens(item.tokens) / Math.max(1, most) * 100} /><span className="text-xs text-muted"><Flow tokens={item.tokens} /></span>
           </li>
         ))}</ul>
-      </> : reports.length ? <p className="text-sm text-muted">{reading ? t('Lendo o histórico dos agentes…') : t('Nenhum uso registrado neste período.')}</p> : <p className="text-sm text-muted">{t('Uso não informado por nenhuma máquina agora.')}</p>}
-      {scoped.length ? <section className="grid gap-3"><h3 className="text-sm">{t('Todos os limites')}</h3>{scoped.map((item, index) => <div key={item.agent + index} className="grid gap-2"><span className="flex items-center gap-1.5 text-sm"><Brand id={item.agent} />{item.name}</span><div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">{item.limits.map(limit => <LimitBar key={limit.id} limit={limit} scope />)}</div></div>)}</section> : null}
+      : reports.length ? <p className="text-sm text-muted">{reading ? t('Lendo o histórico dos agentes…') : t('Nenhum uso registrado neste período.')}</p> : <p className="text-sm text-muted">{t('Uso não informado por nenhuma máquina agora.')}</p>}
+      {scoped.length ? <section className="grid gap-3"><h3 className="text-sm">{t('Todos os limites')}</h3>{scoped.map((item, index) => <div key={item.agent + index} className="grid gap-2"><span className="flex items-center gap-1.5 text-sm"><Brand id={item.agent} />{item.name}</span><div className="grid gap-x-4 gap-y-2.5 @min-[34rem]/usage:grid-cols-2 @min-[56rem]/usage:grid-cols-3">{item.limits.map(limit => <LimitBar key={limit.id} limit={limit} scope />)}</div></div>)}</section> : null}
       <div className="grid gap-1">
         {progress.length ? <Hint>{t('Lendo o histórico: {{done}} de {{total}} arquivos. Os totais ainda vão crescer.', { done: progress.reduce((n, item) => n + item.done, 0), total: progress.reduce((n, item) => n + item.total, 0) })}</Hint> : null}
         {missing.length ? <Hint>{t('Sem o uso de {{names}}.', { names: missing.join(', ') })}</Hint> : null}

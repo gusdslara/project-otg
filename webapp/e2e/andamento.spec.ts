@@ -38,6 +38,6 @@ test('os limites dos planos ficam à vista no Painel sem abrir nada, e o Antigra
   await login(page, '#/')
   const limits = page.getByRole('main').getByRole('region', { name: 'Uso dos agentes' }).getByRole('list', { name: 'Limites dos agentes' })
   await expect(limits.getByRole('meter', { name: 'Semana' }).first()).toBeVisible()
-  await expect(limits.getByRole('group', { name: 'Gemini Models' }).getByRole('meter')).toHaveCount(2)
-  await expect(limits.getByRole('group', { name: 'Claude and GPT models' }).getByRole('meter', { name: '5 horas' })).toHaveAttribute('aria-valuenow', '61')
+  await expect(limits.getByRole('group', { name: 'Gemini Models' }).first().getByRole('meter')).toHaveCount(2)
+  await expect(limits.getByRole('group', { name: 'Claude and GPT models' }).first().getByRole('meter', { name: '5 horas' })).toHaveAttribute('aria-valuenow', '61')
 })

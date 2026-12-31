@@ -84,5 +84,7 @@
   "uso não informado": "uso no informado",
   "Uso não informado por nenhuma máquina agora.": "Ninguna máquina informa el uso ahora.",
   "Vale na próxima mensagem. A resposta em andamento segue como está.": "Vale desde el próximo mensaje. La respuesta en curso sigue igual.",
-  "Você pediu {{asked}}, mas a última resposta usou {{used}}.": "Pediste {{asked}}, pero la última respuesta usó {{used}}."
+  "Você pediu {{asked}}, mas a última resposta usou {{used}}.": "Pediste {{asked}}, pero la última respuesta usó {{used}}.",
+  "5 h": "5 h",
+  "Sem.": "Sem."
 }
