@@ -2,6 +2,20 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.15.0
+
+### Antes de atualizar
+
+- **Atualize só o painel.** O aplicativo e as máquinas continuam valendo como estão.
+
+### Novo
+
+- **Terminal da conversa com um toque**, para o comando que a IA não consegue rodar, como um `sudo` que pede senha. O ícone de terminal, no cabeçalho ou, no celular, no campo de mensagem, abre um terminal na máquina da conversa, já na pasta dela. A senha do site é pedida se faltar, e um terminal que já estava aberto volta no lugar de um novo.
+
+### Mudou
+
+- **Copiar os comandos de ssh**, no cabeçalho da conversa no computador, passou a ter o ícone de copiar. O de terminal agora abre o terminal.
+
 ## 0.14.0
 
 ### Antes de atualizar

@@ -222,3 +222,23 @@ it('duas telas no mesmo terminal: esta desenha no tamanho da outra, diz por quê
   await waitFor(() => expect(asked()).toHaveLength(3))
   expect(screen.queryByText(/No tamanho de outra tela/)).toBeNull()
 })
+
+it('pedido por um botão, o terminal já abre, uma vez só; só passar pela aba não abre nada', async () => {
+  const request = serve(), done = vi.fn(), opens = () => request.mock.calls.filter(call => (call[2] as { action: string }).action === 'open').length
+  const panel = mount(<TerminalPanel pc="casa" device={pc()} target={target} />)
+  await screen.findByRole('button', { name: 'Abrir terminal' })
+  expect(opens()).toBe(0)
+  panel.unmount()
+  mount(<><TerminalPanel pc="casa" device={pc()} target={target} direct onDirect={done} /><Dialogs /></>)
+  await waitFor(() => expect(term.text).toBe('ana@casa:~/loja$ '))
+  expect([opens(), done.mock.calls.length]).toEqual([1, 1])
+})
+
+it('pedido por um botão com um terminal já aberto na conversa, mostra esse em vez de abrir outro', async () => {
+  machine.opened = true
+  const request = serve()
+  mount(<><TerminalPanel pc="casa" device={pc()} target={target} direct onDirect={() => {}} /><Dialogs /></>)
+  await waitFor(() => expect(term.text).toBe('ana@casa:~/loja$ '))
+  await act(async () => { await new Promise(done => setTimeout(done, 50)) })
+  expect(request.mock.calls.some(call => (call[2] as { action: string }).action === 'open')).toBe(false)
+})

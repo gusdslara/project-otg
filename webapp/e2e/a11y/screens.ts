@@ -30,8 +30,13 @@ const composer = (page: Page) => page.getByRole('textbox', { name: 'Mensagem', e
 const chatMenu = async (page: Page) => { await page.getByRole('button', { name: 'Ações da conversa' }).first().click(); await menu(page).waitFor() }
 const panelTab = (name: string) => async (page: Page) => { await chatMenu(page); await page.getByRole('menuitem', { name, exact: true }).click(); await page.getByRole('complementary', { name: 'Lateral da conversa' }).waitFor() }
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Lateral da conversa' })
+/** Pelo menu da conversa o terminal já pede a senha, por cima do painel. */
+const askTerminal = async (page: Page) => { await chatMenu(page); await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click(); await page.getByLabel('Senha do site').waitFor() }
 export async function elevate(page: Page) {
   await page.getByRole('button', { name: 'Confirmar senha' }).click()
+  await password(page)
+}
+async function password(page: Page) {
   await page.getByLabel('Senha do site').fill(PASSWORD)
   await page.getByRole('button', { name: 'Confirmar', exact: true }).click()
   await page.getByRole('dialog', { name: 'Confirme a sua senha' }).waitFor({ state: 'hidden' })
@@ -135,8 +140,8 @@ export const screens: Screen[] = [
   { name: 'painel: arquivos', hash: '#/s/casa/s-relay', open: async page => { await panelTab('Arquivos')(page); await panel(page).getByRole('button', { name: /README\.md/ }).click(); await panel(page).getByRole('button', { name: 'Editar' }).click(); await panel(page).getByRole('textbox').waitFor() }, layer: panel, beside: true },
   { name: 'painel: plano', hash: '#/s/casa/s-fila', open: panelTab('Plano'), layer: panel, beside: true },
   { name: 'painel: subagentes', hash: '#/s/casa/s-fila', open: panelTab('Subagentes'), layer: panel, beside: true },
-  { name: 'painel: terminal pede a senha', hash: '#/s/casa/s-relay', open: async page => { await panelTab('Terminal')(page); await page.getByRole('button', { name: 'Confirmar senha' }).click(); await page.getByLabel('Senha do site').waitFor() }, layer: dialog('Confirme a sua senha') },
-  { name: 'painel: terminal aberto', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await panelTab('Terminal')(page); await elevate(page); await page.getByRole('button', { name: 'Abrir terminal' }).click(); await page.locator('.xterm-rows').getByText('demo@casa').first().waitFor(); await page.locator('.xterm').click(); await page.keyboard.type('ls'); await page.keyboard.press('Enter') }, layer: panel, beside: true, leave: 'F6' },
+  { name: 'painel: terminal pede a senha', hash: '#/s/casa/s-relay', open: askTerminal, layer: dialog('Confirme a sua senha') },
+  { name: 'painel: terminal aberto', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await askTerminal(page); await password(page); await page.locator('.xterm-rows').getByText('demo@casa').first().waitFor(); await page.locator('.xterm').click(); await page.keyboard.type('ls'); await page.keyboard.press('Enter') }, layer: panel, beside: true, leave: 'F6' },
   // Nova sessão, comando e busca.
   { name: 'nova sessão', hash: '#/', open: async page => { const form = await newSession(page); await form.getByRole('textbox').fill('Leia @src/re'); await form.getByRole('listbox', { name: 'Arquivos' }).waitFor() }, layer: dialog('Nova sessão') },
   { name: 'nova sessão: agente', hash: '#/', open: async page => { await (await newSession(page)).getByRole('button', { name: /^Agente: / }).click(); await menu(page).waitFor() }, layer: menu, arrows: true },

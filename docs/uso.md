@@ -302,13 +302,24 @@ Defina `voice.kind` como `gemini` ou `openai` e `voice.model` como o nome de um 
 
 Para transcrever a fala sem chave e sem mandar o áudio para fora, rode `scripts/install-voice.sh` na máquina (Linux x86_64, com `ffmpeg` e cerca de 850 MB livres). Ele baixa o [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) e o modelo Parakeet Ultra (Moondream, sobre o parakeet-tdt-0.6b-v3 da NVIDIA, licença CC-BY-4.0) e a voz Supertonic 3 (licença OpenRAIL-M, com restrições de uso) para `~/.local/share/otg-voz`, confere o SHA-256 de cada arquivo e pode ser repetido. Depois disso o ditado e os áudios e vídeos anexados são transcritos na própria máquina. Sem o motor, a transcrição usa uma chave do Gemini ou da OpenAI; sem nenhum dos dois, o inventário informa o que fazer.
 
+## Terminal dentro da conversa
+
+Para um comando que a IA não consegue rodar, como um `sudo` que pede senha ou um login que faz perguntas, toque no ícone de terminal da conversa: no computador ele está no cabeçalho; no celular, no campo de mensagem. **⋯ → Terminal** e `/terminal` fazem o mesmo.
+
+- Abre um terminal de verdade na máquina da conversa, já na pasta dela, ao lado do que a IA escreve; no celular, por cima. É o mesmo que entrar por ssh, sem precisar de chave nem de outro programa.
+- Pede a senha do site na primeira vez. Ela vale por 1 hora e se renova com o uso.
+- Fechar o painel não encerra o que está rodando: tocar de novo volta ao mesmo terminal. O **×** da aba encerra, e o **+** abre outro.
+- No celular há uma barra com Esc, Tab, Ctrl, Alt, setas e **Colar**.
+- Aparece só para quem tem permissão de terminal na máquina.
+- Os programas da máquina, a IA também, rodam com o mesmo usuário Linux e conseguem ler esse terminal. Não deixe uma senha à vista nem o `sudo` aberto.
+
 ## Ir e voltar do terminal
 
 Toda conversa pode seguir na CLI da máquina e voltar. Para ir, copie o comando:
 
 | Onde | O que copia |
 | --- | --- |
-| Ícone de terminal no cabeçalho da conversa; na tela estreita, **Continuar no terminal** no menu dela | O ssh que já abre a conversa, o comando para quem está na máquina e o ssh sozinho |
+| Ícone de copiar comandos no cabeçalho da conversa; na tela estreita, **Continuar no terminal** no menu dela | O ssh que já abre a conversa, o comando para quem está na máquina e o ssh sozinho |
 | Menu da conversa na lista e **Mais ações** do card | Abre os mesmos comandos, inteiros |
 | Menu do projeto, **Comandos para o terminal** | Uma conversa nova na pasta do projeto, em cada CLI instalada |
 | Menu da máquina | O ssh dela |

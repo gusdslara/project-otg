@@ -1890,6 +1890,22 @@
       "file": "webapp/src/features/machines/MachinesPage.tsx",
       "remove": "  if (!pc && !wanted && (loading || machines.length > 1)) return <Everyone machines={machines} loading={loading} add={person.may('machines.manage')} />\n",
       "put": ""
+    },
+    {
+      "req": "R116",
+      "test": "webapp/src/features/chat/TerminalPanel.test.tsx",
+      "name": "pedido por um botão, o terminal já abre, uma vez só; só passar pela aba não abre nada",
+      "file": "webapp/src/features/chat/TerminalPanel.tsx",
+      "remove": "const ready = direct && !all.list.isFetching",
+      "put": "const ready = false && direct && !all.list.isFetching"
+    },
+    {
+      "req": "R116",
+      "test": "webapp/e2e/chat.spec.ts",
+      "name": "o terminal abre com um toque, no cabeçalho ou, no celular, no campo de mensagem, e volta o mesmo depois de fechado",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "{terminalButton('hidden @xl/conversa:inline-flex')}",
+      "put": "{terminalButton('hidden')}"
     }
   ]
 }

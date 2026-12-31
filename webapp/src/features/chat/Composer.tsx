@@ -28,6 +28,8 @@ export interface ComposerProps {
   slash?: Slash[]; onSlash?(item: Slash): void; onCommands?(): void; localCommands?: LocalCommand[]
   /** Pergunta à parte: fica no canto do campo, em qualquer largura. */
   aside?: ReactNode
+  /** O espaço que o texto deixa para o que está em aside: sem ele, o de dois botões. */
+  asideRoom?: string
   placeholder: string; label: string; sendLabel?: string; sendWith?: 'enter' | 'ctrl'; minRows?: number; autoFocus?: boolean
   /** Motivo para não deixar enviar. */
   blocked?: string
@@ -279,7 +281,7 @@ export function Composer(props: ComposerProps) {
       {problem ? <p role="alert" className="flex items-start gap-2 px-3.5 pt-3 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{problem}</p> : null}
       <div className="relative">{props.aside ? <span className="absolute right-1.5 top-1 z-10 flex pointer-coarse:top-0">{props.aside}</span> : null}<textarea ref={area} rows={minRows} value={text} aria-label={label} placeholder={placeholder} autoFocus={props.autoFocus && fine() && !document.querySelector('[role=menu]')} enterKeyHint={sendWith === 'enter' ? 'send' : 'enter'}
         aria-autocomplete="list" aria-controls={trigger && options.length ? listId : undefined} aria-activedescendant={trigger && options.length ? listId + current : undefined}
-        className={cn('block w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 outline-none pointer-coarse:min-h-11 pointer-coarse:text-base', props.aside && 'pr-24')}
+        className={cn('block w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 outline-none pointer-coarse:min-h-11 pointer-coarse:text-base', props.aside && (props.asideRoom ?? 'pr-24'))}
         onChange={event => { write(event.target.value); setActive(0); setTrigger(findTrigger(event.target.value, event.target.selectionStart)) }}
         onBlur={() => setTrigger(null)}
         onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); take(event.clipboardData.files) } }}

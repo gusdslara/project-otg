@@ -103,6 +103,7 @@ export function useTerminals(pc: string, device: Device, arranged = false) {
   } })
   const list = arranged ? stored : plain, items = list.data?.items
   // O administrador também recebe os terminais dos outros, para poder fechar: eles não entram no arranjo dele.
+  const mine = (all: Term[]) => all.filter(item => !item.owner || !me || item.owner === me)
   const terms = useMemo(() => (items ?? []).filter(item => !item.owner || !me || item.owner === me), [items, me])
   const others = useMemo(() => (items ?? []).filter(item => item.owner && me && item.owner !== me), [items, me])
   const keeper = useMemo(() => createKeeper(device), [device])
@@ -121,7 +122,8 @@ export function useTerminals(pc: string, device: Device, arranged = false) {
   }), [pc, queries, arranged])
 
   const update = keeper.update.bind(keeper)
-  const refresh = async () => { await list.refetch() }
+  /** Relê a lista e devolve os terminais desta pessoa; nada, se a leitura falhou. */
+  const refresh = async () => { const { data, isSuccess } = await list.refetch(); return isSuccess ? mine(data.items) : undefined }
   /** placed diz onde o terminal entra, antes de ele aparecer na lista. */
   const open = (target: TerminalTarget | object, name?: string, placed?: (id: string) => void) => attempt(async () => {
     const { id } = await term<{ id: string }>(device, { action: 'open', target, cols: 80, rows: 24, ...(name ? { name } : {}) })

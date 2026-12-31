@@ -1,4 +1,4 @@
-import { Copy, SquareTerminal } from 'lucide-react'
+import { ClipboardCopy, Copy, SquareTerminal } from 'lucide-react'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { useT } from '@/lib/i18n'
@@ -13,7 +13,7 @@ export function CommandMenu({ machine, session, path, running }: { machine: Mach
   const { direct, inside, ssh } = sessionCommands(machine, session, path, running), label = t('Continuar no terminal')
   const item = (text: string, command: typeof ssh) => <MenuItem icon={Copy} disabled={'why' in command} hint={whyNot(command)} onSelect={() => copyCommand(command, running)}>{text}</MenuItem>
   return (
-    <Menu label={label} trigger={<IconButton icon={SquareTerminal} label={label} className="hidden @xl:inline-flex" />}>
+    <Menu label={label} trigger={<IconButton icon={ClipboardCopy} label={label} className="hidden @xl:inline-flex" />}>
       {item(t('Copiar o ssh que já abre a conversa'), direct)}
       {item(t('Copiar o comando para quem está na máquina'), inside)}
       {item(t('Copiar o comando ssh'), ssh)}
