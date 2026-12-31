@@ -1,7 +1,6 @@
 package otg.updater;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -65,7 +64,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>Configuração (meta-data no AndroidManifest do app, todas opcionais):
  * <ul>
  *   <li>{@code otg.updater.APP_ID}: id no servidor (padrão: applicationId).</li>
- *   <li>{@code otg.updater.BASE_URL}: servidor de atualizações. Vazio ou ausente desliga tudo.</li>
+ *   <li>{@code otg.updater.BASE_URL}: padrão {@link #DEFAULT_BASE}; sem endereço, tudo desligado.</li>
  *   <li>{@code otg.updater.FEED_URL}: feed de avisos (padrão {@code /v1/<appId>/feed.json});
  *       "none" desliga.</li>
  *   <li>{@code otg.updater.NOTIFICATION_ICON}: drawable monocromático para as notificações.</li>
@@ -77,6 +76,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class AppUpdater {
     static final String TAG = "gl-updater";
+    public static final String DEFAULT_BASE = "";
     static final String PREFS = "gl_updater";
     static final String CH_UPDATES = "gl_updates";
     static final String CH_NEWS = "gl_news";
@@ -102,9 +102,13 @@ public final class AppUpdater {
     private static final Handler main = new Handler(Looper.getMainLooper());
     /** Atualização aceita que espera o usuário liberar "instalar apps desconhecidos". */
     private static volatile Update accepted;
+    /** Prazo para retomar sozinho o que o usuário aceitou antes de ir aos ajustes. */
+    static final long ACCEPTED_MS = 15 * 60 * 1000L;
     /** Uma pergunta/download por vez; liberada se a Activity dona da janela sumir. */
     private static final AtomicBoolean prompting = new AtomicBoolean(false);
     private static WeakReference<Activity> promptOwner = new WeakReference<>(null);
+    /** Última versão mandada para o instalador: "Tentar de novo" depois de um bloqueio do Play Protect. */
+    private static volatile Update lastUpdate;
     /** Download/instalação em andamento (sobrevive à janela de progresso). */
     private static final AtomicBoolean downloading = new AtomicBoolean(false);
 
@@ -274,7 +278,7 @@ public final class AppUpdater {
 
     static String baseUrl(Context c) {
         String b = meta(c).getString("otg.updater.BASE_URL");
-        b = b != null ? b.trim() : "";
+        b = b != null && !b.trim().isEmpty() ? b.trim() : DEFAULT_BASE;
         return b.endsWith("/") ? b.substring(0, b.length() - 1) : b;
     }
 
@@ -328,7 +332,7 @@ public final class AppUpdater {
             JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js == null) return;
             ComponentName service = new ComponentName(c, UpdateJobService.class);
-            // Uma tarefa guardada por uma versão em que o serviço tinha outro nome nunca mais rodaria: agendar de novo a substitui.
+            // Tarefa guardada por uma versão em que o serviço tinha outro nome nunca mais rodaria: agendar de novo a substitui.
             for (JobInfo j : js.getAllPendingJobs()) if (j.getId() == JOB_ID && service.equals(j.getService())) return;
             JobInfo.Builder b = new JobInfo.Builder(JOB_ID, service)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
@@ -414,11 +418,12 @@ public final class AppUpdater {
             return;
         }
         SharedPreferences p = prefs(c);
+        boolean resume = wasAccepted(c, u);
         if (mode == MODE_BACKGROUND) {
             notifyAvailable(c, u);
             return;
         }
-        if (mode == MODE_OPEN && p.getLong("snooze_vc", -1) == u.versionCode
+        if (mode == MODE_OPEN && !resume && p.getLong("snooze_vc", -1) == u.versionCode
                 && System.currentTimeMillis() < p.getLong("snooze_until", 0)) return;
         Activity a = resumed.get();
         if (a == null || a.isFinishing()) {
@@ -432,37 +437,43 @@ public final class AppUpdater {
 
     /** "Versão X disponível. Atualizar agora?" na Activity aberta. */
     static void ask(final Activity a, final Update u) {
-        if (a.isFinishing() || !claimPrompt(a)) return;
+        if (a.isFinishing()) return;
         final Context c = a.getApplicationContext();
+        if (wasAccepted(c, u)) { // já disse sim; o Android fechou o app ao mudar a permissão
+            download(a, u);
+            return;
+        }
+        if (!claimPrompt(a)) return;
         cancelNotification(c, NOTIF_UPDATE);
         String label = appLabel(c);
-        StringBuilder msg = new StringBuilder(t(c,
-                label + " " + u.versionName + " está disponível.",
-                label + " " + u.versionName + " is available.",
-                label + " " + u.versionName + " está disponible.", label + " " + u.versionName + " est disponible."));
-        if (u.size > 0) msg.append(" (").append(fmtSize(u.size)).append(")");
-        if (!u.notes.isEmpty()) msg.append("\n\n").append(u.notes.length() > 400 ? u.notes.substring(0, 400) + "…" : u.notes);
-        msg.append("\n\n").append(t(c,
-                "Atualizar agora? Seus dados e ajustes continuam no aparelho.",
-                "Update now? Your data and settings stay on the device.",
-                "¿Actualizar ahora? Tus datos y ajustes se mantienen.", "Mettre à jour maintenant ? Vos données et réglages restent sur l'appareil."));
+        String size = u.size > 0 ? " (" + fmtSize(u.size) + ")" : "";
         try {
-            new AlertDialog.Builder(a, dialogTheme(a))
-                    .setTitle(t(c, "Atualização disponível", "Update available", "Actualización disponible", "Mise à jour disponible"))
-                    .setMessage(msg.toString())
-                    .setPositiveButton(t(c, "Atualizar", "Update", "Actualizar", "Mettre à jour"), (d, w) -> {
+            GlDialog g = new GlDialog(a);
+            Runnable later = () -> {
+                prompting.set(false);
+                snooze(c, u);
+            };
+            android.widget.LinearLayout body = g.column();
+            body.addView(g.paragraph(t(c,
+                    label + " " + u.versionName + size + " está disponível. Seus dados e ajustes continuam no aparelho.",
+                    label + " " + u.versionName + size + " is available. Your data and settings stay on the device.",
+                    label + " " + u.versionName + size + " está disponible. Tus datos y ajustes se mantienen.",
+                    label + " " + u.versionName + size + " est disponible. Vos données et réglages restent sur l'appareil.")), GlDialog.wide());
+            if (!u.notes.isEmpty()) {
+                android.widget.LinearLayout.LayoutParams lp = GlDialog.wide();
+                lp.topMargin = g.dp(14);
+                body.addView(g.note(t(c, "O que mudou", "What's new", "Novedades", "Nouveautés"),
+                        u.notes.length() > 400 ? u.notes.substring(0, 400) + "…" : u.notes), lp);
+            }
+            g.cancel(later).page(null,
+                    t(c, "Atualização disponível", "Update available", "Actualización disponible", "Mise à jour disponible"),
+                    body,
+                    g.button(t(c, "Atualizar", "Update", "Actualizar", "Mettre à jour"), true, () -> {
                         prompting.set(false);
                         accept(a, u);
-                    })
-                    .setNegativeButton(t(c, "Agora não", "Not now", "Ahora no", "Pas maintenant"), (d, w) -> {
-                        prompting.set(false);
-                        snooze(c, u);
-                    })
-                    .setOnCancelListener(d -> {
-                        prompting.set(false);
-                        snooze(c, u);
-                    })
-                    .show();
+                    }),
+                    g.button(t(c, "Agora não", "Not now", "Ahora no", "Pas maintenant"), false, later));
+            g.show();
         } catch (Exception e) {
             prompting.set(false);
             Log.w(TAG, "dialog", e);
@@ -475,127 +486,111 @@ public final class AppUpdater {
                 .putLong("snooze_until", System.currentTimeMillis() + SNOOZE_MS).apply();
     }
 
-    /** O usuário disse sim: garante a permissão de instalar e baixa. */
+    /** Permissão "instalar apps desconhecidos" deste app (antes do Android 8 ela não é por app). */
+    static boolean canInstall(Context c) {
+        return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls();
+    }
+
+    /** O usuário disse sim: garante a permissão de instalar e baixa. O tutorial só existe enquanto ela falta. */
     static void accept(final Activity a, final Update u) {
-        Context c = a.getApplicationContext();
-        if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
-            accepted = u;
-            final Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()));
-            try {
-                InstallGuide.show(a, InstallGuide.PERMISSION,
-                        t(c, "Permitir atualizações", "Allow updates", "Permitir actualizaciones", "Autoriser les mises à jour"),
-                        "wearos".equals(platform(c))
-                                // Wear OS: a tela é uma lista com a chave "Instalar apps desconhecidos".
-                                ? t(c,
-                                "Permita uma vez que " + appLabel(c) + " instale a versão nova: na tela seguinte, ative \"Instalar apps desconhecidos\" e volte. O download começa sozinho.",
-                                "Allow " + appLabel(c) + " once to install the new version: on the next screen, turn on \"Install unknown apps\" and come back. The download starts by itself.",
-                                "Permite una vez que " + appLabel(c) + " instale la nueva versión: en la siguiente pantalla activa \"Instalar apps desconocidas\" y vuelve. La descarga empieza sola.", "Autorisez une fois " + appLabel(c) + " à installer la nouvelle version : sur l'écran suivant, activez \"Installer des applis inconnues\" et revenez. Le téléchargement démarre tout seul.")
-                                : t(c,
-                                "O Android pede uma vez que você permita que " + appLabel(c) + " instale a versão nova. Na tela que vai abrir, ative \"Permitir desta fonte\" e volte para o app: o download começa sozinho.",
-                                "Android asks you once to allow " + appLabel(c) + " to install the new version. On the next screen, turn on \"Allow from this source\" and come back: the download starts by itself.",
-                                "Android te pide una vez que permitas que " + appLabel(c) + " instale la nueva versión. En la siguiente pantalla activa \"Permitir de esta fuente\" y vuelve: la descarga empieza sola.", "Android vous demande une fois d'autoriser " + appLabel(c) + " à installer la nouvelle version. Sur l'écran suivant, activez \"Autoriser cette source\" et revenez : le téléchargement démarre tout seul."),
-                        t(c, "Abrir ajustes", "Open settings", "Abrir ajustes", "Ouvrir les réglages"),
-                        t(c, "Cancelar", "Cancel", "Cancelar", "Annuler"),
-                        () -> {
-                            try {
-                                a.startActivity(settings);
-                            } catch (Exception e) {
-                                // aparelho sem essa tela (alguns Wear OS): tenta instalar e deixa o Android pedir
-                                accepted = null;
-                                download(a, u);
-                            }
-                        },
-                        () -> accepted = null);
-            } catch (Exception e) {
-                Log.w(TAG, "dialog", e);
-            }
+        if (canInstall(a)) {
+            download(a, u);
             return;
         }
-        download(a, u);
+        final Context c = a.getApplicationContext();
+        if (!claimPrompt(a)) return;
+        final Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()));
+        try {
+            InstallGuide.show(a, () -> {
+                prompting.set(false);
+                accepted = u;
+                // Vários Androids fecham o app quando a permissão muda: a memória do "sim" precisa sobreviver a isso.
+                prefs(c).edit().putLong("accepted_vc", u.versionCode).putLong("accepted_at", System.currentTimeMillis()).commit();
+                try {
+                    a.startActivity(settings);
+                } catch (Exception e) {
+                    download(a, u); // aparelho sem essa tela (alguns Wear OS): tenta instalar e deixa o Android pedir
+                }
+            }, () -> prompting.set(false));
+        } catch (Exception e) {
+            prompting.set(false);
+            Log.w(TAG, "dialog", e);
+        }
+    }
+
+    static boolean wasAccepted(Context c, Update u) {
+        SharedPreferences p = prefs(c);
+        return resumesAccepted(p.getLong("accepted_vc", -1), p.getLong("accepted_at", 0), u.versionCode,
+                System.currentTimeMillis(), canInstall(c));
+    }
+
+    /** Continua sem perguntar de novo: mesma versão, aceita há pouco e com a permissão já dada. */
+    static boolean resumesAccepted(long acceptedVc, long acceptedAt, long versionCode, long now, boolean canInstall) {
+        return canInstall && acceptedVc == versionCode && now >= acceptedAt && now - acceptedAt < ACCEPTED_MS;
+    }
+
+    static void forgetAccepted(Context c) {
+        accepted = null;
+        prefs(c).edit().remove("accepted_vc").remove("accepted_at").apply();
     }
 
     /** Baixa com barra de progresso, confere e instala por cima. */
     static void download(final Activity a, final Update u) {
         final Context c = a.getApplicationContext();
+        forgetAccepted(c);
         if (downloading.get() || !claimPrompt(a)) return;
         downloading.set(true);
-        final android.widget.ProgressBar bar = new android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        bar.setIndeterminate(u.size <= 0);
-        final android.widget.TextView text = new android.widget.TextView(a);
-        text.setText(t(c, "Baixando…", "Downloading…", "Descargando…", "Téléchargement…"));
-        android.widget.LinearLayout box = new android.widget.LinearLayout(a);
-        box.setOrientation(android.widget.LinearLayout.VERTICAL);
-        int pad = (int) (20 * a.getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad / 2, pad, 0);
-        box.addView(bar);
-        box.addView(text);
-        AlertDialog dlg = null;
+        lastUpdate = u;
+        GlDialog g = null;
+        android.widget.ProgressBar b = null;
+        android.widget.TextView s = null;
         try {
-            dlg = new AlertDialog.Builder(a, dialogTheme(a))
-                    .setTitle(t(c, "Atualizando para ", "Updating to ", "Actualizando a ", "Mise à jour vers ") + u.versionName)
-                    .setView(box)
-                    .setCancelable(false)
-                    .setNegativeButton(t(c, "Em segundo plano", "In background", "En segundo plano", "En arrière-plan"), null)
-                    .show();
+            g = new GlDialog(a);
+            b = g.progress();
+            b.setMax(100);
+            b.setIndeterminate(u.size <= 0);
+            s = g.paragraph(t(c, "Baixando…", "Downloading…", "Descargando…", "Téléchargement…"));
+            s.setPadding(0, g.dp(8), 0, 0);
+            android.widget.LinearLayout box = g.column();
+            box.addView(b, GlDialog.wide());
+            box.addView(s, GlDialog.wide());
+            g.cancel(null).page(null, t(c, "Atualizando para ", "Updating to ", "Actualizando a ", "Mise à jour vers ") + u.versionName, box,
+                    null, g.button(t(c, "Em segundo plano", "In background", "En segundo plano", "En arrière-plan"), false, null));
+            g.show();
         } catch (Exception e) {
             Log.w(TAG, "dialog", e);
         }
-        final AlertDialog dialog = dlg;
+        final GlDialog dialog = g;
+        final android.widget.ProgressBar bar = b;
+        final android.widget.TextView text = s;
         new Thread(() -> {
             String error = null;
             try {
                 File apk = fetchApk(c, u, (got, total) -> main.post(() -> {
-                    if (total > 0) {
+                    if (total > 0 && bar != null && text != null) {
                         bar.setIndeterminate(false);
                         bar.setProgress((int) (got * 100 / total));
                         text.setText(fmtSize(got) + " / " + fmtSize(total));
                     }
                 }));
-                prefs(c).edit().putString("pending_name", u.versionName).putString("pending_notes", u.notes).apply();
-                // Antes de instalar, mostra como passar pelo aviso do Play Protect (APK fora da loja).
                 main.post(() -> {
-                    try {
-                        if (dialog != null && dialog.isShowing()) dialog.dismiss();
-                    } catch (Exception ignored) {
-                        // Activity já foi embora
-                    }
-                    Activity now = resumed.get() != null ? resumed.get() : a;
-                    Runnable go = () -> new Thread(() -> {
-                        try {
-                            install(c, apk, u.versionName);
-                        } catch (Exception e) {
-                            Log.w(TAG, "install", e);
-                            main.post(() -> showError(c, e.getMessage()));
-                        }
-                    }, "gl-updater-install").start();
-                    try {
-                        InstallGuide.show(now, InstallGuide.PROTECT,
-                                t(c, "Pronto para instalar " + u.versionName, "Ready to install " + u.versionName, "Lista para instalar " + u.versionName, "Prêt à installer " + u.versionName),
-                                t(c,
-                                        "Como o app vem do nosso site e não da Play Store, o Google Play Protect pode avisar que ele não foi verificado. É esperado: toque em \"Mais detalhes\" e depois em \"Instalar mesmo assim\" (ou \"Instalar sem verificar\"). Seus dados continuam no aparelho e o app reinicia sozinho.",
-                                        "Because the app comes from our site and not from the Play Store, Google Play Protect may say it isn't verified. That's expected: tap \"More details\" and then \"Install anyway\" (or \"Install without scanning\"). Your data stays on the device and the app restarts by itself.",
-                                        "Como la app viene de nuestro sitio y no de Play Store, Google Play Protect puede avisar que no fue verificada. Es normal: toca \"Más detalles\" y luego \"Instalar de todas formas\" (o \"Instalar sin analizar\"). Tus datos se mantienen y la app se reinicia sola.", "Comme l'app vient de notre site et non du Play Store, Google Play Protect peut signaler qu'elle n'est pas vérifiée. C'est normal : touchez \"Plus de détails\" puis \"Installer quand même\" (ou \"Installer sans analyser\"). Vos données restent sur l'appareil et l'app redémarre toute seule."),
-                                t(c, "Instalar", "Install", "Instalar", "Installer"),
-                                t(c, "Agora não", "Not now", "Ahora no", "Pas maintenant"),
-                                go, null);
-                    } catch (Exception e) {
-                        go.run(); // sem janela: instala direto (o Android mostra a confirmação dele)
-                    }
+                    if (bar == null || text == null) return;
+                    bar.setIndeterminate(true);
+                    text.setText(t(c, "Abrindo o instalador do Android…", "Opening the Android installer…",
+                            "Abriendo el instalador de Android…", "Ouverture du programme d'installation Android…"));
                 });
+                prefs(c).edit().putString("pending_name", u.versionName).putString("pending_notes", u.notes).apply();
+                install(c, apk, u.versionName);
             } catch (Exception e) {
-                error = e.getMessage();
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+                prefs(c).edit().remove("pending_name").remove("pending_notes").apply();
                 Log.w(TAG, "update", e);
             }
             final String err = error;
             downloading.set(false);
             main.postDelayed(() -> {
                 prompting.set(false);
-                try {
-                    if (dialog != null && dialog.isShowing() && (err != null || !a.isFinishing())) dialog.dismiss();
-                } catch (Exception ignored) {
-                    // Activity já foi embora
-                }
+                if (dialog != null) dialog.dismiss();
                 if (err != null) showError(c, err);
             }, err != null ? 0 : 1500);
         }, "gl-updater-dl").start();
@@ -622,7 +617,8 @@ public final class AppUpdater {
             done.delete();
             throw new IOException(t(c, "a versão publicada não é compatível com este app (outra assinatura)",
                     "the published version doesn't match this app (different signature)",
-                    "la versión publicada no coincide con esta app (otra firma)", "la version publiée ne correspond pas à cette app (autre signature)"));
+                    "la versión publicada no coincide con esta app (otra firma)",
+                    "la version publiée ne correspond pas à cette app (autre signature)"));
         }
         return done;
     }
@@ -635,8 +631,9 @@ public final class AppUpdater {
             return;
         }
         try {
-            new AlertDialog.Builder(a, dialogTheme(a)).setTitle(title).setMessage(err)
-                    .setPositiveButton("OK", null).show();
+            GlDialog g = new GlDialog(a);
+            g.cancel(() -> { }).page(null, title, g.paragraph(err), g.button("OK", true, null), null);
+            g.show();
         } catch (Exception ignored) {
             // sem janela: fica só no log
         }
@@ -651,8 +648,10 @@ public final class AppUpdater {
         open.putExtra(EXTRA_ASK, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         p.edit().putLong("notified_vc", u.versionCode).apply();
         notify(c, NOTIF_UPDATE, CH_UPDATES, true,
-                t(c, appLabel(c) + " " + u.versionName + " disponível", appLabel(c) + " " + u.versionName + " available", appLabel(c) + " " + u.versionName + " disponible", appLabel(c) + " " + u.versionName + " disponible"),
-                t(c, "Toque para atualizar. Seus dados continuam no aparelho.", "Tap to update. Your data stays on the device.", "Toca para actualizar. Tus datos se mantienen.", "Touchez pour mettre à jour. Vos données restent sur l'appareil."),
+                t(c, appLabel(c) + " " + u.versionName + " disponível", appLabel(c) + " " + u.versionName + " available", appLabel(c) + " " + u.versionName + " disponible",
+                        appLabel(c) + " " + u.versionName + " disponible"),
+                t(c, "Toque para atualizar. Seus dados continuam no aparelho.", "Tap to update. Your data stays on the device.", "Toca para actualizar. Tus datos se mantienen.",
+                        "Touchez pour mettre à jour. Vos données restent sur l'appareil."),
                 PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
     }
 
@@ -775,12 +774,33 @@ public final class AppUpdater {
         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notify(c, NOTIF_UPDATE, CH_UPDATES, true,
                 appLabel(c) + " " + versionName,
-                t(c, "Toque para concluir a atualização.", "Tap to finish the update.", "Toca para terminar la actualización.", "Touchez pour terminer la mise à jour."),
+                t(c, "Toque para concluir a atualização.", "Tap to finish the update.", "Toca para terminar la actualización.",
+                        "Touchez pour terminer la mise à jour."),
                 PendingIntent.getActivity(c, 2, confirm, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
     }
 
-    static void onInstallFailed(Context c, String message) {
+    /** Resultado diferente de sucesso. Só o cancelamento feito pelo próprio usuário fica sem aviso. */
+    static void onInstallFailed(Context c, int status, String message) {
+        Activity a = foreground.get();
+        Update u = lastUpdate;
+        if (blockedByProtect(status, message) && a != null && !a.isFinishing() && u != null) {
+            main.post(() -> {
+                try {
+                    InstallGuide.protectBlocked(a, () -> accept(a, u));
+                } catch (Exception e) {
+                    Log.w(TAG, "dialog", e);
+                }
+            });
+            return;
+        }
+        if (status == PackageInstaller.STATUS_FAILURE_ABORTED && !blockedByProtect(status, message)) return;
         main.post(() -> showError(c, message == null || message.isEmpty() ? "?" : message));
+    }
+
+    /** O verificador (Play Protect) recusou: vem como BLOCKED ou como ABORTED com INSTALL_FAILED_VERIFICATION_*. */
+    static boolean blockedByProtect(int status, String message) {
+        return status == PackageInstaller.STATUS_FAILURE_BLOCKED
+                || (message != null && message.contains("INSTALL_FAILED_VERIFICATION"));
     }
 
     // ------------------------------------------------------------------ textos
@@ -798,10 +818,6 @@ public final class AppUpdater {
         if (n >= 1024L * 1024 * 1024) return String.format(Locale.ROOT, "%.1f GB", n / 1073741824.0);
         if (n >= 1024L * 1024) return String.format(Locale.ROOT, "%.1f MB", n / 1048576.0);
         return Math.max(1, n / 1024) + " KB";
-    }
-
-    static int dialogTheme(Activity a) {
-        return android.R.style.Theme_DeviceDefault_Dialog_Alert;
     }
 
     // ------------------------------------------------------------------ feed (push por polling)
@@ -841,14 +857,14 @@ public final class AppUpdater {
             body = itemBody(it);
             link = it.optString("url", null);
         } else {
-            title = fresh.size() + " novidades no " + label;
+            title = fresh.size() + t(c, " novidades no ", " updates in ", " novedades en ", " nouveautés dans ") + label;
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < fresh.size() && i < 4; i++) {
                 if (i > 0) sb.append(", ");
                 JSONObject it = fresh.get(i);
                 sb.append(firstNonEmpty(it, "game", "name", "title"));
             }
-            if (fresh.size() > 4) sb.append(" e mais ").append(fresh.size() - 4);
+            if (fresh.size() > 4) sb.append(t(c, " e mais ", " and more: ", " y más: ", " et plus : ")).append(fresh.size() - 4);
             body = sb.toString();
         }
         Intent open;
@@ -1072,10 +1088,7 @@ public final class AppUpdater {
             }
             // Voltou dos ajustes depois de aceitar a atualização: segue com o download.
             Update u = accepted;
-            if (u != null && (Build.VERSION.SDK_INT < 26 || a.getPackageManager().canRequestPackageInstalls())) {
-                accepted = null;
-                download(a, u);
-            }
+            if (u != null && canInstall(a)) download(a, u);
         }
 
         @Override public void onActivityStopped(Activity a) {
