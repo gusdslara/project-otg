@@ -572,7 +572,7 @@ export function limitText(resetsAt: unknown, now = Date.now()): string {
 /** The error names of Claude Code, as they come in a message and in the StopFailure hook. */
 export function claudeFailure(error: string, resetsAt?: unknown): Outcome {
   const blocked = (reason: string): Outcome => ({ situation: 'blocked', reason })
-  if (['authentication_failed', 'cloud_credential_error'].includes(error)) return blocked('Login vencido no Claude. Entre de novo com /login na máquina.')
+  if (['authentication_failed', 'cloud_credential_error'].includes(error)) return blocked('Login vencido no Claude. Conecte de novo em Ajustes, Contas e Drive.')
   if (['oauth_org_not_allowed', 'account_on_hold', 'verification_required'].includes(error)) return blocked('A conta do Claude precisa de atenção. Abra o Claude Code na máquina para ver o motivo.')
   if (error === 'billing_error') return blocked('Há um problema de pagamento ou de créditos na conta do Claude.')
   if (error === 'rate_limit') return blocked(limitText(resetsAt))
@@ -1060,7 +1060,7 @@ export class Acp {
       this.requests.delete(id)
       if (message.error) {
         const { code, message: text } = message.error, other = failure(brief(String(text ?? '')))
-        request?.reject(new Error(code === -32000 || /authenticat|unauthori[sz]ed|\b(sign|log)[ -]?in\b/i.test(String(text)) ? 'Login vencido no Antigravity. Abra o agy na máquina e entre de novo.'
+        request?.reject(new Error(code === -32000 || /authenticat|unauthori[sz]ed|\b(sign|log)[ -]?in\b/i.test(String(text)) ? 'Login vencido no Antigravity. Conecte de novo em Ajustes, Contas e Drive.'
           : other.situation === 'blocked' || /exhausted/i.test(String(text)) ? 'Limite de uso do Antigravity atingido.'
           : `O Antigravity recusou a operação (${typeof code === 'number' ? code : 'erro'}): ${brief(String(text ?? 'sem detalhe'))}`))
       } else {

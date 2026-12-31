@@ -148,6 +148,7 @@ async function work(pc: Pc, item: Row, reverts: boolean, after = () => {}) {
     await sleep(STEP * 12)
     if (item.op === 'agent.connect' && at === 0 && item.steps.length > 1) await wait(['claude', 'antigravity'].includes(item.title.params?.name)
       ? { kind: 'input', label: { text: 'Abra {{url}} em qualquer aparelho, entre na conta e cole aqui o código que aparecer.', params: { url: 'https://exemplo.com/entrar?code=true' } } }
+      : item.title.params?.name === 'codex' ? { kind: 'input', label: { text: 'Abra {{url}}, entre na conta e cole aqui o endereço da página que não abriu no fim.', params: { url: 'https://exemplo.com/oauth?redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&state=e1' } } }
       : { kind: 'link', url: 'https://exemplo.com/entrar', code: 'ABCD-1234' })
     if (item.state === 'cancelled') return
     step.state = 'done'

@@ -1,5 +1,5 @@
 import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, CircleAlert, CircleCheck, Copy, ExternalLink, File, Folder, FolderOpen, HardDrive, LoaderCircle, Plus, RefreshCw, Unplug } from 'lucide-react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState, type FormEvent } from 'react'
 import { Bar } from '@/components/Meter'
 import { Facts, Field, Hint, Input, Section, Select, Skeletons, Toggle } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
@@ -10,8 +10,10 @@ import { attempt, confirmDialog, copy, toast } from '@/features/shell/feedback'
 import { request, said } from '@/lib/api'
 import { bytes } from '@/lib/format'
 import { tr, useT } from '@/lib/i18n'
+import { can, onReturned } from '@/lib/native'
 import { ago, useNow, when } from '@/lib/time'
 import { useMachines, type MachineView } from '@/live/machines'
+import { returnOf } from '../../../../shared/signin'
 import { DRIVE_FOLDERS, DRIVE_ROOT, type DriveMachine, type StorageReport } from '../../../../shared/storage'
 import { useFiles, useStorage, useStorageSend } from './data'
 
@@ -41,7 +43,14 @@ function Connect({ report, onDone, onCancel }: { report: StorageReport; onDone()
     const cut = chosen.indexOf('|'), body = chosen === KEPT ? {} : chosen === NEW_APP ? { id: id.trim(), secret: secret.trim() } : { from: chosen.slice(0, cut), name: chosen.slice(cut + 1) }
     setUrl((await send<{ url: string }>('storage/begin', body)).url); setAnswer('')
   }) }
-  const finish = (event: FormEvent) => { event.preventDefault(); void work(async () => { await send('storage/finish', { answer: answer.trim() }); toast(tr('Google Drive conectado. As máquinas estão se preparando.')); setSecret(''); onDone() }) }
+  const conclude = (address: string) => work(async () => { await send('storage/finish', { answer: address }); toast(tr('Google Drive conectado. As máquinas estão se preparando.')); setSecret(''); onDone() })
+  const finish = (event: FormEvent) => { event.preventDefault(); void conclude(answer.trim()) }
+  // No app, a página do Google volta para ele, e não há o que copiar.
+  const alone = Boolean(returnOf(url)) && can('signIn'), arrived = useEffectEvent((address: string) => { void conclude(address) })
+  useEffect(() => url ? onReturned(url, arrived) : undefined, [url])
+  const paste = <div className="grid gap-3"><p>{t('No fim o navegador mostra uma página que não abre, em 127.0.0.1. É assim mesmo: copie o endereço inteiro dela.')}</p>
+    <Field label={t('Endereço da página que não abriu')}><Input value={answer} onChange={event => setAnswer(event.target.value)} placeholder={SAMPLES.back} autoComplete="off" spellCheck={false} required /></Field></div>
+  const connect = <Button type="submit" variant="primary" className="justify-self-start" busy={busy} disabled={!answer.trim()}>{t('Conectar')}</Button>
   return (
     <div className="grid gap-4">
       {report.drive?.state === 'refused' ? <p role="alert" className="rounded-lg bg-warn-soft px-3 py-2 text-sm">{t('O Google não aceita mais o acesso de {{account}}. Conecte de novo. Se isso acontece toda semana, o app do Google está em teste: publique-o em Público-alvo, no console do Google.', { account: report.drive.account })}</p> : null}
@@ -49,10 +58,10 @@ function Connect({ report, onDone, onCancel }: { report: StorageReport; onDone()
         <form className="grid gap-4" onSubmit={finish}>
           <ol className="grid list-decimal gap-3 pl-5 text-sm">
             <li><span className="grid justify-items-start gap-1.5">{t('Abra a página do Google, escolha a conta e aceite o acesso ao Drive.')}<LinkButton href={url} target="_blank" rel="noreferrer" variant="tonal" icon={ExternalLink}>{t('Entrar no Google')}</LinkButton></span></li>
-            <li>{t('No fim o navegador mostra uma página que não abre, em 127.0.0.1. É assim mesmo: copie o endereço inteiro dela.')}</li>
-            <li><Field label={t('Endereço da página que não abriu')}><Input value={answer} onChange={event => setAnswer(event.target.value)} placeholder={SAMPLES.back} autoComplete="off" spellCheck={false} required /></Field></li>
+            {alone ? <li role="status">{busy ? t('Conferindo a sua conta…') : t('No fim você volta para cá e a conta entra sozinha.')}</li> : <li>{paste}</li>}
           </ol>
-          <div className="flex flex-wrap gap-2"><Button type="submit" variant="primary" busy={busy} disabled={!answer.trim()}>{t('Conectar')}</Button><Button variant="ghost" onClick={() => setUrl('')}>{t('Voltar')}</Button></div>
+          {alone ? <details className="text-sm"><summary className="min-h-11 content-center text-muted underline underline-offset-4">{t('Entrou em outro aparelho?')}</summary><div className="grid gap-3">{paste}{connect}</div></details> : null}
+          <div className="flex flex-wrap gap-2">{alone ? null : connect}<Button variant="ghost" onClick={() => setUrl('')}>{t('Voltar')}</Button></div>
         </form>
       ) : (
         <form className="grid gap-4" onSubmit={begin}>

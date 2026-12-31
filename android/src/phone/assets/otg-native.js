@@ -41,6 +41,7 @@
       if (typeof window.otgSession === 'function') window.otgSession(session)
       else if (data.reload) location.reload()
     } else if (data.t === 'open') void open(data.hash)
+    else if (data.t === 'returned') void when('otgReturned', 8000).then(take => take?.(data.value))
     else if (data.t === 'dictation') window.otgDictation?.(data.value)
     else if (data.t === 'share') share(data).then(() => send('shared', data.id), error => send('share-failed', String(error.message || error)))
     else if (data.t === 'ack') { acks.get(data.id)?.(data.ok); acks.delete(data.id) }
@@ -51,6 +52,7 @@
     expired: pc => send('expired', String(pc)),
     back: () => send('back'),
     openExternal: url => send('external', String(url)),
+    signIn: url => send('signin', String(url)),
     haptic: kind => send('haptic', String(kind)),
     setBadge: text => send('badge', String(text ?? '')),
     settings: () => send('settings'),

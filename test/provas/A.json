@@ -1010,6 +1010,22 @@
       "file": "android/src/main/kotlin/otg/Enrollment.kt",
       "remove": "        vault.saveAccount(account.copy(token = token, lasting = true))\n",
       "put": ""
+    },
+    {
+      "req": "R112",
+      "test": "android/src/testPhone/kotlin/otg/SignInReturnTest.kt",
+      "name": "o navegador que volta entrega o endereço inteiro, e a escuta termina",
+      "file": "android/src/phone/kotlin/otg/SignInReturn.kt",
+      "remove": " && it.getQueryParameter(\"state\") == state",
+      "put": ""
+    },
+    {
+      "req": "R112",
+      "test": "android/src/testPhone/kotlin/otg/PhoneTest.kt",
+      "name": "entrar numa conta abre a aba do navegador e, quando ela volta, o app vem para a frente sozinho",
+      "file": "android/src/phone/kotlin/otg/OtgActivity.kt",
+      "remove": "                startActivity(Intent(this, OtgActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))\n",
+      "put": ""
     }
   ]
 }

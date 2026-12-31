@@ -20,6 +20,8 @@
     <string name="console_crashing">La consola se detuvo varias veces seguidas.</string>
     <string name="console_restarted">La consola se reinició.</string>
     <string name="no_app_address">Ninguna app abre esta dirección.</string>
+    <string name="sign_in_done">Listo. Puedes volver a Project OTG.</string>
+    <string name="sign_in_back">Volver a Project OTG</string>
     <string name="photo_or_video">Foto o video</string>
     <string name="no_camera">Ninguna app de cámara disponible.</string>
     <string name="no_files_app">Ninguna app de archivos disponible.</string>

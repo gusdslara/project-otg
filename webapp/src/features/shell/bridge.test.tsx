@@ -37,3 +37,15 @@ it('com telas para trás, volta uma', () => {
   expect(handleBack()).toBe(true)
   expect(back).toHaveBeenCalledOnce()
 })
+it('a página de entrada que volta para o próprio aparelho vai para quem recebe a volta; num app antigo, só abre', () => {
+  // Cada teste instala a ponte outra vez, e um toque chega a todas: aqui importa para onde foi, não quantas vezes.
+  const signIn = vi.fn(), openExternal = vi.fn(), entry = 'https://exemplo.com/oauth?redirect_uri=' + encodeURIComponent('http://127.0.0.1:1455/auth/callback') + '&state=e1'
+  render(<><a href={entry} target="_blank" rel="noreferrer">entrar</a><a href="https://exemplo.com/outra?redirect_uri=https%3A%2F%2Fexemplo.com" target="_blank" rel="noreferrer">outra</a></>)
+  Object.assign(window.OtgNative!, { signIn, openExternal })
+  screen.getByText('entrar').click(); screen.getByText('outra').click()
+  const sent = (spy: typeof signIn) => [...new Set(spy.mock.calls.flat())]
+  expect([sent(signIn), sent(openExternal)]).toEqual([[entry], ['https://exemplo.com/outra?redirect_uri=https%3A%2F%2Fexemplo.com']])
+  Object.assign(window.OtgNative!, { signIn: undefined })
+  screen.getByText('entrar').click()
+  expect(openExternal).toHaveBeenLastCalledWith(entry)
+})

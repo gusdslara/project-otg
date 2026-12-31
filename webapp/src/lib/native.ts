@@ -9,6 +9,8 @@ export interface OtgNative {
   /** Ditado do Android; o texto volta por window.otgDictation com o mesmo id. Falta em versões antigas do app. */
   dictate?(id: string): void
   stopDictation?(id: string): void
+  /** Abre a página de entrada por cima do app e recebe, no lugar do computador, o endereço para onde ela volta: ele chega por window.otgReturned. Falta em versões antigas do app. */
+  signIn?(url: string): void
   /** Abre os ajustes do app (avisos, som, vibração). Falta em versões antigas do app. */
   settings?(): void
 }
@@ -21,12 +23,13 @@ declare global {
     otgOpen?: (hash: string) => void
     otgShare?: (files: unknown, text?: string) => void
     otgDictation?: (event: DictationEvent) => void
+    otgReturned?: (address: string) => void
     /** O app avisa que as credenciais mudaram (máquina pareada, removida ou token novo); com ela definida ele não recarrega a página. */
     otgSession?: (session: string) => void
   }
 }
 export const native = (): OtgNative | undefined => window.OtgNative
-type Told = 'expired' | 'openExternal' | 'haptic' | 'setBadge' | 'dictate' | 'stopDictation'
+type Told = 'expired' | 'openExternal' | 'haptic' | 'setBadge' | 'dictate' | 'stopDictation' | 'signIn'
 /** A ponte tem este método? Um app antigo pode não ter os mais novos. */
 export const can = (method: Told) => typeof (native() as Record<string, unknown> | undefined)?.[method] === 'function'
 /** Um método que falte numa versão antiga do app não pode derrubar o console. */
@@ -55,6 +58,20 @@ export function onDictation(id: string, handler: (event: DictationEvent) => void
   window.otgDictation ??= event => { if (event && typeof event.id === 'string') dictations.get(event.id)?.(event) }
   dictations.set(id, handler)
   return () => { dictations.delete(id) }
+}
+
+// Sem URL.canParse: a WebView de um Android que não se atualiza pode não ter, e a volta se perderia calada.
+const stateOf = (address: string) => { try { return new URL(address).searchParams.get('state') } catch { return null } }
+const signing = new Set<(address: string) => boolean>()
+let unclaimed: string | undefined
+/** O app trouxe o endereço de volta. Se a tela que o espera ainda não abriu, ele fica guardado até ela abrir. */
+export function returned(address: string) { unclaimed = [...signing].some(take => take(address)) ? undefined : address }
+/** Espera a volta da entrada aberta em `link` e devolve como parar de esperar. A de outra tentativa não serve. */
+export function onReturned(link: string, handler: (address: string) => void): () => void {
+  const take = (address: string) => { const state = stateOf(address); if (!state || state !== stateOf(link)) return false; handler(address); return true }
+  signing.add(take)
+  if (unclaimed && take(unclaimed)) unclaimed = undefined
+  return () => { signing.delete(take) }
 }
 
 /** Aceita File ou {name, mime, data: base64 ou data:URL}, em lista, sozinho ou como JSON. */

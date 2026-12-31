@@ -79,8 +79,8 @@ class AppServer {
 
 export type CodexProbe = { signedIn: boolean; reason: string | null; sandbox: boolean; models: AgentModelOption[]; efforts: string[]; /** What a conversation without a choice gets: the settings of the person win over the list. */ standard?: Partial<AgentModelOption> }
 
-const LOGIN = 'Login vencido ou ausente no Codex. Entre com codex login na máquina.'
-const SIGN_IN = 'Entre no Codex nesta máquina com codex login.'
+const LOGIN = 'Login vencido ou ausente no Codex. Conecte a conta em Ajustes, Contas e Drive.'
+const SIGN_IN = 'Conecte o Codex desta máquina em Ajustes, Contas e Drive.'
 const PROBE_TTL = 600_000
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 let probed: { at: number; key: string; value: CodexProbe } | undefined

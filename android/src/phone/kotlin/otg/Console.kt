@@ -149,6 +149,9 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
         proxy?.postMessage(json("t" to "dictation", "value" to json("id" to id, "state" to state.id, "text" to text)).toString())
     }
 
+    /** O endereço para onde a página de entrada voltou. */
+    fun returned(address: String) = post(json("t" to "returned", "value" to address))
+
     fun share(items: List<Uri>, text: String?) {
         shared.clear()
         val id = UUID.randomUUID().toString()
@@ -206,6 +209,7 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             "expired" -> data.text("a").takeIf(ID::matches)?.let(activity::expired)
             "back" -> activity.leave()
             "external" -> activity.external(data.text("a"))
+            "signin" -> activity.signIn(data.text("a"))
             "settings" -> activity.openSettings()
             "dictate" -> data.text("a").takeIf(ID::matches)?.let(activity::dictate)
             "dictate-stop" -> activity.stopDictation(data.text("a"))

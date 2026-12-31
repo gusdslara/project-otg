@@ -240,6 +240,31 @@ class PhoneTest {
     }
 
     @Test
+    fun `entrar numa conta abre a aba do navegador e, quando ela volta, o app vem para a frente sozinho`() {
+        vault().save(server.machine())
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val entry = "https://exemplo.com/oauth?redirect_uri=http%3A%2F%2F127.0.0.1%3A$port%2Fvolta&state=e1"
+        open { app ->
+            while (shadowOf(app).nextStartedActivity != null) Unit
+            app.signIn(entry)
+            val tab = shadowOf(app).nextStartedActivity
+            assertEquals(entry, tab.dataString)
+            assertTrue(tab.hasExtra("android.support.customtabs.extra.SESSION"))
+            val call = java.net.URL("http://127.0.0.1:$port/volta?code=c&state=e1").openConnection() as java.net.HttpURLConnection
+            assertEquals(200, call.responseCode)
+            var front: Intent? = null
+            for (turn in 1..100) {
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                front = shadowOf(app).nextStartedActivity ?: front
+                if (front != null) break
+                Thread.sleep(20)
+            }
+            assertEquals(OtgActivity::class.java.name, front?.component?.className)
+            assertTrue(front!!.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
+        }
+    }
+
+    @Test
     fun `o pedido de notificar interrompido por um link volta`() {
         shadowOf(manager).setNotificationsEnabled(false)
         try {

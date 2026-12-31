@@ -20,6 +20,8 @@
     <string name="console_crashing">The console stopped several times in a row.</string>
     <string name="console_restarted">The console was restarted.</string>
     <string name="no_app_address">No app opens this address.</string>
+    <string name="sign_in_done">Done. You can go back to Project OTG.</string>
+    <string name="sign_in_back">Back to Project OTG</string>
     <string name="photo_or_video">Photo or video</string>
     <string name="no_camera">No camera app available.</string>
     <string name="no_files_app">No file app available.</string>

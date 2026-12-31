@@ -189,7 +189,7 @@ test('fim do Codex separa interrupção, limite, login e erro', async () => {
   } finally { stuck.close() }
 
   const outside = fakeCodex(`if (m.method === 'account/read') reply({ account: null, requiresOpenaiAuth: true }); else if (m.method === 'turn/start') {}`)
-  try { assert.match((await outside.turn()).outcome[0].reason, /codex login/) } finally { outside.close() }
+  try { assert.match((await outside.turn()).outcome[0].reason, /Conecte a conta em Ajustes/) } finally { outside.close() }
   const dead = fakeCodex(onTurn('process.exit(3)'))
   try { assert.deepEqual((await dead.turn()).outcome, [{ situation: 'error', reason: 'O Codex parou antes de terminar.' }]) } finally { dead.close() }
 })

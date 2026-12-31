@@ -1744,8 +1744,8 @@
       "test": "webapp/src/features/tasks/tasks.test.tsx",
       "name": "entrar no Claude ou no Antigravity: o link é um botão, e o campo diz o que colar",
       "file": "webapp/src/features/tasks/TaskSheet.tsx",
-      "remove": "const url = asks.label.params?.url",
-      "put": "const url = ''"
+      "remove": "asks?.kind === 'input' && asks.label.params?.url ? String(asks.label.params.url) : undefined",
+      "put": "undefined as string | undefined"
     },
     {
       "req": "R108",
@@ -1810,6 +1810,22 @@
       "file": "webapp/src/features/shell/command.ts",
       "remove": "if (intent.action === 'start' && intent.project && !hasProject(pc, intent.project)) {",
       "put": "if (false) {"
+    },
+    {
+      "req": "R112",
+      "test": "webapp/src/features/tasks/tasks.test.tsx",
+      "name": "entrar no Codex pelo app: a volta do site responde sozinha, e só a desta tentativa",
+      "file": "webapp/src/features/tasks/TaskSheet.tsx",
+      "remove": "returns ? onReturned(url!, send) : undefined",
+      "put": "undefined"
+    },
+    {
+      "req": "R112",
+      "test": "webapp/src/features/shell/bridge.test.tsx",
+      "name": "a página de entrada que volta para o próprio aparelho vai para quem recebe a volta; num app antigo, só abre",
+      "file": "webapp/src/features/shell/bridge.ts",
+      "remove": "(returnOf(link.href) && tell('signIn', link.href)) || ",
+      "put": ""
     }
   ]
 }

@@ -201,7 +201,7 @@ test('limite de uso espera a hora e segue sozinho; login vencido chama o dono na
   await s.query("update kanban.cards set retry_at = now() - interval '1 second' where id = $1", [id])
   assert.equal((await s.drive(engine, id, card => card.column === 'delivered')).flag, null)
   await s.close()
-  const other = await stuck({ state: 'blocked', reason: 'Login vencido no Claude. Entre de novo com /login na máquina.' })
+  const other = await stuck({ state: 'blocked', reason: 'Login vencido no Claude. Conecte de novo em Ajustes, Contas e Drive.' })
   const again = await other.create(other.project.id)
   const login = await other.drive(other.start(), again.id, other.settled)
   assert.deepEqual([login.hold, login.situation, other.agents.messages.length], ['other', 'blocked', 1])
