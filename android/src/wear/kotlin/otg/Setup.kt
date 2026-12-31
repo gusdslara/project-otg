@@ -51,7 +51,7 @@ import otg.project.R
 @Composable
 internal fun NewSession(state: WearState, model: WearModel, nav: NavHostController) {
     val draft = state.draft
-    val folder = Overview.folders(state).firstOrNull { it.machine.id == draft.pc && it.project.id == draft.project }
+    val folder = Overview.folder(state, draft.pc, draft.project)
     val agent = state.pcs[draft.pc]?.agents?.firstOrNull { it.id == draft.agent }
     val input = rememberInput(model, tr(R.string.what_should_ai_do), review = false) { text -> model.compose(state.draft.copy(text = text)) }
     val able = folder?.project?.ability?.ready == true && agent?.ability?.ready == true
@@ -78,13 +78,15 @@ internal fun NewSession(state: WearState, model: WearModel, nav: NavHostControll
     }
 }
 
-/** Pastas de todas as máquinas; a que não pode ser usada aparece desligada, com o motivo. */
+/** Os projetos, um por repositório, de todas as máquinas; o que não pode ser usada aparece desligada, com o motivo. */
 @Composable
 internal fun PickFolder(state: WearState, model: WearModel, nav: NavHostController) = Screen {
     title(tr(R.string.project))
     val several = state.machines.size > 1
+    // O mesmo projeto pode ter sido escolhido em outra máquina: na lista ele é um só.
+    val picked = Overview.folder(state, state.draft.pc, state.draft.project)?.project?.name
     for (folder in Overview.folders(state)) {
-        val chosen = folder.machine.id == state.draft.pc && folder.project.id == state.draft.project
+        val chosen = folder.project.name == picked
         button(
             folder.project.name, if (chosen) R.drawable.otg_check else R.drawable.otg_folder,
             folder.project.ability.reason.ifEmpty { listOfNotNull(folder.machine.name.takeIf { several }, age(folder.last).ifEmpty { null }).joinToString(" · ") }, folder.project.ability.ready,

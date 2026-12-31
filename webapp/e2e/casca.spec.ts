@@ -82,7 +82,7 @@ test('com o painel encaixado, abrir outro item troca o conteúdo, e um Esc ou um
   test.skip(isMobile, 'No celular o painel cobre a lista: não dá para tocar em outro item.')
   await login(page, '#/')
   const sheet = page.locator('[data-sheet]')
-  for (const [hash, title, first, second] of [['#/projetos', 'Projetos', 'LojaModelo', 'Project OTG'], ['#/maquinas/vps?aba=ferramentas', 'VPS de produção', 'Claude Code', 'Codex'], ['#/ajustes/usuarios', 'Ajustes', 'Ana Souza', 'Caio Reis']] as const) for (const how of ['Escape', 'X'] as const) {
+  for (const [hash, title, first, second] of [['#/projetos', 'Projetos', 'lojamodelo', 'project-otg'], ['#/maquinas/vps?aba=ferramentas', 'VPS de produção', 'Claude Code', 'Codex'], ['#/ajustes/usuarios', 'Ajustes', 'Ana Souza', 'Caio Reis']] as const) for (const how of ['Escape', 'X'] as const) {
     await page.evaluate(to => { location.hash = to }, hash)
     // A página anterior fica na tela enquanto a nova carrega, e o Painel tem links com os mesmos nomes.
     await expect(page.getByRole('heading', { level: 1 })).toContainText(title)

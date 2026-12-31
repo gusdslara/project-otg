@@ -906,6 +906,14 @@
       "file": "android/src/main/kotlin/otg/Enrollment.kt",
       "remove": "            else -> last(left)\n",
       "put": "            else -> false\n"
+    },
+    {
+      "req": "R111",
+      "test": "android/src/testWear/kotlin/otg/OverviewTest.kt",
+      "name": "o projeto em duas máquinas aparece uma vez, com o nome do repositório, na que responde e foi usada por último",
+      "file": "android/src/wear/kotlin/otg/Overview.kt",
+      "remove": "places(state).groupBy { it.first }.values",
+      "put": "places(state).groupBy { it }.values"
     }
   ]
 }

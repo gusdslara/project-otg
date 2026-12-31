@@ -95,7 +95,7 @@ export function machineData(id: string, now = Date.now()): Row {
   const ref = (n: number, title: string) => ({ id: uid(n), number: n, title })
   if (id === 'vps' || id === 'vazia') return {
     machine: { id, name: { vps: 'VPS de produção', vazia: 'Máquina nova' }[id] }, agents, settings: { ...settings, transcription: 'off', configured: [] }, localVoice: false, capabilities: { command: when(), terminal: when(), images: when(), cloneStart: when() },
-    projects: id === 'vazia' ? [] : [{ id: 'p-loja', name: 'LojaModelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos'] }, { id: 'p-pagina', name: 'Página inicial', repos: [] }].map(project => ({ ...project, available: true, reason: null })),
+    projects: id === 'vazia' ? [] : [{ id: 'p-loja', name: 'lojamodelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos'] }, { id: 'p-pagina', name: 'Página inicial', repos: [] }].map(project => ({ ...project, available: true, reason: null })),
     // Uma conversa geral: sem projeto e sem card, só de quem a abriu.
     sessions: id === 'vazia' ? [] : [S({ id: 's-geral', kind: 'general', project: 'geral', agent: 'claude', title: 'Renovar o certificado do domínio', titleBy: 'ai', situation: 'done', situationText: 'O certificado vale até março.', updated: now - 27 * 60 * MIN, finished: now - 27 * 60 * MIN, answered: now - 27 * 60 * MIN, cwd: '/home/deploy' })],
     branches: {}, messages: { 's-geral': [{ sequence: 1, role: 'user', text: 'Confira se o certificado do domínio está para vencer.', at: now - 27 * 60 * MIN - 4 * MIN }, { sequence: 2, role: 'assistant', text: 'Renovei com o Caddy. O certificado vale até março.', at: now - 27 * 60 * MIN }] }, pending: [],
@@ -105,7 +105,7 @@ export function machineData(id: string, now = Date.now()): Row {
     ...machineFacts(id, now), machine: { id, name: 'Notebook' }, agents, settings, localVoice: false,
     // Uma máquina que oferece menos: sem terminal e, por não ter chave salva, sem transcrição (o servidor calcula a partir de settings).
     capabilities: { command: when(), terminal: when('Instale o tmux nesta máquina para usar o terminal.'), images: when(), cloneStart: when() },
-    projects: [{ id: 'p-site', name: 'Portfólio', repos: ['exemplo/site'], available: true, reason: null }, { id: 'p-notas', name: 'Notas', repos: [], available: false, reason: 'A pasta /home/demo/notas não existe mais nesta máquina.' }],
+    projects: [{ id: 'p-site', name: 'site', repos: ['exemplo/site'], available: true, reason: null }, { id: 'p-notas', name: 'Notas', repos: [], available: false, reason: 'A pasta /home/demo/notas não existe mais nesta máquina.' }],
     sessions: [
       S({ id: 's-site', project: 'p-site', agent: 'antigravity', title: 'Trocar a galeria da página inicial', situation: 'working', situationText: 'Executando bun run build', updated: now - MIN, situationAt: now - 4 * MIN, activity: { phase: 'tool', label: 'bun run build', since: now - 40_000 }, model: 'neon',
         titleBy: 'ai', progress: progressOf(todos(['Ler a galeria atual', 'completed'], ['Montar a grade', 'in_progress'], ['Trocar as capturas', 'pending'], ['Conferir no celular', 'pending'], ['Rodar o build', 'pending'])), cardRef: ref(16, 'Trocar a galeria da página inicial') }),
@@ -122,7 +122,7 @@ export function machineData(id: string, now = Date.now()): Row {
   const failures = ['precos > arredonda centavos', 'precos > moeda sem símbolo', 'robos > respeita o intervalo', 'robos > tenta de novo depois de 429']
   return {
     machine: { id, name: id === 'termux' ? 'Celular (Termux)' : 'Desktop de casa' }, agents, settings, localVoice: true, capabilities: { command: when(), terminal: when(), images: when(), cloneStart: when() },
-    projects: [{ id: 'p-otg', name: 'Project OTG', repos: ['exemplo/project-otg'] }, { id: 'p-loja', name: 'LojaModelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos', 'exemplo/precos-robos'] }].map(project => ({ ...project, available: true, reason: null })),
+    projects: [{ id: 'p-otg', name: 'project-otg', repos: ['exemplo/project-otg'] }, { id: 'p-loja', name: 'lojamodelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos', 'exemplo/precos-robos'] }].map(project => ({ ...project, available: true, reason: null })),
     sessions: [
       S({ id: 's-relay', project: 'p-otg', agent: 'claude', title: 'Corrigir a reconexão do relay', situation: 'done', situationText: 'Reconexão corrigida', updated: now - 6 * MIN, finished: now - 6 * MIN, answered: now - 6 * MIN, model: 'claude-opus-5-6', effort: 'high', mode: 'acceptEdits', pinned: true,
         cwd: '/home/demo/dev/project-otg', subagentsCount: 2, progress: progressOf(relayTodos), card: uid(7), cardRef: ref(7, 'Reconexão sem perder mensagens'),
@@ -252,11 +252,11 @@ export function boardData(now = Date.now()): Row {
   const base = { available: true, pausedReason: null, targetBranch: 'main', testCommand: 'bun test', deployCommand: null, autoStart: false, autoReview: false, autoPublish: false, coder: opus, reviewer, agents: {}, maxAttempts: 3, maxMinutes: 60, budgetUsd: null,
     dev: { enabled: false, branch: 'dev', deployCommand: null, url: null }, detectedTestCommand: 'bun test', urlDetected: false, failures: 0, docs: 'card' }
   const projects = [
-    { id: uid(901), name: 'Project OTG', repo: 'exemplo/project-otg', host: 'casa', path: '/home/demo/dev/project-otg', enabled: true, url: 'https://otg.exemplo.com.br/', ...base },
+    { id: uid(901), name: 'project-otg', repo: 'exemplo/project-otg', host: 'casa', path: '/home/demo/dev/project-otg', enabled: true, url: 'https://otg.exemplo.com.br/', ...base },
     // Com ambiente de dev ligado: os cards novos nascem e fazem merge na branch dev.
-    { id: uid(902), name: 'LojaModelo', repo: 'exemplo/lojamodelo', host: 'casa', path: '/home/demo/dev/lojamodelo', enabled: true, ...base, autoStart: true, url: 'https://lojamodelo.exemplo.com.br/', urlDetected: true, failures: 1,
+    { id: uid(902), name: 'lojamodelo', repo: 'exemplo/lojamodelo', host: 'casa', path: '/home/demo/dev/lojamodelo', enabled: true, ...base, autoStart: true, url: 'https://lojamodelo.exemplo.com.br/', urlDetected: true, failures: 1,
       dev: { enabled: true, branch: 'dev', deployCommand: 'bun run deploy:dev', url: 'https://dev.lojamodelo.exemplo.com.br/' } },
-    { id: uid(903), name: 'Portfólio', repo: 'exemplo/site', host: 'notebook', path: '/home/demo/site', enabled: false, url: null, ...base },
+    { id: uid(903), name: 'site', repo: 'exemplo/site', host: 'notebook', path: '/home/demo/site', enabled: false, url: null, ...base },
     { id: uid(904), name: 'Robô de backup', repo: 'exemplo/backup', host: 'termux', path: '/data/data/com.termux/files/home/backup', enabled: true, url: null, ...base },
     // Entrou sozinho no quadro quando uma conversa deste projeto ganhou card.
     { id: uid(905), name: 'API de preços', repo: 'exemplo/precos', host: 'casa', path: '/home/demo/dev/precos', enabled: false, url: null, ...base },

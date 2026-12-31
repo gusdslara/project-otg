@@ -29,13 +29,13 @@ export function machineFacts(id: string, now = Date.now()): Row | undefined {
       { id: 'pid:4242', kind: 'process', name: 'bun run dev', brand: 'bun', project: 'p-otg', ports: [port('5174/tcp')], urls: [], state: 'running', ram: 160 * MB, cpu: 2, net: null, actions: [], locked: 'O OTG só pode ver nesta máquina.' },
     ] as Unit[],
     infos: [
-      project('casa', now, 'p-otg', 'Project OTG', { path: '/home/demo/dev/project-otg', repo: 'exemplo/project-otg', state: 'running', stack: [tech('react', 'React', '19.2'), tech('bun', 'Bun', '1.4'), tech('tailwindcss', 'Tailwind CSS', '4.1')], usage: usage(now, 5, 370, 3.2, 1200, 800), deps: known({ vulnerable: 0, outdated: 6 }, now) }),
-      project('casa', now, 'p-loja', 'LojaModelo', { path: '/home/demo/dev/lojamodelo', repo: 'exemplo/lojamodelo', state: 'running', stack: [tech('nextdotjs', 'Next.js', '16'), tech('postgresql', 'PostgreSQL', '18'), tech('docker', 'Docker')], usage: usage(now, 2, 640, 5.8, 900, 400), deps: known({ vulnerable: 2, worst: 'high' as const, outdated: 11 }, now), links: [{ machine: 'vps', project: 'p-loja' }] }),
+      project('casa', now, 'p-otg', 'project-otg', { path: '/home/demo/dev/project-otg', repo: 'exemplo/project-otg', state: 'running', stack: [tech('react', 'React', '19.2'), tech('bun', 'Bun', '1.4'), tech('tailwindcss', 'Tailwind CSS', '4.1')], usage: usage(now, 5, 370, 3.2, 1200, 800), deps: known({ vulnerable: 0, outdated: 6 }, now) }),
+      project('casa', now, 'p-loja', 'lojamodelo', { path: '/home/demo/dev/lojamodelo', repo: 'exemplo/lojamodelo', state: 'running', stack: [tech('nextdotjs', 'Next.js', '16'), tech('postgresql', 'PostgreSQL', '18'), tech('docker', 'Docker')], usage: usage(now, 2, 640, 5.8, 900, 400), deps: known({ vulnerable: 2, worst: 'high' as const, outdated: 11 }, now), links: [{ machine: 'vps', project: 'p-loja' }] }),
       project('casa', now, 'p-api', 'API de preços', { path: '/home/demo/dev/precos', repo: 'exemplo/precos', stack: [tech('go', 'Go', '1.26'), tech('redis', 'Redis', '8')], deps: { unknown: 'pending' } }),
     ],
     consumers: [
-      { id: 'agent:claude', kind: 'agent', name: 'Claude Code', brand: 'claude', ram: 2.6 * GB, cpu: 9, sessions: 2 }, { id: 'project:p-loja', kind: 'project', name: 'LojaModelo', brand: 'nextdotjs', ram: 640 * MB, cpu: 2 },
-      { id: 'agent:codex', kind: 'agent', name: 'Codex', brand: 'codex', ram: 540 * MB, cpu: 1, sessions: 1 }, { id: 'project:p-otg', kind: 'project', name: 'Project OTG', brand: 'react', ram: 370 * MB, cpu: 5 }, { id: '~', kind: 'others', name: 'Outros', ram: 14.2 * GB, cpu: 10 },
+      { id: 'agent:claude', kind: 'agent', name: 'Claude Code', brand: 'claude', ram: 2.6 * GB, cpu: 9, sessions: 2 }, { id: 'project:p-loja', kind: 'project', name: 'lojamodelo', brand: 'nextdotjs', ram: 640 * MB, cpu: 2 },
+      { id: 'agent:codex', kind: 'agent', name: 'Codex', brand: 'codex', ram: 540 * MB, cpu: 1, sessions: 1 }, { id: 'project:p-otg', kind: 'project', name: 'project-otg', brand: 'react', ram: 370 * MB, cpu: 5 }, { id: '~', kind: 'others', name: 'Outros', ram: 14.2 * GB, cpu: 10 },
     ] as Consumer[],
     space: [{ id: 'docker-cache', what: { text: 'Cache de construção do Docker' }, bytes: 18 * GB, freeable: 18 * GB, fix: { op: 'space.free', params: { what: ['docker-cache'] } } }, { id: 'store:.cache', what: { text: 'Cache de programas' }, bytes: 41 * GB, freeable: 0 }] as SpaceItem[],
   }
@@ -57,12 +57,12 @@ export function machineFacts(id: string, now = Date.now()): Row | undefined {
       { id: 'static:/srv/pagina', kind: 'static', name: 'pagina', project: 'p-pagina', ports: [], urls: ['https://exemplo.com'], state: 'running', ram: null, cpu: null, net: null, actions: [] },
     ] as Unit[],
     infos: [
-      project('vps', now, 'p-loja', 'LojaModelo', { path: '/srv/lojamodelo', repo: 'exemplo/lojamodelo', state: 'live', urls: ['https://loja.exemplo.com'], stack: [tech('nextdotjs', 'Next.js', '16'), tech('postgresql', 'PostgreSQL', '18'), tech('docker', 'Docker')], usage: usage(now, 28, 790, 14, 1_200_000, 4_100_000), deps: known({ vulnerable: 2, worst: 'high' as const, outdated: 11 }, now), links: [{ machine: 'casa', project: 'p-loja' }] }),
+      project('vps', now, 'p-loja', 'lojamodelo', { path: '/srv/lojamodelo', repo: 'exemplo/lojamodelo', state: 'live', urls: ['https://loja.exemplo.com'], stack: [tech('nextdotjs', 'Next.js', '16'), tech('postgresql', 'PostgreSQL', '18'), tech('docker', 'Docker')], usage: usage(now, 28, 790, 14, 1_200_000, 4_100_000), deps: known({ vulnerable: 2, worst: 'high' as const, outdated: 11 }, now), links: [{ machine: 'casa', project: 'p-loja' }] }),
       project('vps', now, 'p-api', 'API de preços', { path: '/srv/precos', repo: 'exemplo/precos', state: 'live', urls: ['https://precos.exemplo.com'], stack: [tech('go', 'Go', '1.26')], usage: usage(now, 3, 74, 0.6, 80_000, 210_000), deps: known({ vulnerable: 0, outdated: 1 }, now) }),
       project('vps', now, 'p-pagina', 'Página inicial', { path: '/srv/pagina', state: 'live', urls: ['https://exemplo.com'], stack: [tech('astro', 'Astro', '6')], usage: { cpu: { unknown: 'unsupported' }, ram: { unknown: 'unsupported' }, disk: known({ total: 90 * MB, redo: 0 }, now), net: known({ down: 9000, up: 60_000, source: 'caddy' as const }, now) }, deps: { unknown: 'unsupported' }, canTest: false }),
     ],
     consumers: [
-      { id: 'project:p-loja', kind: 'project', name: 'LojaModelo', brand: 'nextdotjs', ram: 790 * MB, cpu: 28 }, { id: 'agent:claude', kind: 'agent', name: 'Claude Code', brand: 'claude', ram: 1.1 * GB, cpu: 4, sessions: 1 },
+      { id: 'project:p-loja', kind: 'project', name: 'lojamodelo', brand: 'nextdotjs', ram: 790 * MB, cpu: 28 }, { id: 'agent:claude', kind: 'agent', name: 'Claude Code', brand: 'claude', ram: 1.1 * GB, cpu: 4, sessions: 1 },
       { id: 'project:p-api', kind: 'project', name: 'API de preços', brand: 'go', ram: 74 * MB, cpu: 3 }, { id: '~', kind: 'others', name: 'Outros', ram: 4.9 * GB, cpu: 36 },
     ] as Consumer[],
     space: [{ id: 'docker-images', what: { text: 'Imagens do Docker' }, bytes: 22 * GB, freeable: 19 * GB, fix: { op: 'space.free', params: { what: ['docker-images'] } } }, { id: 'volumes', what: { text: 'Volumes do Docker' }, bytes: 9.4 * GB, freeable: 0 }] as SpaceItem[],

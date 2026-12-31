@@ -8,6 +8,9 @@ import type { KanbanProject } from '@/lib/types'
 import { mount } from '@/test/render'
 import { ProjectSettings } from './ProjectSettings'
 
+// A lista de máquinas só dá nome aos lugares do projeto: aqui contam os pedidos que a tela faz.
+vi.mock('@/live/machines', async actual => ({ ...await actual<object>(), useMachines: () => ({ machines: [], loading: false }) }))
+
 const site = { id: 'site', name: 'Site', prefix: '', token: 't' }
 beforeEach(() => { access.set(current => ({ ...current, devices: [site] })) })
 afterEach(() => { access.set(current => ({ ...current, devices: [] })) })

@@ -1,8 +1,8 @@
 import { Command } from 'cmdk'
 import { useQuery } from '@tanstack/react-query'
-import { Ban, FolderGit2, KeyRound, Mic, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { Ban, FolderGit2, FolderTree, KeyRound, Mic, Settings, SquareKanban, SquarePlus, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { Dialog as Radix } from 'radix-ui'
-import { useDeferredValue, useState, type ReactNode } from 'react'
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { iconOf } from '@/components/Origin'
 import { Brand } from '@/components/Brand'
 import { Mono } from '@/components/ui/basics'
@@ -10,6 +10,7 @@ import { useReturnFocus, useTopLayer } from '@/components/ui/dialog'
 import { useBoard } from '@/features/kanban/api'
 import { columnLabel, placeOf } from '@/features/kanban/model'
 import { newSession } from '@/features/sessions/NewSession'
+import { bestPlace, choicesOf } from '@/features/sessions/places'
 import { agentNames } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { useT } from '@/lib/i18n'
@@ -80,6 +81,7 @@ function PaletteBody({ go }: { go(path: string): void }) {
   const deep = (search.data ?? []).filter(hit => !listed.has(hit.pc + hit.session) || hit.snippet).slice(0, 12)
   const group = '[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted'
   const projectName = (pc: string, id: string) => fleet.projects.find(p => p.pc === pc && p.id === id)?.name ?? (id === GENERAL_PROJECT ? t('Conversa geral') : id)
+  const choices = useMemo(() => choicesOf(fleet.projects), [fleet.projects])
   const write = person.may('sessions.write'), finance = useFinanceAccess()
   return (
     <Command label={t('Buscar e executar')} loop>
@@ -100,7 +102,8 @@ function PaletteBody({ go }: { go(path: string): void }) {
           {machines.filter(machine => machine.state === 'online' && !machine.outdated && machine.can.includes('terminal.open')).map(machine => <Item key={'t' + machine.id} icon={SquareTerminal} value={'terminal ' + machine.name + ' ' + machine.id} onSelect={() => go(terminalPath(machine.id))}>{t('Terminal em {{machine}}', { machine: machine.name })}</Item>)}
         </Command.Group> : null}
         {term && write ? <Command.Group heading={t('Projetos')} className={group}>
-          {fleet.projects.slice(0, 200).map(p => <Item key={p.pc + p.id} icon={FolderGit2} value={'projeto ' + p.name + ' ' + p.pcName + ' ' + p.id} onSelect={() => newSession({ pc: p.pc, project: p.id })} extra={<Mono>{p.pcName}</Mono>}>{p.name}</Item>)}
+          {choices.slice(0, 200).map(item => { const names = [...new Set(item.places.map(at => at.pcName))], at = bestPlace(item, machines)
+            return <Item key={item.key} icon={item.root ? FolderTree : FolderGit2} value={'projeto ' + item.name + ' ' + names.join(' ') + ' ' + item.key} onSelect={() => newSession({ pc: at.pc, project: at.id })} extra={<Mono className="max-w-40 truncate">{names.join(' · ')}</Mono>}>{item.name}</Item> })}
         </Command.Group> : null}
         {board.data?.cards.length ? <Command.Group heading={t('Cards')} className={group}>
           {board.data.cards.slice(0, 200).map(card => <Item key={card.id} icon={SquareKanban} value={'card #' + card.number + ' ' + card.title + ' ' + card.project.name} onSelect={() => go('/kanban/' + card.id)} extra={<Mono>{columnLabel(placeOf(card))}</Mono>}>{'#' + card.number + ' ' + card.title}</Item>)}

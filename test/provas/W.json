@@ -1711,8 +1711,8 @@
       "req": "R107",
       "test": "webapp/src/features/sessions/StartComposer.maquina.test.tsx",
       "name": "o mesmo repositório em duas máquinas é um projeto só, com um nome só, e a máquina se escolhe à parte",
-      "file": "webapp/src/features/sessions/places.ts",
-      "remove": "if (same) same.places.push(project)",
+      "file": "webapp/src/lib/sameProject.ts",
+      "remove": "if (same) same.places.push(one)",
       "put": "if (false) {}"
     },
     {
@@ -1754,6 +1754,38 @@
       "file": "webapp/src/features/auth/access.ts",
       "remove": "  if (token && !gone) saved.set(LEFT, '1')\n",
       "put": ""
+    },
+    {
+      "req": "R111",
+      "test": "webapp/src/features/sessions/SessionsPage.test.tsx",
+      "name": "o filtro de projeto traz cada repositório uma vez, e ele vale para todas as máquinas",
+      "file": "webapp/src/lib/sameProject.ts",
+      "remove": "if (same) same.places.push(one)",
+      "put": "if (false) {}"
+    },
+    {
+      "req": "R111",
+      "test": "webapp/src/features/projects/projects.test.tsx",
+      "name": "duas cópias na mesma máquina são um projeto só, com o nome do repositório; pastas sem repositório se juntam pelo nome, e a que guarda projetos fica à parte",
+      "file": "webapp/src/features/projects/useProjects.ts",
+      "remove": "if (first) together(first, project); else if (repo)",
+      "put": "if (repo)"
+    },
+    {
+      "req": "R111",
+      "test": "webapp/src/features/kanban/ProjectFields.test.tsx",
+      "name": "o projeto aparece uma vez, com o nome do repositório, e a máquina só é pedida quando há mais de uma",
+      "file": "webapp/src/lib/sameProject.ts",
+      "remove": "if (same) same.places.push(one)",
+      "put": "if (false) {}"
+    },
+    {
+      "req": "R111",
+      "test": "webapp/src/features/shell/command.test.ts",
+      "name": "pedir um projeto numa máquina que não o tem abre a nova conversa nela, para baixar antes de começar",
+      "file": "webapp/src/features/shell/command.ts",
+      "remove": "if (intent.action === 'start' && intent.project && !hasProject(pc, intent.project)) {",
+      "put": "if (false) {"
     }
   ]
 }

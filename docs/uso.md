@@ -73,15 +73,16 @@ O painel não guarda cópia dos arquivos: cada abertura do link é lida da máqu
 
 ### Escolher o projeto e a máquina
 
-Na **Nova sessão**, **Projeto** e **Máquina** são escolhas separadas. O mesmo repositório em várias máquinas aparece uma vez só. Se a máquina escolhida ainda não tem o projeto, o OTG pede a senha do site, baixa o repositório, instala as dependências pelo arquivo de versões dele (Bun, npm, pnpm, Yarn, Go, Cargo, uv, Poetry, Composer ou Bundler) e começa a conversa. O andamento aparece na tela e em **Tarefas** da máquina, e segue sem ninguém olhando.
+Na **Nova sessão**, **Projeto** e **Máquina** são escolhas separadas. Um projeto é um repositório: tem o nome dele e aparece uma vez só, no painel inteiro e no relógio, mesmo que esteja em várias máquinas ou em duas pastas da mesma. Ao escolhê-lo, a conversa vai para uma máquina ligada que já o tenha. Se nenhuma puder agora, vai para uma que possa baixá-lo, e a tela diz qual. Se a máquina escolhida ainda não tem o projeto, o OTG pede a senha do site, baixa o repositório, instala as dependências pelo arquivo de versões dele (Bun, npm, pnpm, Yarn, Go, Cargo, uv, Poetry, Composer ou Bundler) e começa a conversa. O andamento aparece na tela e em **Tarefas** da máquina, e segue sem ninguém olhando.
 
 - Uma dependência que não instalou não impede o começo: a IA é avisada do que faltou.
 - O que não foi enviado ao GitHub não vai junto. Repositório privado precisa do GitHub conectado naquela máquina.
 - A IA escolhida precisa estar conectada na máquina, em **Ferramentas**.
+- Uma pasta sem repositório no GitHub fica com o nome dado a ela e só abre nas máquinas que já a têm. A segunda cópia de um repositório na mesma máquina diz também a pasta, por exemplo `loja (testes)`.
 
 ### Pasta raiz: vários projetos ou um projeto novo
 
-A pasta que guarda outros projetos (por exemplo `~/dev`) pode ser um projeto da máquina, e na **Nova sessão** ela aparece marcada como **Raiz**. Comece nela a conversa que mexe em vários projetos de uma vez, ou a que cria um projeto novo: quando a IA termina, o repositório Git que ela criou ali dentro entra sozinho na lista de projetos, sem reiniciar o OTG. Para a raiz aparecer, inclua a pasta nos projetos da máquina.
+A pasta que guarda outros projetos (por exemplo `~/dev`) pode ser um projeto da máquina, e na **Nova sessão** ela aparece marcada como **Raiz**, no fim da lista; em **Projetos**, fica em **Pastas**. Comece nela a conversa que mexe em vários projetos de uma vez, ou a que cria um projeto novo: quando a IA termina, o repositório Git que ela criou ali dentro entra sozinho na lista de projetos, sem reiniciar o OTG. Para a raiz aparecer, inclua a pasta nos projetos da máquina.
 
 ### Fila de mensagens
 

@@ -8,10 +8,10 @@ const go = (page: Page, hash: string) => page.evaluate(to => { location.hash = t
 test('o Painel diz de cada projeto se anda e por quê, e o botão leva aonde se resolve', async ({ page }) => {
   await login(page)
   const area = page.getByRole('main').getByRole('region', { name: 'Andamento dos projetos' })
-  await expect(area.getByRole('listitem').filter({ hasText: 'Project OTG' })).toContainText(/Andando.*A IA trabalha em \d+ card/)
+  await expect(area.getByRole('listitem').filter({ hasText: 'project-otg' })).toContainText(/Andando.*A IA trabalha em \d+ card/)
   // O que não tem card em aberto não aparece como problema, e não some: a fila dele acabou, ou a máquina não está no ar.
   expect(await area.getByRole('listitem').count()).toBeGreaterThan(1)
-  await area.getByRole('link', { name: 'Project OTG' }).click()
+  await area.getByRole('link', { name: 'project-otg' }).click()
   await expect(page).toHaveURL(new RegExp('#/kanban\\?projeto=' + uid(901)))
   await expect(page.getByRole('status').filter({ hasText: 'Andando' })).toContainText('A IA trabalha em')
 })
@@ -21,7 +21,7 @@ test('no quadro, o resumo de todos abre a lista, e a parada geral fica com a fai
   const area = page.getByRole('region', { name: 'Andamento dos projetos' }), toggle = area.getByRole('button', { name: /Andamento dos projetos/ })
   await expect(area.getByRole('listitem')).toHaveCount(0)
   await toggle.click()
-  await expect(area.getByRole('listitem').filter({ hasText: 'Project OTG' })).toContainText('Andando')
+  await expect(area.getByRole('listitem').filter({ hasText: 'project-otg' })).toContainText('Andando')
   await page.getByRole('button', { name: 'Parada geral' }).filter({ visible: true }).first().click()
   await page.getByRole('dialog', { name: 'Parar toda a automação?' }).getByRole('button', { name: 'Parar tudo' }).click()
   await expect(page.getByText('Nenhum card novo começa até você retomar.')).toBeVisible()

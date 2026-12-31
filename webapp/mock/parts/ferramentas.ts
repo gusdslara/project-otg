@@ -74,13 +74,13 @@ function tools(pc: Pc): Row[] {
   return [
     agent('claude', 'Claude Code', '2.3.1', 'ana@exemplo.com'), agent('codex', 'Codex', '0.9.2', deploy ? undefined : 'ana@exemplo.com'), agent('antigravity', 'Antigravity', '1.4.0', deploy ? undefined : 'ana@exemplo.com'),
     tool('github', 'GitHub CLI', 'code', '2.80.0', { from: 'instalador oficial', locked: undefined, actions: updates(true, [deploy ? 'agent.connect' : 'agent.disconnect']), login: { state: deploy ? 'expired' : 'ok', ...(deploy ? {} : { account: 'exemplo', keySavedAt: Date.now() - 9 * 24 * 3_600_000 }), methods: ['account', 'key'] } }),
-    tool('git', 'Git', 'code', '2.51.0'), tool('docker', 'Docker', 'code', '29.1.0', { usedBy: ['LojaModelo'] }), tool('caddy', 'Caddy', 'code', null), tool('ffmpeg', 'FFmpeg', 'code', null),
-    runtime('nodejs', 'Node.js', 'nvm', '24.12.0', [['24.4.0', ['LojaModelo']], ['22.18.0', deploy ? [] : ['Site da loja']]]),
-    tool('bun', 'Bun', 'languages', '1.4.0', { from: 'instalador oficial', latest: '1.4.2', usedBy: ['Project OTG'], locked: undefined, actions: ['tool.install', 'tool.update'], versions: [{ version: '1.4.0', active: true, from: 'instalador oficial', usedBy: ['Project OTG'] }] }),
+    tool('git', 'Git', 'code', '2.51.0'), tool('docker', 'Docker', 'code', '29.1.0', { usedBy: ['lojamodelo'] }), tool('caddy', 'Caddy', 'code', null), tool('ffmpeg', 'FFmpeg', 'code', null),
+    runtime('nodejs', 'Node.js', 'nvm', '24.12.0', [['24.4.0', ['lojamodelo']], ['22.18.0', deploy ? [] : ['Site da loja']]]),
+    tool('bun', 'Bun', 'languages', '1.4.0', { from: 'instalador oficial', latest: '1.4.2', usedBy: ['project-otg'], locked: undefined, actions: ['tool.install', 'tool.update'], versions: [{ version: '1.4.0', active: true, from: 'instalador oficial', usedBy: ['project-otg'] }] }),
     deploy ? tool('java', 'Java', 'languages', null) : runtime('java', 'Java', 'SDKMAN', '21.0.13-tem', [['21.0.9-tem', ['Emissor de notas']], ['17.0.15-tem', ['Cadastro antigo', 'Relatórios']], ['25.0.5-tem', []], ['11.0.27', [], 'apt']]),
     tool('go', 'Go', 'languages', deploy ? null : '1.26.0', { usedBy: ['API de preços'], ...(deploy ? {} : { versions: [{ version: '1.26.0', active: true, from: 'apt', usedBy: ['API de preços'] }], actions: ['tool.install'], locked: 'A versão de agora veio com o sistema. Uma nova fica ao lado dela, sem root.' }) }),
     tool('python', 'Python', 'languages', '3.14.0', { versions: [{ version: '3.14.0', active: true, from: 'apt', usedBy: [] }], actions: ['tool.install'], locked: 'A versão de agora veio com o sistema. Uma nova fica ao lado dela, sem root.' }), tool('rust', 'Rust', 'languages', null), tool('ruby', 'Ruby', 'languages', null),
-    tool('postgresql', 'PostgreSQL', 'databases', deploy ? '18.1' : null, { usedBy: deploy ? ['LojaModelo'] : [] }), tool('redis', 'Redis', 'databases', null),
+    tool('postgresql', 'PostgreSQL', 'databases', deploy ? '18.1' : null, { usedBy: deploy ? ['lojamodelo'] : [] }), tool('redis', 'Redis', 'databases', null),
   ]
 }
 const toolsOf = (pc: Pc): Row[] => pc.data.tools ??= tools(pc)

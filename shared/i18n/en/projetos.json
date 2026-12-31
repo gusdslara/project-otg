@@ -132,7 +132,7 @@
   "Uso agora": "Usage now",
   "Vazio": "Empty",
   "Vazio: junto dos outros projetos.": "Empty: next to the other projects.",
-  "Vazio: o nome da pasta.": "Empty: the name of the folder.",
+  "Vazio: o nome da pasta. Um repositório usa sempre o nome dele.": "Empty: the name of the folder. A repository always uses its own name.",
   "Ver a lista": "See the list",
   "Voltaram a ser projetos separados.": "They are separate projects again.",
   "Vulneráveis": "Vulnerable",

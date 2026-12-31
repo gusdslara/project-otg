@@ -226,6 +226,6 @@ object Trim {
     private val TESTS = arrayOf("state", "total", "passed", "failed", "failures", "at", "source", "previous")
     private val IMAGE = arrayOf("id", "name", "kind", "width", "height")
     private val AGENT = arrayOf("id", "name", "available", "capabilities")
-    private val PROJECT = arrayOf("id", "name", "available", "reason")
-    private val REPO = arrayOf("id", "name", "host", "enabled")
+    private val PROJECT = arrayOf("id", "name", "available", "reason", "repos", "root")
+    private val REPO = arrayOf("id", "name", "host", "enabled", "repo")
 }

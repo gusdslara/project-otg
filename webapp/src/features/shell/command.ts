@@ -7,9 +7,10 @@ import { newSession } from '@/features/sessions/NewSession'
 import { agentChoice, initialAgent, pcCapability, pickChoice, resolveAgents, sendMode } from '@/lib/agents'
 import { ApiError, request } from '@/lib/api'
 import { tr } from '@/lib/i18n'
+import { commonNames, onlyOnce, repoOf } from '@/lib/sameProject'
 import { wasSpoken } from '@/lib/spokenText'
 import { saved } from '@/lib/store'
-import type { Board, Card, Device, Inventory, Session } from '@/lib/types'
+import type { Board, Card, Device, Inventory, Project, Session } from '@/lib/types'
 import { keys } from '@/live/live'
 import { pcFilter } from '@/live/hooks'
 import { cardPath } from '@/components/CardLink'
@@ -52,6 +53,14 @@ const inventoryOf = (pc: string) => queryClient.getQueryData<Inventory>(keys.inv
 /** Ligado é quem respondeu à última consulta: o inventário guardado de uma máquina que caiu não conta. */
 const isOnline = (device: Device) => Boolean(inventoryOf(device.id)) && !queryClient.getQueryState(keys.inventory(device.id))?.error
 
+/** Os projetos de uma máquina com o nome que têm em todas, o do repositório, e cada um uma vez só. */
+function projectsIn(pc: string): Project[] {
+  const names = commonNames(access.get().devices.flatMap(({ id }) => { const data = inventoryOf(id); return data ? [[id, data] as const] : [] }))
+  const all = (inventoryOf(pc)?.projects ?? []).map(project => ({ ...project, name: names[pc + '|' + project.id] ?? project.name }))
+  return onlyOnce(all, project => ({ key: project.id, pc, name: project.name, repo: repoOf(project) && project.repos![0], root: project.root, available: project.available })).map(({ places }) => places[0]!)
+}
+const hasProject = (pc: string, term: string | undefined) => { const { exact, near } = named(projectsIn(pc), term, 'name'); return Boolean(exact.length || near.length) }
+
 /** Máquinas que podem interpretar o comando: o do filtro primeiro, depois os outros ligados com a IA de comandos pronta. */
 function interpreters(online: Device[]): Device[] {
   const ready = online.filter(device => pcCapability(inventoryOf(device.id), 'command').ready)
@@ -91,7 +100,7 @@ function names(online: Device[], board: Board | undefined) {
   const data = online.map(device => inventoryOf(device.id)!)
   const list = (all: string[]) => [...new Set(all.filter(Boolean))].slice(0, 60)
   return {
-    projects: list([...data.flatMap(item => item.projects), ...(board?.projects ?? [])].map(project => project.name)),
+    projects: list([...online.flatMap(({ id }) => projectsIn(id)), ...(board?.projects ?? []).map(({ repo, name }) => ({ name: repo?.split('/').at(-1) ?? name }))].map(project => project.name)),
     sessions: list(data.flatMap(item => item.sessions).filter(item => !item.archived).sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0)).map(item => item.title)),
     cards: list((board?.cards ?? []).filter(card => card.origin !== 'session' && card.column !== 'delivered').map(cardName)),
   }
@@ -99,14 +108,14 @@ function names(online: Device[], board: Board | undefined) {
 const IN_PROJECT = ['open_project', 'start', 'issue_create', 'issue_update', 'card_create', 'issue_start', 'card_start', 'card_move']
 /** Sem dizer a máquina, vale o que tem o projeto ou a conversa citada: quem interpretou a frase é só um deles. */
 function owner(online: Device[], first: Device, intent: Intent): Device {
-  const look = (device: Device) => { const data = inventoryOf(device.id)!; return IN_PROJECT.includes(intent.action) || (intent.action === 'prioritize' && !intent.session) ? named(data.projects, intent.project, 'name') : named(data.sessions, intent.session, 'title') }
+  const look = (device: Device) => { const data = inventoryOf(device.id)!; return IN_PROJECT.includes(intent.action) || (intent.action === 'prioritize' && !intent.session) ? named(projectsIn(device.id), intent.project, 'name') : named(data.sessions, intent.session, 'title') }
   const all = [first, ...online.filter(device => device.id !== first.id)]
   return all.find(device => look(device).exact.length) ?? all.find(device => look(device).near.length) ?? first
 }
 /** Programar ou mover um card do Kanban do OTG: sempre uma proposta, nunca na hora. */
 async function cardProposal(board: Board, intent: Intent, go: (path: string) => void): Promise<Proposal> {
   const wanted = intent.project?.toLowerCase()
-  const pool = board.cards.filter(card => card.origin !== 'session' && card.column !== 'delivered' && (!wanted || [card.project.id, card.project.name].some(name => name.toLowerCase().includes(wanted))))
+  const pool = board.cards.filter(card => card.origin !== 'session' && card.column !== 'delivered' && (!wanted || [card.project.id, card.project.name, card.project.repo ?? ''].some(name => name.toLowerCase().includes(wanted))))
   const term = String(intent.session ?? '').trim()
   const number = /^#?(\d+)$/.exec(term)?.[1]
   const card = pool.find(item => String(item.number) === number) ?? (await select(pool.map(item => ({ card: item, name: cardName(item) })), term || undefined, 'name', tr('Qual card?'))).card
@@ -144,7 +153,7 @@ async function turnProposal(device: Device, data: Inventory, intent: Intent): Pr
   const priority = priorities.find(item => item.id === intent.text)
   if (!priority) throw new Error(tr('Diga a prioridade: agora, normal, pode esperar ou à noite.'))
   const session = intent.session ? await select(data.sessions.filter(item => !item.archived), intent.session, 'title', tr('Qual sessão?')) : undefined
-  const project = !session && intent.project ? await select(data.projects, intent.project, 'name', tr('Qual projeto?')) : undefined
+  const project = !session && intent.project ? await select(projectsIn(pc), intent.project, 'name', tr('Qual projeto?')) : undefined
   return {
     title: tr('Mudar a prioridade'), confirm: tr('Mudar'), note: tr(priority.hint),
     facts: [[tr('Prioridade'), tr(priority.label)], session ? [tr('Conversa'), session.title] : project ? [tr('Projeto'), project.name] : [tr('Vale para'), tr('Todas as que trabalham agora')], machine],
@@ -177,7 +186,16 @@ export async function interpret(text: string, go: (path: string) => void): Promi
   const data = inventoryOf(pc)!
   if (intent.action === 'list_pending') { go('/'); return null }
   if (IN_PROJECT.includes(intent.action)) {
-    const project = await select(data.projects, intent.project, 'name', tr('Qual projeto?'))
+    // Fora desta máquina, o projeto pode estar em outra: a tela de nova conversa mostra onde ele abre ou é baixado antes de começar.
+    if (intent.action === 'start' && intent.project && !hasProject(pc, intent.project)) {
+      const from = [...online, ...access.get().devices].find(({ id }) => hasProject(id, intent.project))
+      if (from) {
+        const found = await select(projectsIn(from.id), intent.project, 'name', tr('Qual projeto?'))
+        newSession({ pc: from.id, project: found.id, ...(intent.machine ? { on: pc } : {}), agent: intent.agent, text: intent.text })
+        return null
+      }
+    }
+    const project = await select(projectsIn(pc), intent.project, 'name', tr('Qual projeto?'))
     if (intent.action === 'open_project') { go('/sessoes?busca=' + encodeURIComponent(project.name)); return null }
     const where = project.name + (online.length > 1 ? ' · ' + data.machine.name : '')
     if (intent.action === 'start') {
@@ -205,7 +223,8 @@ export async function interpret(text: string, go: (path: string) => void): Promi
     }
     if (intent.action === 'card_create' && board) {
       if (!intent.text?.trim()) throw new Error(tr('Diga o título do card.'))
-      const target = board.projects.find(p => p.host === pc && p.name === project.name)
+      const repo = repoOf(project), same = board.projects.filter(p => p.id === project.id || (repo ? p.repo?.toLowerCase() === repo : p.host === pc && p.name === project.name))
+      const target = same.find(p => p.host === pc) ?? same[0]
       if (!target) throw new Error(tr('{{project}} ainda não está no Kanban. Ative o projeto em Projetos.', { project: project.name }))
       const proposed = cardText(intent.text)
       return {

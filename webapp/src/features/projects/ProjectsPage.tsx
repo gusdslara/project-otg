@@ -30,8 +30,8 @@ import { placeKey, useEveryProject, type Entry } from './useProjects'
 
 type Order = 'uso' | 'cpu' | 'disco' | 'rede' | 'avisos' | 'nome'
 const orders: { id: Order; label: string }[] = [{ id: 'uso', label: msg('RAM') }, { id: 'cpu', label: msg('CPU') }, { id: 'disco', label: msg('Disco') }, { id: 'rede', label: msg('Rede') }, { id: 'avisos', label: msg('Avisos') }, { id: 'nome', label: msg('Nome') }]
-type Group = 'air' | 'work' | 'idle' | 'unknown'
-const groups: { id: Group; label: string }[] = [{ id: 'air', label: msg('No ar') }, { id: 'work', label: msg('Em desenvolvimento') }, { id: 'idle', label: msg('Parados') }, { id: 'unknown', label: msg('Sem estado') }]
+type Group = 'air' | 'work' | 'idle' | 'unknown' | 'folders'
+const groups: { id: Group; label: string }[] = [{ id: 'air', label: msg('No ar') }, { id: 'work', label: msg('Em desenvolvimento') }, { id: 'idle', label: msg('Parados') }, { id: 'unknown', label: msg('Sem estado') }, { id: 'folders', label: msg('Pastas') }]
 /** Colunas que só cabem a partir de 56rem. Abaixo disso o que elas dizem desce para dentro da linha, e a tabela é a mesma. */
 const WIDE = 'hidden @min-[56rem]:table-cell', NARROW = '@min-[56rem]:hidden'
 
@@ -43,6 +43,7 @@ const weights: Record<Exclude<Order, 'nome' | 'avisos'>, (entry: Entry) => numbe
 }
 /** Em que parte da lista ele entra. O que caiu na máquina que serve os sites conta como no ar: é lá que faz falta. */
 function groupOf(entry: Entry, deploys: Set<string>): Group {
+  if (entry.root) return 'folders'
   const states = entry.places.map(place => place.state)
   if (entry.places.some(place => place.state === 'live' || place.state === 'failed' && deploys.has(place.machine))) return 'air'
   return states.some(state => state === 'running' || state === 'failed') ? 'work' : states.some(state => state === 'stopped') ? 'idle' : 'unknown'
@@ -64,7 +65,7 @@ export default function ProjectsPage() {
   const { entries, loading, failed } = useEveryProject(all, fleet)
   const deploys = useMemo(() => new Set(all.filter(machine => machine.role === 'deploy').map(machine => machine.id)), [all])
   const here = place ? entries.filter(entry => entry.places.some(item => item.machine === place)) : entries
-  const machine = all.find(item => item.id === place)
+  const machine = all.find(item => item.id === place), count = here.filter(entry => !entry.root).length
 
   const made = params.get('feito') ?? '', warned = params.get('aviso') === '1'
   const order = orders.find(item => item.id === params.get('ordem'))?.id ?? 'uso'
@@ -80,7 +81,7 @@ export default function ProjectsPage() {
   const alarm = (notes: Notes) => Number(notes.failed) * 1000 + Number(Boolean(notes.gone)) * 500 + notes.vulnerable * 10 + notes.you
   const wanted = term.trim().toLocaleLowerCase()
   const rows = here.map(entry => ({ entry, notes: notesOf(entry), group: groupOf(entry, deploys) }))
-    .filter(({ entry, notes }) => (!wanted || entry.places.some(item => (item.name + ' ' + (item.repo ?? '')).toLocaleLowerCase().includes(wanted)))
+    .filter(({ entry, notes }) => (!wanted || entry.places.some(item => (entry.name + ' ' + item.name + ' ' + (item.repo ?? '')).toLocaleLowerCase().includes(wanted)))
       && (!made || entry.places.some(item => item.stack?.some(tech => tech.id === made))) && (!warned || alarm(notes) > 0))
     .sort((a, b) => (order === 'nome' ? 0 : order === 'avisos' ? alarm(b.notes) - alarm(a.notes) : weights[order](b.entry) - weights[order](a.entry)) || a.entry.name.localeCompare(b.entry.name))
   const filtering = Boolean(wanted || made || warned)
@@ -91,7 +92,7 @@ export default function ProjectsPage() {
 
   return (
     <Page width="max-w-6xl" className="gap-5">
-      <PageHead title={t('Projetos')} subtitle={here.length ? places.size > 1 ? t('{{projects}} em {{machines}}', { projects: t('{{count}} projetos', { count: here.length }), machines: t('{{count}} máquinas', { count: places.size }) }) : t('{{count}} projetos', { count: here.length }) : undefined}>
+      <PageHead title={t('Projetos')} subtitle={count ? places.size > 1 ? t('{{projects}} em {{machines}}', { projects: t('{{count}} projetos', { count }), machines: t('{{count}} máquinas', { count: places.size }) }) : t('{{count}} projetos', { count }) : undefined}>
         <div className="lg:hidden"><PcFilter fleet={fleet} /></div>{params.get('maquina') ? <Button size="sm" onClick={() => set('maquina', '')}>{t('Ver todas as máquinas')}</Button> : null}
         <LinkButton href="#/quadro" variant="ghost" icon={SquareKanban}>{t('GitHub Projects')}</LinkButton>
         {adders.length ? <Button variant="primary" icon={Plus} aria-label={t('Adicionar projeto')} onClick={() => void addProject(adders, 'clone', place)}>{t('Projeto')}</Button> : null}
@@ -119,7 +120,7 @@ export default function ProjectsPage() {
             const list = rows.filter(row => row.group === group.id)
             if (!list.length) return null
             // Os parados ficam recolhidos quando há outra coisa para ver. Com um filtro ligado, o que ele achou nunca fica escondido.
-            const closed = (shut[group.id] ?? (group.id === 'idle' && rows.some(row => row.group !== 'idle'))) && !filtering
+            const closed = (shut[group.id] ?? ((group.id === 'idle' || group.id === 'folders') && rows.some(row => row.group !== 'idle' && row.group !== 'folders'))) && !filtering
             return (
               <tbody key={group.id} data-group={group.id}>
                 <tr><th scope="rowgroup" colSpan={8} className="pb-1 pt-4 text-left font-normal"><h2><button type="button" aria-expanded={!closed} disabled={filtering} onClick={() => setShut({ ...shut, [group.id]: !closed })} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg pr-2 pointer-coarse:min-h-11"><ChevronRight aria-hidden className={cn('size-4 text-muted transition-transform', !closed && 'rotate-90')} />{t(group.label)}<span className="font-mono text-[0.8rem] font-normal text-muted">{list.length}</span></button></h2></th></tr>
@@ -177,7 +178,7 @@ function Row({ entry, notes, open, toggle }: { entry: Entry; notes: Notes; open:
         </div></td>
       </tr>
       {open && more ? <tr id={panel} className="bg-surface-2/50"><td colSpan={8} className="max-w-0 px-1 pb-4"><div className="grid min-w-0 gap-3 rounded-xl border bg-surface p-3">
-        {entry.places.length > 1 ? <Tabs label={t('Onde ver {{name}}', { name: entry.name })} value={placeKey(shown)} onChange={setSeen} items={entry.places.map(place => ({ id: placeKey(place), label: machines.find(item => item.id === place.machine)?.name ?? place.machine }))} /> : null}
+        {entry.places.length > 1 ? <Tabs label={t('Onde ver {{name}}', { name: entry.name })} value={placeKey(shown)} onChange={setSeen} items={entry.places.map(place => ({ id: placeKey(place), label: (machines.find(item => item.id === place.machine)?.name ?? place.machine) + (entry.places.some(other => other !== place && other.machine === place.machine) ? ' · ' + place.name : '') }))} /> : null}
         <OpenProject key={placeKey(shown)} project={shown} menu={false} className="border-0 p-0" />
       </div></td></tr> : null}
     </>

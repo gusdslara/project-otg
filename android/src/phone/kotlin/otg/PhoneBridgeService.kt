@@ -95,7 +95,7 @@ class BridgeServer(private val api: Api) {
 
     /** Para escolher onde criar um card. */
     private fun projects(result: JSONObject) = json(
-        "projects" to JSONArray(result.optJSONArray("projects").objects().map { JSONObject(it, arrayOf("id", "name", "host", "available", "enabled", "autoStart")) }),
+        "projects" to JSONArray(result.optJSONArray("projects").objects().map { JSONObject(it, arrayOf("id", "name", "host", "available", "enabled", "autoStart", "repo")) }),
     )
 
     /** O print inteiro não passa na ponte: vai do tamanho que a tela do relógio mostra. */

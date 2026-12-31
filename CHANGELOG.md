@@ -2,6 +2,25 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.11.0
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas**, em qualquer ordem. O painel já junta os projetos das máquinas antigas; os cards e as conversas no relógio só ganham o nome do repositório com a máquina atualizada.
+- **O nome escrito à mão em um projeto que é repositório deixa de aparecer.** Ele continua guardado e vale para pastas sem repositório.
+
+### Novo
+
+- **Um projeto é um repositório, com o nome dele, e aparece uma vez só.** Antes, o mesmo repositório era uma linha por máquina, com nomes como `dev/loja` em uma e `loja` em outra. Vale para Projetos, Sessões, Kanban, busca rápida, comandos por voz e o relógio.
+- **O projeto abre na máquina que já o tem.** Com ela fora do ar, o pedido vai para outra que também o tenha; sem nenhuma, para uma que possa baixá-lo antes de começar. A tela diz para onde ele vai.
+- **Comando por voz em outra máquina:** pedir um projeto numa máquina que ainda não o tem abre a nova sessão nela, pronta para baixar.
+- **No Kanban, o projeto e a máquina são campos separados.** O da máquina só aparece quando o projeto está em mais de uma.
+
+### Corrigido
+
+- **Um repositório com outros dentro** não é mais tratado como pasta raiz e se junta às cópias das outras máquinas.
+- **As pastas que guardam projetos** ficam em **Pastas**, no fim da tela de Projetos, fora da contagem.
+
 ## 0.10.0
 
 ### Antes de atualizar

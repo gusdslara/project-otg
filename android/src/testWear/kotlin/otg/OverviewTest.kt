@@ -109,6 +109,30 @@ class OverviewTest {
     }
 
     @Test
+    fun `o projeto em duas máquinas aparece uma vez, com o nome do repositório, na que responde e foi usada por último`() {
+        fun about(vararg projects: JSONObject) = Abilities.of(Trim.inventory(json("projects" to list(*projects), "agents" to list(json("id" to "claude", "name" to "Claude Code", "available" to true)))))
+        val vps = Machine("vps", "VPS", "https://exemplo.test", token = "t")
+        val state = WearState(
+            machines = listOf(casa, vps),
+            pcs = mapOf(
+                "casa" to about(json("id" to "a", "name" to "dev/ctrlb-projects", "repos" to JSONArray(listOf("dono/ctrlb-projects"))), json("id" to "dev", "name" to "dev", "repos" to JSONArray(listOf("dono/x")), "root" to true), json("id" to "n", "name" to "notas")),
+                "vps" to about(json("id" to "b", "name" to "ctrlb-projects", "repos" to JSONArray(listOf("Dono/ctrlb-projects"))), json("id" to "m", "name" to "Notas")),
+            ),
+            sessions = listOf(Talk(vps, Session.of(row("s1", "done", 1, "updated" to 10, "project" to "b"))!!, "")),
+        )
+        assertEquals(listOf("ctrlb-projects" to "vps", "notas" to "casa", "dev" to "casa"), Overview.folders(state).map { it.project.name to it.machine.id })
+        assertEquals("a máquina fora do ar dá lugar à outra", "casa", Overview.folders(state.copy(errors = mapOf("VPS" to "Sem conexão"))).first { it.project.name == "ctrlb-projects" }.machine.id)
+        assertEquals("quem já escolheu a outra máquina fica nela", "casa" to "a", Overview.session(state, Draft("casa", "a")).let { it.pc to it.project })
+        assertEquals("casa", Command.resolve(json("action" to "start", "project" to "ctrlb-projects", "machine" to "casa", "text" to "x"), state).let { (it as Destination.NewSession).draft.pc })
+    }
+
+    @Test
+    fun `o quadro mostra o repositório uma vez, na máquina com a automação ligada`() {
+        val state = WearState(repos = listOf(Repo("r1", "Project OTG", "casa", false, "dono/project-otg"), Repo("r2", "project-otg", "vps", true, "dono/project-otg"), Repo("r3", "solto", "casa", true)))
+        assertEquals(listOf("project-otg" to "r2", "solto" to "r3"), Overview.repos(state).map { it.name to it.id })
+    }
+
+    @Test
     fun `o card novo sugere o projeto mexido por último, mesmo havendo projeto sem card`() {
         val state = WearState(
             repos = listOf(Repo("r-a", "Arquivo", "casa", true), Repo("r-otg", "OTG", "casa", true)),

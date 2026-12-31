@@ -79,10 +79,20 @@ it('agrupar por projeto fica lembrado', async () => {
   const first = open()
   await userEvent.click(screen.getByRole('button', { name: 'Agrupar: Por situação' }))
   await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Por projeto' }))
-  expect(screen.getAllByRole('region').map(item => item.getAttribute('aria-label'))).toEqual(['Loja', 'Loja'])
+  expect(screen.getAllByRole('region').map(item => item.getAttribute('aria-label'))).toEqual(['Loja'])
   first.unmount()
   open()
   expect(screen.getByRole('button', { name: 'Agrupar: Por projeto' })).toBeVisible()
+})
+it('o filtro de projeto traz cada repositório uma vez, e ele vale para todas as máquinas', async () => {
+  mount(<SessionsPage />, '/sessoes', queries => {
+    queries.setQueryData(keys.inventory('casa'), { ...inventory('casa', 'Casa', [session({ id: 's1', title: 'Na casa', project: 'p1' }), session({ id: 's2', title: 'Outra coisa', project: 'p2' })]), projects: [{ id: 'p1', name: 'Project OTG', repos: ['dono/project-otg'] }, { id: 'p2', name: 'site', repos: ['dono/site'] }] })
+    queries.setQueryData(keys.inventory('notebook'), { ...inventory('notebook', 'Notebook', [session({ id: 's5', title: 'No notebook', project: 'x9' })]), projects: [{ id: 'x9', name: 'project-otg', repos: ['dono/project-otg'] }] })
+  })
+  await userEvent.click(screen.getByRole('button', { name: /^Projeto: / }))
+  expect((await screen.findAllByRole('menuitemcheckbox')).map(item => item.textContent)).toEqual(['Todos os projetos', 'project-otg', 'site'])
+  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'project-otg' }))
+  expect(screen.getAllByRole('article').map(item => item.getAttribute('aria-label')).sort()).toEqual(['Na casa', 'No notebook'])
 })
 it('filtro sem nada diz isso e oferece limpar', async () => {
   open('/sessoes?ver=arquivadas')

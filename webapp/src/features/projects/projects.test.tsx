@@ -24,7 +24,7 @@ const info = (change: Partial<ProjectInfo> = {}): ProjectInfo => ({
   usage: { cpu: { value: 4, at }, ram: { value: { used: 100 * MB }, at }, disk: { value: { total: 900 * MB, redo: 0 }, at }, net: { unknown: 'unsupported' } },
   deps: { value: { vulnerable: 0, outdated: 0 }, at }, units: [], canTest: true, links: [], ...change,
 })
-const listed = (...projects: { id: string; name: string; repos?: string[] }[]) => inventory({ protocol: 3, projects } as Partial<Inventory>)
+const listed = (...projects: { id: string; name: string; repos?: string[]; root?: boolean }[]) => inventory({ protocol: 3, projects } as Partial<Inventory>)
 
 describe('o mesmo projeto em duas máquinas', () => {
   const inventories = new Map([['casa', listed({ id: 'p1', name: 'Loja', repos: ['exemplo/loja'] }, { id: 'p2', name: 'API', repos: ['exemplo/api'] })], ['vps', listed({ id: 'p9', name: 'loja-web', repos: ['Exemplo/Loja'] }, { id: 'p3', name: 'pasta', repos: ['exemplo/api', 'exemplo/outro'] })]])
@@ -32,7 +32,17 @@ describe('o mesmo projeto em duas máquinas', () => {
   it('o repositório junta, com o que está no ar na frente; uma pasta com vários repositórios não é o projeto de nenhum', () => {
     const entries = joined(all())
     expect(entries.map(entry => entry.places.map(place => place.machine + '/' + place.id))).toEqual([['vps/p9', 'casa/p1'], ['casa/p2'], ['vps/p3']])
-    expect(entries[0]!.name).toBe('Loja')
+    expect(entries[0]!.name).toBe('loja')
+  })
+  it('duas cópias na mesma máquina são um projeto só, com o nome do repositório; pastas sem repositório se juntam pelo nome, e a que guarda projetos fica à parte', () => {
+    const machines = new Map([
+      ['casa', listed({ id: 'a', name: 'dev/loja', repos: ['exemplo/loja'] }, { id: 'b', name: 'loja (teste)', repos: ['exemplo/loja'] }, { id: 'c', name: 'notas' }, { id: 'd', name: 'dev', repos: ['exemplo/loja'], root: true })],
+      ['vps', listed({ id: 'e', name: 'loja', repos: ['exemplo/loja'] }, { id: 'f', name: 'Notas' }, { id: 'g', name: 'dev', root: true })]])
+    const entries = joined([...machines].flatMap(([pc, { projects }]) => projectsOf(pc, projects, undefined, machines)))
+    expect(entries.map(entry => [entry.name, entry.places.map(place => place.id).sort().join(), Boolean(entry.root)]).sort()).toEqual([['dev', 'd,g', true], ['loja', 'a,b,e', false], ['notas', 'c,f', false]])
+    // Sem outra máquina que ligue uma à outra, as duas cópias continuam sendo uma linha.
+    const alone = new Map([['casa', machines.get('casa')!]])
+    expect(joined(projectsOf('casa', alone.get('casa')!.projects, undefined, alone)).find(entry => entry.name === 'loja')!.places).toHaveLength(2)
   })
   it('a pasta com vários repositórios não aparece com o nome de um deles', () => {
     const [folder] = projectsOf('vps', [{ id: 'p3', name: 'pasta', repos: ['exemplo/api', 'exemplo/outro'] }], [info({ id: 'p3', name: 'pasta', repo: undefined })], new Map())
@@ -91,32 +101,32 @@ describe('telas', () => {
 
   it('um projeto em duas máquinas é uma linha com dois lugares; os parados ficam recolhidos', async () => {
     seed(<ProjectsPage />, [info(), info({ id: 'p2', name: 'Velho', repo: 'exemplo/velho', state: 'stopped' })], [info({ id: 'p9', state: 'live', machine: 'vps', urls: ['https://loja.exemplo.com'] })])
-    expect(names()).toEqual(['Loja'])
+    expect(names()).toEqual(['loja'])
     expect(screen.getByText('2 projetos em 2 máquinas')).toBeTruthy()
     const row = document.querySelector<HTMLElement>('[data-project]')!
     expect(within(row).getAllByText('No ar em').length).toBeGreaterThan(0)
     expect(within(row).getAllByText('Código em').length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: /^Parados/ }))
-    expect(names()).toEqual(['Loja', 'Velho'])
+    expect(names()).toEqual(['loja', 'velho'])
   })
   it('sem nada rodando, os parados já aparecem abertos', () => {
     seed(<ProjectsPage />, [info({ state: 'stopped' })], [])
-    expect(names()).toEqual(['Loja'])
+    expect(names()).toEqual(['loja'])
   })
   it('filtra pelo que tem aviso e pela linguagem, e o que o filtro acha nunca fica escondido', async () => {
     seed(<ProjectsPage />, [info(), info({ id: 'p2', name: 'API', repo: 'exemplo/api', state: 'stopped', stack: [{ id: 'go', name: 'Go' }], deps: { value: { vulnerable: 1, worst: 'low', outdated: 0 }, at } })], [])
     await userEvent.click(screen.getByRole('button', { name: 'Só com aviso' }))
-    expect(names()).toEqual(['API'])
+    expect(names()).toEqual(['api'])
     await userEvent.click(screen.getByRole('button', { name: 'Só com aviso' }))
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Linguagem ou framework' }), 'nextdotjs')
-    expect(names()).toEqual(['Loja'])
+    expect(names()).toEqual(['loja'])
   })
   it('ordena por memória e, pelo cabeçalho, pelo que se pedir', async () => {
     const using = (used: number, cpu: number) => ({ ...info().usage, ram: { value: { used: used * MB }, at }, cpu: { value: cpu, at } })
     seed(<ProjectsPage />, [info({ usage: using(100, 9) }), info({ id: 'p2', name: 'API', repo: 'exemplo/api', usage: using(300, 1) })], [])
-    expect(names()).toEqual(['API', 'Loja'])
+    expect(names()).toEqual(['api', 'loja'])
     await userEvent.click(screen.getByRole('button', { name: 'CPU' }))
-    expect(names()).toEqual(['Loja', 'API'])
+    expect(names()).toEqual(['loja', 'api'])
     expect(screen.getByRole('button', { name: 'CPU' }).closest('th')!.getAttribute('aria-sort')).toBe('descending')
   })
   it('sem projeto, oferece clonar ou usar uma pasta; a pasta vira projeto na máquina escolhida', async () => {
@@ -145,7 +155,7 @@ describe('telas', () => {
   it('quem não administra projetos não vê como pôr nem tirar', async () => {
     seed(<ProjectsPage />, [info()], [], '/projetos', { can: ['published.view', 'machines.view'] })
     expect(screen.queryByRole('button', { name: 'Adicionar projeto' })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Ações de Loja' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ações de loja' }))
     expect(screen.queryByRole('menuitem', { name: 'Tirar do painel' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: 'Rodar os testes' })).toBeNull()
   })
@@ -216,9 +226,9 @@ describe('telas', () => {
   })
   it('tirar do painel pergunta antes, diz que nada é apagado, e só então envia', async () => {
     sheet()
-    await userEvent.click(screen.getByRole('button', { name: 'Ações de Loja' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ações de loja' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Tirar do painel' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Tirar Loja do painel?' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Tirar loja do painel?' }))
     expect(dialog.getByText(/Nenhum arquivo é apagado/)).toBeTruthy()
     expect(sent).toEqual([])
     await userEvent.click(dialog.getByRole('button', { name: 'Tirar do painel' }))

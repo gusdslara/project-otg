@@ -5,11 +5,13 @@ import { Empty, Mono, Select, Skeletons } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel } from '@/components/ui/menu'
 import { newSession } from '@/features/sessions/NewSession'
+import { bestPlace, choicesOf } from '@/features/sessions/places'
 import { attempt, textDialog } from '@/features/shell/feedback'
 import { errorText } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { saved } from '@/lib/store'
 import { useFleet } from '@/live/hooks'
+import { useMachines } from '@/live/machines'
 import { github } from './github'
 
 interface GhBoard { id?: string; number: number; owner: string; title: string }
@@ -19,7 +21,7 @@ const repoOf = (item: GhCard) => String(item.content?.repository || item.reposit
 /** GitHub Projects da conta: o quadro que já existia, separado do Kanban em que a IA programa. */
 export default function GithubBoardPage() {
   const t = useT()
-  const fleet = useFleet(true)
+  const fleet = useFleet(true), { machines } = useMachines(), choices = choicesOf(fleet.projects)
   const [chosen, setChosen] = useState(() => saved.get('otg-board') ?? '')
   const [repo, setRepo] = useState('')
   const boards = useQuery({ queryKey: ['gh-boards'], retry: false, staleTime: 60_000, queryFn: () => github<{ items: GhBoard[] }>('boards') })
@@ -31,7 +33,7 @@ export default function GithubBoardPage() {
   const none = t('Sem status')
   const shown = (cards.data?.items ?? []).filter(item => !repo || repoOf(item) === repo)
   if (shown.some(item => !item.status || !names.includes(item.status))) names.push(none)
-  const start = (item: GhCard) => { const project = fleet.projects.find(p => p.repos?.includes(repoOf(item))); newSession({ pc: project?.pc, project: project?.id, text: (item.title + ' ' + (item.content?.url ?? '')).trim() }) }
+  const start = (item: GhCard) => { const choice = choices.find(p => p.repo?.toLowerCase() === repoOf(item).toLowerCase()), project = choice ? bestPlace(choice, machines) : fleet.projects.find(p => p.repos?.includes(repoOf(item))); newSession({ pc: project?.pc, project: project?.id, text: (item.title + ' ' + (item.content?.url ?? '')).trim() }) }
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 lg:px-6">

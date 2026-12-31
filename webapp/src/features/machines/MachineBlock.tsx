@@ -14,7 +14,7 @@ import type { Inbox, InboxItem } from '@/features/inbox/model'
 import { cardMachine } from '@/features/kanban/away'
 import { CardItem } from '@/features/kanban/CardItem'
 import { ProjectRow, RowGroup } from '@/features/projects/ProjectRow'
-import { useMachineProjects } from '@/features/projects/useProjects'
+import { joined, useMachineProjects } from '@/features/projects/useProjects'
 import { Holding } from '@/features/power/Holding'
 import { WakePanel } from '@/features/power/Jobs'
 import { Portrait, usePortrait } from '@/features/power/Portrait'
@@ -217,7 +217,9 @@ export function MachineWork({ machine, fleet, inbox, className }: { machine: Mac
 /** O que está no ar (deploy: primeiro o que tem endereço, depois o que não é de projeto, como o Caddy) ou os projetos (as outras). */
 function Places({ machine, fleet, deploy }: { machine: MachineView; fleet: Fleet; deploy: boolean }) {
   const t = useT()
-  const { projects } = useMachineProjects(machine.id, fleet)
+  const { projects: folders } = useMachineProjects(machine.id, fleet)
+  // Cada repositório uma vez, mesmo com duas cópias aqui; uma pasta que guarda projetos não é um deles.
+  const projects = joined(folders).filter(entry => !entry.root).map(entry => entry.places[0]!)
   const infos = useProjectInfos(machine.id)
   const units = useUnitsNow(deploy ? machine.id : '')
   const online = machine.state === 'online'

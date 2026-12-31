@@ -57,6 +57,7 @@ import { isSharpen } from '../shared/sharpen.ts'
 import { interpret, localSpeech, localVoice, transcribe, transcribeHere } from './voice.ts'
 import { decide, type Policy } from './policy.ts'
 import { findRepositories, isWorkFolder, mainFolder } from './repos.ts'
+import { repoOf } from './projects/files.ts'
 import { createOtgLatest } from './system/otg-latest.ts'
 import { accountBoard, BOARD_NEEDS_ALL, LOCKED_HERE, requireCapability } from './routes.ts'
 import { forPoll, refuseLeaving, STOPPING } from './work/index.ts'
@@ -220,7 +221,28 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   const hidden = new Set(panel.filter(row => row.hidden).map(row => String(row.path)))
   const realOf = (folder: string) => { try { return realpathSync(folder) } catch { return folder } }
   const repos = new Map<string, string[]>()
-  const scan = (project: Project) => { void repositories(project.cwd).then(found => repos.set(project.id, found)).catch(() => {}) }
+  /** The name somebody wrote for each project, or the one of its folder. It only shows when the folder is not a repository. */
+  const titles = new Map<string, string>(), owned = new Map<string, string>()
+  const scan = (project: Project) => {
+    if (!titles.has(project.id)) titles.set(project.id, project.name)
+    const own = repoOf(project.cwd)
+    if (own) owned.set(project.id, own); else owned.delete(project.id)
+    nameAll()
+    void repositories(project.cwd).then(found => repos.set(project.id, found)).catch(() => {})
+  }
+  /** A project is its repository, so it has the same name on every machine. Another copy of it on this one also says its folder. */
+  function nameAll() {
+    const first = new Map<string, Project>()
+    const rank = (project: Project) => (unusable.has(project.id) ? 4 : 0) + (configured.has(project.id) ? 0 : 2) + (basename(project.cwd).toLowerCase() === owned.get(project.id)!.split('/')[1].toLowerCase() ? 0 : 1)
+    for (const project of projects.values()) {
+      const repo = owned.get(project.id)?.toLowerCase(), before = repo && first.get(repo)
+      if (repo && (!before || rank(project) < rank(before) || (rank(project) === rank(before) && project.cwd.length < before.cwd.length))) first.set(repo, project)
+    }
+    for (const project of projects.values()) {
+      const repo = owned.get(project.id), name = repo?.split('/')[1], folder = basename(project.cwd)
+      project.name = !repo || !name ? titles.get(project.id) ?? project.name : first.get(repo.toLowerCase()) === project ? name : name + ' (' + (folder === name ? basename(dirname(project.cwd)) : folder) + ')'
+    }
+  }
   for (const [index, entry] of (Array.isArray(config.projects) ? config.projects as Data[] : []).entries()) {
     const name = [entry?.name, entry?.id, 'Projeto ' + (index + 1)].find(value => typeof value === 'string' && value.trim())!.trim().slice(0, 240)
     const projectId = typeof entry?.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,127}$/i.test(entry.id) ? entry.id : undefined
@@ -275,8 +297,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   }
   for (const project of projects.values()) scan(project)
   registerRepositories()
-  /** A folder that holds other projects: the place to work on several of them, or to create a new one. */
-  const isRoot = (project: Project) => [...projects.values()].some(other => other !== project && other.cwd.startsWith(project.cwd === '/' ? '/' : project.cwd + sep))
+  /** A folder that holds other projects: the place to work on several of them, or to create a new one. A repository with others inside is still itself. */
+  const isRoot = (project: Project) => !owned.has(project.id) && [...projects.values()].some(other => other !== project && other.cwd.startsWith(project.cwd === '/' ? '/' : project.cwd + sep))
   /** A conversation in a folder that is not a repository may have created one: it becomes a project without a restart. */
   function lookInside(project: Project | undefined): void {
     if (!project || config.autoProjects === false || existsSync(join(project.cwd, '.git'))) return
@@ -2920,17 +2942,19 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     hidden.delete(cwd)
     configured.set(project.id, cwd)
     projects.set(project.id, project)
+    titles.set(project.id, title)
     scan(project)
     if (search) registerRepositories()
     projectsChanged()
-    return { id: project.id, name: title, path: cwd }
+    return { id: project.id, name: project.name, path: cwd }
   }
 
   function removeProject(projectId: string) {
     const project = projectFor(projectId)
-    store.savePanelProject({ path: project.cwd, id: project.id, name: project.name, hidden: true })
+    store.savePanelProject({ path: project.cwd, id: project.id, name: titles.get(project.id) ?? project.name, hidden: true })
     hidden.add(project.cwd)
-    projects.delete(project.id); configured.delete(project.id); unusable.delete(project.id); repos.delete(project.id)
+    projects.delete(project.id); configured.delete(project.id); unusable.delete(project.id); repos.delete(project.id); titles.delete(project.id); owned.delete(project.id)
+    nameAll()
     projectsChanged()
   }
 

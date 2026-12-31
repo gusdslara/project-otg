@@ -7,7 +7,7 @@ test('o escritório: quem trabalha está na mesa do projeto, e um toque mostra o
   await page.getByRole('tablist', { name: 'Ver sessões em' }).getByRole('tab', { name: 'Escritório' }).click()
   await expect(page).toHaveURL(/#\/escritorio$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Escritório' })).toBeVisible()
-  const project = page.getByRole('region', { name: 'Project OTG', exact: true })
+  const project = page.getByRole('region', { name: 'project-otg', exact: true })
   await expect(project.getByRole('button', { name: /Executando bun test.*Fila de mensagens editável/s })).toHaveAttribute('data-pose', 'typing')
   await expect(seat(page, 's-perm').getByRole('button')).toHaveAttribute('data-pose', 'hand')
   // Quem terminou há pouco descansa, com quando e quanto trabalhou; o que é de dias atrás não aparece.
@@ -31,7 +31,7 @@ test('o escritório é vivo: um pedido novo senta à mesa, e ao terminar vai par
   await page.getByRole('textbox', { name: /Mensagem/ }).fill('devagar, por favor')
   await page.getByRole('button', { name: 'Enviar', exact: true }).click()
   await page.goto('/#/escritorio')
-  const desk = page.getByRole('region', { name: 'LojaModelo', exact: true }).locator('[data-person="casa/s-direta"]')
+  const desk = page.getByRole('region', { name: 'lojamodelo', exact: true }).locator('[data-person="casa/s-direta"]')
   await expect(desk).toBeVisible()
   await expect(rest.locator('[data-person="casa/s-direta"]')).toHaveCount(0)
   await expect(rest.locator('[data-person="casa/s-direta"]')).toContainText('agora', { timeout: 20_000 })
@@ -54,7 +54,7 @@ test('o período de quem terminou é escolha da pessoa e fica guardado', async (
 
 test('o cubículo mostra a líder, quem é subagente dela e quem só está no mesmo projeto', async ({ page, isMobile }) => {
   await login(page, '#/escritorio')
-  const project = page.getByRole('region', { name: 'Project OTG', exact: true }), team = project.getByRole('region', { name: 'Equipe de Corrigir a reconexão do relay' })
+  const project = page.getByRole('region', { name: 'project-otg', exact: true }), team = project.getByRole('region', { name: 'Equipe de Corrigir a reconexão do relay' })
   // A líder terminou o pedido dela, mas continua com a equipe enquanto a subagente trabalha.
   await expect(team.locator('[data-person="casa/s-relay"]')).toHaveAttribute('data-role', 'lead')
   await expect(team.locator('[data-person="casa/s-relay"]')).toContainText('Líder')

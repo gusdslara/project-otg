@@ -16,6 +16,7 @@ import { useScrollMemory } from '@/features/shell/scroll'
 import { errorText } from '@/lib/api'
 import { heard } from '@/lib/heard'
 import { tr, useT } from '@/lib/i18n'
+import { boardOnce } from '@/lib/sameProject'
 import { createStore, useStore } from '@/lib/store'
 import type { Card, Column } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -73,8 +74,11 @@ export default function KanbanPage() {
     useSensor(TouchSensor, { activationConstraint: { delay: 260, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: keyboardMove }),
   )
-  const all = board.data?.cards
-  const cards = useMemo(() => sortCards(filterCards(all ?? [], { project, situation, origin })), [all, project, situation, origin])
+  const all = board.data?.cards, listed = board.data?.projects
+  // Um projeto aparece uma vez, com os cards dele em todas as máquinas.
+  const once = useMemo(() => boardOnce(listed ?? []), [listed]), picked = once.find(item => item.places.some(at => at.id === project))
+  const scope = useMemo(() => picked ? picked.places.map(at => at.id) : project, [picked, project])
+  const cards = useMemo(() => sortCards(filterCards(all ?? [], { project: scope, situation, origin })), [all, scope, situation, origin])
   const byColumn = (id: BoardColumn) => cards.filter(c => placeOf(c) === id)
   // Calculada uma vez, na chegada do quadro: depois disso quem escolhe a coluna é o dono.
   const [first, setFirst] = useState<BoardColumn | null>(null)
@@ -101,7 +105,7 @@ export default function KanbanPage() {
   const { projects, controls } = board.data
   const off = !project && projects.length > 0 && !projects.some(p => p.enabled)
   const filters = (situation ? 1 : 0) + (origin ? 1 : 0)
-  const inScope = filterCards(board.data.cards, { project }).length
+  const inScope = filterCards(board.data.cards, { project: scope }).length
   const byId = new Map(cards.map(c => [c.id, c]))
   const whereIs = (id: unknown): BoardColumn | undefined => { const key = String(id); if (key.startsWith('col:')) return key.slice(4) as BoardColumn; const card = byId.get(key); return card && placeOf(card) }
   const name = (id: unknown) => { const card = byId.get(String(id)); return card ? tr('Card {{number}}, {{title}}', { number: card.number, title: card.title }) : tr('Card') }
@@ -137,7 +141,7 @@ export default function KanbanPage() {
         <h1 className="mr-1">{t('Kanban')}</h1>
         <ListBoard value="quadro" />
         {link !== 'live' && link !== 'unsupported' ? <Badge tone="idle">{t('Reconectando…')}</Badge> : null}
-        <Select aria-label={t('Projeto')} className="w-auto min-w-0 max-w-52 max-sm:flex-1" value={project} onChange={event => setParam('projeto', event.target.value)}><option value="">{t('Todos os projetos')}</option>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+        <Select aria-label={t('Projeto')} className="w-auto min-w-0 max-w-52 max-sm:flex-1" value={picked?.places[0]!.id ?? project} onChange={event => setParam('projeto', event.target.value)}><option value="">{t('Todos os projetos')}</option>{once.map(item => <option key={item.key} value={item.places[0]!.id}>{item.name}</option>)}</Select>
         <Menu label={t('Filtros')} align="start" trigger={<Button icon={ListFilter} aria-label={filters ? t('Filtros: {{count}} ligados', { count: filters }) : t('Filtros')}><span className="max-sm:sr-only">{t('Filtros')}</span>{filters ? <Badge tone="busy">{filters}</Badge> : null}</Button>}>
           <MenuLabel>{t('Situação')}</MenuLabel>
           {situationGroups.map(group => <MenuItem key={group.id} checked={situation === group.id} onSelect={() => setParam('situacao', situation === group.id ? null : group.id)}>{t(group.label)}</MenuItem>)}
@@ -155,7 +159,7 @@ export default function KanbanPage() {
       </header>
       {controls.paused ? <p role="status" className="bg-warn-soft px-4 py-1.5 text-center text-sm">{controls.reason ? t('Automação parada: {{reason}}.', { reason: heard(controls.reason) }) : t('Automação parada.')} {t('Nenhum card novo começa até você retomar.')}</p> : null}
       {off && !controls.paused ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b bg-side px-4 py-1 text-sm text-muted">{t('Nenhum projeto está com a automação ligada: a IA não pega cards.')}<Button size="sm" variant="link" onClick={() => setParam('ajustes', '1')}>{t('Configurar')}</Button></div> : null}
-      <BoardStanding board={board.data} project={projects.some(p => p.id === project) ? project : undefined} />
+      <BoardStanding board={board.data} project={picked?.places.find(at => at.enabled)?.id ?? (picked ? project : undefined)} />
       {filters ? <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 border-b bg-side px-4 py-1 text-sm text-muted">{t('Mostrando {{shown}} de {{count}} cards.', { shown: cards.length, count: inScope })}<Button size="sm" variant="link" onClick={() => { setParam('situacao', null); setParam('origem', null) }}>{t('Limpar filtros')}</Button></div> : null}
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={event => setDragged(byId.get(String(event.active.id)) ?? null)} onDragCancel={() => setDragged(null)} onDragEnd={onDragEnd}
         accessibility={{ announcements, screenReaderInstructions: { draggable: t('Aperte espaço para pegar o card, use as setas para mover e espaço para soltar. Esc cancela. O botão Mover para faz o mesmo sem arrastar.') } }}>

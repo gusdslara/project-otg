@@ -5,11 +5,14 @@ import { Field, Hint, Input, Select, Textarea } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { errorText } from '@/lib/api'
 import { useT } from '@/lib/i18n'
+import { boardOnce } from '@/lib/sameProject'
 import { drafts } from '@/lib/store'
 import type { Card, KanbanProject } from '@/lib/types'
 import { useVoicePc } from '@/live/hooks'
+import { useMachines } from '@/live/machines'
 import { AgentPicker, pickBody } from './AgentPicker'
 import { priorityLabel } from './model'
+import { boardPlace, ProjectFields } from './ProjectFields'
 
 const choice = (value: string) => value === 'null' ? null : value === 'true'
 interface Draft { title: string; spec: string; acceptance: { text: string; done: boolean }[] }
@@ -32,7 +35,13 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
   const current = JSON.stringify({ title, spec, acceptance: acceptance.map(a => ({ text: a.text, done: a.done })) } satisfies Draft)
   useEffect(() => { drafts.set(draftKey, current === saved ? '' : current) }, [draftKey, current, saved])
   const discard = () => { setTitle(card?.title ?? ''); setSpec(card?.spec ?? ''); setAcceptance((card?.acceptance ?? []).map((a, index) => ({ ...a, key: index }))); setRestored(false) }
-  const [project, setProject] = useState(card?.project.id ?? initialProject ?? projects[0]?.id ?? '')
+  const { machines } = useMachines()
+  const [project, setProject] = useState(() => {
+    if (card) return card.project.id
+    // Quem vem de um projeto recebe a melhor máquina dele, não a que estava no endereço.
+    const from = projects.some(item => item.id === initialProject) ? initialProject : projects[0]?.id, chosen = boardOnce(projects).find(item => item.places.some(place => place.id === from))
+    return chosen ? boardPlace(chosen.places, machines).id : ''
+  })
   const [priority, setPriority] = useState(card?.priority ?? 'normal')
   const [column, setColumn] = useState('ideas')
   const [coder, setCoder] = useState(card?.inherits?.coder ? undefined : card?.coder)
@@ -70,8 +79,8 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
         <div role="group" aria-label={t('Falar o nome do card')} className="flex max-w-full"><MicButton field={titleField} value={title} onChange={setTitle} device={voice.device} transcription={voice.transcription} /></div>
       </div>
       {follows ? <Hint>{t('Este card acompanha uma conversa: o agente e o andamento são os dela. Aqui você muda o nome, a descrição, os critérios e a prioridade.')}</Hint> : null}
-      <div className="grid gap-3 sm:grid-cols-3">
-        {follows ? null : <Field label={t('Projeto')} className="sm:col-span-1"><Select value={project} disabled={fixed} required onChange={event => setProject(event.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>}
+      <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]">
+        {follows ? null : <ProjectFields projects={projects} value={project} disabled={fixed} onChange={setProject} />}
         <Field label={t('Prioridade')}><Select value={priority} onChange={event => setPriority(event.target.value as Card['priority'])}>{Object.entries(priorityLabel).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</Select></Field>
         {card ? null : <Field label={t('Começa em')}><Select value={column} onChange={event => setColumn(event.target.value)}><option value="ideas">{t('Ideias')}</option><option value="todo">{t('A fazer')}</option></Select></Field>}
       </div>

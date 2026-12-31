@@ -1,23 +1,23 @@
 import { heard } from '@/lib/heard'
 import type { useT } from '@/lib/i18n'
-import { repoOf } from '@/lib/sameProject'
+import { onlyOnce, repoOf, type Same } from '@/lib/sameProject'
 import type { Inventory } from '@/lib/types'
 import type { ProjectRow } from '@/live/hooks'
 import type { MachineView } from '@/live/machines'
 
-/** Um projeto, com todas as máquinas em que ele está. */
-export interface Choice { key: string; name: string; root?: boolean; /** Dono/repositório, como a máquina o escreve: é de onde outra máquina baixa. */ repo?: string; places: ProjectRow[] }
+/** Um projeto, com todas as máquinas em que ele está. repo: dono/repositório, como a máquina o escreve; é de onde outra máquina baixa. */
+export type Choice = Same<ProjectRow>
 export const keyOf = (project: Pick<ProjectRow, 'pc' | 'id'>) => project.pc + '|' + project.id
 
-/** O mesmo repositório em várias máquinas é um projeto só. A segunda cópia dele na mesma máquina é outra escolha: juntá-la a esconderia. */
-export function choicesOf(projects: ProjectRow[]): Choice[] {
-  const found: Choice[] = []
-  for (const project of projects) {
-    const repo = repoOf(project), same = repo && found.find(item => item.repo?.toLowerCase() === repo && !item.places.some(place => place.pc === project.pc))
-    if (same) same.places.push(project)
-    else found.push({ key: keyOf(project), name: project.name, places: [project], ...(project.root ? { root: true } : {}), ...(repo ? { repo: project.repos![0]! } : {}) })
-  }
-  return found.sort((a, b) => a.name.localeCompare(b.name))
+/** Cada repositório é um projeto só, esteja em quantas máquinas e pastas estiver. */
+export const choicesOf = (projects: ProjectRow[]): Choice[] =>
+  onlyOnce(projects, project => ({ key: keyOf(project), pc: project.pc, name: project.name, repo: repoOf(project) && project.repos![0], root: project.root, available: project.available }))
+/** O projeto que esta chave quer dizer: a dele, ou a de qualquer um dos lugares em que ele está (com | ou /). */
+export const choiceAt = (choices: Choice[], key: string) => choices.find(item => item.key === key || item.places.some(place => keyOf(place) === key.replace('/', '|')))
+/** Onde começar nele: numa máquina ligada em que a pasta abre e, de preferência, na que não serve os sites. */
+export function bestPlace(choice: Choice, machines: Pick<MachineView, 'id' | 'state' | 'role'>[]): ProjectRow {
+  const score = (place: ProjectRow) => { const machine = machines.find(item => item.id === place.pc); return (machine?.state === 'online' ? 0 : 4) + (place.available === false ? 2 : 0) + (machine?.role === 'deploy' ? 1 : 0) }
+  return [...choice.places].sort((a, b) => score(a) - score(b))[0]!
 }
 
 /** Por que esta máquina não pode baixar o projeto e começar nele agora. Nada: pode. */

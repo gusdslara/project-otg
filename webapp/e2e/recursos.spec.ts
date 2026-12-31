@@ -16,9 +16,9 @@ test('a vez: ver a ordem, mudar a prioridade de uma conversa e de um projeto, e 
   const projects = sheet(page).getByRole('region', { name: 'Prioridade dos projetos' })
   await expect(projects).toContainText('Todos com a prioridade normal.')
   await projects.getByRole('button', { name: 'Mudar' }).click()
-  await projects.getByRole('button', { name: 'Prioridade de Project OTG: Normal' }).click()
+  await projects.getByRole('button', { name: 'Prioridade de project-otg: Normal' }).click()
   await page.locator('[role^=menuitem]').filter({ hasText: 'À noite' }).click()
-  await expect(projects.getByRole('button', { name: 'Prioridade de Project OTG: À noite' })).toBeVisible()
+  await expect(projects.getByRole('button', { name: 'Prioridade de project-otg: À noite' })).toBeVisible()
 })
 
 test('pausar uma conversa e continuar dela mesma, sem parecer falha nem fila parada', async ({ page }) => {

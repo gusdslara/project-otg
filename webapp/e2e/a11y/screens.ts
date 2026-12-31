@@ -65,7 +65,7 @@ export const screens: Screen[] = [
   { name: 'painel: pedir algo', hash: '#/', open: async page => { await page.getByRole('button', { name: /^Pedir algo: / }).click(); await page.getByRole('dialog', { name: 'Pedir algo' }).getByRole('textbox').fill('Atualizar o Node') }, layer: dialog('Pedir algo') },
   { name: 'painel: menu de máquinas', hash: '#/', open: async page => { await page.getByRole('button', { name: /^Máquina: / }).filter({ visible: true }).first().click(); await menu(page).waitFor() }, layer: menu, arrows: true },
   { name: 'painel: menu da conta', hash: '#/', open: openAccount, layer: menu, arrows: true },
-  { name: 'painel: projeto aberto', hash: '#/', open: async page => { await page.getByRole('main').getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).filter({ visible: true }).first().click(); await page.getByText('Feito com').filter({ visible: true }).first().waitFor() } },
+  { name: 'painel: projeto aberto', hash: '#/', open: async page => { await page.getByRole('main').getByRole('button', { name: 'Ver medidas e serviços de lojamodelo' }).filter({ visible: true }).first().click(); await page.getByText('Feito com').filter({ visible: true }).first().waitFor() } },
   { name: 'painel: menu da máquina', hash: '#/', open: async page => { await page.getByRole('main').getByRole('button', { name: /^Ações de (Desktop|VPS|Notebook)/ }).filter({ visible: true }).first().click(); await menu(page).waitFor() }, layer: menu, arrows: true },
   { name: 'painel: aviso rápido', hash: '#/s/casa/s-relay', open: async page => { await chatMenu(page); await page.getByRole('menuitem', { name: 'Copiar caminho da pasta' }).click(); await page.locator('[aria-live=polite] > [role=status], [aria-live=polite] > [role=alert]').first().waitFor() } },
   { name: 'painel sem máquina conectada', hash: '#/', dirty: true, open: async page => { for (const pc of ['casa', 'notebook', 'vps']) await mock(page, 'online', { pc, online: false }); await page.getByText('0 de 4 conectadas').waitFor({ timeout: 20_000 }) } },
@@ -180,8 +180,8 @@ export const screens: Screen[] = [
   { name: 'editar card', hash: card(3), open: async page => { await page.getByRole('dialog').getByRole('button', { name: 'Editar', exact: true }).click(); await page.getByRole('dialog', { name: /^Editar card/ }).waitFor() }, layer: dialog(/^Editar card/) },
   { name: 'ajustes do projeto', hash: '#/kanban?ajustes=' + uid(901), open: async page => { await page.getByRole('dialog', { name: 'Ajustes do projeto' }).getByLabel('Branch de destino').waitFor() }, layer: dialog('Ajustes do projeto') },
   // O resto do console.
-  { name: 'projetos', hash: '#/projetos', open: async page => { await heading('Projetos')(page); await page.getByRole('button', { name: 'Ações de Project OTG' }).waitFor() } },
-  { name: 'issues', hash: '#/projetos', open: async page => { await page.getByRole('button', { name: 'Ações de Project OTG' }).click(); await page.getByRole('menuitem', { name: 'Issues' }).click(); await page.getByText('Terminal some ao girar o celular').waitFor() } },
+  { name: 'projetos', hash: '#/projetos', open: async page => { await heading('Projetos')(page); await page.getByRole('button', { name: 'Ações de project-otg' }).waitFor() } },
+  { name: 'issues', hash: '#/projetos', open: async page => { await page.getByRole('button', { name: 'Ações de project-otg' }).click(); await page.getByRole('menuitem', { name: 'Issues' }).click(); await page.getByText('Terminal some ao girar o celular').waitFor() } },
   { name: 'quadro do GitHub', hash: '#/quadro', open: async page => { await page.getByRole('button', { name: 'Mover Publicar no hub de apps' }).waitFor() } },
   // Máquinas, aba por aba, e o que ocupa a tela toda.
   { name: 'máquina: visão geral', hash: '#/maquinas/vps', open: async page => { await page.getByRole('region', { name: 'No ar e rodando' }).getByRole('listitem').first().waitFor() } },

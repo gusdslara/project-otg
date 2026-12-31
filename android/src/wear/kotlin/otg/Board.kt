@@ -283,7 +283,7 @@ private fun Happened(event: CardEvent, modifier: Modifier) = Column(modifier.pad
 @Composable
 internal fun NewCard(state: WearState, model: WearModel, nav: NavHostController) {
     val draft = state.draft
-    val repo = state.repos.firstOrNull { it.id == draft.repo }
+    val repo = Overview.repos(state).firstOrNull { it.id == draft.repo } ?: state.repos.firstOrNull { it.id == draft.repo }
     val input = rememberInput(model, tr(R.string.what_to_do), review = false) { text -> model.compose(state.draft.copy(text = text)) }
     val ready = repo != null && draft.text.isNotBlank()
     Screen(top = draft.text, edge = {

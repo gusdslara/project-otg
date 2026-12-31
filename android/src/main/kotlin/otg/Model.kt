@@ -423,11 +423,11 @@ data class Card(
 
 data class Criterion(val text: String, val done: Boolean)
 
-/** Repositório do quadro, para escolher onde nasce um card novo. */
-data class Repo(val id: String, val name: String, val host: String, val enabled: Boolean) {
+/** Repositório do quadro, para escolher onde nasce um card novo. `repo`: dono/nome no GitHub; o quadro guarda um destes por máquina. */
+data class Repo(val id: String, val name: String, val host: String, val enabled: Boolean, val repo: String = "") {
     companion object {
         fun of(row: JSONObject): Repo? =
-            row.text("id").takeIf(ID::matches)?.let { Repo(it, row.text("name").ifEmpty { it }, row.text("host"), row.optBoolean("enabled", true)) }
+            row.text("id").takeIf(ID::matches)?.let { Repo(it, row.text("name").ifEmpty { it }, row.text("host"), row.optBoolean("enabled", true), row.text("repo")) }
     }
 }
 
@@ -517,7 +517,8 @@ data class Agent(
     }
 }
 
-data class ProjectFolder(val id: String, val name: String, val ability: Ability)
+/** `repo`: dono/nome no GitHub, quando a pasta é de um só repositório. `root`: guarda outros projetos, não é um. */
+data class ProjectFolder(val id: String, val name: String, val ability: Ability, val repo: String = "", val root: Boolean = false)
 
 /** O que uma máquina oferece: agentes, pastas e serviços, cada um ligado ou desligado com o motivo. */
 data class Abilities(val agents: List<Agent>, val projects: List<ProjectFolder>, val command: Ability, val transcription: Ability, val terminal: Ability, val images: Ability) {
@@ -527,7 +528,12 @@ data class Abilities(val agents: List<Agent>, val projects: List<ProjectFolder>,
             return Abilities(
                 inventory.optJSONArray("agents").objects().map(Agent::of),
                 inventory.optJSONArray("projects").objects().map {
-                    ProjectFolder(it.text("id"), it.text("name").ifEmpty { it.text("id") }, Ability(it.optBoolean("available", true), said(it.text("reason"))))
+                    val repos = it.optJSONArray("repos")
+                    val root = it.optBoolean("root")
+                    ProjectFolder(
+                        it.text("id"), it.text("name").ifEmpty { it.text("id") }, Ability(it.optBoolean("available", true), said(it.text("reason"))),
+                        repos?.takeIf { all -> all.length() == 1 && !root }?.optString(0).orEmpty(), root,
+                    )
                 },
                 Ability.of(pc?.optJSONObject("command")), Ability.of(pc?.optJSONObject("transcription")), Ability.of(pc?.optJSONObject("terminal")),
                 Ability.of(pc?.optJSONObject("images")),
