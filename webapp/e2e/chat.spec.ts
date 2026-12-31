@@ -167,6 +167,15 @@ test('o terminal abre com um toque, no cabeçalho ou, no celular, no campo de me
   await expect(panel.getByRole('note')).toHaveCount(0)
 })
 
+test('duas conversas lado a lado: na estreita o terminal fica no campo de mensagem e não disputa o cabeçalho', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'lado a lado é da tela larga')
+  const button = page.getByRole('button', { name: 'Terminal', exact: true })
+  await page.setViewportSize({ width: 1024, height: 860 })
+  await login(page, '#/s/casa/s-relay?lado=notebook~s-site')
+  await expect(button.first()).toBeVisible()
+  for (const item of await button.all()) expect(await item.evaluate(node => node.closest('header') === null)).toBe(true)
+})
+
 test('terminal legível também com movimento reduzido', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await login(page, '#/s/casa/s-relay')

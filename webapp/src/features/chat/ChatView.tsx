@@ -352,12 +352,12 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const agentName = agentNames[session.agent] ?? session.agent
   const facts = [general ? t('Conversa geral') : projectName(session.project), general ? t('não vira card') : data.branch].filter(Boolean)
 
-  /** Um toque abre o terminal na pasta da conversa. No celular o cabeçalho não tem lugar para ele, e o botão fica no campo de mensagem. */
+  /** Um toque abre o terminal na pasta da conversa. Na conversa estreita (o celular, duas lado a lado) o cabeçalho não tem lugar para ele, e o botão fica no campo de mensagem. */
   const terminal = tabs.some(tab => tab.id === 'terminal')
   const terminalButton = (className: string) => terminal ? <IconButton icon={SquareTerminal} label={t('Terminal')} className={className} aria-pressed={panel === 'terminal'} disabled={offline && panel !== 'terminal'} onClick={() => { if (panel === 'terminal') closePanel(); else show('terminal') }} /> : null
 
   return (
-    <div className="@container flex h-full min-w-0 flex-col" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); addFiles.current?.(event.dataTransfer.files) } }}>
+    <div className="@container/conversa flex h-full min-w-0 flex-col" onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); addFiles.current?.(event.dataTransfer.files) } }}>
       <header className="flex min-h-14 shrink-0 items-center gap-1 border-b px-1.5 pt-[env(safe-area-inset-top)] short:min-h-11 lg:pl-4">
         <IconButton icon={ArrowLeft} label={t('Voltar')} className={cn('lg:hidden', bare && 'hidden')} onClick={() => goBack('/sessoes')} />
         <div className="@container min-w-0 flex-1 py-1 lg:py-2">
@@ -371,7 +371,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         {canStop ? <Button size="sm" variant="danger" icon={Square} className="hidden @md:inline-flex" onClick={() => void interrupt(pc, id)}>{t('Interromper')}</Button> : null}
         {general ? null : <SessionAddress pc={pc} project={session.project} session={id} card={cardId ?? undefined} />}
         <CommandMenu machine={machine} session={shown} path={data.cwd ?? session.cwd} running={data.running} />
-        {terminalButton('max-sm:hidden')}
+        {terminalButton('hidden @xl/conversa:inline-flex')}
         {tabs.length ? <IconButton ref={panelToggle} className="max-sm:hidden" icon={PanelRight} label={panel ? t('Fechar painel') : t('Abrir painel')} aria-pressed={Boolean(panel)} disabled={offline && !panel} onClick={() => setPanel(panel ? null : tabs[0]!.id)} /> : null}
         <Menu label={t('Ações da conversa')} trigger={<IconButton ref={actions} icon={Ellipsis} label={t('Ações da conversa')} />}>
           {tabs.map(tab => <MenuItem key={tab.id} icon={tab.icon} disabled={offline} onSelect={() => show(tab.id)}>{t(tab.label)}</MenuItem>)}
@@ -418,7 +418,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
             {write && agent && !notices.length && !data.running && away ? <p className="px-1 text-xs text-muted">{t('Você pediu {{asked}}, mas a última resposta usou {{used}}.', { ...away })}{sends && run?.model ? ' ' + t('A próxima vai com {{model}}.', { model: nameOf(run.model) }) : ''}</p> : null}
             {!write ? <p className="rounded-xl border bg-side px-3.5 py-2.5 text-sm text-muted">{t('Você pode ler esta conversa, mas não escrever nela.')}</p> : (
               <Composer draftKey={'otg-draft/' + key} device={device} target={{ session: id }} slash={slash} onSlash={item => void attempt(() => act(item))} onCommands={() => setCommanding(true)} localCommands={localCommands}
-                asideRoom={!terminal ? undefined : beside ? 'pr-24 max-sm:pr-36' : 'max-sm:pr-14'} aside={<>{terminalButton('text-muted hover:text-ink sm:hidden')}{beside ? <><AsideButton items={asides.items} open={asking !== null} onOpen={() => setAsking('')} />
+                asideRoom={!terminal ? undefined : beside ? 'pr-24 @max-xl/conversa:pr-36' : '@max-xl/conversa:pr-14'} aside={<>{terminalButton('text-muted hover:text-ink @xl/conversa:hidden')}{beside ? <><AsideButton items={asides.items} open={asking !== null} onOpen={() => setAsking('')} />
                   <IconButton icon={AudioLines} label={speaking ? t('Encerrar a conversa por voz') : pcs.ears ? t('Conversar por voz') : t('Conversa por voz indisponível: {{reason}}', { reason: pcs.reason })} aria-pressed={Boolean(speaking)} aria-disabled={!pcs.ears || undefined} className={cn('hover:text-ink', speaking ? 'text-accent' : 'text-muted')} onClick={converse} /></> : null}</>} onReady={onReady}
                 label={t('Mensagem')} placeholder={t('Mensagem para {{agent}}', { agent: agentName })} sendLabel={t('Enviar')}
                 busy={canStop} onStop={() => void interrupt(pc, id)} autoFocus={!several} accepts={acceptsOf(agent, inventory)}

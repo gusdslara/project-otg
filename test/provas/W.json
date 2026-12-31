@@ -1904,7 +1904,7 @@
       "test": "webapp/e2e/chat.spec.ts",
       "name": "o terminal abre com um toque, no cabeçalho ou, no celular, no campo de mensagem, e volta o mesmo depois de fechado",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "{terminalButton('max-sm:hidden')}",
+      "remove": "{terminalButton('hidden @xl/conversa:inline-flex')}",
       "put": "{terminalButton('hidden')}"
     }
   ]
