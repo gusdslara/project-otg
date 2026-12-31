@@ -6,6 +6,8 @@ export type Match = { key: string; params: Record<string, string>; rule: RouteRu
 type Pattern = { key: string; method: string; parts: string[]; rule: RouteRule }
 
 const PART = /^[a-z0-9][a-z0-9._-]{0,127}$/i
+/** A token is drawn, and one in 32 starts with "-" or "_". */
+const SHAPES: Record<string, RegExp> = { ':cursor': /^\d{1,10}$/, ':token': /^[a-z0-9_-]{1,128}$/i }
 const patterns = new WeakMap<object, Pattern[]>()
 
 function patternsOf(table: Record<string, RouteRule>): Pattern[] {
@@ -29,7 +31,7 @@ export function matchRoute(table: Record<string, RouteRule>, method: string, pat
     const same = pattern.parts.every((part, index) => {
       if (!part.startsWith(':')) return part === parts[index]
       params[part.slice(1)] = parts[index]
-      return part === ':cursor' ? /^\d{1,10}$/.test(parts[index]) : PART.test(parts[index])
+      return (SHAPES[part] ?? PART).test(parts[index])
     })
     if (same) return { key: pattern.key, params, rule: pattern.rule }
   }

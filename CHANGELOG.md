@@ -2,6 +2,16 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.11.3
+
+### Antes de atualizar
+
+- **Atualize só o painel.** O aplicativo e as máquinas continuam valendo como estão.
+
+### Corrigido
+
+- **Link público que não abria:** um em cada 32 links de arquivos gerados pedia para entrar em vez de mostrar os arquivos. Os que já foram criados voltam a abrir, com o mesmo endereço.
+
 ## 0.11.2
 
 ### Antes de atualizar
