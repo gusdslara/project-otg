@@ -166,7 +166,9 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R115 (W) O Painel mostra de uma vez todas as máquinas ligadas, em grade conforme quantas são, sem trocar de uma para outra e sem cortar informação. As desligadas ficam num link, com aviso quando uma caiu, que leva à página de todas as máquinas.
 - [x] R116 (W) Dentro da conversa, um toque abre um terminal na máquina e na pasta dela, para o comando que a IA não consegue rodar, no computador e no celular. A senha é pedida se faltar, e o terminal que já estava aberto volta no lugar de um novo.
 - [x] R117 (S W) O terminal da conversa também entra por ssh na máquina dela, como um login comum, com a conta, a chave ou o ssh-agent que a pessoa já tem em outra máquina, sem copiar a chave. O acesso se cadastra ali mesmo e passa a ser o do botão.
+- [x] R118 (S) A IA de qualquer conversa de um administrador, com qualquer agente e em qualquer máquina, vê os domínios da conta da Hostinger do painel e aponta endereços, sem chave na máquina. Nome livre sai na hora; o que já está no ar, ou se apaga, só muda depois de uma mensagem da pessoa. A conta também se conecta pelo terminal do servidor.
+  - Situação: provado com uma Hostinger falsa.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 712 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 716 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

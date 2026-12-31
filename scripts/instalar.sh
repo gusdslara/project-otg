@@ -9,7 +9,7 @@
 # Fica em ~/.local/share/otg (programa) e ~/.config/project-otg (configuração). Root só entra com o seu aceite.
 set -eu
 
-VERSION=0.16.0
+VERSION=0.17.0
 REPO=gusdslara/project-otg
 # A soma do pacote desta versão. Vem preenchida no roteiro de uma versão publicada e no que o painel entrega; vazia, vale a da lista da release.
 PACKAGE_SUM=''

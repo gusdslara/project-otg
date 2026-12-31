@@ -4,7 +4,7 @@ import type { Publication } from './publication.ts'
 
 /** Relay operations of a machine. Throws only when the relay could not be reached. */
 export type Api = {
-  call: (action: 'register' | 'claim' | 'lease' | 'commands' | 'report' | 'resume' | 'history' | 'evidence' | 'image' | 'session' | 'messages' | 'card' | 'address', body: Data, key?: string, signal?: AbortSignal) => Promise<Reply>
+  call: (action: 'register' | 'claim' | 'lease' | 'commands' | 'report' | 'resume' | 'history' | 'evidence' | 'image' | 'session' | 'messages' | 'card' | 'address' | 'domains', body: Data, key?: string, signal?: AbortSignal) => Promise<Reply>
 }
 
 export type Turn = {

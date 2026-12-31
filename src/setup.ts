@@ -652,6 +652,7 @@ function printHelp() {
   console.log(`Uso: otg setup [opções]             configura esta máquina
      otg setup relay --help       instala o painel neste servidor
      otg setup admin --help       ativa a conta do administrador do painel
+     otg setup hostinger --help   conecta a conta da Hostinger ao painel
 
 Opções:
   --id <id>          ID único da máquina no relay (ex: vps-dev, notebook, celular)

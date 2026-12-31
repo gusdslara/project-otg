@@ -5,6 +5,7 @@ import { decodePicture, MAX_THUMB, thumbnail, type Picture } from './evidence.ts
 import { APP_ROLE, bypasses, migrateBoard } from './migrate.ts'
 import type { AddressByAi } from '../../shared/dev.ts'
 import type { AddressAnswer, AddressAsk } from '../names/service.ts'
+import type { DomainsAnswer } from '../names/talk.ts'
 import { provision, type NamesPort } from './names.ts'
 import { Repository, type Row } from './repository.ts'
 import { clip, mask } from './text.ts'
@@ -22,6 +23,8 @@ export type KanbanOptions = {
   names?: NamesPort | (() => NamesPort | undefined)
   /** What a card asks for goes to the book of names, which keeps the limits. The board only says that the card is of that machine and still held by that run. */
   askName?: (input: AddressAsk) => Promise<AddressAnswer> | undefined
+  /** The domains, for the AI of a conversation. It is not of the board, which only opens the door of the machines. */
+  domains?: (machine: string, ask: Data) => Promise<DomainsAnswer> | undefined
   /** Whether the AI of a project may ask for an address. PATCH projects/:id, which is of who takes care of cards, does not reach it. */
   addressByAi?: (project: string, mode: AddressByAi, by: { token: string; machine: string }) => Promise<void>
   defaults?: { coder: Agent; reviewer: Agent }
@@ -492,6 +495,11 @@ export async function createKanban(options: KanbanOptions) {
         }
         return reply({ card: job(after, [], await repo.context()).card, comments: await repo.unread(cardId), leaseUntil: after.card.leaseUntil, stopped: result.stopped })
       })
+    }
+    if (path === '/domains') {
+      const answer = await options.domains?.(hostId, body)
+      if (!answer) throw new HttpError(503, 'O caderno de nomes ainda não abriu. Tente de novo em um minuto.')
+      return reply(answer as unknown as Data)
     }
     if (path === '/address') {
       const cardId = uuid(body.card, 'Card'), fence = fenceOf(body.fence), reason = clip(mask(string(body.reason, 'Motivo', 1000).replace(/\s+/g, ' ').trim()), 500)

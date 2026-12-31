@@ -22,7 +22,7 @@ export async function namesWorld({ key = 'account', publishAddress, projects = [
   const cloud = await fakeCloud([{ provider: 'hostinger' }]), restore = cloud.use(), dir = folder(), url = await database(), pool = new pg.Pool({ connectionString: url, max: 6 })
   pool.on('error', () => {})
   const link: NamesLink = { ...(key === 'json' ? { token: KEYS.hostinger.token } : {}), ...(publishAddress ? { publishAddress } : {}) }, errors: unknown[] = []
-  const kanban = await createKanban({ databaseUrl: url, names: () => link.port?.(), askName: input => link.ask?.(input), addressByAi: (project, mode, by) => link.settle!(project, mode, by), onError: error => { errors.push(error) } })
+  const kanban = await createKanban({ databaseUrl: url, names: () => link.port?.(), askName: input => link.ask?.(input), domains: (machine, ask) => link.domains?.(machine, ask), addressByAi: (project, mode, by) => link.settle!(project, mode, by), onError: error => { errors.push(error) } })
   link.kanban = () => kanban
   let context!: RelayContext
   const a = await world({ databaseUrl: url, options: { kanban, database: pool, stateDir: dir.path, modules: [withNames(link), given => { context = given; return {} }] } })

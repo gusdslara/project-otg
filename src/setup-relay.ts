@@ -6,6 +6,9 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
+import { createAccounts } from './cloud/accounts.ts'
+import { createCloudStore } from './cloud/store.ts'
+import { createSecretBox } from './secret-box.ts'
 import { activate, issueActivation } from './access/accounts.ts'
 import { createDirectory } from './access/directory.ts'
 import { HttpError, object, type Data } from './common.ts'
@@ -84,6 +87,30 @@ export async function runSetupAdmin(args: string[]) {
     }
     console.log('Conta do administrador ativada.')
   } finally { await directory.close() }
+}
+
+const HOSTINGER_HELP = `Uso, no servidor do painel, com OTG_KANBAN_DATABASE_URL e OTG_STATE_DIR definidas:
+  otg setup hostinger --stdin [--name <nome>]   lê o token da entrada, confere na Hostinger e o guarda cifrado no painel
+Se já houver uma conta da Hostinger, o token dela é trocado. Depois, reinicie o painel.
+O token não aparece na tela nem fica no histórico: otg setup hostinger --stdin < arquivo-do-token`
+
+/** The same as Ajustes, Provedor, for who has the token in a file of the server. */
+export async function runSetupHostinger(args: string[], input = () => readFileSync(0, 'utf8')) {
+  if (!args.includes('--stdin') || args.includes('--help')) return console.log(HOSTINGER_HELP)
+  const rest = args.filter(arg => arg !== '--stdin'), [flag, name] = rest
+  if (rest.length && (rest.length !== 2 || flag !== '--name')) throw new Error('Opção desconhecida: ' + rest.join(' '))
+  const { OTG_KANBAN_DATABASE_URL: connectionString, OTG_STATE_DIR: state } = process.env
+  if (!connectionString || !state) throw new Error('Defina OTG_KANBAN_DATABASE_URL e OTG_STATE_DIR como no serviço do painel. No Docker, rode dentro do contêiner: docker compose exec -T relay node src/main.ts setup hostinger --stdin')
+  const { default: pg } = await import('pg'), pool = new pg.Pool({ connectionString, max: 2, connectionTimeoutMillis: 10_000 })
+  pool.on('error', () => {})
+  try {
+    const store = createCloudStore(pool)
+    try { await store.open() } catch (error) { throw new Error('Não foi possível falar com o banco: ' + ((error as { code?: string })?.code ?? 'erro desconhecido')) }
+    const accounts = createAccounts({ store, secrets: createSecretBox(join(state, 'secret.key')), tell() {} }), old = store.accounts().filter(({ provider }) => provider === 'hostinger')
+    if (old.length > 1) throw new Error('Há mais de uma conta da Hostinger conectada. Troque a chave pelo painel, em Ajustes, Provedor.')
+    const data = { provider: 'hostinger', secret: { token: input().trim() }, ...(name ? { name } : {}) }, account = old[0] ? await accounts.change(old[0].id, data) : await accounts.add(data)
+    console.log((old[0] ? 'Token trocado na conta ' : 'Conta conectada: ') + account.name + ' (final ' + account.tail + '). Reinicie o painel para ele usar.')
+  } finally { await pool.end() }
 }
 
 const RELAY_HELP = `Uso: otg setup relay --domain otg.exemplo.com [opções]

@@ -26,7 +26,7 @@ import { routeUpgrades } from './upgrade.ts'
 import { Store } from './store.ts'
 import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
 import { installAgents, runSetup } from './setup.ts'
-import { runSetupAdmin, runSetupRelay } from './setup-relay.ts'
+import { runSetupAdmin, runSetupHostinger, runSetupRelay } from './setup-relay.ts'
 import { runDoctor } from './doctor.ts'
 import { runDev } from './dev/cli.ts'
 import { runHold } from './power/cli.ts'
@@ -158,7 +158,7 @@ function writeHostHash(hostId: string, hash: string): boolean {
 
 async function boot() {
   if (mode === 'host-token') return registerHostToken()
-  if (mode === 'setup') return file === 'relay' ? runSetupRelay(process.argv.slice(4)) : file === 'admin' ? runSetupAdmin(process.argv.slice(4)) : runSetup(process.argv.slice(3))
+  if (mode === 'setup') return file === 'relay' ? runSetupRelay(process.argv.slice(4)) : file === 'admin' ? runSetupAdmin(process.argv.slice(4)) : file === 'hostinger' ? runSetupHostinger(process.argv.slice(4)) : runSetup(process.argv.slice(3))
   if (mode === 'doctor') return runDoctor(process.argv.slice(3))
   if (mode === 'dev') return runDev(process.argv.slice(3))
   if (mode === 'manter-ligada') return runHold(process.argv.slice(3))
@@ -193,7 +193,7 @@ async function boot() {
     const names: NamesLink = { ...(data.hostingerToken ? { token: string(data.hostingerToken, 'Token Hostinger', 512) } : {}), ...(data.publishAddress ? { publishAddress: string(data.publishAddress, 'Endereço de publicação', 64) } : {}) }
     const board = databaseUrl ? await openLater(() => createKanban({
       databaseUrl: string(databaseUrl, 'Banco do Kanban', 2048),
-      names: () => names.port?.(), askName: input => names.ask?.(input), addressByAi: async (project, mode, by) => { if (!names.settle) throw new HttpError(503, 'O caderno de nomes ainda não abriu. Tente de novo em um minuto.'); await names.settle(project, mode, by) },
+      names: () => names.port?.(), askName: input => names.ask?.(input), domains: (machine, ask) => names.domains?.(machine, ask), addressByAi: async (project, mode, by) => { if (!names.settle) throw new HttpError(503, 'O caderno de nomes ainda não abriu. Tente de novo em um minuto.'); await names.settle(project, mode, by) },
       onError: error => console.error('Kanban:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido'),
     }), kanban => { if (push) void kanbanNotices(kanban, push).catch(error => console.error('Avisos do Kanban:', told(error))) }) : undefined
     names.kanban = () => board?.()

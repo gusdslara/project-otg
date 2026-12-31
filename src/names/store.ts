@@ -61,6 +61,8 @@ export function createNamesStore(pool: Pool, tenantId = TENANT) {
       [randomUUID(), zone, name, type, value, machine ?? null, project ?? null, card ?? null, by.kind, by.id ?? null, by.name ?? null])
       return row.id
     },
+    /** What the AIs of the conversations created in the last day. The ones of the cards have a limit of their own. */
+    madeToday: async (): Promise<number> => Number((await run("select count(*) as many from names.records where tenant_id = $1 and by_kind = 'ai' and card is null and at > now() - interval '24 hours'"))[0].many),
     async changed(id: string, value: string) { await run('update names.records set value = $3, at = now() where tenant_id = $1 and id = $2', [id, value]) },
     async forget(id: string) { await run('delete from names.records where tenant_id = $1 and id = $2', [id]) },
 

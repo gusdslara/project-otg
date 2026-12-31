@@ -68,7 +68,7 @@ No `host.json`, `"versions": false` desliga as consultas de versão da segunda e
 - Os agentes falam com os provedores deles, com as suas contas. As operações de git e do GitHub usam a conta conectada na máquina.
 - Instalar ou atualizar baixa do GitHub, de nodejs.org, de registry.npmjs.org, do instalador de cada agente e dos repositórios do sistema. Java pelo SDKMAN também pergunta a lista de versões a api.sdkman.io, dizendo só o tipo de processador. A primeira conferência de dependências baixa o verificador do GitHub, e o motor de voz vem de registry.npmjs.org, huggingface.co e GitHub.
 - A interpretação de comandos de voz usa o provedor que você escolher, só com o texto do comando. **A transcrição por Gemini ou OpenAI manda o áudio** ao serviço escolhido; com o motor de voz instalado na máquina, o áudio não sai dela. Sem motor nem chave, o ditado usa o reconhecimento de fala do navegador, que costuma mandar o áudio ao serviço do fabricante dele.
-- Com uma chave da Hostinger ou da Cloudflare, os nomes do DNS são lidos e mudados lá. Um webhook de DNS recebe o que você configurar.
+- Com uma chave da Hostinger ou da Cloudflare, os nomes do DNS são lidos e mudados lá. A da Hostinger fica só no painel: a IA de uma conversa de administrador pede a ele, cria sozinha só nome livre que aponta para uma máquina confirmada, e o resto espera uma mensagem da pessoa. Um webhook de DNS recebe o que você configurar.
 
 **No painel:**
 
