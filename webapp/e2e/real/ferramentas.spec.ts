@@ -65,7 +65,7 @@ test('instalar, atualizar, remover com o nome, conectar por link e por chave, e 
   await page.getByRole('dialog', { name: /^Conectar/ }).getByRole('button', { name: 'Conectar', exact: true }).click()
   const enter = page.getByRole('region', { name: 'Falta você entrar' })
   await expect(enter).toContainText('AB12-CD34')
-  await expect(enter.getByRole('link', { name: 'Abrir o endereço' })).toHaveAttribute('href', 'https://github.com/login/device')
+  await expect(enter.getByRole('link', { name: 'Abrir link' })).toHaveAttribute('href', 'https://github.com/login/device')
   tell('entrou')
   await expect(enter).toBeHidden({ timeout: 20_000 })
   await done(page); await go(page, '#/maquinas/casa?aba=ferramentas&lado=ferramenta:casa/github')

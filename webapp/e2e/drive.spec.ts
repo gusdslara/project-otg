@@ -16,12 +16,29 @@ test('contas: cada máquina mostra as IAs dela, e Conectar começa a entrada na 
   expect(asked.map(item => [item.path, item.body.op, item.body.params])).toEqual([['/pc/vps/v1/ops', 'agent.connect', { agent: 'codex', method: 'account' }]])
 })
 
+test('contas: no Antigravity o link é um botão, e o código que o site mostra se cola embaixo dele', async ({ page }) => {
+  await login(page, SCREEN)
+  await part(page, 'IAs e GitHub').getByRole('button', { name: /^Conectar Antigravity em VPS/ }).click()
+  await page.getByRole('dialog', { name: /^Conectar/ }).getByRole('button', { name: 'Conectar', exact: true }).click()
+  await confirmPassword(page)
+  const enter = page.getByRole('region', { name: 'Falta você entrar' })
+  await page.context().route('https://exemplo.com/**', route => route.fulfill({ body: 'entrar' }))
+  const [opened] = await Promise.all([page.waitForEvent('popup'), enter.getByRole('link', { name: 'Abrir link' }).click()])
+  await expect(opened).toHaveURL('https://exemplo.com/entrar?code=true')
+  await enter.getByLabel(/Copie e cole aqui/).fill('abc#123')
+  await enter.getByRole('button', { name: 'Enviar' }).click()
+  await expect(enter).toHaveCount(0)
+  await expect.poll(async () => (await mock(page, 'log')).items!.filter(item => /\/v1\/tasks\//.test(item.path) && item.body?.action === 'answer').map(item => item.body.text)).toEqual(['abc#123'])
+})
+
 test('Google Drive: entra uma vez, todas as máquinas recebem, e a chave secreta não volta para a tela', async ({ page }) => {
   await login(page, SCREEN)
   const drive = part(page, 'Google Drive')
   // O app que já está no rclone de uma máquina é a primeira escolha.
   await expect(drive.getByLabel(/^App do Google/)).toHaveValue('casa|meu-drive')
   await drive.getByLabel(/^App do Google/).selectOption('Outro app')
+  await drive.getByText('Como criar o app do Google').click()
+  await expect(drive.getByRole('link', { name: 'Abrir link' })).toHaveCount(3)
   await drive.getByLabel('ID do cliente', { exact: true }).fill('123-abc.apps.googleusercontent.com')
   await drive.getByLabel(/^Chave secreta do cliente/).fill('segredo-de-exemplo')
   await drive.getByRole('button', { name: 'Conectar o Google Drive' }).click()

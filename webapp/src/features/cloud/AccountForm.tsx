@@ -1,7 +1,7 @@
 import { CircleHelp, ExternalLink, FileUp, TriangleAlert } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Field, Hint, Input, Textarea } from '@/components/ui/basics'
-import { Button } from '@/components/ui/button'
+import { Button, LinkButton } from '@/components/ui/button'
 import { CodeBlock } from '@/features/chat/CodeBlock'
 import { ApiError, errorText } from '@/lib/api'
 import { useT } from '@/lib/i18n'
@@ -35,7 +35,7 @@ export function AccountForm({ account, onBusy, onDone }: { account?: CloudAccoun
         <input type="radio" name="provedor" value={id} checked={provider === id} onChange={() => { setProvider(id); setSecret({}) }} className="size-4 shrink-0 accent-accent" />{guides[id]!.name}</label>)}</div>}
       <section aria-label={t('Como criar a chave')} className="grid gap-2 text-sm"><h3>{t('Como criar a chave')}</h3>
         <ol className="grid list-decimal gap-1 pl-5">{guide.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
-        <a href={guide.site.href} target="_blank" rel="noreferrer" className="hit inline-flex w-fit items-center gap-1.5 font-medium text-accent hover:underline">{t(guide.site.label)}<ExternalLink className="size-3.5" aria-hidden /></a>
+        <LinkButton href={guide.site.href} target="_blank" rel="noreferrer" variant="tonal" className="w-fit" icon={ExternalLink}>{t(guide.site.label)}</LinkButton>
         {guide.policies.map(policy => <div key={policy.id} className="grid gap-1.5"><h4 className="text-sm font-medium">{t(policy.title)}</h4>{policy.optional ? <p>{t(policy.optional)}</p> : null}<CodeBlock language={policy.language} code={policy.code} /></div>)}
         {guide.stuck ? <div role="note" className="flex items-start gap-2.5 rounded-lg bg-side px-3 py-2"><CircleHelp className="mt-0.5 size-4 shrink-0 text-muted" aria-hidden /><div className="grid min-w-0 gap-0.5 [overflow-wrap:anywhere]"><p className="font-medium">{t(guide.stuck.title)}</p><p>{t(guide.stuck.text)}</p></div></div> : null}
         {guide.warning ? <p role="note" className="flex items-start gap-2.5 rounded-lg bg-warn-soft px-3 py-2"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden /><span className="min-w-0">{t(guide.warning)}</span></p> : null}

@@ -143,7 +143,7 @@ test('entrar em um agente: o link e o código aparecem, dá para copiar, e a tar
   await go(page, '#/maquinas/vps?lado=tarefa:t-login')
   const asks = sheet(page).getByRole('region', { name: 'Falta você entrar' })
   await expect(asks.locator('[data-copy="ABCD-1234"]')).toBeVisible()
-  await expect(asks.getByRole('link', { name: 'Abrir o endereço' })).toHaveAttribute('href', 'https://exemplo.com/entrar')
+  await expect(asks.getByRole('link', { name: 'Abrir link' })).toHaveAttribute('href', 'https://exemplo.com/entrar')
   await expect(sheet(page)).toContainText('Pode fechar: ela continua na máquina')
 })
 test('o OTG da máquina reinicia com a tarefa aberta: o fim que o evento não contou aparece', async ({ page }) => {

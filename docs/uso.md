@@ -188,7 +188,7 @@ No menu **⋯** de qualquer máquina, **Nome e ícone** muda como ela aparece no
 
 ## Contas e Drive
 
-Em **Ajustes → Contas e Drive** ficam, em um lugar só, as contas do Claude Code, do Antigravity, do Codex e do GitHub em cada máquina. **Conectar** abre o pedido na máquina escolhida e mostra aqui o endereço e o código, então dá para entrar pelo navegador do celular numa máquina que nem tem tela. **Instalar** aparece quando falta o programa. A conta fica guardada só na máquina. A busca rápida (**Ctrl K**) também leva até lá: digite "conectar".
+Em **Ajustes → Contas e Drive** ficam, em um lugar só, as contas do Claude Code, do Antigravity, do Codex e do GitHub em cada máquina. **Conectar** abre o pedido na máquina escolhida e mostra aqui o botão **Abrir link**, então dá para entrar pelo navegador do celular numa máquina que nem tem tela. No Codex e no GitHub, copie o código da tela e cole no site; no Claude Code e no Antigravity é o contrário: o site mostra um código no fim, e ele é colado aqui. **Copiar link** serve para entrar em outro aparelho. **Instalar** aparece quando falta o programa. A conta fica guardada só na máquina. A busca rápida (**Ctrl K**) também leva até lá: digite "conectar".
 
 ### Google Drive
 
