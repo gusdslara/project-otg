@@ -165,7 +165,8 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R114 (S W) Uma máquina cobrada por segundo desliga sozinha por duas chaves, juntas ou separadas: quando fica ociosa e em um horário. No horário, a pessoa escolhe entre esperar terminar o que roda e parar tudo na hora; nada a liga sozinho até ele acabar, e a máquina do painel fica sempre ligada. A economia mostrada usa o custo medido ou o valor mensal escrito no Financeiro.
 - [x] R115 (W) O Painel mostra de uma vez todas as máquinas ligadas, em grade conforme quantas são, sem trocar de uma para outra e sem cortar informação. As desligadas ficam num link, com aviso quando uma caiu, que leva à página de todas as máquinas.
 - [x] R116 (W) Dentro da conversa, um toque abre um terminal na máquina e na pasta dela, para o comando que a IA não consegue rodar, no computador e no celular. A senha é pedida se faltar, e o terminal que já estava aberto volta no lugar de um novo.
+- [x] R117 (S W) O terminal da conversa também entra por ssh na máquina dela, como um login comum, com a conta, a chave ou o ssh-agent que a pessoa já tem em outra máquina, sem copiar a chave. O acesso se cadastra ali mesmo e passa a ser o do botão.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 709 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 712 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

@@ -167,6 +167,27 @@ test('o terminal abre com um toque, no cabeçalho ou, no celular, no campo de me
   await expect(panel.getByRole('note')).toHaveCount(0)
 })
 
+test('entra por ssh com outra conta sem sair da conversa, e o próximo toque já usa esse acesso', async ({ page }) => {
+  await login(page, '#/s/casa/s-relay')
+  const button = page.getByRole('button', { name: 'Terminal', exact: true }), panel = page.getByRole('complementary', { name: 'Lateral da conversa' }), rows = page.locator('.xterm-rows')
+  await button.click()
+  await confirmPassword(page)
+  await expect(rows).toContainText('demo@casa')
+  await panel.getByRole('button', { name: 'Com qual conta entrar: devops' }).click()
+  await page.getByRole('menuitem', { name: 'Entrar por ssh com outra conta' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Entrar em Desktop de casa por ssh' })
+  await dialog.getByLabel('Usuário do ssh').fill('ubuntu')
+  await dialog.getByRole('button', { name: 'Testar conexão' }).click()
+  await dialog.getByText('É a mesma impressão digital').click()
+  await dialog.getByRole('button', { name: 'Salvar e entrar' }).click()
+  await expect(rows).toContainText('ubuntu@desktop-de-casa')
+  await expect(panel.getByRole('button', { name: 'Com qual conta entrar: ubuntu' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Fechar painel' }).click()
+  await button.click()
+  await expect(rows).toContainText('ubuntu@desktop-de-casa')
+  await expect(panel.getByRole('button', { name: /^Encerrar terminal/ })).toHaveCount(1)
+})
+
 test('duas conversas lado a lado: na estreita o terminal fica no campo de mensagem e não disputa o cabeçalho', async ({ page, isMobile }) => {
   test.skip(isMobile, 'lado a lado é da tela larga')
   const button = page.getByRole('button', { name: 'Terminal', exact: true })

@@ -1906,6 +1906,22 @@
       "file": "webapp/src/features/chat/ChatView.tsx",
       "remove": "{terminalButton('hidden @xl/conversa:inline-flex')}",
       "put": "{terminalButton('hidden')}"
+    },
+    {
+      "req": "R117",
+      "test": "webapp/src/features/chat/TerminalPanel.test.tsx",
+      "name": "com um acesso cadastrado para a máquina, um toque entra por ele, a partir de quem tem a chave; a pasta da conversa continua à mão",
+      "file": "webapp/src/features/chat/TerminalPanel.tsx",
+      "remove": "doors.find(item => item.key === via) ?? doors[0]",
+      "put": "doors.find(item => item.key === via)"
+    },
+    {
+      "req": "R117",
+      "test": "webapp/src/features/chat/TerminalPanel.test.tsx",
+      "name": "sem nenhum, cadastra ali mesmo depois de conferir a impressão digital, e já entra",
+      "file": "webapp/src/features/chat/doors.tsx",
+      "remove": "disabled={!reached?.checked}",
+      "put": "disabled={!reached}"
     }
   ]
 }

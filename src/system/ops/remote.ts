@@ -6,7 +6,7 @@ import type { HostContext } from '../../modules.ts'
 import { effectsOf } from '../effects.ts'
 import { follow, OpError } from '../exec.ts'
 import { CODE, fields, invalid, LOGIN, RESERVED, text, word, type Operation } from '../operation.ts'
-import { createSsh } from '../ssh.ts'
+import { agentSocket, createSsh } from '../ssh.ts'
 
 const AGENTS = ['claude', 'codex', 'antigravity'], HELPERS: Helper[] = ['none', 'read', 'full']
 /** Only what never needs quotes: it becomes part of a command that the shell of the other side reads. */
@@ -61,7 +61,7 @@ export const remoteInstall: Operation<'remote.install'> = {
     await look(context, target)
     task.step(1, 'running')
     const args = argsOf(publicUrl(context.config.relay.url), { machine, agents, login, helper }), script = readFileSync(fileURLToPath(new URL('../../../scripts/instalar.sh', import.meta.url)), 'utf8')
-    await follow(task, { file: 'ssh', args: [...createSsh(context).argsOf(target), receive(args)], input: code + '\n' + script })
+    await follow(task, { file: 'ssh', args: [...createSsh(context).argsOf(target), receive(args)], input: code + '\n' + script, env: agentSocket() })
     context.db.prepare('UPDATE ssh_targets SET machine = ? WHERE id = ?').run(machine, target.id)
   },
 }

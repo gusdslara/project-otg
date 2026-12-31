@@ -127,5 +127,20 @@
   "Entrar por ssh": "Entrer par ssh",
   "A IA trabalha nesta conversa pelo OTG. Enter abre mesmo assim; Ctrl+C desiste.": "L'IA travaille sur cette conversation via l'OTG. Entrée l'ouvre quand même ; Ctrl+C abandonne.",
   "Copiado. A IA ainda trabalha nesta conversa pelo OTG: espere ela terminar.": "Copié. L'IA travaille encore sur cette conversation via l'OTG : attendez qu'elle finisse.",
-  "A IA ainda não respondeu nesta conversa, então a CLI não a conhece.": "L'IA n'a pas encore répondu dans cette conversation, la CLI ne la connaît donc pas."
+  "A IA ainda não respondeu nesta conversa, então a CLI não a conhece.": "L'IA n'a pas encore répondu dans cette conversation, la CLI ne la connaît donc pas.",
+  "Com qual conta entrar": "Avec quel compte entrer",
+  "Conta do OTG, com as travas dela": "Le compte de l'OTG, avec ses restrictions",
+  "Na pasta da conversa": "Dans le dossier de la conversation",
+  "{{user}}, por ssh": "{{user}}, par ssh",
+  "Entrar por ssh com outra conta": "Entrer par ssh avec un autre compte",
+  "O endereço desta máquina não é conhecido.": "L'adresse de cette machine n'est pas connue.",
+  "Entrar em {{machine}} por ssh": "Entrer dans {{machine}} par ssh",
+  "Um login comum como {{name}}, com a chave de {{from}}. Continua aberto quando você sai desta tela.": "Une connexion ordinaire en tant que {{name}}, avec la clé de {{from}}. Elle reste ouverte quand vous quittez cet écran.",
+  "Login comum, com a chave de {{machine}}": "Connexion ordinaire, avec la clé de {{machine}}",
+  "Salvar e entrar": "Enregistrer et entrer",
+  "A chave continua na máquina que já a tem. Nada é copiado para {{machine}}.": "La clé reste sur la machine qui l'a déjà. Rien n'est copié vers {{machine}}.",
+  "Entrar a partir de": "Entrer à partir de",
+  "A máquina que tem a sua chave de ssh ou o seu ssh-agent.": "La machine qui a votre clé ssh ou votre ssh-agent.",
+  "Esta conta usa o sudo sem senha.": "Ce compte utilise sudo sans mot de passe.",
+  "Nesta conta o sudo pede senha ou não existe.": "Sur ce compte, sudo demande un mot de passe ou n'existe pas."
 }

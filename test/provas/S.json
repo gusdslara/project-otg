@@ -1834,6 +1834,14 @@
       "file": "src/power/cycle.ts",
       "remove": "cents: Math.round(told.reduce((sum, { cents }) => sum + cents, 0) / MONTH_HOURS * hours), currency: first.currency",
       "put": ""
+    },
+    {
+      "req": "R117",
+      "test": "test/system/ssh.test.ts",
+      "name": "a conferência usa o ssh-agent da pessoa",
+      "file": "src/system/ssh.ts",
+      "remove": ", env: agentSocket() })",
+      "put": " })"
     }
   ]
 }
