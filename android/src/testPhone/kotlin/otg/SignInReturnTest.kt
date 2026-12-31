@@ -62,7 +62,7 @@ class SignInReturnTest {
 
     @Test
     fun `só escuta no próprio aparelho, para uma página segura e onde ninguém escuta`() {
-        for (to in listOf("https://exemplo.com/volta", "http://192.0.2.1:$port/x", "http://127.0.0.1/x", "http://127.0.0.1:80/x", "http://127.0.0.1@192.0.2.1:$port/x", "otg://x")) assertNull(to, listen(link(to)))
+        for (to in listOf("https://exemplo.com/volta", "http://203.0.113.1:$port/x", "http://127.0.0.1/x", "http://127.0.0.1:80/x", "http://127.0.0.1@203.0.113.1:$port/x", "otg://x")) assertNull(to, listen(link(to)))
         assertNull(listen(link(state = "")))
         assertNull(listen(Uri.parse("mailto:a@exemplo.com")))
         ServerSocket(port, 1, java.net.InetAddress.getByName("127.0.0.1")).use { assertNull(listen(link())) }
