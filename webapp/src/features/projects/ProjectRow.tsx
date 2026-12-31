@@ -25,7 +25,7 @@ import { useMachine, useMachines, useProjectUsage } from '@/live/machines'
 import { askForFix, ProjectMenu, workPlace } from './actions'
 
 /** O que a tela sabe de um projeto: tudo, numa máquina v3; nome e repositório, numa 0.3.1. */
-export type ProjectView = Pick<ProjectInfo, 'id' | 'name' | 'machine'> & Partial<ProjectInfo> & { available?: boolean; reason?: string | null }
+export type ProjectView = Pick<ProjectInfo, 'id' | 'name' | 'machine'> & Partial<ProjectInfo> & { available?: boolean; reason?: string | null; /** Guarda outros projetos: não é um. */ root?: boolean }
 export const projectStates: Record<ProjectInfo['state'], { label: string; icon: LucideIcon; tone: string }> = {
   live: { label: msg('no ar'), icon: CircleDot, tone: 'ok' }, running: { label: msg('rodando'), icon: CircleDot, tone: 'busy' }, stopped: { label: msg('parado'), icon: CirclePause, tone: 'muted' }, failed: { label: msg('caiu'), icon: CircleX, tone: 'danger' },
 }

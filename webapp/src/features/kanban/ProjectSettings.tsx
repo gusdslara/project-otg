@@ -20,6 +20,7 @@ import { AgentPicker, pickBody } from './AgentPicker'
 import { useKanban } from './api'
 import { docsCard, openDocsCard } from './docs'
 import { devProblems, domainOk, nameOk } from './model'
+import { ProjectFields } from './ProjectFields'
 
 /** Exemplos do que se escreve em cada campo: branch, comando e endereço são iguais em todo idioma. */
 const SAMPLES = { branch: 'main', address: 'https://', command: 'deployer up', dev: { branch: 'dev', address: 'https://dev.', command: 'deployer up --env dev' } }
@@ -32,7 +33,7 @@ export function ProjectSettings({ projects, initial, onClose }: { projects: Kanb
   return (
     <Dialog wide title={t('Ajustes do projeto')} onClose={onClose}>
       {project ? <div className="grid gap-5">
-        <Field label={t('Projeto')}><Select value={id} onChange={event => setId(event.target.value)}>{projects.map(p => <option key={p.id} value={p.id}>{p.enabled ? p.name : t('{{name}} (desligado)', { name: p.name })}</option>)}</Select></Field>
+        <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]"><ProjectFields projects={projects} value={id} marked onChange={setId} /></div>
         {project.repo ? <Mono className="-mt-3">{project.host ? t('{{name}} em {{machine}}', { name: project.repo, machine: machine.name || project.host }) : project.repo}</Mono> : null}
         <SettingsForm key={project.id} project={project} />
         <WholeDocs key={'t' + project.id} project={project} />

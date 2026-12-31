@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { access, queryClient } from '@/features/auth/access'
 import * as kanbanApi from '@/features/kanban/api'
+import * as newSessions from '@/features/sessions/NewSession'
 import * as api from '@/lib/api'
 import type { Board, Device, Inventory } from '@/lib/types'
 import { card, session } from '@/test/helpers'
@@ -165,6 +166,28 @@ describe('comando rápido', () => {
     answer({ action: 'open_project', project: 'loja' })
     await interpret('abra o projeto loja', go)
     expect(go).toHaveBeenLastCalledWith('/sessoes?busca=Loja')
+  })
+  it('o projeto tem o nome do repositório, uma vez só, e o card entra no quadro dele mesmo com outro nome na máquina', async () => {
+    queryClient.setQueryData(keys.inventory('casa'), inventory({ projects: [{ id: 'copia', name: 'antigo', repos: ['dono/loja'] }, { id: 'p-otg', name: 'dev/ctrlb', repos: ['dono/ctrlb'] }, { id: 'p-dois', name: 'loja', repos: ['dono/loja'] }] }))
+    queryClient.setQueryData<Board>(keys.board, { cards: [], projects: [{ id: 'k1', name: 'dev/ctrlb', repo: 'dono/ctrlb', host: 'outra' }], controls: { paused: false } } as unknown as Board)
+    const request = answer({ action: 'card_create', project: 'ctrlb', text: 'Exportar conversa' })
+    const create = vi.spyOn(kanbanApi, 'kanban').mockResolvedValue({ card: card({ id: 'c-novo' }) })
+    const proposal = await interpret('x', go)
+    expect(request.mock.lastCall![2]).toMatchObject({ names: { projects: ['ctrlb', 'loja'] } })
+    expect(proposal!.facts[0]).toEqual(['Projeto', 'ctrlb'])
+    await proposal!.run()
+    expect(create).toHaveBeenCalledWith('cards', expect.objectContaining({ project: 'k1' }))
+    answer({ action: 'start', project: 'loja', agent: 'claude', text: 'oi' })
+    expect((await interpret('x', go))!.facts[0]).toEqual(['Projeto', 'loja'])
+  })
+  it('pedir um projeto numa máquina que não o tem abre a nova conversa nela, para baixar antes de começar', async () => {
+    access.set(current => ({ ...current, devices: ['casa', 'vps'].map(id => ({ id, name: id, prefix: '/pc/' + id, token: 't' })) }))
+    queryClient.setQueryData(keys.inventory('casa'), inventory({ projects: [{ id: 'p-otg', name: 'Project OTG', repos: ['dono/project-otg'] }] }))
+    queryClient.setQueryData(keys.inventory('vps'), inventory({ machine: { id: 'vps', name: 'VPS' }, projects: [{ id: 'site', name: 'site', repos: ['dono/site'] }] }))
+    const open = vi.spyOn(newSessions, 'newSession').mockImplementation(() => {})
+    answer({ action: 'start', machine: 'vps', project: 'project-otg', agent: 'claude', text: 'corrigir o menu' })
+    expect(await interpret('x', go)).toBeNull()
+    expect(open).toHaveBeenLastCalledWith({ pc: 'casa', project: 'p-otg', on: 'vps', agent: 'claude', text: 'corrigir o menu' })
   })
   it('programar e mover um card usam o Kanban do OTG, com proposta e confirmação, e dizem por que não dá', async () => {
     const todo = card({ id: 'c3', number: 3, title: 'Exportar conversa', column: 'todo', stage: 'idle', version: 4, project: { id: 'k1', name: 'Project OTG' } })

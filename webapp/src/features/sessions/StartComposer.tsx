@@ -33,7 +33,7 @@ import { useMachines, usePerson, type MachineView } from '@/live/machines'
 import { keys } from '@/live/live'
 import { acceptsOf, capabilityNote } from './capabilities'
 import { Picker, type Option } from './Picker'
-import { choicesOf, keyOf, whyNotHere } from './places'
+import { choiceAt, choicesOf, keyOf, whyNotHere, type Choice } from './places'
 import { Preparing } from './Preparing'
 
 /** Sem pedido guardado não há de quem ler a lista. */
@@ -51,8 +51,8 @@ const SUGGESTIONS = [msg('Verificar se o Java está instalado'), msg('Configurar
  * Só oferece o que a máquina informa que funciona; o que não funciona aparece desligado, com o motivo.
  * onLeave: a pessoa foi resolver algo em outra tela (instalar o agente, abrir o terminal). O que ela escreveu fica no rascunho.
  */
-export function StartComposer({ pc: wantedPc, project: wantedProject, general: wantedGeneral, agent: wantedAgent, text, files, autoFocus, onStarted, onLeave }: {
-  pc?: string; project?: string; general?: boolean; agent?: string; text?: string; files?: File[]; autoFocus?: boolean; onStarted(pc: string, id: string): void; onLeave?(): void
+export function StartComposer({ pc: wantedPc, project: wantedProject, on: wantedOn, general: wantedGeneral, agent: wantedAgent, text, files, autoFocus, onStarted, onLeave }: {
+  pc?: string; project?: string; /** Começar nesta máquina, mesmo que o projeto ainda não esteja nela. */ on?: string; general?: boolean; agent?: string; text?: string; files?: File[]; autoFocus?: boolean; onStarted(pc: string, id: string): void; onLeave?(): void
 }) {
   const t = useT()
   const fleet = useFleet(true)
@@ -64,7 +64,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   const [projectKey, setProject] = useState(wantedProject ? (wantedPc ?? '') + '|' + wantedProject : '')
   const [generalPc, setGeneral] = useState(wantedPc)
   /** A máquina que a pessoa escolheu para o projeto. Sem escolha, ele abre onde já está. */
-  const [chosenPc, setChosenPc] = useState<string>()
+  const [chosenPc, setChosenPc] = useState(wantedOn)
   const [preparing, setPreparing] = useState<{ pc: string; task: Task; text: string }>()
   const [agentChoice, setAgent] = useState(wantedAgent)
   const [model, setModel] = useState<string>()
@@ -77,7 +77,8 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   // Há algo escrito, anexado ou em gravação: daqui em diante o destino só muda pela mão da pessoa.
   const [filled, setFilled] = useState(false)
   // O projeto em uso, com o nome: se a máquina dele sai do ar, ele continua no campo, com o motivo, e nada vai para outro lugar.
-  const [held, hold] = useState<{ id: string; pc: string; name: string }>()
+  // out: já não abria na máquina dele quando foi escolhido, então o pedido pode ir para outra.
+  const [held, hold] = useState<{ id: string; pc: string; name: string; out?: boolean }>()
   const fill = useRef<((files: Iterable<File>, text?: string) => void) | null>(null)
   const onReady = useCallback((add: (files: Iterable<File>, text?: string) => void) => { fill.current = add }, [])
 
@@ -85,13 +86,19 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   // A que dá para ligar, ou que pode receber depois, entra na lista com o que o painel guardou dela.
   const asleep = machines.filter(item => waysOf(item).length), kept = useAsleep(asleep)
   const inventories = new Map([...kept, ...fleet.inventories]), waits = (id: string) => inventories.has(id) && asleep.some(item => item.id === id)
-  const away = (id: string) => { const machine = machines.find(item => item.id === id); return waits(id) ? undefined : fleet.offline.has(id) || machine?.state === 'offline' ? machine && isAway(machine) ? t('Esta máquina não está ligada agora.') : t('Sem conexão com esta máquina agora.') : machine?.state === 'waiting' ? t('Esta máquina ainda não tem o OTG.') : undefined }
+  const silent = (id: string) => { const machine = machines.find(item => item.id === id); return machine && isAway(machine) ? t('Esta máquina não está ligada agora.') : t('Sem conexão com esta máquina agora.') }
+  const away = (id: string) => { const machine = machines.find(item => item.id === id); return waits(id) ? undefined : fleet.offline.has(id) || machine?.state === 'offline' ? silent(id) : machine?.state === 'waiting' ? t('Esta máquina ainda não tem o OTG.') : undefined }
   // Uma máquina sem conexão não responde o que tem: esperar por ela deixaria a tela "carregando" para sempre.
   const loading = fleet.loading && fleet.devices.some(item => !away(item.id) && !inventories.has(item.id))
   const names = commonNames(inventories), everywhere: ProjectRow[] = [...fleet.projects, ...[...kept].flatMap(([pc, item]) => fleet.inventories.has(pc) ? [] : item.projects.map(project => ({ ...project, pc, pcName: machines.find(found => found.id === pc)?.name ?? item.machine.name })))].map(project => ({ ...project, name: names[keyOf(project)] ?? project.name }))
   // As ligadas primeiro: a escolha automática não liga uma máquina à toa.
   const projects = everywhere.filter(p => !away(p.pc)).sort((a, b) => Number(waits(a.pc)) - Number(waits(b.pc)) || a.name.localeCompare(b.name))
   const open = projects.filter(p => p.available !== false)
+  // A que o painel sabe ligar abre o projeto agora. Uma em que o pedido só ficaria guardado até ela voltar, não.
+  const startable = (id: string) => asleep.some(item => item.id === id && waysOf(item).includes('start'))
+  const choices = choicesOf(everywhere), usable = (item: ProjectRow) => item.available !== false && !away(item.pc) && (!waits(item.pc) || startable(item.pc))
+  /** Onde o projeto já está e abre agora: as ligadas primeiro, e a que serve os sites por último. */
+  const homes = (item: Choice | undefined) => (item?.places ?? []).filter(usable).sort((a, b) => Number(waits(a.pc)) - Number(waits(b.pc)) || Number(machines.find(m => m.id === a.pc)?.role === 'deploy') - Number(machines.find(m => m.id === b.pc)?.role === 'deploy'))
   const find = (from: typeof projects, key: string) => from.find(p => p.pc + '|' + p.id === key || (key.startsWith('|') && key.slice(1) === p.id))
   // Conversa geral: só em máquina v3, e para quem recebeu essa permissão nela.
   const allowed = machines.filter(machine => machine.role !== 'phone' && machine.can.includes('sessions.general') && machine.can.includes('sessions.write'))
@@ -106,16 +113,19 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
   // Quem pediu uma máquina e não disse o projeto recebe um projeto dela, não o último usado em outra.
   const near = wantedPc && !wantedProject ? open.filter(p => p.pc === wantedPc) : open
   const missing = asked && { ...asked, pcName: '', available: false, reason: loading || !inventories.has(asked.pc) ? t('Carregando projetos…') : t('este projeto não está mais nesta máquina.') }
-  const wanted = kind === 'general' ? undefined : asked ? find(everywhere, asked.pc + '|' + asked.id) ?? missing : find(projects, projectKey) ?? find(near, lastProject()) ?? near.find(p => p.pc === pcFilter.get()) ?? near[0] ?? open[0] ?? projects[0]
+  const wanted = kind === 'general' ? undefined : asked ? find(everywhere, asked.pc + '|' + asked.id) ?? missing : find(projects, projectKey) ?? find(near, lastProject()) ?? homes(choiceAt(choices, lastProject())).find(p => near.includes(p)) ?? near.find(p => p.pc === pcFilter.get()) ?? near[0] ?? open[0] ?? projects[0]
   const wish = agentChoice ?? saved.get('otg-agent') ?? 'claude'
   // O mesmo projeto pode estar em várias máquinas. Na escolhida ele abre onde está ou, se não está, é baixado antes.
-  const choices = choicesOf(everywhere), choice = wanted && choices.find(item => item.places.some(at => keyOf(at) === keyOf(wanted)))
+  const choice = wanted && choiceAt(choices, keyOf(wanted))
+  // A máquina dele não abre o projeto agora: vale outra que o tenha e, sem nenhuma, uma que possa baixá-lo. Quem já escrevia para uma que caiu não é levado.
+  const stuck = Boolean(wanted && choice && !chosenPc && wanted !== missing && staying !== wanted.pc && !usable(wanted) && (!held || held.out)), elsewhere = stuck ? homes(choice)[0] : undefined
   // Cheia, e nenhuma outra tem o projeto: vale a de mais folga entre as que podem baixá-lo. Quem escolheu a máquina ou quis ficar não é levado.
-  const spill = wanted && choice && !chosenPc && wanted !== missing && staying !== wanted.pc && priority !== 'night' && isFull(inventories.get(wanted.pc)) && !roomier(wanted, wish, open, machines, fleet.inventories)
+  const spill = stuck ? elsewhere ? undefined : emptier(wanted!.pc, wish, machines, fleet.inventories, item => !away(item.id) && !choice!.places.some(at => at.pc === item.id) && !whyNotHere(t, choice!, item, inventories.get(item.id)), true) : wanted && choice && !chosenPc && wanted !== missing && staying !== wanted.pc && priority !== 'night' && isFull(inventories.get(wanted.pc)) && !roomier(wanted, wish, open, machines, fleet.inventories)
     ? emptier(wanted.pc, wish, machines, fleet.inventories, item => !choice.places.some(at => at.pc === item.id) && !whyNotHere(t, choice, item, inventories.get(item.id))) : undefined
   const aim = wanted && chosenPc !== wanted.pc ? chosenPc ?? spill : undefined, there = aim ? choice?.places.find(at => at.pc === aim) : undefined, cloning = aim && choice && !there ? aim : undefined
   // Com a máquina cheia, o pedido vai para outra que tenha o projeto, a não ser que a pessoa queira ficar ou o tenha deixado para a noite.
-  const moved = wanted && !aim && wanted !== missing && staying !== wanted.pc && priority !== 'night' ? roomier(wanted, wish, open, machines, fleet.inventories) : undefined
+  const moved = elsewhere ?? (wanted && !aim && wanted !== missing && staying !== wanted.pc && priority !== 'night' ? roomier(wanted, wish, open, machines, fleet.inventories) : undefined)
+  const off = stuck && wanted ? away(wanted.pc) ?? (waits(wanted.pc) && !startable(wanted.pc) ? silent(wanted.pc) : undefined) ?? (heard(wanted.reason ?? '') || t('a pasta deste projeto não está disponível nesta máquina.')) : undefined
   const project = there ?? moved ?? wanted
   const place = general ?? cloning ?? project?.pc
   // A escolha automática vale até haver conteúdo. Enquanto as máquinas ainda respondem, só a do último destino é definitiva.
@@ -146,7 +156,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
     // Sem nenhuma máquina dele no ar, ainda dá para baixar em outra.
     const reason = free || machines.some(at => at.can.includes('sessions.write') && !item.places.some(({ pc }) => pc === at.id) && !away(at.id) && !whyNotHere(t, item, at, inventories.get(at.id))) ? undefined
       : away(first.pc) ?? (heard(first.reason ?? '') || t('a pasta deste projeto não está disponível nesta máquina.'))
-    return { key: item.key, name: item.name, icon: item.root ? FolderTree : FolderGit2, badge: item.root ? t('Raiz') : undefined, reason, detail: several ? item.places.map(at => machineName(at.pc)).join(' · ') : undefined }
+    return { key: item.key, name: item.name, icon: item.root ? FolderTree : FolderGit2, badge: item.root ? t('Raiz') : undefined, reason, detail: several ? [...new Set(item.places.map(at => machineName(at.pc)))].join(' · ') : undefined }
   })
   if (project && project === missing) targets.push({ key: keyOf(project), name: project.name, icon: FolderGit2, reason: heard(project.reason ?? '') || undefined })
   const blocked = general !== undefined && !anywhere.includes(general) ? (loading ? t('Carregando projetos…') : (machine?.name ?? general) + ': ' + (places.find(item => item.key === general)?.reason ?? t('você não pode abrir conversa geral nesta máquina.')))
@@ -156,16 +166,16 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
     : !cloning && project?.available === false ? project.name + ': ' + (heard(project.reason ?? '') || t('a pasta deste projeto não está disponível nesta máquina.'))
     : !ready?.enabled ? (agent?.name ?? t('O agente')) + ': ' + (ready?.reason ?? t('não está disponível nesta máquina.')) : undefined
 
-  const settle = (row: ProjectRow) => { setKind('project'); setProject(keyOf(row)); hold({ id: row.id, pc: row.pc, name: row.name }); saved.set(LAST_PROJECT, keyOf(row)) }
-  /** Trocar de projeto não troca a máquina que a pessoa escolheu, a não ser que ele não possa ir para ela. */
+  const settle = (row: ProjectRow) => { setKind('project'); setProject(keyOf(row)); hold({ id: row.id, pc: row.pc, name: row.name, ...(usable(row) ? {} : { out: true }) }); saved.set(LAST_PROJECT, keyOf(row)) }
+  /** O projeto abre onde já está, de preferência na máquina em uso. Só quando não abre em nenhuma ele é baixado em outra. */
   const pickProject = (key: string) => {
     const picked = choices.find(item => item.key === key), at = chosenPc ?? wantedPc
     if (!picked) return
-    const usable = picked.places.filter(item => item.available !== false && !away(item.pc)), found = usable.find(item => item.pc === at), into = machines.find(item => item.id === at)
-    const stays = found ?? (into && !away(into.id) && !picked.places.some(item => item.pc === at) && !whyNotHere(t, picked, into, inventories.get(into.id)))
+    const ready = homes(picked), found = ready.find(item => item.pc === at), into = machines.find(item => item.id === at)
+    const stays = found ?? (!ready.length && into && !away(into.id) && !picked.places.some(item => item.pc === at) && !whyNotHere(t, picked, into, inventories.get(into.id)))
     setChosenPc(stays ? at : undefined)
     if (!stays || at !== staying) stay(undefined)
-    settle(found ?? usable.find(item => item.pc === project?.pc) ?? usable.sort((a, b) => Number(waits(a.pc)) - Number(waits(b.pc)))[0] ?? picked.places[0]!)
+    settle(found ?? ready.find(item => item.pc === project?.pc) ?? ready[0] ?? picked.places[0]!)
   }
   const pickMachine = (id: string) => {
     if (kind === 'general') { setKind('general'); setGeneral(id); saved.set(LAST_GENERAL, id); return }
@@ -209,8 +219,8 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
         {cloning && !noClone ? <Hint data-clone-note>{t('{{name}} ainda não está em {{machine}}. O OTG baixa o repositório, instala as dependências e começa a conversa lá. O que não foi enviado ao GitHub não vai junto.', { name: choice!.name, machine: machineName(cloning) })}</Hint> : null}
         {project && 'root' in project && project.root && general === undefined ? <Hint data-root-note>{t('Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.')}</Hint> : null}
       </div>
-      {moved && wanted ? <MovedNotice from={wanted} to={moved} device={origin} onStay={() => stay(wanted.pc)} /> : null}
-      {spill && cloning === spill && wanted ? <MovedNotice from={wanted} to={{ ...wanted, pc: spill, pcName: machineName(spill) }} device={origin} onStay={() => stay(wanted.pc)} /> : null}
+      {moved && wanted ? <MovedNotice from={wanted} to={moved} device={origin} off={off} onStay={off && !waits(wanted.pc) ? undefined : () => stay(wanted.pc)} /> : null}
+      {spill && cloning === spill && wanted ? <MovedNotice from={wanted} to={{ ...wanted, pc: spill, pcName: machineName(spill) }} device={origin} off={off} onStay={off && !waits(wanted.pc) ? undefined : () => stay(wanted.pc)} /> : null}
       <Composer key={text ?? ''} draftKey={autoFocus ? 'otg-new-draft' : 'otg-quick-draft'} initialText={text} initialFiles={files} device={device} target={project && !cloning ? { project: project.id } : undefined} slash={slash} autoFocus={autoFocus} minRows={3} onReady={onReady} onFilled={setFilled}
         placeholder={general !== undefined ? t('Pedir algo: instalar, verificar, configurar…') : t('Descreva a tarefa, o erro ou a ideia…')} label={t('O que você quer fazer?')} sendLabel={t('Iniciar conversa')} sendWith="ctrl" blocked={blocked} note={capabilityNote(agent)} accepts={acceptsOf(agent, inventory)}
         controls={agent ? narrow => {
@@ -235,7 +245,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, general: w
             if (task) setPreparing({ pc: cloning, task, text: prompt })
             return
           }
-          const result = await request<{ session: Session }>(device!, 'start', { ...body(prompt), ...(moved && wanted ? { moved: wanted.pcName } : {}), ...extra }, { patience: START_PATIENCE })
+          const result = await request<{ session: Session }>(device!, 'start', { ...body(prompt), ...(moved && moved !== elsewhere && wanted ? { moved: wanted.pcName } : {}), ...extra }, { patience: START_PATIENCE })
           keepPlace()
           void queries.invalidateQueries({ queryKey: keys.inventory(device!.id) })
           onStarted(device!.id, result.session.id)

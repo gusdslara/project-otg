@@ -464,8 +464,8 @@
       "test": "webapp/src/features/kanban/KanbanPage.celular.test.tsx",
       "name": "o quadro do celular junta os cards de todos os repositórios e move um deles pelo menu",
       "file": "webapp/src/features/kanban/KanbanPage.tsx",
-      "remove": "filterCards(all ?? [], { project, situation, origin })",
-      "put": "filterCards(all ?? [], { project: project || board.data?.projects[0]?.id || '', situation, origin })"
+      "remove": "filterCards(all ?? [], { project: scope, situation, origin })",
+      "put": "filterCards(all ?? [], { project: scope || board.data?.projects[0]?.id || '', situation, origin })"
     },
     {
       "req": "R20",

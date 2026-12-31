@@ -85,7 +85,7 @@ export function makePc(id: string, online = true): Pc {
     devices: [{ id: 'd'.repeat(64), name: 'Celular S23', terminal: false }, { id: 'e'.repeat(64), name: 'Relógio', terminal: false }],
     git: [{ path: 'src/relay.ts', index: '.', worktree: 'M', added: 5, removed: 2 }, { path: 'test/relay.test.ts', index: 'M', worktree: '.', added: 24, removed: 0 }, { path: 'notas.txt', index: '?', worktree: '?', added: 0, removed: 0 }],
     runtime: {
-      servers: [{ port: 5173, kind: 'frontend', address: '127.0.0.1', process: 'bun', projectName: 'Project OTG', projectId: 'p-otg', command: 'bun run dev --host 127.0.0.1', pid: 4242 }, { port: 5432, kind: 'database', address: '127.0.0.1', process: 'postgres', command: 'postgres -D /var/lib/postgres/data', pid: 811 }],
+      servers: [{ port: 5173, kind: 'frontend', address: '127.0.0.1', process: 'bun', projectName: 'project-otg', projectId: 'p-otg', command: 'bun run dev --host 127.0.0.1', pid: 4242 }, { port: 5432, kind: 'database', address: '127.0.0.1', process: 'postgres', command: 'postgres -D /var/lib/postgres/data', pid: 811 }],
       containers: [{ id: 'c1', name: 'caddy', image: 'caddy:2', state: 'running', status: 'Up 3 days', ports: '80, 443' }, { id: 'c2', name: 'lojamodelo-db', image: 'postgres:18', state: 'exited', status: 'Exited (0)' }],
       tunnels: [], managed: [], tunnelConfigured: true, devProxy: { available: true },
     },

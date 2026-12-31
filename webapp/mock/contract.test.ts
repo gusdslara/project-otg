@@ -163,7 +163,7 @@ test('simulador: conversa direta ganha card, o card acompanha a conversa até co
   const row = async () => (await pc('inventory')).body.sessions.find((item: Json) => item.id === started.id) as Json
   const card = async () => (await relay('board')).body.cards.find((item: Json) => item.session?.id === started.id) as Json
   const born = await card()
-  assert.deepEqual([born.origin, born.titleBy, born.title, born.column, born.situation, born.project.name], ['session', 'ai', 'Mostre o consumo de tokens por projeto', 'coding', 'working', 'Project OTG'])
+  assert.deepEqual([born.origin, born.titleBy, born.title, born.column, born.situation, born.project.name], ['session', 'ai', 'Mostre o consumo de tokens por projeto', 'coding', 'working', 'project-otg'])
   assert.deepEqual((await row()).cardRef, { id: born.id, number: born.number, title: born.title })
   const seen: number[] = []
   for (let tries = 0; (await row()).situation !== 'done'; tries++) {
@@ -301,7 +301,7 @@ test('simulador: o comando muda com o texto, o card acompanha o pedido respondid
   assert.deepEqual(await command('corrigir o menu do celular'), { action: 'start', project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular' })
   assert.deepEqual(await command('crie um card para exportar o relatório em PDF'), { action: 'card_create', text: 'exportar o relatório em PDF' })
   assert.deepEqual(await command('mova o card #7 para a coluna A fazer'), { action: 'card_move', session: '7', text: 'A fazer' })
-  assert.deepEqual(await command('programe o card #7 do LojaModelo'), { action: 'card_start', project: 'LojaModelo', session: '7' })
+  assert.deepEqual(await command('programe o card #7 do lojamodelo'), { action: 'card_start', project: 'lojamodelo', session: '7' })
   assert.deepEqual(await command('diga na conversa Corrigir a reconexão do relay: rode os testes de novo'), { action: 'message', session: 'Corrigir a reconexão do relay', text: 'rode os testes de novo' })
   assert.deepEqual(await command('quais são as pendências?'), { action: 'list_pending' })
   assert.deepEqual(await command('...'), { action: 'unknown' })

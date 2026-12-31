@@ -12,7 +12,7 @@ test('abrir a linha mostra versões e vulneráveis, copia o endereço e leva aos
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await login(page, '#/projetos')
   // Está em duas máquinas e é uma linha só, com o usuário e o IP de cada uma.
-  const store = row(page, 'LojaModelo')
+  const store = row(page, 'lojamodelo')
   await expect(store).toHaveCount(1)
   await expect(store.locator('[data-origin="VPS de produção"]').filter({ visible: true })).toContainText('203.0.113.10')
   await expect(store.locator('[data-origin="Desktop de casa"]').filter({ visible: true })).toContainText('203.0.113.20')
@@ -20,8 +20,8 @@ test('abrir a linha mostra versões e vulneráveis, copia o endereço e leva aos
   await store.locator('[data-copy="https://loja.exemplo.com/"]').click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://loja.exemplo.com/')
 
-  await store.getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click()
-  const open = page.locator('tr[id]').filter({ has: page.getByRole('tablist', { name: 'Onde ver LojaModelo' }) })
+  await store.getByRole('button', { name: 'Ver medidas e serviços de lojamodelo' }).click()
+  const open = page.locator('tr[id]').filter({ has: page.getByRole('tablist', { name: 'Onde ver lojamodelo' }) })
   await expect(open.getByText('Next.js 16')).toBeVisible()
   await expect(open.getByText('2 vulneráveis (a pior é alta)')).toBeVisible()
   await expect(open.locator('[data-unit="docker:lojamodelo-web"]')).toBeVisible()
@@ -89,7 +89,7 @@ test('usar uma pasta põe o projeto na lista sem recarregar, e tirar do painel o
 
 const STATES: [name: string, hash: string, open?: (page: Page) => Promise<void>][] = [
   ['lista', '#/projetos'],
-  ['linha aberta', '#/projetos', async page => { await page.getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click(); await page.locator('[data-unit]').first().waitFor() }],
+  ['linha aberta', '#/projetos', async page => { await page.getByRole('button', { name: 'Ver medidas e serviços de lojamodelo' }).click(); await page.locator('[data-unit]').first().waitFor() }],
   ['pôr um projeto', '#/projetos', async page => { await page.getByRole('button', { name: 'Adicionar projeto' }).click(); await page.getByLabel(/^Repositório/).fill('exemplo/loja') }],
   ...(['Resumo', 'Dependências', 'Serviços', 'Histórico'] as const).map((tab): [string, string, (page: Page) => Promise<void>] => ['painel: ' + tab, '#/projetos?lado=projeto:vps/p-loja', async page => { await sheet(page).getByRole('tab', { name: new RegExp('^' + tab) }).click() }]),
 ]

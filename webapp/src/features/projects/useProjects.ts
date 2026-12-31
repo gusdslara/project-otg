@@ -13,7 +13,7 @@ import type { ProjectView } from './ProjectRow'
 const weight = { live: 0, running: 0, failed: 0, stopped: 1 } as const
 type Listed = Inventory['projects'][number]
 /** Só vale como o mesmo projeto o repositório que é dele: uma pasta com vários repositórios dentro não é o projeto de nenhum. */
-const repoOf = (listed: Listed | undefined, info?: ProjectInfo) => (info?.repo ?? (listed?.repos?.length === 1 ? listed.repos[0] : undefined))?.toLowerCase()
+const repoOf = (listed: Listed | undefined, info?: ProjectInfo) => listed?.root ? undefined : (info?.repo ?? (listed?.repos?.length === 1 ? listed.repos[0] : undefined))?.toLowerCase()
 
 /** Os outros lugares do mesmo projeto: os ligados à mão, que a máquina guarda, e os de mesmo repositório nas outras máquinas. */
 function linksOf(pc: string, repo: string | undefined, info: ProjectInfo | undefined, inventories: Fleet['inventories']): ProjectInfo['links'] {
@@ -29,7 +29,7 @@ export function projectsOf(pc: string, listed: Listed[] | undefined, items: Proj
   const names = commonNames(inventories)
   const view = (id: string): ProjectView => {
     const project = named.get(id), info = known.get(id)
-    return { name: project?.name ?? id, repo: project?.repos?.length === 1 ? project.repos[0] : undefined, available: project?.available, reason: project?.reason, ...info, ...(names[pc + '|' + id] ? { name: names[pc + '|' + id]! } : {}), id, machine: pc, links: linksOf(pc, repoOf(project, info), info, inventories) }
+    return { name: project?.name ?? id, repo: project?.repos?.length === 1 ? project.repos[0] : undefined, available: project?.available, reason: project?.reason, ...(project?.root ? { root: true } : {}), ...info, ...(names[pc + '|' + id] ? { name: names[pc + '|' + id]! } : {}), id, machine: pc, links: linksOf(pc, repoOf(project, info), info, inventories) }
   }
   return [...new Set([...named.keys(), ...known.keys()])].map(view).sort((a, b) => weight[a.state ?? 'stopped'] - weight[b.state ?? 'stopped'] || a.name.localeCompare(b.name))
 }
@@ -41,7 +41,7 @@ export function useMachineProjects(pc: string, fleet: Fleet): { projects: Projec
 }
 
 /** Um projeto, com todos os lugares em que ele está. O primeiro é o que está no ar ou, sem isso, o que está rodando. */
-export interface Entry { key: string; name: string; places: ProjectView[] }
+export interface Entry { key: string; name: string; places: ProjectView[]; /** Uma pasta que guarda projetos, e não um projeto. */ root?: boolean }
 export const placeKey = (place: Pick<ProjectView, 'machine' | 'id'>) => place.machine + '/' + place.id
 const rank = { live: 0, failed: 1, running: 2, stopped: 3 } as const
 export function joined(projects: ProjectView[]): Entry[] {
@@ -52,12 +52,23 @@ export function joined(projects: ProjectView[]): Entry[] {
     const a = root(placeKey(project)), b = root(link.machine + '/' + link.project)
     if (a !== b && known.has(link.machine + '/' + link.project)) up.set(b, a)
   }
+  // O repositório é um projeto só, também quando a máquina tem duas cópias dele. Uma pasta sem repositório se junta à de mesmo nome de outra máquina.
+  const together = (a: ProjectView, b: ProjectView) => { const from = root(placeKey(b)), to = root(placeKey(a)); if (from !== to) up.set(from, to) }
+  const own = (project: ProjectView) => project.root ? undefined : project.repo?.toLowerCase(), repos = new Map<string, ProjectView>()
+  for (const project of projects) { const repo = own(project), first = repo && repos.get(repo); if (first) together(first, project); else if (repo) repos.set(repo, project) }
+  const loose = projects.filter(project => !own(project))
+  for (const [at, project] of loose.entries()) {
+    const same = loose.slice(0, at).find(item => item.name.toLowerCase() === project.name.toLowerCase() && Boolean(item.root) === Boolean(project.root))
+    if (same && !projects.some(item => item.machine === project.machine && root(placeKey(item)) === root(placeKey(same)))) together(same, project)
+  }
   const groups = new Map<string, ProjectView[]>()
   for (const project of projects) { const key = root(placeKey(project)); groups.set(key, [...groups.get(key) ?? [], project]) }
   return [...groups.values()].map(places => {
-    places.sort((a, b) => rank[a.state ?? 'stopped'] - rank[b.state ?? 'stopped'])
+    // No mesmo estado, a cópia principal (a que só tem o nome do repositório) vem antes das outras.
+    places.sort((a, b) => rank[a.state ?? 'stopped'] - rank[b.state ?? 'stopped'] || a.name.length - b.name.length)
+    const named = places.filter(own).sort((a, b) => a.name.length - b.name.length)[0] ?? places[0]!
     // A chave não muda quando um lugar para ou volta: a linha aberta continua aberta.
-    return { key: places.map(placeKey).sort()[0]!, name: places[0]!.name, places }
+    return { key: places.map(placeKey).sort()[0]!, name: named.name, places, ...(places.every(place => place.root) ? { root: true } : {}) }
   })
 }
 /** Os projetos de várias máquinas, já juntos, e as que não deram para ler. */

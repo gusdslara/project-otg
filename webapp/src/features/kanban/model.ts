@@ -105,10 +105,10 @@ export const situationGroups: { id: string; label: string; has(situation: Situat
   { id: 'feito', label: msg('Concluído'), has: s => s === 'done' || s === 'delivered' },
 ]
 export const origins = [{ id: 'board', label: msg('Criados no Kanban') }, { id: 'session', label: msg('De conversas') }] as const
-export interface CardFilter { project?: string; situation?: string; origin?: string }
+export interface CardFilter { /** Um projeto, ou todos os lugares dele: o quadro guarda um por máquina. */ project?: string | readonly string[]; situation?: string; origin?: string }
 export function filterCards(cards: Card[], { project, situation, origin }: CardFilter): Card[] {
   const group = situationGroups.find(g => g.id === situation)
-  return cards.filter(card => (!project || card.project.id === project) && (!group || group.has(cardSituation(card)))
+  return cards.filter(card => (!project?.length || (typeof project === 'string' ? card.project.id === project : project.includes(card.project.id))) && (!group || group.has(cardSituation(card)))
     && (!origin || (origin === 'session') === (card.origin === 'session')))
 }
 

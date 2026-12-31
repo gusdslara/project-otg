@@ -1770,6 +1770,14 @@
       "file": "shared/contract.ts",
       "remove": "account(null, { elevate: 'hour', audit: true }),\n  'GET push'",
       "put": "account(null, { audit: true }),\n  'GET push'"
+    },
+    {
+      "req": "R111",
+      "test": "test/projects/projects.test.ts",
+      "name": "o projeto tem o nome do repositório, a segunda cópia diz a pasta dela, e um repositório com outros dentro não é pasta raiz",
+      "file": "src/host.ts",
+      "remove": "if (own) owned.set(project.id, own); else owned.delete(project.id)",
+      "put": ""
     }
   ]
 }

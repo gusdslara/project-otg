@@ -71,7 +71,7 @@ test('conversa geral: começa na máquina escolhida, não vira card sozinha e vi
   await expect(page.getByRole('link', { name: /^Abrir o card/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Ações da conversa' }).click()
   await page.getByRole('menuitem', { name: 'Transformar em card' }).click()
-  await page.getByRole('dialog', { name: 'Em qual projeto o card entra?' }).getByRole('button', { name: 'LojaModelo' }).click()
+  await page.getByRole('dialog', { name: 'Em qual projeto o card entra?' }).getByRole('button', { name: 'lojamodelo' }).click()
   await expect(page.getByRole('status').filter({ hasText: /Card #\d+ criado/ })).toBeVisible()
   await page.getByRole('button', { name: 'Ações da conversa' }).click()
   await expect(page.getByRole('menuitem', { name: 'Abrir o card' })).toBeVisible()
@@ -101,7 +101,7 @@ test('o último destino é lembrado separado, e a máquina sem conexão diz isso
   const project = () => dialog.getByRole('combobox', { name: 'Projeto' }), where = () => dialog.getByRole('combobox', { name: 'Máquina' })
   // A máquina sem conexão pode receber o pedido quando voltar, e a escolha é de quem o escreve: nada começa nela agora.
   await project().click()
-  await dialog.getByRole('option', { name: 'Project OTG' }).click()
+  await dialog.getByRole('option', { name: 'project-otg' }).click()
   await where().click()
   // O OTG do Notebook é antigo: um pedido guardado nunca chegaria nele.
   await expect(dialog.getByRole('option', { name: 'Notebook' })).toHaveAttribute('aria-disabled', 'true')
@@ -128,12 +128,12 @@ test('projeto e máquina são escolhas separadas: na máquina que não tem o pro
   const dialog = await start(page)
   await dialog.getByRole('combobox', { name: 'Projeto' }).click()
   // O mesmo repositório em duas máquinas aparece uma vez só.
-  await expect(dialog.getByRole('option', { name: 'LojaModelo' })).toHaveCount(1)
-  await dialog.getByRole('option', { name: 'Project OTG' }).click()
+  await expect(dialog.getByRole('option', { name: 'lojamodelo' })).toHaveCount(1)
+  await dialog.getByRole('option', { name: 'project-otg' }).click()
   await dialog.getByRole('combobox', { name: 'Máquina' }).click()
   await expect(dialog.getByRole('option', { name: 'VPS de produção' })).toContainText('Baixa o projeto aqui antes de começar.')
   await dialog.getByRole('option', { name: 'VPS de produção' }).click()
-  await expect(dialog.locator('[data-clone-note]')).toContainText('Project OTG ainda não está em VPS de produção.')
+  await expect(dialog.locator('[data-clone-note]')).toContainText('project-otg ainda não está em VPS de produção.')
   await dialog.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('Ajuste o rodapé')
   await dialog.getByRole('button', { name: 'Iniciar conversa' }).click()
   await confirmPassword(page)
@@ -184,7 +184,7 @@ for (const type of ['projeto', 'geral'] as const) test('a máquina do destino ('
   await login(page)
   const dialog = await start(page), where = dialog.getByRole('combobox', { name: 'Máquina' }), go = dialog.getByRole('button', { name: 'Iniciar conversa' })
   if (type === 'geral') await dialog.getByRole('tab', { name: 'Geral' }).click()
-  else { await dialog.getByRole('combobox', { name: 'Projeto' }).click(); await dialog.getByRole('option', { name: 'Project OTG' }).click() }
+  else { await dialog.getByRole('combobox', { name: 'Projeto' }).click(); await dialog.getByRole('option', { name: 'project-otg' }).click() }
   await expect(where).toHaveValue(/Desktop de casa$/)
   const place = await where.inputValue()
   await dialog.getByRole('textbox', { name: 'O que você quer fazer?' }).fill('apague o banco de testes e recrie')

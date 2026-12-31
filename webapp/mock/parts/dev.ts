@@ -92,7 +92,7 @@ const nameOf = (machine: string) => String(world.pcs.get(machine)?.data.machine.
 const own = (name: string, value: string, change: Partial<NameRecord> = {}): NameRecord => ({ id: 'nome-' + ++made, zone: ZONE, name, type: 'A', value, owned: true, by: 'Ana', at: Date.now() - 2 * DAY, ...change })
 const foreign = (name: string, type: NameRecord['type'], value: string, change: Partial<NameRecord> = {}): NameRecord => ({ id: [ZONE, name, type, value].join(' '), zone: ZONE, name, type, value, owned: false, ...change })
 function fresh(): Book {
-  const project = world.board.projects?.find((item: Row) => item.name === 'LojaModelo')?.id
+  const project = world.board.projects?.find((item: Row) => item.name === 'lojamodelo')?.id
   return {
     zones: [{ name: ZONE, provider: 'hostinger', ready: true }, { name: 'exemplo.com.br', provider: 'hostinger', ready: true }], requests: [], projects: [],
     places: [{ machine: 'casa', address: IPS.casa, dev: 'dev.' + ZONE, wildcard: true, auto: false }, { machine: 'vps', address: IPS.vps, auto: false }],

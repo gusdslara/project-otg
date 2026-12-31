@@ -21,13 +21,14 @@ import { agentNames } from '@/lib/agents'
 import { msg, useT } from '@/lib/i18n'
 import { createStore, saved, useStore } from '@/lib/store'
 import { when } from '@/lib/time'
-import type { Situation } from '@/lib/types'
+import type { Card, Situation } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { pcFilter, useFleet, type Row } from '@/live/hooks'
 import { useMachines, usePerson } from '@/live/machines'
 import { GENERAL_PROJECT } from '@/live/live'
 import { FilterMenus, FilterSheet, type Filter } from './Filters'
 import { newSession } from './NewSession'
+import { choiceAt, choicesOf } from './places'
 import { SessionCard } from './SessionCard'
 import { finishAll, isStopped } from './over'
 import { pendingBySession, sessionView } from './view'
@@ -73,6 +74,11 @@ export function SessionsPage() {
   const inbox = useInbox(fleet)
   const names = useMemo(() => new Map(fleet.projects.map(p => [p.pc + '/' + p.id, p.name])), [fleet.projects])
   const nameOf = (row: { pc: string; project: string; kind?: Row['kind'] }) => row.kind === 'general' || row.project === GENERAL_PROJECT ? t('Conversas gerais') : names.get(row.pc + '/' + row.project) ?? row.project
+  // Um projeto é um só em todas as máquinas: escolhê-lo mostra as conversas dele em qualquer uma.
+  const choices = useMemo(() => choicesOf(all.projects), [all.projects]), wantedChoice = project ? choiceAt(choices, project) : undefined
+  const groupOf = useMemo(() => new Map(choices.flatMap(item => item.places.map(at => [at.pc + '/' + at.id, item]))), [choices])
+  const inProject = (pc: string, id: string) => !project || (wantedChoice ? groupOf.get(pc + '/' + id) === wantedChoice : pc + '/' + id === project)
+  const cardInProject = (at: Card['project']) => !project || Boolean(wantedChoice && (wantedChoice.repo && at.repo ? at.repo.toLowerCase() === wantedChoice.key : at.name === wantedChoice.name || wantedChoice.places.some(item => item.name === at.name)))
   const asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending])
   const askedOf = (row: Row) => asked.get(row.pc + '/' + row.id)
   const viewOf = (row: Row) => sessionView(row, { pending: askedOf(row), offline: fleet.offline.has(row.pc) })
@@ -80,17 +86,17 @@ export function SessionsPage() {
 
   const wanted = term.trim().toLocaleLowerCase()
   const matches = (title: string, agentId?: string) => (!wanted || title.toLocaleLowerCase().includes(wanted)) && (!agent || agentId === agent)
-  const fits = (row: Row) => (!kind || (row.kind === 'general') === (kind === 'geral')) && (!project || row.pc + '/' + row.project === project) && matches(row.title + ' ' + nameOf(row) + ' ' + (agentNames[row.agent] ?? ''), row.agent)
+  const fits = (row: Row) => (!kind || (row.kind === 'general') === (kind === 'geral')) && inProject(row.pc, row.project) && matches(row.title + ' ' + nameOf(row) + ' ' + (agentNames[row.agent] ?? ''), row.agent)
   const keep = (item: InboxItem) => {
     if (place && itemMachine(item) !== place) return false
-    if (item.kind === 'card') return kind !== 'geral' && (!project || names.get(project) === item.card.project.name) && matches(item.card.title + ' ' + item.card.project.name, item.card.coder?.agent)
+    if (item.kind === 'card') return kind !== 'geral' && cardInProject(item.card.project) && matches(item.card.title + ' ' + item.card.project.name, item.card.coder?.agent)
     const row = item.kind === 'session' ? item.row : item.pending.row
     return row ? fits(row) : !kind && !project && !agent && !wanted
   }
   const rows = fleet.sessions.filter(row => Boolean(row.archived) === archived && fits(row))
   const picked = situation ? inbox[situations[situation].group].filter(keep) : []
   const listed = new Set(rows.map(row => row.pc + row.id))
-  const elsewhere = situation ? [] : (search.data ?? []).filter(hit => !listed.has(hit.pc + hit.session) && (!place || hit.pc === place) && (!agent || hit.agent === agent) && (!project || hit.pc + '/' + hit.project === project) && (!kind || (hit.project === GENERAL_PROJECT) === (kind === 'geral')))
+  const elsewhere = situation ? [] : (search.data ?? []).filter(hit => !listed.has(hit.pc + hit.session) && (!place || hit.pc === place) && (!agent || hit.agent === agent) && inProject(hit.pc, hit.project) && (!kind || (hit.project === GENERAL_PROJECT) === (kind === 'geral')))
   const total = fleet.sessions.length + (place ? 0 : fleet.hidden)
   const online = fleet.devices.length - fleet.offline.size
   const machineName = (id: string) => fleet.inventories.get(id)?.machine.name ?? fleet.devices.find(d => d.id === id)?.name ?? id
@@ -104,11 +110,11 @@ export function SessionsPage() {
   const empty = situation ? !picked.length : !rows.length && !needs.length
 
   const agents = [...new Set(fleet.sessions.map(row => String(row.agent)))]
-  const chooseMachine = (id: string) => { if (!id) pcFilter.set(''); set('maquina', id); if (project && id && !project.startsWith(id + '/')) set('projeto', '') }
+  const chooseMachine = (id: string) => { if (!id) pcFilter.set(''); set('maquina', id); if (project && id && !wantedChoice?.places.some(at => at.pc === id)) set('projeto', '') }
   const filters: Filter[] = [
     ...(fleet.devices.length > 1 ? [{ id: 'maquina', label: t('Máquina'), all: t('Todas as máquinas'), value: place || filtered, options: fleet.devices.map(d => ({ id: d.id, label: machineName(d.id) })), onChange: chooseMachine }] : []),
     { id: 'agente', label: t('Agente'), all: t('Todos os agentes'), value: agent, options: agents.map(id => ({ id, label: agentNames[id] ?? id, brand: id })), onChange: value => set('agente', value) },
-    ...(kind === 'geral' ? [] : [{ id: 'projeto', label: t('Projeto'), all: t('Todos os projetos'), value: project, options: [...fleet.projects].sort((a, b) => a.name.localeCompare(b.name)).map(p => ({ id: p.pc + '/' + p.id, label: p.name + (fleet.devices.length > 1 && !place ? ' · ' + p.pcName : '') })), onChange: (value: string) => set('projeto', value) }]),
+    ...(kind === 'geral' ? [] : [{ id: 'projeto', label: t('Projeto'), all: t('Todos os projetos'), value: wantedChoice?.key ?? project, options: choices.filter(item => item.places.some(at => names.has(at.pc + '/' + at.id))).map(item => ({ id: item.key, label: item.name })), onChange: (value: string) => set('projeto', value) }]),
     { id: 'situacao', label: t('Situação'), all: t('Toda situação'), value: situation ?? '', options: Object.entries(situations).map(([id, item]) => ({ id, label: t(item.label) })), onChange: value => { set('situacao', value); if (value) set('ver', '') } },
     { id: 'ver', label: t('Mostrar'), all: t('Ativas'), value: archived ? 'arquivadas' : '', options: [{ id: 'arquivadas', label: t('Arquivadas') }], onChange: value => { set('ver', value); if (value) set('situacao', '') } },
     { id: 'agrupar', label: t('Agrupar'), all: t('Por situação'), value: grouping === 'situacao' ? '' : grouping, view: true, options: [{ id: 'projeto', label: t('Por projeto') }, { id: 'maquina', label: t('Por máquina') }], onChange: value => { const next = isGrouping(value) ? value : 'situacao'; saved.set(GROUPING, next); setGrouping(next) } },
@@ -153,14 +159,14 @@ export function SessionsPage() {
   }
   const byPlace = () => {
     const groups = new Map<string, Row[]>()
-    for (const row of rows) { const key = grouping === 'maquina' ? row.pc : row.pc + '/' + (row.kind === 'general' ? '~' : row.project); const list = groups.get(key); if (list) list.push(row); else groups.set(key, [row]) }
+    for (const row of rows) { const key = grouping === 'maquina' ? row.pc : row.kind === 'general' ? '~' : groupOf.get(row.pc + '/' + row.project)?.key ?? row.pc + '/' + row.project; const list = groups.get(key); if (list) list.push(row); else groups.set(key, [row]) }
     return [...groups].map(([key, list], index) => {
       const views = new Map(list.map(row => [row, viewOf(row)]))
       const score = (row: Row) => views.get(row)!.info.needsYou ? 2 : views.get(row)!.situation === 'working' ? 1 : 0
       list.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false) || score(b) - score(a) || recent(a, b))
       const attention = list.filter(row => score(row) === 2).length, working = list.filter(row => score(row) === 1).length
-      return group(grouping + key, grouping === 'maquina' ? list[0]!.pcName : nameOf(list[0]!), list.map(line), {
-        fold: true, open: index < 3 || attention + working > 0, page: PAGE_GROUP, detail: grouping === 'projeto' && fleet.devices.length > 1 ? list[0]!.pcName : undefined,
+      return group(grouping + key, grouping === 'maquina' ? list[0]!.pcName : choices.find(item => item.key === key)?.name ?? nameOf(list[0]!), list.map(line), {
+        fold: true, open: index < 3 || attention + working > 0, page: PAGE_GROUP, detail: grouping === 'projeto' && fleet.devices.length > 1 ? [...new Set(list.map(row => row.pcName))].join(' · ') : undefined,
         badges: <>{attention ? <Badge tone="warn" role="img" aria-label={t('{{count}} precisam de você', { count: attention })}>{attention}</Badge> : null}{working ? <Badge tone="busy" role="img" aria-label={t('{{count}} rodando', { count: working })}>{working}</Badge> : null}</>,
       })
     })

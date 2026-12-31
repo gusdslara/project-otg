@@ -249,6 +249,7 @@
   "{{count}} conversas esperam a vez_one": "{{count}} conversation attend son tour",
   "{{count}} conversas esperam a vez_other": "{{count}} conversations attendent leur tour",
   "{{from}} está cheia: este pedido vai para {{to}}.": "{{from}} est saturée : cette demande part vers {{to}}.",
+  "{{from}} não abre este projeto agora: o pedido vai para {{to}}.": "{{from}} n'ouvre pas ce projet pour l'instant : la demande part vers {{to}}.",
   "As mudanças de {{from}} que ainda não foram enviadas ao repositório não vão junto.": "Les modifications de {{from}} pas encore envoyées au dépôt ne suivent pas.",
   "Ficar em {{machine}}": "Rester sur {{machine}}",
   "Mandar pedidos novos para outra máquina": "Envoyer les nouvelles demandes vers une autre machine",

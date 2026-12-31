@@ -5,8 +5,8 @@ import { useT } from '@/lib/i18n'
 import { createStore, useStore } from '@/lib/store'
 import { StartComposer } from './StartComposer'
 
-/** general: conversa sem projeto, direto na máquina. */
-export interface NewSessionOptions { pc?: string; project?: string; general?: boolean; agent?: string; text?: string; files?: File[] }
+/** general: conversa sem projeto, direto na máquina. on: a máquina em que começar, quando não é a do projeto pedido. */
+export interface NewSessionOptions { pc?: string; project?: string; on?: string; general?: boolean; agent?: string; text?: string; files?: File[] }
 const request = createStore<NewSessionOptions | null>(null)
 export const newSession = (options: NewSessionOptions = {}) => request.set(options)
 

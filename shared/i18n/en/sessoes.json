@@ -249,6 +249,7 @@
   "{{count}} conversas esperam a vez_one": "{{count}} conversation waits its turn",
   "{{count}} conversas esperam a vez_other": "{{count}} conversations wait their turn",
   "{{from}} está cheia: este pedido vai para {{to}}.": "{{from}} is full: this request goes to {{to}}.",
+  "{{from}} não abre este projeto agora: o pedido vai para {{to}}.": "{{from}} can't open this project now: the request goes to {{to}}.",
   "As mudanças de {{from}} que ainda não foram enviadas ao repositório não vão junto.": "Changes on {{from}} not yet pushed to the repository do not go along.",
   "Ficar em {{machine}}": "Stay on {{machine}}",
   "Mandar pedidos novos para outra máquina": "Send new requests to another machine",

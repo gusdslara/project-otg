@@ -62,7 +62,7 @@ function Form({ machines, first, pc: start, done, cancel }: { machines: MachineV
           <Field label={t('Dentro da pasta (opcional)')} hint={t('Vazio: junto dos outros projetos.')}><Input value={parent} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={EXAMPLE.parent} onChange={event => setParent(event.target.value)} /></Field>
         </> : <>
           <Field label={t('Caminho completo da pasta')} hint={t('A pasta fica onde está. O OTG só passa a mostrá-la.')}><Input ref={field} value={path} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={EXAMPLE.path} onChange={event => setPath(event.target.value)} /></Field>
-          <Field label={t('Nome (opcional)')} hint={t('Vazio: o nome da pasta.')}><Input value={name} maxLength={80} onChange={event => setName(event.target.value)} /></Field>
+          <Field label={t('Nome (opcional)')} hint={t('Vazio: o nome da pasta. Um repositório usa sempre o nome dele.')}><Input value={name} maxLength={80} onChange={event => setName(event.target.value)} /></Field>
         </>}
         {lock || error ? <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger [overflow-wrap:anywhere]">{lock || error}</p> : null}
         <div className="flex justify-end gap-2"><Button variant="ghost" onClick={cancel}>{t('Cancelar')}</Button><Button type="submit" variant="primary" busy={busy} disabled={!ready}>{how === 'clone' ? t('Clonar') : t('Pôr no painel')}</Button></div>

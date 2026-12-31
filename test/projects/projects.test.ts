@@ -182,6 +182,27 @@ for one in "$@"; do :; done; case "$*" in *recusado*) echo "remote: Repository n
   assert.equal((await a.post({ action: 'clone', repo: 'exemplo/outro', start: { agent: 'nenhum' } })).status, 400)
 })
 
+test('o projeto tem o nome do repositório, a segunda cópia diz a pasta dela, e um repositório com outros dentro não é pasta raiz', async t => {
+  const a = place(t, { config: { autoProjects: true } }), at = (...parts: string[]) => join(a.app.path, 'codigo', ...parts)
+  const repo = (folder: string, remote?: string) => { mkdirSync(join(folder, '.git'), { recursive: true }); writeFileSync(join(folder, '.git/config'), remote ? '[remote "origin"]\n\turl = https://github.com/' + remote + '.git\n' : '') }
+  repo(at('sistema'), 'Exemplo/loja-web'); repo(at('sistema', 'externos', 'motor'), 'outros/motor'); repo(at('rascunho'))
+  const names = async () => Object.fromEntries((await a.app.call('GET', 'inventory', {}, a.as())).body.projects.filter((item: Data) => item.id !== 'otg').map((item: Data) => [item.name, item.root === true]))
+  // O nome escrito à mão só vale para o que não é um repositório.
+  const { body } = await a.post({ action: 'add', path: at('sistema'), name: 'dev/loja' })
+  assert.equal(body.project.name, 'loja-web')
+  await a.post({ action: 'add', path: at('rascunho'), name: 'Rascunhos' })
+  assert.deepEqual(await names(), { 'loja-web': false, motor: false, Rascunhos: false })
+  repo(at('terceiros', 'loja-web'), 'exemplo/loja-web')
+  const copy = (await a.post({ action: 'add', path: at('terceiros', 'loja-web') })).body.project
+  // A que já se chama como o repositório passa a ser a dele; a outra continua distinguível.
+  assert.deepEqual(await names(), { 'loja-web (sistema)': false, motor: false, Rascunhos: false, 'loja-web': false })
+  assert.equal(copy.name, 'loja-web')
+  await a.post({ action: 'remove', project: copy.id })
+  assert.deepEqual(await names(), { 'loja-web': false, motor: false, Rascunhos: false })
+  await a.post({ action: 'add', path: at() })
+  assert.equal((await names()).codigo, true)
+})
+
 test('o endereço para clonar: nada de senha, de opção do git nem de outro protocolo', () => {
   assert.equal(source('exemplo/loja').url, 'https://github.com/exemplo/loja.git')
   assert.deepEqual(source('https://git.exemplo.com/time/loja.git'), { url: 'https://git.exemplo.com/time/loja.git', name: 'loja', shown: 'git.exemplo.com/time/loja' })

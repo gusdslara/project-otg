@@ -192,7 +192,7 @@ test('máquina sem conexão mostra como conectar e gera o código', async ({ pag
 
 test('issues, quadro do GitHub e projetos continuam disponíveis', async ({ page }) => {
   await login(page, '#/projetos')
-  await page.getByRole('button', { name: 'Ações de Project OTG' }).click()
+  await page.getByRole('button', { name: 'Ações de project-otg' }).click()
   await page.getByRole('menuitem', { name: 'Issues' }).click()
   await expect(page.getByText('Terminal some ao girar o celular')).toBeVisible()
   await page.goto('/#/quadro')

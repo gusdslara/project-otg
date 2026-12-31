@@ -8,6 +8,9 @@ import { enter, leave, pc, touchScreen } from '@/test/app'
 import { mount } from '@/test/render'
 import { ProjectSettings } from './ProjectSettings'
 
+// A lista de máquinas só dá nome aos lugares do projeto: aqui contam os pedidos que a tela faz.
+vi.mock('@/live/machines', async actual => ({ ...await actual<object>(), useMachines: () => ({ machines: [], loading: false }) }))
+
 beforeEach(() => { touchScreen(); enter(pc()) })
 afterEach(() => { leave(); vi.unstubAllGlobals() })
 const project: KanbanProject = { id: 'k1', name: 'Loja', enabled: true, deployCommand: 'deployer up', url: 'https://loja.exemplo.com.br/', dev: { enabled: false, branch: 'dev' } }

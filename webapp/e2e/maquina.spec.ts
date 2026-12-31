@@ -8,7 +8,7 @@ const MACHINE = { '1h': '1 hora', '24h': '24 horas', '7d': '7 dias', '30d': '30 
 
 test('o histórico abre por endereço nas cinco janelas da máquina e nas quatro do projeto', async ({ page }) => {
   await login(page)
-  for (const [item, ranges, title] of [['ram', MACHINE, 'RAM'], ['ram/p-loja', PROJECT, 'RAM de LojaModelo']] as const) for (const [range, label] of Object.entries(ranges)) {
+  for (const [item, ranges, title] of [['ram', MACHINE, 'RAM'], ['ram/p-loja', PROJECT, 'RAM de lojamodelo']] as const) for (const [range, label] of Object.entries(ranges)) {
     await go(page, '#/maquinas/vps?lado=medida:vps/' + item + '&janela=' + range)
     await expect(sheet(page).getByRole('heading', { name: title, exact: true }), item + ' ' + range).toBeVisible()
     await expect(sheet(page).getByRole('tab', { name: label }), item + ' ' + range).toHaveAttribute('aria-selected', 'true')

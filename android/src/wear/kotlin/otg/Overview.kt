@@ -33,7 +33,7 @@ sealed interface Need {
 /** Trabalho em andamento: um card ou uma conversa sem card. `tasks`: as tarefas da IA por escrito, quando o percentual é o do card. */
 data class Work(val title: String, val text: String, val percent: Int?, val tasks: String, val tests: Tests?, val at: Long, val card: Card?, val talk: Talk?)
 
-/** Pasta de uma máquina onde dá para começar uma sessão. */
+/** Projeto onde dá para começar uma sessão, na máquina em que ele abre melhor agora. */
 data class Folder(val machine: Machine, val project: ProjectFolder, val last: Long)
 
 /** O que a tela inicial mostra, com a mesma conta ([Tally]) que os avisos, o bloco e a complicação usam. */
@@ -59,11 +59,38 @@ object Overview {
     )
 
     /** Onde começar: as pastas usadas por último vêm primeiro. */
-    fun folders(state: WearState): List<Folder> = state.machines.flatMap { machine ->
-        state.pcs[machine.id]?.projects.orEmpty().map { project ->
-            Folder(machine, project, state.sessions.filter { it.machine.id == machine.id && it.session.project == project.id }.maxOfOrNull { it.session.updated } ?: 0)
+    fun folders(state: WearState): List<Folder> = places(state).groupBy { it.first }.values.map { same -> same.first().second.copy(last = same.maxOf { it.second.last }) }.sortedWith(order)
+
+    /** Todos os lugares de todos os projetos: o mesmo repositório em cada máquina que o tem. */
+    fun everywhere(state: WearState): List<Folder> = places(state).map { it.second }
+
+    fun folder(state: WearState, pc: String, project: String): Folder? = everywhere(state).firstOrNull { it.machine.id == pc && it.project.id == project }
+
+    private val order = compareBy<Folder> { it.project.root }.thenByDescending { it.project.ability.ready }.thenByDescending { it.last }.thenBy { it.project.name }
+
+    /**
+     * O projeto é o repositório, com o nome dele, esteja em quantas máquinas estiver. Sem repositório, valem como a mesma as pastas de
+     * mesmo nome em máquinas diferentes. A que responde vem antes da que está fora do ar.
+     */
+    private fun places(state: WearState): List<Pair<String, Folder>> {
+        val all = state.machines.flatMap { machine ->
+            val seen = mutableMapOf<String, Int>()
+            state.pcs[machine.id]?.projects.orEmpty().map { project ->
+                val key = if (project.repo.isNotEmpty()) "repo " + project.repo.lowercase() else (if (project.root) "root " else "name ") + project.name.lowercase().let { it + " " + seen.merge(it, 1, Int::plus) }
+                key to Folder(machine, project, state.sessions.filter { it.machine.id == machine.id && it.session.project == project.id }.maxOfOrNull { it.session.updated } ?: 0)
+            }
         }
-    }.sortedWith(compareByDescending<Folder> { it.project.ability.ready }.thenByDescending { it.last }.thenBy { it.project.name })
+        val names = shortNames(all.map { it.second.project.repo })
+        return all.map { (key, folder) -> key to folder.copy(project = folder.project.copy(name = names[folder.project.repo.lowercase()] ?: folder.project.name)) }
+            .sortedWith(compareBy<Pair<String, Folder>> { it.second.machine.name in state.errors }.thenBy(order) { it.second })
+    }
+
+    /** O nome do repositório; com dois donos de repositórios de mesmo nome, dono/nome. */
+    private fun shortNames(repos: List<String>): Map<String, String> {
+        val each = repos.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val times = each.groupingBy { it.substringAfterLast('/').lowercase() }.eachCount()
+        return each.associate { it.lowercase() to if (times[it.substringAfterLast('/').lowercase()] == 1) it.substringAfterLast('/') else it }
+    }
 
     /** O agente usado por último nesta pasta, senão nesta máquina, senão o primeiro que funciona. */
     fun agent(state: WearState, pc: String, project: String): String {
@@ -75,17 +102,20 @@ object Overview {
     /** Completa o que falta em uma sessão nova com os padrões. */
     fun session(state: WearState, draft: Draft): Draft {
         val folders = folders(state)
-        val folder = folders.firstOrNull { it.machine.id == draft.pc && it.project.id == draft.project } ?: folders.firstOrNull { it.project.ability.ready } ?: return draft
+        val folder = folder(state, draft.pc, draft.project) ?: folders.firstOrNull { it.project.ability.ready } ?: return draft
         val ready = state.pcs[folder.machine.id]?.agents.orEmpty().filter { it.ability.ready }.map { it.id }
         val next = draft.copy(pc = folder.machine.id, project = folder.project.id, agent = draft.agent.takeIf { it in ready } ?: agent(state, folder.machine.id, folder.project.id))
         // O modelo e o esforço são de um agente: com outro, ou no outra máquina, voltam ao padrão.
         return if (next.agent == draft.agent && next.pc == draft.pc) next else next.copy(model = "", effort = "")
     }
 
-    /** Repositórios do quadro, o do card mexido por último primeiro. */
+    /** Repositórios do quadro, cada um uma vez e o do card mexido por último primeiro. Em duas máquinas, vale a que tem a automação ligada. */
     fun repos(state: WearState): List<Repo> {
         val last = state.cards.groupBy { it.project }.mapValues { (_, cards) -> cards.maxOf { it.situationAt } }
-        return state.repos.sortedWith(compareByDescending<Repo> { last[it.name] ?: 0L }.thenBy { it.name })
+        val names = shortNames(state.repos.map { it.repo })
+        return state.repos.groupBy { it.repo.lowercase().ifEmpty { it.id } }.values
+            .map { same -> same.sortedByDescending { it.enabled }.first().let { it.copy(name = names[it.repo.lowercase()] ?: it.name) } to same.maxOf { last[it.name] ?: 0L } }
+            .sortedWith(compareByDescending<Pair<Repo, Long>> { it.second }.thenBy { it.first.name }).map { it.first }
     }
 
     fun card(state: WearState, draft: Draft): Draft = if (state.repos.any { it.id == draft.repo }) draft else draft.copy(repo = repos(state).firstOrNull()?.id.orEmpty())
@@ -123,7 +153,7 @@ object Command {
     fun names(state: WearState): JSONObject {
         fun list(all: List<String>) = JSONArray(all.filter { it.isNotBlank() }.distinct().take(40))
         return json(
-            "projects" to list(Overview.folders(state).map { it.project.name } + state.repos.map { it.name }),
+            "projects" to list(Overview.folders(state).map { it.project.name } + Overview.repos(state).map { it.name }),
             "sessions" to list(state.sessions.sortedByDescending { it.session.updated }.map { it.session.title }),
             "cards" to list(state.cards.filter { it.column != "delivered" }.sortedByDescending { it.situationAt }.map { it.name }),
         )
@@ -138,10 +168,10 @@ object Command {
             "list_pending", "decision" -> Destination.Needs
             "open_project" -> Destination.Talks
             "start" -> {
-                val folder = named(Overview.folders(state).filter { matches(it.machine.name + " " + it.machine.id, result.text("machine")) }, result.text("project")) { listOf(it.project.name, it.project.id) }.firstOrNull()
+                val folder = named(Overview.everywhere(state).filter { matches(it.machine.name + " " + it.machine.id, result.text("machine")) }, result.text("project")) { listOf(it.project.name, it.project.id) }.firstOrNull()
                 Destination.NewSession(Overview.session(state, Draft(folder?.machine?.id.orEmpty(), folder?.project?.id.orEmpty(), result.text("agent"), text = text)))
             }
-            "card_create" -> Destination.NewCard(Overview.card(state, Draft(repo = named(state.repos, result.text("project")) { listOf(it.name) }.firstOrNull()?.id.orEmpty(), text = text)))
+            "card_create" -> Destination.NewCard(Overview.card(state, Draft(repo = named(Overview.repos(state), result.text("project")) { listOf(it.name) }.firstOrNull()?.id.orEmpty(), text = text)))
             "card_start", "card_move" -> state.cards.filter { matches(it.name, result.text("session")) && matches(it.project, result.text("project")) }
                 .minByOrNull { it.situation.rank }?.let { Destination.OfCard(it.id) } ?: Destination.Unknown(tr(R.string.card_not_found))
             "open_session", "message", "interrupt", "resume" -> {

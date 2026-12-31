@@ -114,13 +114,13 @@ test('o bloco: seis medidas na ordem fixa, o que está no ar com endereço copi�
 test('a linha do projeto abre no lugar e fecha a outra; o nome abre o projeto ao lado', async ({ page }) => {
   await login(page)
   const projects = work(page).getByRole('region', { name: 'Projetos' })
-  await projects.getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click()
+  await projects.getByRole('button', { name: 'Ver medidas e serviços de lojamodelo' }).click()
   await expect(projects.getByText('Next.js 16')).toBeVisible()
-  await expect(projects.getByRole('list', { name: 'Serviços de LojaModelo' })).toContainText('lojamodelo-db')
+  await expect(projects.getByRole('list', { name: 'Serviços de lojamodelo' })).toContainText('lojamodelo-db')
   await expect(page).toHaveURL(/#\/$/)
-  await projects.getByRole('button', { name: 'Ver medidas e serviços de Project OTG' }).click()
+  await projects.getByRole('button', { name: 'Ver medidas e serviços de project-otg' }).click()
   await expect(projects.getByText('Next.js 16')).toHaveCount(0)
-  await projects.getByRole('link', { name: 'Project OTG', exact: true }).click()
+  await projects.getByRole('link', { name: 'project-otg', exact: true }).click()
   await expect(page).toHaveURL(/lado=projeto/)
 })
 
@@ -128,7 +128,7 @@ test('quem não vê máquinas só vê o que está no ar: nem medida, nem endere�
   await mock(page, 'me', { user: 'u-eva' })
   await login(page)
   if (isMobile && await page.getByRole('main').getByRole('group', { name: 'Máquinas' }).count()) await page.getByRole('main').getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /VPS/ }).click()
-  await expect(page.getByRole('region', { name: 'No ar' }).filter({ visible: true })).toContainText('LojaModelo')
+  await expect(page.getByRole('region', { name: 'No ar' }).filter({ visible: true })).toContainText('lojamodelo')
   const main = page.getByRole('main')
   await expect(main.locator('[data-machine] button[data-measure]')).toHaveCount(0)
   await expect(main.getByRole('button', { name: /^(Sessão|Pedir algo)/ })).toHaveCount(0)
@@ -184,7 +184,7 @@ test('o Painel nos quatro idiomas: nada sobra em português e nada passa da larg
 /** Contraste, alvos e rolagem de cada estado, nas cinco larguras e nos dois temas. */
 const STATES: [name: string, hash: string, open?: (page: Page) => Promise<void>][] = [
   ['painel', '#/'],
-  ['projeto aberto', '#/', async page => { await work(page).getByRole('button', { name: 'Ver medidas e serviços de LojaModelo' }).click() }],
+  ['projeto aberto', '#/', async page => { await work(page).getByRole('button', { name: 'Ver medidas e serviços de lojamodelo' }).click() }],
   ['máquina sem conexão', '#/', async page => { await mock(page, 'online', { pc: 'casa', online: false }); await expect(home(page)).toContainText('Últimos valores', { timeout: 15_000 }) }],
 ]
 test('sem achados de acessibilidade em 360, 390, 768, 1280 e 1440 px, no claro e no escuro', async ({ page, isMobile }) => {

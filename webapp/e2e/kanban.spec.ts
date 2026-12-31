@@ -26,10 +26,10 @@ const column = async (page: Page, name: string, mobile: boolean) => { if (mobile
 
 test('cria um card com o projeto escolhido e move pelo menu', async ({ page, isMobile }) => {
   await login(page, '#/kanban')
-  await page.getByRole('combobox', { name: 'Projeto' }).selectOption('LojaModelo')
+  await page.getByRole('combobox', { name: 'Projeto' }).selectOption('lojamodelo')
   await page.getByRole('button', { name: 'Novo card' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Novo card' })
-  await expect(dialog.getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('LojaModelo')
+  await expect(dialog.getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('lojamodelo')
   await dialog.getByLabel('Título').fill('Filtro por bairro')
   await dialog.getByLabel(/Descrição/).fill('Mostrar só as lojas do bairro escolhido.')
   await dialog.getByRole('button', { name: 'Adicionar critério' }).click()
@@ -51,11 +51,11 @@ test('tocar em "Novo card" logo depois de escolher o projeto mantém a escolha',
   // Os dois toques antes de a tela se redesenhar, como num celular ocupado.
   await page.evaluate(() => {
     const select = document.querySelector<HTMLSelectElement>('select[aria-label=Projeto]')!
-    select.value = [...select.options].find(option => option.text === 'LojaModelo')!.value
+    select.value = [...select.options].find(option => option.text === 'lojamodelo')!.value
     select.dispatchEvent(new Event('change', { bubbles: true }))
     ;[...document.querySelectorAll<HTMLButtonElement>('header button')].find(button => (button.getAttribute('aria-label') ?? button.textContent) === 'Novo card' && button.checkVisibility())!.click()
   })
-  await expect(page.getByRole('dialog', { name: 'Novo card' }).getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('LojaModelo')
+  await expect(page.getByRole('dialog', { name: 'Novo card' }).getByRole('combobox', { name: 'Projeto' }).locator('option:checked')).toHaveText('lojamodelo')
 })
 
 test('arrasta com o mouse e com o teclado', async ({ page, isMobile }) => {
@@ -235,7 +235,7 @@ test('o card mostra estado, progresso ao vivo, tarefa atual, testes, agente e or
   await expect(tile.locator('span[data-situation]')).toHaveAttribute('data-situation', 'working')
   await expect(tile.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60')
   await expect(tile).toContainText('Testes rodando')
-  await expect(tile).toContainText('Project OTG'); await expect(tile).toContainText('Claude'); await expect(tile).toContainText('#5')
+  await expect(tile).toContainText('project-otg'); await expect(tile).toContainText('Claude'); await expect(tile).toContainText('#5')
   // card.live: o que muda a cada instante chega sem recarregar o quadro.
   await mock(page, 'live', { number: 5, change: { progress: { percent: 68, done: 3, total: 4, label: 'Conferindo a fila' }, now: 'Executando bun test fila', tests: { state: 'failed', total: 12, passed: 11, failed: 1, skipped: 0, failures: ['fila > mantém a ordem'], summary: '1 de 12 falhou', command: 'bun test', startedAt: null, at: Date.now(), durationMs: 900, source: 'engine' } } })
   await expect(tile.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '68')
@@ -537,11 +537,11 @@ test('ajustes do projeto: o ambiente de dev vem desligado, explicado, e só liga
 test('a lista de projetos diz o que espera por você, leva aos ajustes e desliga o projeto sem pasta', async ({ page }) => {
   await login(page, '#/projetos')
   const row = (name: string) => page.locator('[data-project]').filter({ has: page.getByRole('link', { name, exact: true }) })
-  await expect(row('LojaModelo').getByText(/^\d+ precisam de você$/).filter({ visible: true })).toHaveCount(1)
+  await expect(row('lojamodelo').getByText(/^\d+ precisam de você$/).filter({ visible: true })).toHaveCount(1)
   // A pasta sumiu da máquina: o projeto continua na lista, com o motivo, e não abre sessão.
   await expect(row('Notas').getByText('A pasta /home/demo/notas não existe mais nesta máquina.').filter({ visible: true })).toHaveCount(1)
   await expect(row('Notas').getByRole('button', { name: /^Nova sessão/ })).toHaveCount(0)
-  await row('LojaModelo').getByRole('button', { name: 'Ações de LojaModelo' }).click()
+  await row('lojamodelo').getByRole('button', { name: 'Ações de lojamodelo' }).click()
   await page.getByRole('menuitem', { name: 'Ajustes e domínio' }).click()
   await expect(page.getByRole('dialog', { name: 'Ajustes do projeto' }).getByRole('combobox').first()).toHaveValue(uid(902))
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click()
