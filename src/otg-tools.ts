@@ -2,6 +2,8 @@ import { HttpError, string, type Data } from './common.ts'
 import { cardDrafts, createCardsTool } from './card-drafts.ts'
 import type { CardRef } from './contract.ts'
 import type { Access, Tool } from './engine/mcp.ts'
+import type { OtgDomains } from './domain-tools.ts'
+import { DOMAIN_TOOLS } from './domain-tools.ts'
 import type { CardDraft } from '../shared/slash.ts'
 import { PRIORITIES, type Priority, type ResourcesInput, type ResourcesReport } from '../shared/resources.ts'
 
@@ -40,6 +42,8 @@ export type OtgPowers = {
   report?: () => ResourcesReport
   change?: (input: ResourcesInput) => void
   open?: (input: { project?: string; title: string; text: string; priority?: Priority }) => Promise<{ id: string; title: string; waits: boolean }>
+  /** Only of who administers the panel. */
+  domains?: OtgDomains
   read?: (id: string) => { title: string; state: string; answer: string }
 }
 
@@ -56,8 +60,8 @@ export function statusText({ readings: { ram, load, disk, swap }, level, items, 
 }
 
 /** What an AI may do from a conversation, besides its own tools: only what the person who spoke may do too. */
-export function otgAccess({ general, cards, report, change, open, read }: OtgPowers): Access | undefined {
-  const tools = [...(cards ? [createCardsTool] : []), ...(report ? [STATUS_TOOL] : []), ...(change ? [PRIORITY_TOOL, PAUSE_TOOL, RESUME_TOOL] : []), ...(open ? [openTool(general)] : []), ...(read ? [READ_TOOL] : [])]
+export function otgAccess({ general, cards, report, change, open, read, domains }: OtgPowers): Access | undefined {
+  const tools = [...(cards ? [createCardsTool] : []), ...(report ? [STATUS_TOOL] : []), ...(change ? [PRIORITY_TOOL, PAUSE_TOOL, RESUME_TOOL] : []), ...(open ? [openTool(general)] : []), ...(read ? [READ_TOOL] : []), ...(domains ? DOMAIN_TOOLS : [])]
   if (!tools.length) return
   const project = (name: unknown): string => {
     const wanted = String(name).trim().toLowerCase(), all = report?.().projects ?? [], exact = all.filter(item => item.id.toLowerCase() === wanted || item.name.toLowerCase() === wanted)
@@ -66,6 +70,7 @@ export function otgAccess({ general, cards, report, change, open, read }: OtgPow
     return found[0]!.id
   }
   const calls: Record<string, (input: Data) => Promise<string>> = {
+    ...domains,
     create_cards: async input => 'Criados em Ideias: ' + (await cards!(cardDrafts(input.cards))).map(card => '#' + card.number + ' ' + card.title).join('; '),
     work_status: async () => statusText(report!()),
     set_priority: async input => {

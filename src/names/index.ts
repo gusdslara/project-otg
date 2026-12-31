@@ -9,10 +9,11 @@ import { slugOf } from '../dev/slug.ts'
 import { provision } from '../kanban/names.ts'
 import { confirmedWithin, FRESH_MS, needsPassword, pairedOnly } from '../routes.ts'
 import type { RelayCall, RelayModule, RelayModuleFactory } from '../relay-modules.ts'
-import { createBook, fqdnOf, judge, typeOf } from './book.ts'
+import { createBook, fqdnOf, judge, NAME, typeOf, ZONE } from './book.ts'
 import { AI_LIMITS, nameFor } from './rules.ts'
 import type { AddressAnswer, AddressAsk, NamesLink } from './service.ts'
 import { createNamesStore, type Note, type Owner } from './store.ts'
+import { createDomains } from './talk.ts'
 import { NOT_IN_ACCOUNT, refusal, say, text, whyOf } from './text.ts'
 
 const NO_DATABASE = 'O caderno de nomes fica no Postgres. Configure o banco do painel para usar isto.'
@@ -21,7 +22,7 @@ const NOT_ALLOWED = 'Não autorizado. Siga sem o endereço e não peça de novo.
 const PLAN_MS = 300_000, HOUR = 3_600_000
 /** Of the DNS of the machine: whoever changes one of them decides where the names, or the keys, go. */
 const CREDENTIALS = ['hostingerToken', 'cloudflareToken', 'webhookUrl', 'webhookSecret']
-const NAME = /^(?:@|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*)$/, ZONE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 export const forgetTiming = { againMs: 2000 }
 
 type Draft = Omit<NamesPlan, 'id' | 'expiresAt'> & { run?: () => Promise<void> }
@@ -286,6 +287,8 @@ export const namesModule: RelayModuleFactory = (context): RelayModule => {
     },
     connect(given) {
       link = given
+      const domains = store && book && createDomains({ context, store, book, addressOf, nameOf, tell: (user, action, target, machine, result = 'ok') => context.audit({ user, ip: null, machine, action: 'names ' + action, target, result, detail: 'IA' }) })
+      given.domains = async (machine, input) => { need(); return domains!(machine, input) }
       given.ask = input => { const next = asking.then(() => ask(input)); asking = next.catch(() => {}); return next }
       given.settle = async (project, mode, { token, machine }) => {
         const { store } = need()

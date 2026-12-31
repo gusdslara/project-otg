@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 const root = join(import.meta.dirname, '../..'), read = (path: string) => readFileSync(join(root, path), 'utf8')
-/** cli.ts and door.ts only talk to the terminal of the machine, and rules.ts only to the AI of a card. */
-const FILES = [...['src/dev', 'src/names'].flatMap(folder => readdirSync(join(root, folder)).filter(name => name.endsWith('.ts') && !/^(cli|door|rules)\./.test(name)).map(name => folder + '/' + name)), 'src/system/ops/dev.ts']
+/** cli.ts and door.ts only talk to the terminal of the machine, rules.ts only to the AI of a card, and talk.ts to the one of a conversation. */
+const FILES = [...['src/dev', 'src/names'].flatMap(folder => readdirSync(join(root, folder)).filter(name => name.endsWith('.ts') && !/^(cli|door|rules|talk)\./.test(name)).map(name => folder + '/' + name)), 'src/system/ops/dev.ts']
 /** Only for the log, for the database and for the AI, which reads Portuguese. */
 const INTERNAL = /^(GET |POST |SELECT |UPDATE |DELETE |INSERT |Servidores de dev:$|Nomes: |Nome do servidor$|Endereço aprovado: |Use up, status|Este card (não ligou|já pediu) |O programa ainda não escreveu nada\.$|Este nome (abre|já é de outro servidor) |Este projeto (já teve |não deixa a IA |ainda não tem um domínio)|Esta máquina (ainda não atende|atende) por |Não autorizado\. |O registro \*\.$|O painel (ainda não cuida|não sabe o IP desta máquina))|Siga sem/
 const params = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1]).sort().join()

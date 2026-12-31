@@ -19,16 +19,26 @@ export type Wanted = Pick<Note, 'name' | 'type' | 'value'> & { ttl?: number }
 export type Verdict = 'free' | 'ready' | { taken: Text }
 type Zone = { name: string; account?: string; status: string; expiresAt: string | null }
 
+export const NAME = /^(?:@|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*)$/
+export const ZONE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
 export const fqdnOf = (name: string, zone: string) => name === '@' ? zone : name + '.' + zone
 const plain = (type: string, value: string) => ['CNAME', 'NS'].includes(type) ? value.replace(/\.$/, '').toLowerCase() : type === 'AAAA' ? value.toLowerCase() : value
 export const typeOf = (address: string): 'A' | 'AAAA' | undefined => isIPv4(address) ? 'A' : isIPv6(address) ? 'AAAA' : undefined
 
-/** What the name has, with any type. An address below a delegation belongs to another zone, and would never answer. */
+/** An address below a delegation belongs to another zone, and would never answer. */
+export function delegated(rows: Found[], zone: string, name: string): Text | undefined {
+  for (let up = name; up && up !== '@'; up = up.includes('.') ? up.slice(up.indexOf('.') + 1) : '') {
+    if (rows.some(row => row.type === 'NS' && row.name === up)) return text('{{name}} é cuidado por outros servidores de DNS (NS). Crie o endereço lá.', { name: fqdnOf(up, zone) })
+  }
+}
+/** Where a name leads now, and what else it has, such as the mail of the domain, which stays as it is. */
+export const surrounds = (rows: Found[], name: string) => { const here = rows.filter(row => row.name === name), leads = (row: Found) => ['A', 'AAAA', 'CNAME'].includes(row.type); return { addresses: here.filter(leads), others: here.filter(row => !leads(row)) } }
+
+/** What the name has, with any type. */
 export function judge(rows: Found[], zone: string, { name, type, value }: Pick<Wanted, 'name' | 'type' | 'value'>): Verdict {
   const fqdn = fqdnOf(name, zone), here = rows.filter(row => row.name === name)
-  for (let up = name; up && up !== '@'; up = up.includes('.') ? up.slice(up.indexOf('.') + 1) : '') {
-    if (rows.some(row => row.type === 'NS' && row.name === up)) return { taken: text('{{name}} é cuidado por outros servidores de DNS (NS). Crie o endereço lá.', { name: fqdnOf(up, zone) }) }
-  }
+  const elsewhere = delegated(rows, zone, name)
+  if (elsewhere) return { taken: elsewhere }
   if (here.some(row => row.disabled)) return { taken: text(DISABLED, { name: fqdn }) }
   if (here.length === 1 && here[0].type === type && here[0].value === plain(type, value)) return 'ready'
   if (here.length) return { taken: text(IN_USE, { name: fqdn, records: here.slice(0, 3).map(row => row.type + ' ' + row.raw.slice(0, 80)).join(', ') }) }
@@ -142,6 +152,35 @@ export function createBook(store: NamesStore, caller: () => HostingerCaller | un
     return { created }
   })
 
+  /**
+   * Makes a name lead only to `wanted`, in the place of `expected`, which is what a person read before saying yes: anything else that is there by now
+   * stops it. What the name has besides addresses stays. When the new one is refused after the old ones left, they come back.
+   */
+  const replace = (zone: string, wanted: Wanted, expected: Found[], owner: Owner): Promise<void> => turn(zone, async () => {
+    const { name, type, value } = wanted, fqdn = fqdnOf(name, zone), key = (row: Found) => row.type + ' ' + row.raw, list = (rows: Found[]) => rows.map(key).sort().join('\n')
+    const now = surrounds(await read(zone, true), name).addresses, is = (row: Found) => row.type === type && row.value === plain(type, value)
+    if (list(now) !== list(expected) || now.some(row => row.disabled)) throw new HttpError(409, 'O DNS mudou desde a prévia. Confira a nova antes de continuar.')
+    const add = (row: { type: string; content: string; ttl: number }) => request(zone, 'POST', '/records', { name, ...row })
+    const kept = now.find(is), turned = kept ? undefined : now.find(row => row.type === type), old = now.filter(row => row !== kept && row !== turned), notes = (await store.notes()).filter(note => note.zone === zone && note.name === name)
+    const id = await store.add({ zone, name, type, value }, owner), gone: Found[] = []
+    try {
+      if (turned) await request(zone, 'PATCH', '/records', { name, type, content: turned.raw, new_content: value, ttl: wanted.ttl ?? TTL })
+      // A CNAME stands alone, so what was there leaves first.
+      for (const row of old) { await remove(zone, row); gone.push(row) }
+      if (!kept && !turned) await add({ type, content: value, ttl: wanted.ttl ?? TTL })
+    } catch (error) {
+      // Silence may have been obeyed, so what is there now decides. When not even that can be read, the note stays, and the next reading tells how it is.
+      const left = surrounds(await seen(zone, rows => rows.some(row => row.name === name && is(row))).catch(() => { throw error }), name).addresses
+      if (!left.some(is)) { for (const row of gone) if (!left.some(item => key(item) === key(row))) await add({ type: row.type, content: row.raw, ttl: row.ttl }); await store.forget(id) }
+      cache.delete(zone)
+      if (left.length !== 1 || !is(left[0]!)) throw error
+    }
+    for (const note of notes) if (note.id !== id) await store.forget(note.id)
+    cache.delete(zone)
+    const done = (rows: Found[]) => { const { addresses } = surrounds(rows, name); return addresses.length === 1 && is(addresses[0]!) }
+    if (!done(await seen(zone, done))) throw refusal(502, NOT_SHOWN, { name: fqdn })
+  })
+
   /** Changes the value of notes of one zone, each one only if what is there is still what was noted. left: the ones that are not ours any more, with what was found. */
   const change = (zone: string, notes: Note[], value: string): Promise<{ changed: Note[]; left: { note: Note; found: string }[] }> => turn(zone, async () => {
     const rows = await read(zone, true), of = (rows: Found[], { name, type }: Note) => rows.filter(row => row.name === name && row.type === type), is = (row: Found, { type }: Note, value: string) => row.value === plain(type, value) && !row.disabled
@@ -170,7 +209,7 @@ export function createBook(store: NamesStore, caller: () => HostingerCaller | un
   })
 
   return {
-    zones, read, create, change, drop,
+    zones, read, create, replace, change, drop,
     /** The zone of the account where a name lives, and the part before it. */
     async split(fqdn: string): Promise<{ zone: string; name: string } | undefined> {
       const clean = fqdn.toLowerCase().replace(/\.$/, ''), zone = (await zones()).map(({ name }) => name).filter(name => clean === name || clean.endsWith('.' + name)).sort((a, b) => b.length - a.length)[0]

@@ -56,6 +56,15 @@ Crie uma chave **só para o OTG**, com o menor acesso que serve, e anote a valid
 2. Escolha a validade e copie o token. Ele aparece uma vez só.
 3. No OTG, informe também a data: a Hostinger não diz a validade pela API.
 
+A mesma conta serve aos domínios, para você e para as IAs das conversas, como em [Servidores de dev e nomes no DNS](servidores-de-dev.md#em-uma-conversa).
+
+Quem já tem o token em um arquivo pode conectar pelo terminal do servidor do painel, sem o token aparecer na tela nem no histórico. Depois, reinicie o painel:
+
+```sh
+docker compose exec -T relay node src/main.ts setup hostinger --stdin < arquivo-do-token
+docker compose restart relay
+```
+
 > **O token da Hostinger pode tudo na conta**, inclusive comprar e apagar máquinas. Não existe um com acesso menor. Quem tiver o token tem a conta: não o reaproveite em outros programas, e revogue-o no hPanel se deixar de usar.
 
 ### Magalu Cloud

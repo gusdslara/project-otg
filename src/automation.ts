@@ -172,6 +172,7 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
   host.context.services.cards = { running: () => engine.running().map(({ path, ...run }) => ({ ...run, project: path ? host.projectAt(path)?.id ?? null : null })) }
   engine.start()
   const sessionCards = startSessionCards({ host, store, api, onError, tools: conversationTools(engine.mcp, mcp.url) })
+  const forgetDomains = host.automation.onDomains(body => api.call('domains', body))
   const timers = new Map<string, NodeJS.Timeout>()
   let closed = false
   function listen(session: string, card: string, ms: number) {
@@ -189,5 +190,5 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
     }, ms).unref())
   }
   const unwatch = host.automation.onSession(({ session }) => { if (session.card) listen(session.id, session.card, 300) })
-  return { engine, async stop() { closed = true; unwatch(); for (const timer of timers.values()) clearTimeout(timer); await sessionCards.stop(); await engine.stop(); await mcp.close(); diary.close() } }
+  return { engine, async stop() { closed = true; unwatch(); forgetDomains(); for (const timer of timers.values()) clearTimeout(timer); await sessionCards.stop(); await engine.stop(); await mcp.close(); diary.close() } }
 }

@@ -4,6 +4,8 @@ import { slugOf } from '../dev/slug.ts'
 const MAIL = ['mail', 'email', 'smtp', 'imap', 'pop', 'pop3', 'webmail', 'mx', 'autoconfig', 'autodiscover', 'correio', 'dkim', 'dmarc', 'spf']
 const TAKEN = new Set([...MAIL, 'www', 'ns', 'ns1', 'ns2', 'ns3', 'ns4', 'ftp', 'cpanel', 'localhost'])
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$/
+/** The first part of a name is one of them. */
+export const reserved = (name: string) => TAKEN.has(name.split('.')[0]!)
 export const AI_LIMITS = { card: 3, day: 10 }
 
 /**

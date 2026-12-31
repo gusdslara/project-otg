@@ -6,7 +6,7 @@ export function relayApi(relay: string, host: string, token: string, request: ty
   const base = publicUrl(relay) + '/host/' + encodeURIComponent(host) + '/kanban/'
   return {
     async call(action, body, key, signal) {
-      const timeout = AbortSignal.timeout(20_000)
+      const timeout = AbortSignal.timeout(action === 'domains' ? 75_000 : 20_000)
       const response = await request(base + action, {
         method: 'POST', body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) },

@@ -1,5 +1,7 @@
 import type { AddressByAi, NameRecord } from '../../shared/dev.ts'
 import type { Kanban } from '../kanban/index.ts'
+import type { Data } from '../common.ts'
+import type { DomainsAnswer } from './talk.ts'
 import type { NamesPort } from '../kanban/names.ts'
 
 /** What a card asks, already checked by the board: it is of that machine, and that run still holds it. */
@@ -21,6 +23,8 @@ export interface NamesLink {
   kanban?: () => Kanban | undefined
   port?: () => NamesPort | undefined
   ask?: (input: AddressAsk) => Promise<AddressAnswer>
+  /** What the AI of a conversation of that machine asks of the domains. */
+  domains?: (machine: string, ask: Data) => Promise<DomainsAnswer>
   /** "Endereço pela IA" of a project, by whoever may change its domain. by: the credential, and the machine of the project. */
   settle?: (project: string, mode: AddressByAi, by: { token: string; machine: string }) => Promise<void>
 }

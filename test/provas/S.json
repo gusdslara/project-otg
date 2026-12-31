@@ -1842,6 +1842,38 @@
       "file": "src/system/ssh.ts",
       "remove": ", env: agentSocket() })",
       "put": " })"
+    },
+    {
+      "req": "R118",
+      "test": "test/names/domains.test.ts",
+      "name": "as ferramentas de domínio chegam à IA de toda conversa de um administrador, e o sim é a mensagem seguinte dele",
+      "file": "src/domain-tools.ts",
+      "remove": "spoke() > known.at && ",
+      "put": ""
+    },
+    {
+      "req": "R118",
+      "test": "test/names/domains.test.ts",
+      "name": "o que já está no ar só muda com o que a pessoa leu, e o e-mail do domínio fica como está",
+      "file": "src/names/talk.ts",
+      "remove": "if (why.length && !same(changes, ask.confirmed))",
+      "put": "if (why.length && !ask.confirmed)"
+    },
+    {
+      "req": "R118",
+      "test": "test/names/domains.test.ts",
+      "name": "o painel confere quem pediu: só administrador, e nomes principais, destinos de fora e o excesso do dia esperam a pessoa",
+      "file": "src/names/talk.ts",
+      "remove": "if (who?.role !== 'admin')",
+      "put": "if (!who)"
+    },
+    {
+      "req": "R118",
+      "test": "test/cloud/setup.test.ts",
+      "name": "a conta da Hostinger entra pelo terminal do servidor, conferida e cifrada, e o painel passa a usá-la",
+      "file": "src/setup-relay.ts",
+      "remove": "account = old[0] ? await accounts.change(old[0].id, data) : await accounts.add(data)",
+      "put": "account = await accounts.add(data)"
     }
   ]
 }

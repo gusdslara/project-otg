@@ -94,7 +94,7 @@ allowedDevOrigins: ['loja.dev.exemplo.com'],
 - **Dev:** liga um servidor de desenvolvimento em um endereço da máquina. Não cria registro, se ela já tem o asterisco.
 - **Produção:** cria um registro no DNS que aponta para a máquina que você escolher. O que responde nele é a publicação do projeto. Só um administrador cria.
 
-Antes de gravar, o painel mostra o nome, o tipo, o IP e a máquina de destino. Só cria nome livre, sem registro de nenhum tipo.
+Antes de gravar, o painel mostra o nome, o tipo, o IP e a máquina de destino. Por ali só nasce nome livre, sem registro de nenhum tipo.
 
 O **caderno de nomes**, na aba Rede, anota o que foi criado por ali, por quem e quando. O resto do domínio aparece só para ler. Se alguém mudar por fora um valor que o OTG escreveu, ele mostra os dois e não mexe mais naquele registro. Apagar pede que você digite o nome.
 
@@ -124,7 +124,24 @@ Escolher **Automático** pede a senha na hora, mesmo que você já a tenha digit
 
 Quem diz o nome do projeto é a máquina dele. Se ele mudar, o automático volta a esperar uma aprovação, com o nome novo à vista. Um limite do provedor não conta como recusa: a IA é avisada de quanto esperar.
 
-Em nenhum caso a IA muda ou apaga um registro.
+Em um card, a IA nunca muda nem apaga um registro.
+
+### Em uma conversa
+
+Com a conta da Hostinger conectada ao painel, a IA de qualquer conversa de um administrador cuida dos domínios, com qualquer agente e em qualquer máquina, também nas que não têm nada da Hostinger instalado. Basta pedir, como em “publique este projeto em loja.exemplo.com”, ou “que domínios eu tenho?”. A chave não sai do painel.
+
+| O que ela faz | O que acontece |
+| --- | --- |
+| Ver os domínios, os registros e o IP de cada máquina | Na hora. |
+| Apontar um nome **livre** para uma máquina do painel | Na hora. Até 40 por dia; depois, ela pergunta. |
+| A primeira vez de uma máquina cujo IP ninguém confirmou | Ela mostra o IP e espera a sua palavra, uma vez só. |
+| Trocar um nome que **já está no ar**, o domínio em si, um nome de e-mail, um asterisco ou um destino fora do painel | Ela mostra o que sai e o que entra, e espera a sua palavra. |
+| Apagar um endereço que o OTG criou | Ela espera a sua palavra. |
+| Mexer em MX, TXT ou NS, apagar o que o OTG não criou, comprar ou renovar | Nunca. |
+
+A sua palavra é uma mensagem sua, ou a resposta a uma pergunta, **depois** de ela mostrar a mudança: repetir o pedido sozinha não adianta. Se o DNS mudar nesse meio-tempo, ela mostra de novo. Tudo fica no caderno e na auditoria, com o seu nome.
+
+Um aparelho que entrou por código não mexe nos domínios: entre com a senha.
 
 ## 7. Pelo terminal
 

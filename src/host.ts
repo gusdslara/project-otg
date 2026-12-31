@@ -49,6 +49,7 @@ import { createTalk, hearSpoken } from './talk.ts'
 import { createGovernor, createUse, HELD_TEXT, TALK_MARK, type GovernorTiming } from './governor.ts'
 import { askedFor, createHelperGate, type HelperGate } from './helper-limits.ts'
 import { otgAccess } from './otg-tools.ts'
+import { domainsFor, type DomainsCall, type WaitingWords } from './domain-tools.ts'
 import type { Access } from './engine/mcp.ts'
 import { isPriority, type Hold, type HoldWhy, type Priority, type Readings, type ResourcesReport, type WorkItem } from '../shared/resources.ts'
 import { sharpen, type How } from './sharpen.ts'
@@ -1153,6 +1154,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
           clean[question.question] = string(answer, 'Resposta', 2000)
         }
       }
+      if (speakers.get(entry.data.session)?.id === who.id) spoke.set(entry.data.session, performance.now())
     } else {
       const schema = entry.data.schema
       for (const [name, field] of Object.entries<Data>(schema.properties ?? {})) {
@@ -1832,6 +1834,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (!who) return
     const may = (can: Capability) => who.can.includes(can)
     return otgAccess({
+      ...(who.role === 'admin' && domainsOf ? { domains: domainsFor({ call: domainsOf, who, session: String(session.id), waiting: waitingWord, spoke: () => spoke.get(session.id) ?? 0 }) } : {}),
       general: !project, ...(project && may('cards.create') && cardsMaker ? { cards: drafts => makeCards(session, project, drafts, 'ai') } : {}),
       ...(may('sessions.view') ? { report: () => resourcesFor(who) } : {}),
       ...(may('sessions.write') ? {
@@ -2151,7 +2154,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   let conversationTools: ConversationTools | undefined
   /** Who spoke last in each conversation: the AI there may only do what this person may. */
   const speakers = new Map<string, Principal>()
-  const remember = (session: string, who: Principal) => { speakers.set(session, who) }
+  /** When a person last wrote or answered in each conversation. */
+  const spoke = new Map<string, number>()
+  const remember = (session: string, who: Principal) => { speakers.set(session, who); spoke.set(session, performance.now()) }
+  let domainsOf: DomainsCall | undefined
+  const waitingWord: WaitingWords = new Map()
 
   async function makeCards(session: Data, project: Project, drafts: CardDraft[], from: Parameters<CardsMaker>[3]): Promise<CardRef[]> {
     if (!cardsMaker) throw new HttpError(409, 'O Kanban não está ligado nesta máquina.')
@@ -3243,6 +3250,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     setCardRef, setCheck,
     /** Who creates the card of a general conversation, when the owner asks for it. */
     onCards(maker: CardsMaker, tools?: ConversationTools) { cardsMaker = maker; conversationTools = tools; return () => { if (cardsMaker === maker) { cardsMaker = undefined; conversationTools = undefined } } },
+    /** Whoever takes to the panel what a conversation asks of the domains. */
+    onDomains(call: DomainsCall) { domainsOf = call; return () => { if (domainsOf === call) domainsOf = undefined } },
     onToCard(maker: CardMaker) { cardMaker = maker; return () => { if (cardMaker === maker) cardMaker = undefined } },
     /** A better name from the AI. It never replaces the one the owner wrote. */
     setTitle: renameByAgent,

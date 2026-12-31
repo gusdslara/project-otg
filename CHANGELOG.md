@@ -2,6 +2,17 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.17.0
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas.** Em uma máquina antiga a IA não tem as ferramentas novas. O aplicativo não muda.
+- A conta da Hostinger precisa estar conectada ao painel: em uma máquina, **Ajustes**, parte **Provedor**, ou pelo terminal do servidor, com `otg setup hostinger`.
+
+### Novo
+
+- **Domínios pela conversa.** Peça “publique em loja.exemplo.com” ou “que domínios eu tenho?” em qualquer conversa, com Claude, Codex ou Antigravity e em qualquer máquina. A IA vê os domínios da conta da Hostinger e aponta os endereços pelo painel, sem chave, plugin nem programa na máquina. Nome livre é criado na hora. Para trocar o que já está no ar, ou apagar, ela mostra a mudança e espera a sua resposta. O e-mail do domínio não é tocado.
+
 ## 0.16.0
 
 ### Antes de atualizar
