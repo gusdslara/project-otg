@@ -38,6 +38,10 @@ A máquina confere os terminais a cada 12 segundos, mesmo sem nenhuma tela abert
 
 Os avisos no navegador tocam quando a situação muda para algo que precisa de você, para concluída ou para interrompida por outro motivo que não você. Um lote reenviado ou um reinício não toca de novo. Uma máquina fora do ar por mais de cinco minutos gera um único aviso.
 
+### As máquinas no Painel
+
+O **Painel** mostra juntas todas as máquinas ligadas, com as medidas, o custo e os atalhos de cada uma. As que não estão ligadas ficam no link **desligadas**, que avisa quando uma caiu de verdade e leva a **Máquinas**: a lista de todas, para ver, ligar e ajustar.
+
 ### Conversa que parou: abrir ou concluir
 
 Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, no Painel, em Sessões e no card:

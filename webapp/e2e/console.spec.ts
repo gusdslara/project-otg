@@ -88,7 +88,7 @@ test.describe('com o relógio do navegador no meio do dia', () => {
   test('o Painel mostra em uma olhada o que espera a pessoa, o que roda em cada máquina e o que terminou', async ({ page }) => {
     await login(page)
     // O selo do Painel conta tudo o que espera a pessoa: os 7 cards que o Kanban conta e mais 2 conversas sem card.
-    await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('9')
+    await expect(page.getByRole('link', { name: /^Painel/ }).filter({ visible: true })).toContainText('9')
     const needs = page.getByRole('region', { name: 'Espera você' })
     await expect(needs.getByRole('heading')).toContainText('9')
     // O pedido e o card da mesma conversa são um item só, com o card a um toque, e a resposta cabe ali mesmo.
@@ -236,7 +236,7 @@ test('o filtro de máquina vale no Painel e em Sessões, e o selo continua conta
   await expect(page.getByRole('article', { name: 'Desktop de casa', exact: true })).toHaveCount(0)
   // Os cards são do relay e continuam à vista; as 2 conversas sem card da outra máquina saem da lista, e o selo conta por elas.
   await expect(needs.getByRole('heading')).toContainText('7')
-  await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('9')
+  await expect(page.getByRole('link', { name: /^Painel/ }).filter({ visible: true })).toContainText('9')
   if (isMobile) await page.getByRole('main').getByRole('button', { name: 'Ver todas as máquinas' }).click()
   else {
     await page.getByRole('button', { name: /^Máquina: Notebook/ }).filter({ visible: true }).click()

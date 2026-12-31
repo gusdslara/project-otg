@@ -1866,6 +1866,30 @@
       "file": "webapp/src/features/power/EnergySection.tsx",
       "remove": "disabled={busy || (here && !sleep?.on)}",
       "put": "disabled={busy}"
+    },
+    {
+      "req": "R115",
+      "test": "webapp/src/features/home/HomePage.test.tsx",
+      "name": "as ligadas aparecem juntas, montadas e lidas sem nenhum toque, também em tela estreita",
+      "file": "webapp/src/features/home/HomePage.tsx",
+      "remove": "<MachineGrid machines={shown} fleet={fleet} />",
+      "put": "<MachineGrid machines={shown.slice(0, 1)} fleet={fleet} />"
+    },
+    {
+      "req": "R115",
+      "test": "webapp/src/features/home/HomePage.test.tsx",
+      "name": "a desligada não ocupa o Painel: vira um link para a página de máquinas, com o aviso só quando uma caiu de verdade",
+      "file": "webapp/src/features/home/HomePage.tsx",
+      "remove": "machines.filter(isLit)",
+      "put": "machines"
+    },
+    {
+      "req": "R115",
+      "test": "webapp/src/app.test.tsx",
+      "name": "#/maquinas lista todas, as ligadas primeiro, com Adicionar só para quem administra",
+      "file": "webapp/src/features/machines/MachinesPage.tsx",
+      "remove": "  if (!pc && !wanted && (loading || machines.length > 1)) return <Everyone machines={machines} loading={loading} add={person.may('machines.manage')} />\n",
+      "put": ""
     }
   ]
 }
