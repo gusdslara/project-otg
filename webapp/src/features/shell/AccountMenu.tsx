@@ -36,8 +36,8 @@ export function useAccount() {
 }
 export const Avatar = ({ name, className }: { name: string; className?: string }) => <span aria-hidden className={cn('grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent-deep', className)}>{initials(name)}</span>
 
-/** O menu da conta: na barra lateral, no computador; no topo das páginas, no celular. */
-export function AccountMenu({ trigger, align = 'end' }: { trigger: ReactNode; align?: 'start' | 'end' }) {
+/** O menu da conta: na barra lateral, no computador; nos três pontinhos do topo, no celular, depois do que vem em children. */
+export function AccountMenu({ trigger, align = 'end', label, children }: { trigger: ReactNode; align?: 'start' | 'end'; label?: string; children?: ReactNode }) {
   const t = useT()
   const navigate = useNavigate()
   const { person, name, role } = useAccount()
@@ -50,14 +50,15 @@ export function AccountMenu({ trigger, align = 'end' }: { trigger: ReactNode; al
   const device = access.get().devices[0]
   const leave = () => attempt(async () => { if (await confirmDialog(tr('Sair do OTG?'), tr('Você precisará da senha para entrar de novo neste navegador.'), tr('Sair'))) await logout() })
   return (
-    <Menu label={t('Conta')} align={align} trigger={trigger}>
+    <Menu label={label ?? t('Conta')} align={align} trigger={trigger}>
+      {children}
       <MenuLabel>{name} · {role}</MenuLabel>
       <MenuItem icon={Settings} onSelect={() => void navigate('/ajustes')}>{t('Ajustes')}</MenuItem>
       <MenuSub icon={Languages} label={t('Idioma')} hint={LANGUAGES.find(item => item.id === language)?.name}>{LANGUAGES.map(item => <MenuItem key={item.id} checked={item.id === language} onSelect={() => void chooseLanguage(item.id, Boolean(person.me))}><span lang={item.id}>{item.name}</span></MenuItem>)}</MenuSub>
       <MenuSub icon={SunMoon} label={t('Tema')} hint={t(themes.find(item => item.id === theme)!.label)}>{themes.map(item => <MenuItem key={item.id} icon={item.icon} checked={item.id === theme} onSelect={() => setTheme(item.id)}>{t(item.label)}</MenuItem>)}</MenuSub>
       {person.may('tests.run') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/quadro')}>{t('GitHub Projects')}</MenuItem> : null}
       {person.may('sessions.write') ? <MenuItem icon={Command} onSelect={() => openCommand()}>{t('Comando rápido')}</MenuItem> : null}
-      <MenuItem icon={Keyboard} onSelect={showShortcuts}>{t('Atalhos do teclado')}</MenuItem>
+      {children ? null : <MenuItem icon={Keyboard} onSelect={showShortcuts}>{t('Atalhos do teclado')}</MenuItem>}
       {typeof app?.settings === 'function' ? <MenuItem icon={SlidersHorizontal} onSelect={() => app.settings!()}>{t('Ajustes deste aparelho')}</MenuItem> : null}
       {passwordLogin && !app && device && liveFor(device.id) ? <>
         <MenuSeparator />

@@ -5,7 +5,7 @@ import { usePerson } from '@/live/machines'
 import { useMedia, WIDE } from './media'
 import { sessionViews, viewPath, type SessionsView } from './nav'
 
-/** As três formas de ver o mesmo trabalho: a lista das sessões, o quadro dos cards e o escritório de quem está trabalhando. No celular cada uma é um item da barra de baixo, e isto não aparece. */
+/** As três formas de ver o mesmo trabalho: a lista das sessões, o quadro dos cards e os agentes que estão trabalhando. No celular cada uma é um item da barra de baixo, e isto não aparece. */
 export function ListBoard({ value }: { value: SessionsView }) {
   const t = useT()
   const navigate = useNavigate()

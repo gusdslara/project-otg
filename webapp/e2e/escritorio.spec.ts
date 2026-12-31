@@ -4,10 +4,10 @@ const seat = (page: import('@playwright/test').Page, id: string) => page.locator
 
 test('o escritório: quem trabalha está na mesa do projeto, e um toque mostra os detalhes', async ({ page, isMobile }) => {
   await login(page, '#/sessoes')
-  if (isMobile) await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Escritório' }).click()
-  else await page.getByRole('tablist', { name: 'Ver sessões em' }).getByRole('tab', { name: 'Escritório' }).click()
+  if (isMobile) await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Agentes' }).click()
+  else await page.getByRole('tablist', { name: 'Ver sessões em' }).getByRole('tab', { name: 'Agentes' }).click()
   await expect(page).toHaveURL(/#\/escritorio$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'Escritório' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Agentes' })).toBeVisible()
   const project = page.getByRole('region', { name: 'project-otg', exact: true })
   await expect(project.getByRole('button', { name: /Executando bun test.*Fila de mensagens editável/s })).toHaveAttribute('data-pose', 'typing')
   await expect(seat(page, 's-perm').getByRole('button')).toHaveAttribute('data-pose', 'hand')
@@ -75,11 +75,11 @@ test('o cubículo mostra a líder, quem é subagente dela e quem só está no me
   await expect(team.locator('[data-person]')).toHaveCount(2)
 })
 
-test('o endereço antigo da sala leva ao escritório, e o menu tem o Escritório', async ({ page }) => {
+test('o endereço antigo da sala leva ao escritório, e o menu tem Agentes', async ({ page }) => {
   await login(page, '#/sala')
   await expect(page).toHaveURL(/#\/escritorio$/)
   await page.goto('/#/')
-  await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Escritório' }).click()
+  await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Agentes' }).click()
   await expect(page).toHaveURL(/#\/escritorio$/)
-  await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Escritório' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Agentes' })).toHaveAttribute('aria-current', 'page')
 })

@@ -37,7 +37,7 @@ export async function elevate(page: Page) {
   await page.getByRole('dialog', { name: 'Confirme a sua senha' }).waitFor({ state: 'hidden' })
 }
 /** O menu da conta, em qualquer idioma da tela. */
-export async function openAccount(page: Page) { await page.getByRole('button', { name: /^(Conta|Cuenta|Account|Compte)\s*: / }).filter({ visible: true }).first().click(); await menu(page).waitFor() }
+export async function openAccount(page: Page) { await page.getByRole('button', { name: /^((Conta|Cuenta|Account|Compte)\s*: |Mais opções|Más opciones|More options|Plus d'options)/ }).filter({ visible: true }).first().click(); await menu(page).waitFor() }
 const wide = (view: View) => view.width >= 1024
 /** O painel lateral (?lado=): por cima da página nas telas menores, ao lado dela nas largas. */
 const sheet = (page: Page) => page.locator('[data-sheet]')

@@ -3,7 +3,7 @@ import { DropdownMenu as Radix, Popover as RadixPopover } from 'radix-ui'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-const panel = 'z-60 max-h-[min(32rem,var(--radix-popper-available-height,32rem))] min-w-44 max-w-[min(22rem,calc(100vw-1rem))] animate-pop overflow-y-auto rounded-xl border bg-surface p-1 shadow-lift outline-none'
+const panel = 'z-60 max-h-[min(44rem,var(--radix-popper-available-height,44rem))] min-w-44 max-w-[min(22rem,calc(100vw-1rem))] animate-pop overflow-y-auto rounded-xl border bg-surface p-1 shadow-lift outline-none'
 
 // modal={false}: o modo modal da Radix trava a rolagem com uma tag <style> injetada, que a CSP bloqueia.
 export function Menu({ trigger, children, align = 'end', label, open, onOpenChange }: { trigger: ReactNode; children: ReactNode; align?: 'start' | 'end'; label?: string; /** Para abrir também com o botão direito ou o toque longo no cartão. */ open?: boolean; onOpenChange?(open: boolean): void }) {

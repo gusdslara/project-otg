@@ -1,4 +1,4 @@
-import { Building2, FolderGit2, LayoutDashboard, List, MessageSquarePlus, MessagesSquare, Server, SquareKanban, Wallet, type LucideIcon } from 'lucide-react'
+import { Bot, FolderGit2, LayoutDashboard, List, MessageSquarePlus, MessagesSquare, Server, SquareKanban, Wallet, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import type { Capability } from '@/lib/contract'
@@ -11,12 +11,14 @@ export const navItems = [
   { to: '/', label: msg('Painel'), icon: LayoutDashboard },
   { to: '/sessoes', label: msg('Sessões'), icon: MessagesSquare, needs: 'sessions.view' },
   { to: '/kanban', label: msg('Kanban'), icon: SquareKanban, needs: 'cards.view' },
-  { to: '/escritorio', label: msg('Escritório'), icon: Building2, needs: 'sessions.view' },
+  { to: '/escritorio', label: msg('Agentes'), icon: Bot, needs: 'sessions.view' },
   { to: '/projetos', label: msg('Projetos'), icon: FolderGit2, needs: 'tests.run' },
   { to: '/maquinas', label: msg('Máquinas'), icon: Server, needs: 'machines.view' },
 ] as const satisfies readonly NavItem[]
 /** Só para quem vê custos: vem depois dos outros. */
 export const financeItem = { to: '/financeiro', label: msg('Financeiro'), icon: Wallet } as const satisfies NavItem
+/** A barra de baixo do celular: só as três formas de ver o trabalho. O Painel fica no canto do topo, e o resto nos três pontinhos, ao lado de Nova sessão. */
+export const barItems: readonly string[] = ['/sessoes', '/kanban', '/escritorio']
 export type Section = (typeof navItems)[number]['to'] | typeof financeItem.to
 /** O item do menu a que uma tela pertence. Ajustes fica no menu da conta: nenhum item. */
 export function sectionOf(pathname: string): Section | undefined {
@@ -42,9 +44,9 @@ export const terminalPath = (pc: string) => '/terminal/' + encodeURIComponent(pc
 
 export type SessionsView = 'lista' | 'quadro' | 'escritorio'
 export const viewPath: Record<SessionsView, string> = { lista: '/sessoes', quadro: '/kanban', escritorio: '/escritorio' }
-/** As três formas de ver o mesmo trabalho, na ordem em que aparecem em toda tela que as oferece (Sessões, Kanban, Escritório e Painel). */
+/** As três formas de ver o mesmo trabalho, na ordem em que aparecem em toda tela que as oferece (Sessões, Kanban e Agentes). */
 export const sessionViews: readonly { id: SessionsView; label: string; icon: LucideIcon; needs?: Capability }[] = [
-  { id: 'lista', label: msg('Lista'), icon: List }, { id: 'quadro', label: msg('Kanban'), icon: SquareKanban, needs: 'cards.view' }, { id: 'escritorio', label: msg('Escritório'), icon: Building2 },
+  { id: 'lista', label: msg('Lista'), icon: List }, { id: 'quadro', label: msg('Kanban'), icon: SquareKanban, needs: 'cards.view' }, { id: 'escritorio', label: msg('Agentes'), icon: Bot },
 ]
 /** O ícone de começar uma sessão (um agente novo): o mesmo em todo botão que abre o diálogo de nova sessão. */
 export const NewSessionIcon = MessageSquarePlus

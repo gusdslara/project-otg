@@ -104,27 +104,38 @@ test('quem perde o acesso com um pedido guardado lê o motivo, copia o próprio 
   await lost.getByRole('button', { name: 'Apagar este pedido' }).click()
   await expect(lost).toHaveCount(0)
 })
-test('produção: horário obrigatório, o que sai do ar, o nome digitado, e primeiro só observa', async ({ page }) => {
+test('produção: ligar uma chave mostra o que sai do ar e pede o nome; o horário, e o que fazer com o que roda, valem junto com a outra', async ({ page }) => {
   await mock(page, 'nuvem', { pc: 'vps', scene: 'ligada', provider: 'hostinger' })
   await login(page, '#/maquinas/vps?aba=ajustes')
-  const section = energy(page), form = section.getByRole('form', { name: 'Regra de parada' })
-  await expect(section).toContainText('Nunca para sozinha.')
+  const section = energy(page), hour = section.getByRole('switch', { name: 'Desligar em um horário' }), idle = section.getByRole('switch', { name: 'Desligar quando ficar ociosa' }), form = section.getByRole('form', { name: 'Horário de ficar desligada' })
   await expect(section).toContainText('Parar não reduz a conta.')
-  await section.getByRole('button', { name: 'Deixar parar sozinha' }).click()
-  await expect(form).toContainText('Em produção o horário é obrigatório.')
-  await form.getByLabel('Das', { exact: true }).fill('23:00')
-  await form.getByRole('button', { name: 'Aceitar a regra e observar' }).click()
+  await expect(hour).not.toBeChecked(); await expect(idle).not.toBeChecked()
+  const sign = async () => {
+    const ask = page.getByRole('dialog', { name: 'Deixar VPS de produção desligar sozinha?' }), accept = ask.getByRole('button', { name: 'Aceitar' })
+    await expect(ask).toContainText('app.exemplo.com')
+    await expect(accept).toBeDisabled()
+    await ask.getByLabel('Digite VPS de produção para confirmar').fill('VPS de produção')
+    await accept.click()
+  }
+  await hour.click()
   await confirmPassword(page)
-  const ask = page.getByRole('dialog', { name: 'Deixar VPS de produção parar sozinha?' }), accept = ask.getByRole('button', { name: 'Aceitar' })
-  await expect(ask).toContainText('app.exemplo.com')
-  await expect(accept).toBeDisabled()
-  await ask.getByLabel('Digite VPS de produção para confirmar').fill('VPS de produção')
-  await accept.click()
-  await expect(section).toContainText('Só observando: nada para ainda.')
-  await expect(section).toContainText('Só pode parar: todos os dias, das 23:00 às 07:00.')
-  expect((await changes(page, 'machines/vps/power')).at(-1)).toMatchObject({ mode: 'idle', confirm: 'VPS de produção', hours: [{ from: '23:00', to: '07:00' }] })
+  await sign()
+  await expect(hour).toBeChecked()
+  await expect(section).toContainText('Fica desligada: todos os dias, das 00:00 às 07:00.')
+  await form.getByLabel('Das', { exact: true }).fill('23:00')
+  await form.getByRole('button', { name: 'Salvar o horário' }).click()
+  await sign()
+  await expect(section).toContainText('Fica desligada: todos os dias, das 23:00 às 07:00.')
+  await form.getByRole('radio', { name: /^Parar tudo na hora/ }).click()
+  await sign()
+  await expect(form.getByRole('radio', { name: /^Parar tudo na hora/ })).toBeChecked()
+  await idle.click()
+  await sign()
+  await expect(idle).toBeChecked(); await expect(hour).toBeChecked()
+  expect((await changes(page, 'machines/vps/power')).filter(body => (body as { confirm?: string }).confirm)).toMatchObject([
+    { sleep: { on: true, from: '00:00', to: '07:00', busy: 'wait' }, observe: false }, { sleep: { from: '23:00' } }, { sleep: { from: '23:00', busy: 'force' } }, { mode: 'idle', observe: false }])
 })
-test('a observação mostra quando teria parado, e só começa a parar por escolha; dá para voltar a "nunca"', async ({ page }) => {
+test('a observação mostra quando teria parado, e só começa a parar por escolha; dá para desligar a chave', async ({ page }) => {
   await scene(page, 'observada')
   await login(page, '#/maquinas/casa?aba=ajustes')
   const section = energy(page)
@@ -135,8 +146,8 @@ test('a observação mostra quando teria parado, e só começa a parar por escol
   await section.getByRole('button', { name: 'Começar a parar' }).click()
   await confirmPassword(page)
   await expect(section).not.toContainText('Só observando')
-  await section.getByRole('button', { name: 'Nunca parar sozinha' }).click()
-  await expect(section).toContainText('Nunca para sozinha.')
+  await section.getByRole('switch', { name: 'Desligar quando ficar ociosa' }).click()
+  await expect(section.getByRole('switch', { name: 'Desligar quando ficar ociosa' })).not.toBeChecked()
   expect(await changes(page, 'machines/casa/power')).toEqual([{ observe: false }, { mode: 'never' }])
 })
 test('bloqueada, a tela diz o que falta e leva até lá', async ({ page }) => {
@@ -260,10 +271,10 @@ async function measure(page: Page, touch: boolean, what: string) {
 }
 /** O nome de um botão da tela em cada idioma, para abrir as mesmas partes em todos. */
 const WORDS = {
-  'pt-BR': { change: 'Mudar a regra', by: /^Ligada por/, start: 'Ligar e começar', limits: 'Cards e limites', why: 'Por quê?' },
-  en: { change: 'Change the rule', by: /^On because of/, start: 'Turn on and start', limits: 'Cards and limits', why: 'Why?' },
-  es: { change: 'Cambiar la regla', by: /^Encendida por/, start: 'Encender y empezar', limits: 'Tarjetas y límites', why: '¿Por qué?' },
-  fr: { change: 'Changer la règle', by: /^Allumée pour/, start: 'Démarrer et commencer', limits: 'Cartes et limites', why: 'Pourquoi ?' },
+  'pt-BR': { change: 'Ajustar', by: /^Ligada por/, start: 'Ligar e começar', limits: 'Cards e limites', why: 'Por quê?' },
+  en: { change: 'Adjust', by: /^On because of/, start: 'Turn on and start', limits: 'Cards and limits', why: 'Why?' },
+  es: { change: 'Ajustar', by: /^Encendida por/, start: 'Encender y empezar', limits: 'Tarjetas y límites', why: '¿Por qué?' },
+  fr: { change: 'Ajuster', by: /^Allumée pour/, start: 'Démarrer et commencer', limits: 'Cartes et limites', why: 'Pourquoi ?' },
 } as const
 for (const language of ['pt-BR', 'en', 'es', 'fr'] as const) test('cada situação cabe de 360 a 1440 px, no claro e no escuro, com contraste AA e alvo de 44 px: ' + language, async ({ page }, info) => {
   test.setTimeout(240_000)
@@ -276,6 +287,8 @@ for (const language of ['pt-BR', 'en', 'es', 'fr'] as const) test('cada situaç�
     ['contagem', {}, '', () => page.locator('[data-strip]').getByRole('button', { name: words.why }).click()],
     ['uso', {}, 'maquinas/casa', () => page.getByRole('main').getByRole('button', { name: words.by }).click()],
     ['uso', { rule: hours }, settings, async () => { await page.getByRole('button', { name: words.change }).click(); await page.getByText(words.limits, { exact: true }).click() }],
+    ['uso', { rule: { sleep: { on: true, days: [0, 1, 2, 3, 4, 5, 6], from: '00:00', to: '07:00', busy: 'force' } } }, settings, () => expect(page.locator('[data-sleep]')).toBeVisible()],
+    ['contagem', { asleep: true }, '', () => page.locator('[data-strip]').getByRole('button', { name: words.why }).click()],
     ['observada', {}, settings, () => expect(page.locator('[data-watching]')).toBeVisible()],
     ['bloqueada', { block: 'expiring' }, settings, () => expect(page.locator('[data-block]')).toBeVisible()],
     ['parada', { card: true }, 'maquinas/casa', () => expect(page.locator('[data-portrait]')).toBeVisible()],
