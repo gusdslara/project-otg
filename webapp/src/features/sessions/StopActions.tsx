@@ -1,20 +1,21 @@
-import { CheckCheck, Play, RotateCcw } from 'lucide-react'
+import { MessagesSquare, PackageCheck, Play } from 'lucide-react'
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { useT, tr } from '@/lib/i18n'
-import type { Card, Situation } from '@/lib/types'
+import { Button, LinkButton } from '@/components/ui/button'
+import { chatPath } from '@/features/shell/nav'
+import { useT } from '@/lib/i18n'
+import type { Card } from '@/lib/types'
 import { useMachine } from '@/live/machines'
 import { goOn } from './actions'
-import { carryOn, finish, goOnText } from './over'
+import { finish } from './over'
 
-/** As duas saídas de uma conversa que parou: a IA continua, ou ela já terminou e não precisa mais aparecer. */
-export function StopActions({ pc, id, situation, card, waits, primary = true }: { pc: string; id: string; situation: Situation; card?: Card; /** Ela já ia continuar sozinha. */ waits?: boolean; primary?: boolean }) {
+/** As duas saídas de uma conversa que parou: abrir, para responder ou resolver o que deu errado lá dentro, ou concluir, porque já terminou. */
+export function StopActions({ pc, id, card, waits, quiet }: { pc: string; id: string; card?: Card; /** Ela já ia continuar sozinha: dá para não esperar. */ waits?: boolean; /** Numa lista longa, sem o destaque. */ quiet?: boolean }) {
   const t = useT(), machine = useMachine(pc), [busy, setBusy] = useState<'go' | 'end' | null>(null)
-  if (!machine.can.includes('sessions.write') || machine.state !== 'online') return null
-  const failed = !card?.check && (situation === 'error' || situation === 'blocked')
+  const may = machine.can.includes('sessions.write') && machine.state === 'online'
   const run = (what: 'go' | 'end', act: () => Promise<unknown>) => { setBusy(what); void act().finally(() => setBusy(null)) }
   return <>
-    <Button size="sm" variant={primary ? 'primary' : 'outline'} icon={failed ? RotateCcw : Play} busy={busy === 'go'} disabled={busy === 'end'} onClick={() => run('go', () => waits ? goOn(pc, id) : carryOn(pc, id, failed ? tr('Tente de novo.') : goOnText(card)))}>{waits ? t('Continuar agora') : failed ? t('Tentar de novo') : card?.check ? t('Terminar o que falta') : t('Continuar')}</Button>
-    <Button size="sm" icon={CheckCheck} busy={busy === 'end'} disabled={busy === 'go'} title={t('Não avisar mais desta conversa')} onClick={() => run('end', () => finish(pc, id, card))}>{t('Já terminou')}</Button>
+    <LinkButton size="sm" variant={quiet ? 'tonal' : 'primary'} icon={MessagesSquare} href={'#' + chatPath(pc, id)}>{t('Abrir conversa')}</LinkButton>
+    {may && waits ? <Button size="sm" icon={Play} busy={busy === 'go'} disabled={busy === 'end'} onClick={() => run('go', () => goOn(pc, id))}>{t('Continuar agora')}</Button> : null}
+    {may ? <Button size="sm" icon={PackageCheck} busy={busy === 'end'} disabled={busy === 'go'} title={t('Não avisar mais desta conversa')} onClick={() => run('end', () => finish(pc, id, card))}>{t('Concluir')}</Button> : null}
   </>
 }

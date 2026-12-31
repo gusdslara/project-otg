@@ -523,8 +523,8 @@ object Links {
 
     fun card(id: String) = "otg://card/$id"
 
-    /** O card criado para uma conversa abre a conversa; os outros abrem no quadro. */
-    fun of(card: Card) = if (card.ofSession && ID.matches(card.sessionHost) && ID.matches(card.session)) session(card.sessionHost, card.session) else card(card.id)
+    /** O card criado para uma conversa, e o que falhou nela, abrem a conversa; os outros abrem no quadro. */
+    fun of(card: Card) = if ((card.ofSession || card.situation == Situation.ERROR) && ID.matches(card.sessionHost) && ID.matches(card.session)) session(card.sessionHost, card.session) else card(card.id)
 
     /**
      * Rota do console para um endereço interno; null quando não é uma rota dele. É a rota final, sem passar por um desvio:

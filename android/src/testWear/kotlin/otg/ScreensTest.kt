@@ -1313,6 +1313,20 @@ class ScreensTest(private val dp: Int) {
     }
 
     @Test
+    fun `no card que parou ou falhou a conversa vem em destaque, e concluir continua na lista`() {
+        val session = row("s2", "error", 9)
+        desk.sessions = listOf(session)
+        desk.details["s2"] = json("session" to session, "messages" to list(json("sequence" to 1, "role" to "user", "text" to "Corrija a fila")))
+        val stage = stage()
+        stage.card(card("c1", "error", 5, "origin" to "session", "session" to json("id" to "s2", "host" to "casa")))
+        // O botão preso à borda está à vista sem rolar.
+        assertTrue(stage.texts().toString(), stage.shows("Conversa"))
+        stage.see("Concluir")
+        stage.tap("Conversa", exact = true)
+        stage.until("a conversa abrir") { stage.shows("Corrija a fila") }
+    }
+
+    @Test
     fun `assumir e publicar um card pedem confirmação`() {
         val stage = stage()
         stage.card(card("c1", "working", 5, "stage" to "coding", "session" to json("id" to "s2", "host" to "casa")))

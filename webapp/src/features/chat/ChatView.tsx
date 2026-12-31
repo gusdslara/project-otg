@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ChevronDown, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, ScanSearch, CheckCheck, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FolderOutput, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronDown, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, PackageCheck, ScanSearch, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FolderOutput, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
 import type { Aside } from '../../../../shared/slash'
 import { lazy, memo, Suspense, useCallback, use, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
@@ -29,7 +29,7 @@ import { pause } from '@/features/resources/data'
 import { HoldNotice } from '@/features/resources/HoldNotice'
 import { PrioritySub } from '@/features/resources/Priority'
 import { askForDocs, interrupt, sessionAction, toCard } from '@/features/sessions/actions'
-import { bring, finish, isStopped } from '@/features/sessions/over'
+import { bring, finish, goOnText, isStopped } from '@/features/sessions/over'
 import { acceptsOf } from '@/features/sessions/capabilities'
 import { newSession } from '@/features/sessions/NewSession'
 import { progressSaid, sessionCard, sessionProgress, type ShownProgress } from '@/features/sessions/progress'
@@ -395,7 +395,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
             {waiting.line ? <PowerLine machine={machine} quiet={Boolean(offer)} /> : null}
             {waiting.jobs}
             {data.pending.map(item => <PendingCard key={item.id} item={item} pc={pc} offline={offline} />)}
-            {shown.hold && !offline && !data.folderProblem ? <HoldNotice pc={pc} session={shown} act={write} /> : unsettled(shown, data) && !offline ? <ContinuityNotice pc={pc} session={shown} view={view} folderProblem={data.folderProblem} cwd={data.cwd} skew={skew} act={write && mode === 'message'} /> : stopped && !(asleep && view.situation === 'offline') ? <StopNotice view={view} stoppedBy={shown.stoppedBy} onEnd={write && !offline ? () => finish(pc, id) : undefined} onAct={!write || offline ? undefined : text => attempt(() => send({ text, attachments: [], now: false }))} /> : null}
+            {shown.hold && !offline && !data.folderProblem ? <HoldNotice pc={pc} session={shown} act={write} /> : unsettled(shown, data) && !offline ? <ContinuityNotice pc={pc} session={shown} view={view} folderProblem={data.folderProblem} cwd={data.cwd} skew={skew} act={write && mode === 'message'} /> : stopped && !(asleep && view.situation === 'offline') ? <StopNotice view={view} stoppedBy={shown.stoppedBy} check={shown.check} onEnd={write && !offline ? () => finish(pc, id) : undefined} onAct={!write || offline ? undefined : text => attempt(() => send({ text, attachments: [], now: false }))} /> : null}
             {data.queue.length && write ? <QueueList pc={pc} device={device} session={id} items={data.queue} stopped={!data.running && !shown.hold} runOf={item => agent && queuedRun(agent, session, item)} onBranch={branch} /> : null}
             {speaking && beside ? <Suspense fallback={null}><SpokenPanel {...speaking} data={data} asides={asides.items} onSend={(text, now) => send({ text, attachments: [], now, voice: true })}
               onAside={asides.known ? async text => {
@@ -473,17 +473,21 @@ const stopText = (view: SessionView, stoppedBy: Session['stoppedBy']) => {
   return stop && (view.text || tr((view.situation === 'interrupted' && stoppedBy ? STOPPED_BY[stoppedBy] : undefined) || stop.text))
 }
 
-/** Impedida, falhou, interrompida ou máquina sem conexão: o motivo por extenso e, quando dá para escrever, a ação que retoma. */
-function StopNotice({ view, stoppedBy, onAct, onEnd }: { view: SessionView; stoppedBy: Session['stoppedBy']; onEnd?(): Promise<unknown>; onAct?(message: string): Promise<unknown> }) {
+/**
+ * Impedida, falhou, interrompida ou máquina sem conexão: o motivo por extenso e, quando dá para escrever, a ação que retoma.
+ * A IA que encerrou o trabalho não falhou: o que a conferência achou em aberto ela termina; no que depende da pessoa, só resta concluir.
+ */
+function StopNotice({ view, stoppedBy, check, onAct, onEnd }: { view: SessionView; stoppedBy: Session['stoppedBy']; check: Session['check']; onEnd?(): Promise<unknown>; onAct?(message: string): Promise<unknown> }) {
   const t = useT()
   const [sending, setSending] = useState(false)
   const stop = STOPS[view.situation]
   if (!stop) return null
-  const { action, message } = stop
+  const ended = view.situation === 'blocked' && check && check.state !== 'complete'
+  const { action, message } = !ended ? { action: stop.action, message: stop.message && t(stop.message) } : check.state === 'pending' && !check.owner ? { action: msg('Terminar o que falta'), message: goOnText({ check }) } : {}
   return (
     <Notice label={t(view.info.label)} tone={view.info.tone} icon={<SituationIcon value={view.situation} decorative className="self-start mt-0.5" />} text={stopText(view, stoppedBy)}>
-      {action && message && onAct ? <Button size="sm" variant="tonal" busy={sending} onClick={() => { setSending(true); void onAct(t(message)).finally(() => setSending(false)) }}>{t(action)}</Button> : null}
-      {isStopped(view.situation) && onEnd ? <Button size="sm" variant="ghost" icon={CheckCheck} disabled={sending} onClick={() => void onEnd()}>{t('Já terminou')}</Button> : null}
+      {action && message && onAct ? <Button size="sm" variant="tonal" busy={sending} onClick={() => { setSending(true); void onAct(message).finally(() => setSending(false)) }}>{t(action)}</Button> : null}
+      {isStopped(view.situation) && onEnd ? <Button size="sm" variant={action ? 'ghost' : 'tonal'} icon={PackageCheck} disabled={sending} onClick={() => void onEnd()}>{t('Concluir')}</Button> : null}
     </Notice>
   )
 }

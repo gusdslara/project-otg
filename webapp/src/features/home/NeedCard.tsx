@@ -1,4 +1,3 @@
-import { RotateCcw } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Plate } from '@/components/Brand'
@@ -14,10 +13,8 @@ import { isDeny, optionVariant, useDecide, type Option } from '@/features/inbox/
 import type { InboxItem } from '@/features/inbox/model'
 import { cardMachine, useCardState } from '@/features/kanban/away'
 import { CardFacts, CardPlate } from '@/features/kanban/CardItem'
-import { useKanban } from '@/features/kanban/api'
 import { StopActions } from '@/features/sessions/StopActions'
 import { SessionFacts, SessionWhence } from '@/features/sessions/SessionCard'
-import { attempt } from '@/features/shell/feedback'
 import { chatPath } from '@/features/shell/nav'
 import { heard } from '@/lib/heard'
 import { useT } from '@/lib/i18n'
@@ -111,10 +108,8 @@ function Permission({ text, detail, options, deploy, choose, deny, path }: { tex
 function Stopped({ item }: { item: Extract<InboxItem, { kind: 'session' }> }) {
   const t = useT()
   const { row, view, card } = item
-  const machine = useMachine(row.pc)
   const pr = safeUrl(card?.pr?.url)
   const review = item.situation === 'review' || item.situation === 'publish'
-  const again = !review && machine.can.includes('sessions.write') && machine.state === 'online'
   return (
     <div className="grid content-start rounded-xl border bg-surface p-3" data-need={item.situation}>
       <Top><Kind item={item} /></Top>
@@ -122,10 +117,10 @@ function Stopped({ item }: { item: Extract<InboxItem, { kind: 'session' }> }) {
       <div className="mt-2 grid gap-2">
         {view.text ? <p className="line-clamp-2 text-sm [overflow-wrap:anywhere]">{view.text}</p> : null}
         <Actions>
-          {again ? <StopActions pc={row.pc} id={row.id} situation={item.situation} waits={Boolean(row.retry)} card={card?.origin === 'session' ? card : undefined} /> : null}
           {review && card ? <LinkButton size="sm" variant="primary" href={'#' + cardPath(card.id)}>{t('Abrir o card')}</LinkButton> : null}
           {review && pr ? <LinkButton size="sm" variant="ghost" href={pr} target="_blank" rel="noopener noreferrer">{t('Abrir o PR')}</LinkButton> : null}
-          <LinkButton size="sm" variant={again || review ? 'ghost' : 'primary'} href={'#' + chatPath(row.pc, row.id)}>{t('Abrir conversa')}</LinkButton>
+          {review ? <LinkButton size="sm" variant="ghost" href={'#' + chatPath(row.pc, row.id)}>{t('Abrir conversa')}</LinkButton>
+            : <StopActions pc={row.pc} id={row.id} waits={Boolean(row.retry)} card={card?.origin === 'session' ? card : undefined} />}
         </Actions>
       </div>
     </div>
@@ -139,9 +134,11 @@ function Waiting({ item }: { item: Extract<InboxItem, { kind: 'card' }> }) {
   const machine = cardMachine(card)
   const pr = safeUrl(card.pr?.url)
   const address = useAddressRequest(card), { text } = useCardState(card)
-  // O card de uma conversa segue ou se encerra daqui mesmo; o que falhou no quadro volta para a fila.
-  const talk = card.origin === 'session' && !address && item.situation !== 'question' && item.situation !== 'permission' ? card.session : undefined
-  const { action } = useKanban(), [busy, setBusy] = useState(false), failed = card.origin === 'board' && card.flag === 'failed'
+  // Pergunta e erro se resolvem na conversa: é ela que fica em destaque. A que só parou também se conclui daqui.
+  const own = card.origin === 'session', asks = item.situation === 'question' || item.situation === 'permission'
+  const talk = own && !address && !asks ? card.session : undefined
+  const enter = card.session && !address && (own || card.flag === 'failed')
+  const chat = card.session && !talk ? <LinkButton size="sm" variant={enter ? 'primary' : 'ghost'} href={'#' + chatPath(card.session.host, card.session.id)}>{t('Abrir conversa')}</LinkButton> : null
   return (
     <div className="grid content-start rounded-xl border bg-surface p-3" data-need={item.situation}>
       <Top><Kind item={item} text={address && t('A IA pediu um endereço')} /></Top>
@@ -149,10 +146,10 @@ function Waiting({ item }: { item: Extract<InboxItem, { kind: 'card' }> }) {
       <div className="mt-2 grid gap-2">
         {address ? <AddressRequest card={card} request={address} /> : text ? <p className="line-clamp-2 text-sm [overflow-wrap:anywhere]">{text}</p> : null}
         <Actions>
-          {talk ? <StopActions pc={talk.host} id={talk.id} situation={item.situation} card={card} /> : failed ? <Button size="sm" variant="primary" icon={RotateCcw} busy={busy} onClick={() => { setBusy(true); void attempt(() => action(card, 'retry')).finally(() => setBusy(false)) }}>{t('Tentar de novo')}</Button> : null}
-          <Button size="sm" variant={address || talk || failed ? 'ghost' : 'primary'} onClick={() => void navigate(cardPath(card.id))}>{t('Abrir o card')}</Button>
+          {talk ? <StopActions pc={talk.host} id={talk.id} card={card} /> : enter ? chat : null}
+          <Button size="sm" variant={address || enter ? 'ghost' : 'primary'} onClick={() => void navigate(cardPath(card.id))}>{t('Abrir o card')}</Button>
           {pr ? <LinkButton size="sm" variant="ghost" href={pr} target="_blank" rel="noopener noreferrer">{t('Abrir o PR')}</LinkButton> : null}
-          {card.session ? <LinkButton size="sm" variant="ghost" href={'#' + chatPath(card.session.host, card.session.id)}>{t('Abrir conversa')}</LinkButton> : null}
+          {enter ? null : chat}
         </Actions>
       </div>
     </div>

@@ -584,7 +584,7 @@
       "test": "android/src/test/kotlin/otg/AlertBookTest.kt",
       "name": "sessão com card avisa pelo card e abre a conversa",
       "file": "android/src/main/kotlin/otg/AlertBook.kt",
-      "remove": "if (card.ofSession && ID.matches(card.sessionHost) && ID.matches(card.session)) session(card.sessionHost, card.session) else card(card.id)",
+      "remove": "if ((card.ofSession || card.situation == Situation.ERROR) && ID.matches(card.sessionHost) && ID.matches(card.session)) session(card.sessionHost, card.session) else card(card.id)",
       "put": "card(card.id)"
     },
     {
@@ -686,10 +686,10 @@
     {
       "req": "R31",
       "test": "android/src/test/kotlin/otg/ActionReceiverTest.kt",
-      "name": "card que falhou é tentado de novo pelo aviso",
-      "file": "android/src/main/kotlin/otg/ActionReceiver.kt",
-      "remove": "if (kind == \"retry\") {",
-      "put": "if (kind == \"never\") {"
+      "name": "o aviso do card que falhou abre a conversa, sem oferecer tentar de novo",
+      "file": "android/src/main/kotlin/otg/AlertBook.kt",
+      "remove": "|| card.situation == Situation.ERROR)",
+      "put": ")"
     },
     {
       "req": "R42",

@@ -1,11 +1,11 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as auth from '@/features/auth/access'
 import * as api from '@/lib/api'
 import { setLanguage } from '@/lib/i18n'
 import { createStore } from '@/lib/store'
-import type { Board, Inventory, SessionDetail } from '@/lib/types'
+import type { Board, Inventory, Session, SessionDetail } from '@/lib/types'
 import { GONE, keys, type PcStatus } from '@/live/live'
 import { card, detail, session } from '@/test/helpers'
 import { listMachines, stopped } from '@/test/machines'
@@ -73,6 +73,19 @@ it('conversa interrompida: o aviso diz o motivo e Continuar manda a IA seguir de
   expect(screen.getByRole('region', { name: 'Interrompida' })).toHaveTextContent('Você interrompeu a IA.')
   await userEvent.click(screen.getByRole('button', { name: 'Continuar' }))
   expect(request).toHaveBeenCalledWith(device, 'message', { session: 's1', text: 'Continue de onde parou.' })
+})
+it('a IA que terminou não falhou: a conversa oferece concluir e, com algo em aberto, terminar o que falta', async () => {
+  const ended = (check: Session['check']): Partial<SessionDetail> => ({ running: false, session: session({ status: 'pronta', situation: 'done', check }) })
+  const names = () => within(screen.getByRole('region', { name: /Falta terminar|Depende de você|Confira antes de concluir/ })).getAllByRole('button').map(item => item.textContent)
+  const { request } = open(ended({ state: 'pending', items: ['Falta o push.'], at: 1 }))
+  expect(names()).toEqual(['Terminar o que falta', 'Concluir'])
+  await userEvent.click(screen.getByRole('button', { name: 'Terminar o que falta' }))
+  expect(request).toHaveBeenCalledWith(device, 'message', { session: 's1', text: expect.stringContaining('Falta o push.') })
+  for (const check of [{ state: 'pending', items: ['Falta a senha.'], at: 1, owner: true }, { state: 'unsure', items: [], at: 1 }] as const) {
+    cleanup()
+    open(ended({ ...check, items: [...check.items] }))
+    expect(names()).toEqual(['Concluir'])
+  }
 })
 it('o andamento da conversa traz o progresso com a tarefa atual, os testes e o card', () => {
   open({ session: session({ situation: 'working', progress: { percent: 50, done: 2, total: 4, label: 'Conferindo a fila' }, cardRef: { id: 'c7', number: 7, title: 'Fila editável' },

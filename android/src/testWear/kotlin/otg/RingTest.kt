@@ -132,7 +132,7 @@ class RingTest {
     }
 
     /** Toda ação que ocupa o botão principal de alguma tela. Três das do card têm ali um nome mais curto (`brief`), que está nesta lista. */
-    private val actions = listOf(R.string.fresh, R.string.see_fresh, R.string.stop, R.string.send, R.string.record, R.string.wait, R.string.speak, R.string.allow, R.string.answer, R.string.create, R.string.try_again, R.string.repeat, R.string.close, R.string.review, R.string.column_todo)
+    private val actions = listOf(R.string.fresh, R.string.see_fresh, R.string.stop, R.string.send, R.string.record, R.string.wait, R.string.speak, R.string.allow, R.string.answer, R.string.create, R.string.try_again, R.string.repeat, R.string.talk, R.string.close, R.string.review, R.string.column_todo)
 
     @Test
     fun `a ação principal cabe inteira nos quatro idiomas, com a letra grande`() {

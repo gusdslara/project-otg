@@ -2,16 +2,13 @@ import { liveFor, queryClient } from '@/features/auth/access'
 import { kanban, needsForce } from '@/features/kanban/api'
 import { awaitsAnswer, doubtOf, proofOf } from '@/features/kanban/model'
 import { attempt, confirmDialog, toast } from '@/features/shell/feedback'
-import { chatPath, openHash } from '@/features/shell/nav'
-import { sendMode } from '@/lib/agents'
 import { ApiError, errorText, request } from '@/lib/api'
 import { heard } from '@/lib/heard'
 import { tr } from '@/lib/i18n'
 import type { Board, Card, Inventory, Session, SessionDetail, Situation } from '@/lib/types'
 import { keys } from '@/live/live'
-import { goOn } from './actions'
 
-/** Parou sem terminar: dá para seguir de onde estava ou dizer que já acabou. */
+/** Parou: a pessoa abre a conversa para seguir de onde estava, ou conclui porque já acabou. */
 export const isStopped = (situation: Situation | undefined) => situation === 'blocked' || situation === 'error' || situation === 'interrupted'
 
 const tell = async (pc: string, id: string, action: 'dismiss' | 'restore', interrupt = false) => {
@@ -63,10 +60,10 @@ async function close(pc: string, id: string, card: Card | undefined, sure?: (dou
 }
 const refresh = () => void queryClient.invalidateQueries({ queryKey: ['kanban'] })
 
-/** "Já terminou": a conversa deixa de pedir atenção e o card dela é concluído. Volta sozinha se a IA trabalhar de novo, e dá para desfazer. */
+/** Concluir: a conversa deixa de pedir atenção e o card dela é concluído. Volta sozinha se a IA trabalhar de novo, e dá para desfazer. */
 export const finish = (pc: string, id: string, card = followerOf(pc, id)) => attempt(async () => {
   // A conferência achou algo em aberto: a pessoa lê o que é antes de dar por terminado.
-  const sure = (reason: string) => confirmDialog(tr('Já terminou mesmo?'), reason, tr('Já terminou'))
+  const sure = (reason: string) => confirmDialog(tr('Concluir mesmo assim?'), reason, tr('Concluir'))
   const doubt = card && proofOf(card) ? doubtOf(card) : undefined
   if (doubt && !await sure(doubt)) return
   let concluded: boolean
@@ -92,20 +89,7 @@ export const finishAll = (rows: { pc: string; id: string }[]) => attempt(async (
 })
 
 /** O pedido que faz a IA seguir: com o que a conferência achou em aberto, quando há. */
-export function goOnText(card?: Pick<Card, 'check'>): string {
+export function goOnText(card?: Pick<Card | Session, 'check'>): string {
   const items = (card?.check?.state === 'pending' || card?.check?.state === 'unsure') ? card.check.items.map(heard) : []
   return items.length ? tr('Continue e termine o que falta: {{items}} Só encerre quando tudo estiver feito e conferido.', { items: items.join(' ') }) : tr('Continue de onde parou.')
 }
-
-/** A conversa segue de onde parou, onde quer que tenha começado e onde quer que esteja aberta. */
-export const carryOn = (pc: string, id: string, text: string) => attempt(async () => {
-  const device = liveFor(pc)?.device
-  if (!device) throw new Error(tr('A máquina está sem conexão.'))
-  const session = queryClient.getQueryData<Inventory>(keys.inventory(pc))?.sessions.find(item => item.id === id)
-    ?? (await request<SessionDetail>(device, 'sessions/' + encodeURIComponent(id) + '?full=1')).session
-  if (session.retry) return void await goOn(pc, id)
-  if (!session.external) return void await bring(extra => request(device, 'message', { session: id, text, ...(sendMode(session) === 'take' ? { take: true } : {}), ...extra }))
-  const { session: next } = await bring(extra => request<{ session: Session }>(device, 'resume', { session: id, text, closedOnPc: true, take: true, ...extra }))
-  void queryClient.invalidateQueries({ queryKey: keys.inventory(pc) })
-  openHash(chatPath(pc, next.id))
-})

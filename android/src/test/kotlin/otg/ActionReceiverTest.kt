@@ -226,11 +226,10 @@ class ActionReceiverTest {
     }
 
     @Test
-    fun `card que falhou é tentado de novo pelo aviso`() {
-        AlertCenter.boardEvent(context, json("type" to "card", "card" to card("c1", "error")))
-        assertEquals(listOf("Tentar de novo"), shown().getValue("c/c1").actions.map { it.title })
-        assertTrue(ActionReceiver.perform(context, api, alert("c/c1"), "retry", null))
-        assertEquals("retry", server.posts("/v1/kanban/cards/c1/action").single().body["action"])
+    fun `o aviso do card que falhou abre a conversa, sem oferecer tentar de novo`() {
+        AlertCenter.boardEvent(context, json("type" to "card", "card" to card("c1", "error", 1, "session" to json("id" to "s1", "host" to "casa"))))
+        assertEquals(listOf("Abrir"), shown().getValue("c/c1").actions.map { it.title })
+        assertEquals(Links.session("casa", "s1"), alert("c/c1").link)
     }
 
     @Test

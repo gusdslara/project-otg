@@ -399,7 +399,6 @@ object AlertCenter {
         // Poucas respostas viram botões; com mais, elas aparecem como sugestões prontas da resposta escrita.
         val buttons = options.takeIf { it.size <= room }.orEmpty()
         for ((index, option) in buttons.withIndex()) list += button(context, alert, "answer$index", option, R.drawable.otg_check, option)
-        if (alert.situation == Situation.ERROR && alert.card.isNotEmpty() && !alert.reply) list += button(context, alert, "retry", CardAction.RETRY.label, R.drawable.otg_refresh)
         if (alert.reply) {
             val input = RemoteInput.Builder(ActionReceiver.TEXT).setLabel(if (alert.sticky) tr(R.string.your_answer) else tr(R.string.message))
                 .setChoices(options.takeIf { buttons.isEmpty() && it.isNotEmpty() }?.toTypedArray<CharSequence>())

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, CircleAlert, CircleHelp, LoaderCircle, MessagesSquare, PackageCheck, Play, ShieldCheck, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { Check, CircleAlert, CircleHelp, LoaderCircle, MessagesSquare, PackageCheck, ShieldCheck, SquareTerminal, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Button } from '@/components/ui/button'
@@ -16,7 +16,7 @@ import { cn, copyText } from '@/lib/utils'
 import { keys } from '@/live/live'
 import { useMachine } from '@/live/machines'
 import { isRunning } from '@/live/reduce'
-import { carryOn, goOnText, isStopped, quiet } from '@/features/sessions/over'
+import { quiet } from '@/features/sessions/over'
 import { cardSituation } from '@/lib/situations'
 import { needsForce, useKanban } from './api'
 import { actionsFor, doubtOf, proofOf } from './model'
@@ -105,12 +105,8 @@ const proofs = {
 export function Conclusion({ card, conclude, busy, roomy }: { card: Card; conclude(): void; busy: boolean; roomy?: boolean }) {
   const t = useT(), proof = proofOf(card), info = proof && proofs[proof], items = proof === 'pending' || proof === 'unsure' ? card.check?.items ?? [] : []
   const shown = roomy ? items : items.slice(0, 3), sure = proof === 'complete'
-  const machine = useMachine(card.session?.host ?? ''), [going, setGoing] = useState(false)
-  // Parou sem terminar, e a conversa está ao alcance: a IA segue daqui, sem abrir nada.
-  const goes = card.session && !sure && proof !== 'checking' && (proof || isStopped(cardSituation(card))) && machine.can.includes('sessions.write') && machine.state === 'online'
   const look = { size: roomy ? 'md' as const : 'sm' as const, className: cn('w-full', roomy && 'sm:w-auto sm:min-w-36') }
   const button = <div className={cn('grid gap-2', roomy && 'sm:justify-items-stretch')}>
-    {goes ? <Button {...look} variant="primary" icon={Play} busy={going} onClick={() => { setGoing(true); void carryOn(card.session!.host, card.session!.id, goOnText(card)).finally(() => setGoing(false)) }}>{t('Continuar')}</Button> : null}
     <Button {...look} variant={sure ? 'primary' : 'outline'} icon={PackageCheck} busy={busy} onClick={conclude}>{t('Concluir')}</Button>
   </div>
   if (!info) return <div className="relative z-1 grid">{button}</div>

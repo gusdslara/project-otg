@@ -38,12 +38,12 @@ A máquina confere os terminais a cada 12 segundos, mesmo sem nenhuma tela abert
 
 Os avisos no navegador tocam quando a situação muda para algo que precisa de você, para concluída ou para interrompida por outro motivo que não você. Um lote reenviado ou um reinício não toca de novo. Uma máquina fora do ar por mais de cinco minutos gera um único aviso.
 
-### Conversa que parou: continuar ou encerrar
+### Conversa que parou: abrir ou concluir
 
-Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, no Painel, em Sessões, no card e dentro dela:
+Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, no Painel, em Sessões e no card:
 
-- **Continuar**, **Tentar de novo** ou **Terminar o que falta**: a IA segue de onde parou. Quando a conferência achou algo em aberto, o pedido já leva a lista.
-- **Já terminou**: a conversa deixa de pedir atenção e o card dela é concluído. Se a conferência achou algo em aberto, a tela mostra o que é e pede confirmação. Dá para desfazer no aviso ou, depois, em **Voltar a avisar desta conversa**, no menu dela. Se a IA voltar a trabalhar, ela reaparece sozinha.
+- **Abrir conversa**: para ler, responder ou resolver o que deu errado. Lá dentro, um toque faz a IA seguir: **Continuar**, se foi interrompida; **Tentar de novo**, se falhou; **Terminar o que falta**, quando ela encerrou e a conferência achou algo em aberto, e o pedido já leva a lista.
+- **Concluir**: a conversa deixa de pedir atenção e o card dela é concluído. Se a conferência achou algo em aberto, a tela mostra o que é e pede confirmação. Dá para desfazer no aviso ou, depois, em **Voltar a avisar desta conversa**, no menu dela. Se a IA voltar a trabalhar, ela reaparece sozinha.
 
 Em Sessões, **Encerrar as que pararam** faz isso com todas de uma vez. As que têm algo em aberto ficam de fora.
 

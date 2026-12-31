@@ -5,16 +5,17 @@ const posts = async (page: Parameters<typeof login>[0], path: string) => (await 
 test('uma conversa que falhou se dá por terminada no Painel, some do que precisa de você, e dá para desfazer', async ({ page }) => {
   await login(page, '#/sessoes?situacao=voce')
   const list = page.getByRole('region', { name: 'Espera você' }), failed = list.locator('[data-need]').filter({ has: page.getByRole('article', { name: 'Atualizar dependências' }) })
-  await expect(failed.getByRole('button', { name: 'Tentar de novo' })).toBeVisible()
-  await failed.getByRole('button', { name: 'Já terminou' }).click()
+  await failed.getByRole('button', { name: 'Concluir' }).click()
   await expect(failed).toHaveCount(0)
   expect(await posts(page, '/session')).toEqual([{ session: 's-erro', action: 'dismiss' }])
   await page.getByRole('button', { name: 'Desfazer' }).click()
   await expect(failed).toBeVisible()
-  // Retomar faz a IA trabalhar sem abrir a conversa.
-  await failed.getByRole('button', { name: 'Tentar de novo' }).click()
-  await expect(failed).toHaveCount(0)
-  expect(await posts(page, '/message')).toMatchObject([{ session: 's-erro', text: 'Tente de novo.' }])
+  // O erro se resolve na conversa: o cartão leva a ela, e é lá que se tenta de novo.
+  await expect(failed.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+  await failed.getByRole('link', { name: 'Abrir conversa' }).click()
+  await expect(page).toHaveURL(/#\/s\/casa\/s-erro/)
+  await page.getByRole('region', { name: 'Falhou' }).getByRole('button', { name: 'Tentar de novo' }).click()
+  await expect.poll(() => posts(page, '/message')).toMatchObject([{ session: 's-erro', text: 'Tente de novo.' }])
 })
 
 test('as que pararam se encerram de uma vez, depois de confirmar', async ({ page }) => {
@@ -27,10 +28,12 @@ test('as que pararam se encerram de uma vez, depois de confirmar', async ({ page
   expect((await posts(page, '/session')).map(item => item.session)).toEqual(expect.arrayContaining(['s-erro', 's-parada']))
 })
 
-test('no quadro, Continuar manda a IA terminar o que a conferência achou em aberto', async ({ page, isMobile }) => {
-  await login(page, '#/kanban')
-  if (isMobile) await page.getByRole('tab', { name: /^Espera você/ }).click()
-  await page.getByRole('article', { name: /Corrigir o frete grátis/ }).filter({ visible: true }).getByRole('button', { name: 'Continuar' }).click()
+test('na conversa que terminou com algo em aberto, um toque manda a IA terminar o que falta', async ({ page }) => {
+  await login(page, '#/s/casa/s-antiga-1')
+  const notice = page.getByRole('region', { name: 'Falta terminar' })
+  await expect(notice.getByRole('button', { name: 'Concluir' })).toBeVisible()
+  await expect(notice.getByRole('button', { name: 'Tentar de novo' })).toHaveCount(0)
+  await notice.getByRole('button', { name: 'Terminar o que falta' }).click()
   await expect.poll(async () => [...await posts(page, '/message'), ...await posts(page, '/resume')].map(item => String(item.text))).toEqual([expect.stringContaining('Sem commit em lojamodelo: frete.ts, carrinho.tsx.')])
 })
 
