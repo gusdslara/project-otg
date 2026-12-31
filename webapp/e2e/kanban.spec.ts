@@ -562,9 +562,8 @@ test('fechar o card devolve o foco ao card do quadro', async ({ page, isMobile }
 })
 
 test('voltar não reabre o card: fechar desfaz a abertura em vez de empilhar', async ({ page, isMobile }) => {
-  // No celular o Kanban fica dentro de Sessões.
-  await login(page, isMobile ? '#/sessoes' : '#/')
-  await (isMobile ? page.getByRole('tab', { name: 'Kanban' }) : page.getByRole('link', { name: /^Kanban/ }).first()).click()
+  await login(page)
+  await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /^Kanban/ }).click()
   await expect(page).toHaveURL(/#\/kanban$/)
   // O Painel também tem um "Em andamento": espera ele sair da tela.
   await expect(page.getByRole('heading', { name: 'Kanban', level: 1 })).toBeVisible()
@@ -573,7 +572,7 @@ test('voltar não reabre o card: fechar desfaz a abertura em vez de empilhar', a
   await page.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click()
   await expect(page).toHaveURL(/#\/kanban$/)
   await page.goBack()
-  await expect(page).toHaveURL(isMobile ? /#\/sessoes$/ : /#\/$/)
+  await expect(page).toHaveURL(/#\/$/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   // Chegando por um link direto (aviso, conversa), fechar troca a tela em vez de voltar para fora do quadro.
   await page.goto('/#/kanban/' + uid(7) + '?projeto=' + uid(901))

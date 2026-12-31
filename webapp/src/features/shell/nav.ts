@@ -15,17 +15,17 @@ export const navItems = [
   { to: '/projetos', label: msg('Projetos'), icon: FolderGit2, needs: 'tests.run' },
   { to: '/maquinas', label: msg('Máquinas'), icon: Server, needs: 'machines.view' },
 ] as const satisfies readonly NavItem[]
-/** Só para quem vê custos: fica na barra lateral do computador e, no celular, no menu da conta. */
+/** Só para quem vê custos: vem depois dos outros. */
 export const financeItem = { to: '/financeiro', label: msg('Financeiro'), icon: Wallet } as const satisfies NavItem
 export type Section = (typeof navItems)[number]['to'] | typeof financeItem.to
-/** O item do menu a que uma tela pertence. No celular o Kanban fica dentro de Sessões. Ajustes fica no menu da conta: nenhum item. */
-export function sectionOf(pathname: string, mobile = false): Section | undefined {
+/** O item do menu a que uma tela pertence. Ajustes fica no menu da conta: nenhum item. */
+export function sectionOf(pathname: string): Section | undefined {
   const first = pathname.split('/')[1] ?? ''
   switch (first) {
     case '': case 'nova': return '/'
     case 'sessoes': case 's': return '/sessoes'
-    case 'escritorio': case 'sala': return mobile ? '/sessoes' : '/escritorio'
-    case 'kanban': return mobile ? '/sessoes' : '/kanban'
+    case 'escritorio': case 'sala': return '/escritorio'
+    case 'kanban': return '/kanban'
     case 'projetos': case 'issues': case 'quadro': return '/projetos'
     case 'maquinas': case 'terminal': return '/maquinas'
     case 'financeiro': return '/financeiro'
@@ -40,7 +40,6 @@ export type MachineTab = 'visao' | 'ferramentas' | 'seguranca' | 'rede' | 'ajust
 export const machinePath = (pc: string, tab?: MachineTab) => '/maquinas/' + encodeURIComponent(pc) + (tab && tab !== 'visao' ? '?aba=' + tab : '')
 export const terminalPath = (pc: string) => '/terminal/' + encodeURIComponent(pc)
 
-/** Sessões em lista, em quadro ou no escritório, no celular: abre como ficou da última vez. */
 export type SessionsView = 'lista' | 'quadro' | 'escritorio'
 export const viewPath: Record<SessionsView, string> = { lista: '/sessoes', quadro: '/kanban', escritorio: '/escritorio' }
 /** As três formas de ver o mesmo trabalho, na ordem em que aparecem em toda tela que as oferece (Sessões, Kanban, Escritório e Painel). */
@@ -49,10 +48,6 @@ export const sessionViews: readonly { id: SessionsView; label: string; icon: Luc
 ]
 /** O ícone de começar uma sessão (um agente novo): o mesmo em todo botão que abre o diálogo de nova sessão. */
 export const NewSessionIcon = MessageSquarePlus
-const VIEW = 'otg-sessions-view'
-/** Quem guardou "sala", o nome de antes, abre o Escritório. */
-export const sessionsHome = () => { const kept = saved.get(VIEW); return viewPath[(kept === 'sala' ? 'escritorio' : kept) as SessionsView] ?? '/sessoes' }
-export const keepSessionsView = (view: SessionsView) => saved.set(VIEW, view)
 const LAST = 'otg-last-machine'
 export const lastMachine = () => saved.get(LAST) ?? ''
 export const keepMachine = (pc: string) => saved.set(LAST, pc)

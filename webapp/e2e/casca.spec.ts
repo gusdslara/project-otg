@@ -4,7 +4,7 @@ import { expect, login, mock, test } from './helpers'
 // A casca: o menu em toda largura, tema e idioma, a troca de idioma sem recarregar, o painel lateral por endereço e os atalhos.
 const WIDTHS = [360, 390, 768, 1280, 1440]
 const LANGUAGES = [['pt-BR', 'Português', 'Ajustes', 'Máquinas'], ['es', 'Español', 'Ajustes', 'Máquinas'], ['en', 'English', 'Settings', 'Machines'], ['fr', 'Français', 'Réglages', 'Machines']] as const
-const SECTIONS = 'nav:has(a[href="#/maquinas"])'
+const SECTIONS = 'nav:has(a[href="#/kanban"]):has(a[href="#/sessoes"]):not(main *)'
 const account = (page: Page) => page.getByRole('button', { name: /^(Conta|Cuenta|Account|Compte)/ }).filter({ visible: true }).first()
 
 /** O texto que, dentro de um elemento, passa da caixa dele, sai da tela ou aparece cortado com reticências. */
@@ -160,4 +160,35 @@ test('atalhos: N, / e ? funcionam fora de um campo e podem ser desligados', asyn
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('dialog', { name: 'Buscar e executar' })).toBeVisible()
+})
+
+test('no celular o topo não sai do lugar: Nova sessão no canto, e à esquerda o que a página tem a dizer', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'No computador a barra lateral já tem Nova sempre à vista.')
+  await login(page, '#/sessoes')
+  const top = page.locator('main > header'), start = page.getByRole('button', { name: 'Nova', exact: true })
+  const heights = new Set<number>()
+  for (const [hash, title, said] of [['#/sessoes', 'Sessões', /conversas/], ['#/kanban', 'Kanban', /precisam de você/], ['#/escritorio', 'Escritório', /esperam você/], ['#/projetos', 'Projetos', /projetos em/], ['#/maquinas/vps', 'VPS de produção', /conectada/], ['#/', 'Painel', /3 de 4 conectadas/]] as const) {
+    await page.evaluate(to => { location.hash = to }, hash)
+    await expect(top.getByRole('heading', { level: 1 }), hash).toContainText(title)
+    await expect(top, hash).toContainText(said)
+    await expect(page.getByRole('heading', { level: 1 }), hash).toHaveCount(1)
+    // Rolar até o fim não o leva embora, e nada fica por cima dele.
+    await page.locator('#conteudo .overflow-y-auto').first().evaluate(node => { node.scrollTop = node.scrollHeight })
+    await expect(start, hash).toHaveCount(1)
+    const place = await start.evaluate(node => { const box = node.getBoundingClientRect(); return { right: innerWidth - box.right, top: box.top, size: Math.min(box.width, box.height), free: node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) } })
+    expect(place.free, hash).toBe(true); expect(place.right, hash).toBeLessThanOrEqual(12); expect(place.top, hash).toBeLessThan(20); expect(place.size, hash).toBeGreaterThanOrEqual(44)
+    heights.add(Math.round((await top.boundingBox())!.height))
+  }
+  expect([...heights], 'o topo tem a mesma altura em todas').toHaveLength(1)
+  // A conversa, o terminal e a área de trabalho têm o próprio topo, com a máquina, e o mesmo botão no mesmo canto.
+  for (const [hash, said] of [['#/terminal/casa', 'Terminal'], ['#/maquinas/casa/tela', 'Área de trabalho'], ['#/s/casa/s-relay', 'project-otg']] as const) {
+    await page.evaluate(to => { location.hash = to }, hash)
+    const own = page.getByRole('main').locator('header').first()
+    await expect(own, hash).toContainText(said)
+    await expect(own, hash).toContainText('Desktop de casa')
+    await expect(start, hash).toHaveCount(1)
+    expect(await start.evaluate(node => innerWidth - node.getBoundingClientRect().right), hash).toBeLessThanOrEqual(12)
+  }
+  await start.click()
+  await expect(page.getByRole('dialog', { name: 'Nova sessão' })).toBeVisible()
 })

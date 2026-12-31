@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react'
 import { createContext, use, useId, type ComponentProps, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '@/lib/i18n'
 import { elapsed, remaining, useNow } from '@/lib/time'
 import type { ToneName } from '@/lib/situations'
@@ -84,19 +85,19 @@ export function Expires({ until, skew = 0 }: { until: number; skew?: number }) {
   const now = useNow() + skew
   return <span className="shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted">{t('expira em {{time}}', { time: remaining(until, now) })}</span>
 }
-/** O que a casca põe no topo de toda página no celular: buscar e a conta. No computador isso está na barra lateral. */
-export const PageTools = createContext<ReactNode>(null)
-export function Tools({ className }: { className?: string }) {
-  const tools = use(PageTools)
-  return tools ? <div className={cn('-mr-2 flex shrink-0 items-center lg:hidden', className)}>{tools}</div> : null
+/** O lado esquerdo do topo fixo do celular, que a casca oferece à tela aberta. No computador não há topo: é null, e o título fica na página. */
+export const TopSlot = createContext<HTMLElement | null>(null)
+/** O título da tela e o resumo dela: no celular vão para o topo fixo; no computador ficam onde a página os põe. `brief` é um resumo que só o topo mostra. */
+export function Heading({ title, subtitle, brief }: { title: ReactNode; subtitle?: ReactNode; brief?: ReactNode }) {
+  const slot = use(TopSlot), said = subtitle ?? brief
+  if (slot) return createPortal(<><h1 className="truncate text-base leading-tight">{title}</h1>{said ? <p className="line-clamp-2 text-xs leading-tight text-muted short:line-clamp-1">{said}</p> : null}</>, slot)
+  return <div className="min-w-0 flex-1"><h1>{title}</h1>{subtitle ? <Hint className="mt-0.5">{subtitle}</Hint> : null}</div>
 }
 export function PageHead({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode }) {
-  return (
-    <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-      <div className="flex min-w-0 flex-1 items-center gap-2 max-lg:basis-full"><div className="min-w-0 flex-1"><h1>{title}</h1>{subtitle ? <Hint className="mt-0.5">{subtitle}</Hint> : null}</div><Tools /></div>
-      {children ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">{children}</div> : null}
-    </header>
-  )
+  const heading = <Heading title={title} subtitle={subtitle} />, tools = children ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">{children}</div> : null
+  // Sem o título, que está no topo fixo, sobra a linha das ações, e nem ela quando não há nenhuma.
+  if (use(TopSlot)) return <>{heading}{tools}</>
+  return <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">{heading}{tools}</header>
 }
 export function Section({ title, count, icon: Icon, action, children, className }: { title: string; count?: ReactNode; icon?: LucideIcon; action?: ReactNode; children: ReactNode; className?: string }) {
   return (

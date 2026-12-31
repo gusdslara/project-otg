@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as access from '@/features/auth/access'
-import { keepMachine, keepSessionsView } from '@/features/shell/nav'
+import { keepMachine } from '@/features/shell/nav'
 import { openSheet, parseSheet, sheetKinds } from '@/features/shell/sheets'
 import { ROLES, type Machine, type Me, type Role } from '@/lib/contract'
 import { LANGUAGES, setLanguage } from '@/lib/i18n'
@@ -133,15 +133,18 @@ describe('menu', () => {
     expect(names(side())).toEqual(['Painel', 'Sessões', 'Kanban', 'Escritório', 'Projetos', 'Máquinas'])
     expect(within(side()).getByRole('link', { name: /^Painel/ })).toHaveAttribute('aria-current', 'page')
   })
-  it('no celular o Kanban e o Escritório ficam dentro de Sessões, e Nova fica no meio', () => {
+  it('no celular a barra leva direto às visões do trabalho, e o resto fica em Mais', async () => {
     open('/', { wide: false })
-    expect(names(bar())).toEqual(['Painel', 'Sessões', 'Nova', 'Projetos', 'Máquinas'])
+    expect(names(bar())).toEqual(['Painel', 'Sessões', 'Kanban', 'Escritório', 'Mais'])
+    expect(within(bar()).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/', '/sessoes', '/kanban', '/escritorio'])
+    await userEvent.click(within(bar()).getByRole('button', { name: /^Mais/ }))
+    expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Projetos', 'Máquinas'])
+    await userEvent.keyboard('{Escape}')
   })
-  it('Sessões volta como ficou, em lista ou em quadro', () => {
-    keepSessionsView('quadro')
-    open('/', { wide: false })
-    expect(within(bar()).getByRole('link', { name: /Sessões/ })).toHaveAttribute('href', '/kanban')
-    keepSessionsView('lista')
+  it('no celular a página de dentro de Mais marca Mais como a atual', () => {
+    open('/projetos', { wide: false })
+    expect(within(bar()).getByRole('button', { name: /^Mais/ })).toHaveAttribute('aria-current')
+    expect(within(bar()).getByRole('link', { name: /^Painel/ })).not.toHaveAttribute('aria-current')
   })
   it('Vendas não vê o que nunca vai ter: nem Sessões, nem Projetos, nem Máquinas, nem Nova', () => {
     open('/', { role: 'sales', wide: false })
@@ -155,6 +158,33 @@ describe('menu', () => {
     await act(() => setLanguage(id, false))
     expect(names(nav)).toEqual(wanted)
     expect(document.documentElement.lang).toBe(id)
+  })
+})
+
+describe('topo do celular', () => {
+  const top = () => document.querySelector<HTMLElement>('main header')!
+  it('fica fora do que rola, com o título e o resumo da página à esquerda e Nova no canto direito', async () => {
+    const { router } = open('/sessoes', { wide: false })
+    await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Sessões'))
+    expect(document.querySelectorAll('main h1')).toHaveLength(1)
+    expect(top().closest('[data-scroll]')).toBeNull()
+    expect([...top().querySelectorAll('button')].at(-1)).toHaveAccessibleName('Nova')
+    await act(() => router.navigate('/kanban'))
+    await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Kanban'))
+    expect(top()).toHaveTextContent('Ninguém trabalhando agora')
+    await userEvent.click(within(top()).getByRole('button', { name: 'Nova' }))
+    expect(await screen.findByRole('dialog', { name: 'Nova sessão' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+  })
+  it('quem não abre sessão não vê Nova', async () => {
+    open('/', { role: 'sales', wide: false })
+    await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Painel'))
+    expect(within(top()).queryByRole('button', { name: 'Nova' })).toBeNull()
+  })
+  it('no computador o título segue na página', async () => {
+    open('/sessoes')
+    const title = await screen.findByRole('heading', { level: 1, name: 'Sessões' })
+    expect(title.closest('header')?.parentElement).not.toBe(document.querySelector('main'))
   })
 })
 

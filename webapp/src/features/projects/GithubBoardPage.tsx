@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRightLeft, Plus, Sparkles, SquareKanban } from 'lucide-react'
 import { useState } from 'react'
-import { Empty, Mono, Select, Skeletons } from '@/components/ui/basics'
+import { Empty, Heading, Mono, Select, Skeletons } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel } from '@/components/ui/menu'
 import { newSession } from '@/features/sessions/NewSession'
@@ -37,7 +37,7 @@ export default function GithubBoardPage() {
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 lg:px-6">
-        <div className="mr-1 min-w-0"><h1>{t('GitHub Projects')}</h1><p className="truncate text-sm text-muted">{board ? board.title + ' · ' + board.owner : t('GitHub Projects da sua conta')}</p></div>
+        <div className="mr-1 min-w-0 empty:hidden"><Heading title={t('GitHub Projects')} subtitle={board ? board.title + ' · ' + board.owner : t('GitHub Projects da sua conta')} /></div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {repos.length > 1 ? <Select aria-label={t('Repositório')} className="w-auto max-w-52" value={repo} onChange={event => setRepo(event.target.value)}><option value="">{t('Todos os repositórios')}</option>{repos.map(r => <option key={r}>{r}</option>)}</Select> : null}
           {(boards.data?.items.length ?? 0) > 1 ? <Select aria-label={t('GitHub Projects')} className="w-auto max-w-52" value={board ? board.owner + '/' + board.number : ''} onChange={event => { setChosen(event.target.value); saved.set('otg-board', event.target.value); setRepo('') }}>{boards.data!.items.map(b => <option key={b.owner + b.number} value={b.owner + '/' + b.number}>{b.title} · {b.owner}</option>)}</Select> : null}

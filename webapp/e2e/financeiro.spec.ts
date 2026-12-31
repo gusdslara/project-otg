@@ -6,12 +6,12 @@ const go = (page: Page, hash: string) => page.evaluate(to => { location.hash = t
 const sheet = (page: Page) => page.locator('[data-sheet]')
 const vps = async (page: Page, mobile: boolean) => { if (mobile) await page.getByRole('main').getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /VPS de produção/ }).click(); return page.getByRole('article', { name: 'VPS de produção', exact: true }) }
 
-test('no computador o Financeiro tem lugar na barra; no celular, no menu da conta', async ({ page, isMobile }) => {
+test('no computador o Financeiro tem lugar na barra; no celular, em Mais', async ({ page, isMobile }) => {
   await login(page)
   const bar = page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true })
   if (isMobile) {
     await expect(bar.getByRole('link', { name: 'Financeiro' })).toHaveCount(0)
-    await page.getByRole('button', { name: /^Conta/ }).filter({ visible: true }).click()
+    await bar.getByRole('button', { name: /^Mais/ }).click()
     await page.getByRole('menuitem', { name: 'Financeiro' }).click()
   } else await bar.getByRole('link', { name: 'Financeiro' }).click()
   await expect(page).toHaveURL(/#\/financeiro$/)

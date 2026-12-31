@@ -1,8 +1,8 @@
-import { ChevronDown, MoonStar, PanelLeftClose, PanelLeftOpen, PowerOff, Search, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
+import { ChevronDown, Ellipsis, MoonStar, PanelLeftClose, PanelLeftOpen, PowerOff, Search, Sun, TriangleAlert, Unplug, WifiOff } from 'lucide-react'
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { iconOf, whereText } from '@/components/Origin'
-import { Badge, Dot, Mono, PageTools, Skeletons, type Tone } from '@/components/ui/basics'
+import { Badge, Dot, Mono, Skeletons, TopSlot, type Tone } from '@/components/ui/basics'
 import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { syncDevices } from '@/features/auth/access'
@@ -29,8 +29,10 @@ import { useMachine, useMachines, useMetrics, type MachineView } from '@/live/ma
 import { AccountMenu, Avatar, useAccount } from './AccountMenu'
 import { CommandHost } from './CommandDialog'
 import { useFinanceAccess } from '@/features/finance/api'
-import { financeItem, isFocus, machinePath, navItems, NewSessionIcon, sectionOf, sessionsHome, type Section } from './nav'
+import { financeItem, isFocus, machinePath, navItems, NewSessionIcon, sectionOf, type Section } from './nav'
 import { Lanes, type Seen } from './Lanes'
+import { useMedia, WIDE } from './media'
+import { NewButton } from './NewButton'
 import { useCardNotices, usePush, useSessionNotices } from './notices'
 import { Palette, paletteOpen } from './Palette'
 import { useScrollMemory } from './scroll'
@@ -117,13 +119,19 @@ function Banner() {
   return <p role="status" className="flex items-center justify-center gap-2 bg-warn-soft px-4 py-1.5 text-center text-sm"><WifiOff className="size-4 shrink-0 text-warn" aria-hidden />{t('Sem internet. O que você vê é a última atualização.')}</p>
 }
 
+/** As telas a que esta pessoa chega, na ordem do menu. */
+function useNavItems() {
+  const { person } = useAccount(), finance = useFinanceAccess()
+  return [...navItems.filter(item => !('needs' in item) || person.may(item.needs)), ...(finance.view ? [financeItem] : [])]
+}
+
 const SIDEBAR = 'otg-sidebar'
 function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; counts: Counts; talks: Seen[]; canStart: boolean; focus: boolean }) {
   const t = useT()
   const { pathname } = useLocation()
   const { person, name, role } = useAccount()
   const board = useBoard()
-  const finance = useFinanceAccess()
+  const items = useNavItems()
   useStore(themeStore)
   // No terminal e na área de trabalho ela começa recolhida; abrir ali vale até sair, sem mudar a escolha das outras telas.
   const [closed, setClosed] = useState(() => saved.get(SIDEBAR) === 'recolhida')
@@ -151,7 +159,7 @@ function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; coun
         )}
       </div>
       <nav className={cn('grid gap-px pt-3', narrow ? 'justify-items-center' : 'px-2')} aria-label={t('Seções')}>
-        {[...navItems.filter(item => !('needs' in item) || person.may(item.needs)), ...(finance.view ? [financeItem] : [])].map(({ to, label, icon: Icon }) => {
+        {items.map(({ to, label, icon: Icon }) => {
           const extra = counts[to]
           return (
             <Link key={to} to={to} aria-current={section === to ? 'page' : undefined} title={narrow ? [t(label), extra?.said].filter(Boolean).join(' · ') : undefined}
@@ -178,40 +186,42 @@ function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; coun
 interface Count { said: string; count?: number; tone: 'warn' | 'plain' | 'alarm' }
 type Counts = Partial<Record<Section, Count>>
 
-function BottomBar({ counts, canStart }: { counts: Counts; canStart: boolean }) {
+/** O que a barra de baixo mostra: o trabalho primeiro, e o resto em Mais. Quem tem até cinco itens vê todos. */
+const SLOTS = 5
+function BottomBar({ counts }: { counts: Counts }) {
   const t = useT()
   const { pathname } = useLocation()
-  const { person } = useAccount()
-  const section = sectionOf(pathname, true)
+  const navigate = useNavigate()
+  const items = useNavItems(), section = sectionOf(pathname)
   const tab = 'relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5'
-  const allowed = navItems.filter(item => !('needs' in item) || person.may(item.needs))
-  // O Kanban fica dentro de Sessões, e o Escritório também mora lá; quem não tem Sessões (Vendas) recebe o Kanban no lugar dela.
-  const inSessions = new Set<string>(['/kanban', '/escritorio']), items = allowed.filter(item => !inSessions.has(item.to) || (item.to === '/kanban' && !allowed.some(other => other.to === '/sessoes')))
-  const link = ({ to, label, icon: Icon }: (typeof navItems)[number]) => {
-    const extra = counts[to]
-    const here = section === to || (to === '/kanban' && section === '/sessoes')
-    return (
-      <Link key={to} to={to === '/sessoes' ? sessionsHome() : to} aria-current={here ? 'page' : undefined} className={tab}>
-        <Icon aria-hidden /><span className="max-w-full truncate">{t(label)}</span>
-        {!extra || extra.tone === 'plain' ? null : extra.tone === 'alarm' ? <span role="img" aria-label={extra.said} className="absolute left-1/2 top-2 ml-2 size-2.5 rounded-full border-2 border-side bg-danger" /> : <Badge tone="warn" role="img" aria-label={extra.said} className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{extra.count}</Badge>}
-      </Link>
-    )
-  }
-  const half = canStart ? Math.ceil(items.length / 2) : items.length
+  const mark = (extra: Count | undefined) => !extra || extra.tone === 'plain' ? null : extra.tone === 'alarm' ? <span role="img" aria-label={extra.said} className="absolute left-1/2 top-2 ml-2 size-2.5 rounded-full border-2 border-side bg-danger" /> : <Badge tone="warn" role="img" aria-label={extra.said} className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{extra.count}</Badge>
+  const shown = items.length > SLOTS ? items.slice(0, SLOTS - 1) : items, rest = items.slice(shown.length)
   return (
     <nav aria-label={t('Seções')} className="grid shrink-0 auto-cols-fr grid-flow-col border-t bg-side pb-[env(safe-area-inset-bottom)] lg:hidden">
-      {items.slice(0, half).map(link)}
-      {canStart ? <button type="button" className={tab} onClick={() => newSession()}><span className="grid h-7 w-11 place-items-center rounded-full bg-accent text-accent-ink"><NewSessionIcon aria-hidden /></span><span className="max-w-full truncate text-ink">{t('Nova')}</span></button> : null}
-      {items.slice(half).map(link)}
+      {shown.map(({ to, label, icon: Icon }) => <Link key={to} to={to} aria-current={section === to ? 'page' : undefined} className={tab}><Icon aria-hidden /><span className="max-w-full truncate">{t(label)}</span>{mark(counts[to])}</Link>)}
+      {rest.length ? <Menu label={t('Mais')} trigger={<button type="button" aria-current={rest.some(item => item.to === section) ? 'page' : undefined} className={tab}><Ellipsis aria-hidden /><span className="max-w-full truncate">{t('Mais')}</span>{mark(rest.map(item => counts[item.to]).find(extra => extra && extra.tone !== 'plain'))}</button>}>
+        {rest.map(({ to, label, icon }) => <MenuItem key={to} icon={icon} hint={counts[to]?.said} onSelect={() => void navigate(to)}>{t(label)}</MenuItem>)}
+      </Menu> : null}
     </nav>
   )
 }
 
-/** Buscar e a conta, no topo de toda página do celular. */
-function TopTools() {
+/** O topo do celular, fora do que rola: à esquerda o que a tela aberta tem a dizer; à direita buscar, a conta e, no canto, começar uma sessão. */
+function TopBar({ slot }: { slot(node: HTMLElement | null): void }) {
   const t = useT()
   const { name } = useAccount()
-  return <><IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} /><AccountMenu finance trigger={<button type="button" aria-label={t('Conta: {{name}}', { name })} className="grid size-11 place-items-center rounded-full"><Avatar name={name} /></button>} /></>
+  const { pathname } = useLocation()
+  const items = useNavItems(), label = items.find(item => item.to === sectionOf(pathname))?.label
+  return (
+    <header className="flex min-h-16 shrink-0 items-center gap-1 border-b py-1 pl-4 pr-2 pt-[max(0.25rem,env(safe-area-inset-top))] short:min-h-11 sm:pl-6">
+      <div ref={slot} className="peer grid min-w-0 flex-1 gap-0.5 empty:hidden" />
+      {/* Enquanto a tela carrega, ou quando ela não tem o que dizer, fica o nome dela. */}
+      <p className="hidden min-w-0 flex-1 truncate font-semibold peer-empty:block">{label ? t(label) : null}</p>
+      <IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} />
+      <AccountMenu trigger={<button type="button" aria-label={t('Conta: {{name}}', { name })} className="grid size-11 shrink-0 place-items-center rounded-full"><Avatar name={name} /></button>} />
+      <NewButton className="ml-1" />
+    </header>
+  )
 }
 
 export function Shell() {
@@ -224,6 +234,9 @@ export function Shell() {
   const { machines, listed } = useMachines()
   const { person } = useAccount()
   const focus = isFocus(pathname)
+  // A conversa, o terminal e a área de trabalho têm o próprio topo, com o que se faz ali, e usam a altura toda.
+  const whole = focus || pathname.startsWith('/s/')
+  const wide = useMedia(WIDE), [slot, setSlot] = useState<HTMLElement | null>(null)
   const canStart = person.may('sessions.write')
   useShortcuts(canStart)
   useSessionNotices(fleet.inventories)
@@ -255,10 +268,13 @@ export function Shell() {
       <Strip />
       <div className="flex min-h-0 flex-1">
         <Sidebar fleet={fleet} counts={counts} talks={talks} canStart={canStart} focus={focus} />
-        <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 outline-none"><PageTools value={<TopTools />}><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></PageTools></main>
+        <main id="conteudo" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+          {wide || whole ? null : <TopBar slot={setSlot} />}
+          <div className="min-h-0 flex-1"><TopSlot value={slot}><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></TopSlot></div>
+        </main>
         <SideSheet />
       </div>
-      {pathname.startsWith('/s/') || focus ? null : <BottomBar counts={counts} canStart={canStart} />}
+      {whole ? null : <BottomBar counts={counts} />}
       <Palette go={path => void navigate(path)} />
       <NewSessionHost />
       <CommandHost />

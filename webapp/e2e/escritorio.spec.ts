@@ -2,9 +2,10 @@ import { expect, login, test } from './helpers'
 
 const seat = (page: import('@playwright/test').Page, id: string) => page.locator(`[data-person="casa/${id}"]`)
 
-test('o escritório: quem trabalha está na mesa do projeto, e um toque mostra os detalhes', async ({ page }) => {
+test('o escritório: quem trabalha está na mesa do projeto, e um toque mostra os detalhes', async ({ page, isMobile }) => {
   await login(page, '#/sessoes')
-  await page.getByRole('tablist', { name: 'Ver sessões em' }).getByRole('tab', { name: 'Escritório' }).click()
+  if (isMobile) await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Escritório' }).click()
+  else await page.getByRole('tablist', { name: 'Ver sessões em' }).getByRole('tab', { name: 'Escritório' }).click()
   await expect(page).toHaveURL(/#\/escritorio$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Escritório' })).toBeVisible()
   const project = page.getByRole('region', { name: 'project-otg', exact: true })
@@ -74,12 +75,11 @@ test('o cubículo mostra a líder, quem é subagente dela e quem só está no me
   await expect(team.locator('[data-person]')).toHaveCount(2)
 })
 
-test('o endereço antigo da sala leva ao escritório, e o menu da esquerda tem o Escritório', async ({ page, isMobile }) => {
+test('o endereço antigo da sala leva ao escritório, e o menu tem o Escritório', async ({ page }) => {
   await login(page, '#/sala')
   await expect(page).toHaveURL(/#\/escritorio$/)
-  if (isMobile) return
   await page.goto('/#/')
-  await page.getByRole('navigation', { name: 'Seções' }).getByRole('link', { name: 'Escritório' }).click()
+  await page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Escritório' }).click()
   await expect(page).toHaveURL(/#\/escritorio$/)
-  await expect(page.getByRole('navigation', { name: 'Seções' }).getByRole('link', { name: 'Escritório' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: 'Escritório' })).toHaveAttribute('aria-current', 'page')
 })

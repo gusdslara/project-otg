@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { composer, confirmPassword, expect, login, mock, PASSWORD, quickCommand, test } from './helpers'
+import { composer, confirmPassword, expect, login, mock, openPanel, PASSWORD, quickCommand, test } from './helpers'
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 /** Reconhecimento de fala do navegador trocado por um que o teste comanda: window.speech.say(texto). */
@@ -194,7 +194,7 @@ for (const colorScheme of ['light', 'dark'] as const) test('terminal: texto sobr
 
 test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', async ({ page }) => {
   await login(page, '#/s/casa/s-relay')
-  await page.getByRole('button', { name: 'Abrir painel' }).click()
+  await openPanel(page)
   const panel = page.getByRole('complementary', { name: 'Lateral da conversa' })
   await panel.getByRole('button', { name: /^M relay\.ts/ }).click()
   await expect(panel).toContainText('const novo = true')
@@ -213,25 +213,25 @@ test('mudanças: prepara, faz commit e vê o diff; arquivos: edita e salva', asy
 
 test('fechar o painel ou trocar de aba não apaga o arquivo em edição nem a mensagem do commit', async ({ page, isMobile }) => {
   await login(page, '#/s/casa/s-relay')
-  const toggle = page.getByRole('button', { name: 'Abrir painel' }), panel = page.getByRole('complementary', { name: 'Lateral da conversa' })
+  const panel = page.getByRole('complementary', { name: 'Lateral da conversa' })
   // Na tela estreita o painel é uma camada e o Esc também o fecha.
   const close = async () => { if (isMobile) await page.keyboard.press('Escape'); else await panel.getByRole('button', { name: 'Fechar painel' }).click(); await expect(panel).toBeHidden() }
-  await toggle.click()
+  await openPanel(page)
   await panel.getByLabel('Mensagem do commit').fill('fix: texto pela metade')
-  await close(); await toggle.click()
+  await close(); await openPanel(page)
   await expect(panel.getByLabel('Mensagem do commit')).toHaveValue('fix: texto pela metade')
   await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
   await panel.getByRole('button', { name: /README\.md/ }).click()
   await panel.getByRole('button', { name: 'Editar' }).click()
   await panel.getByRole('textbox').fill('# Texto que não pode sumir')
-  await close(); await toggle.click()
+  await close(); await openPanel(page)
   await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
   await expect(panel.getByRole('textbox', { name: 'Conteúdo de README.md' })).toHaveValue('# Texto que não pode sumir')
   await panel.getByRole('button', { name: 'Salvar' }).click()
   await confirmPassword(page)
   await expect(page.getByText('Arquivo salvo.')).toBeVisible()
   // Salvo, o arquivo deixa de estar em edição.
-  await close(); await toggle.click()
+  await close(); await openPanel(page)
   await panel.getByRole('tab', { name: 'Arquivos', exact: true }).click()
   await expect(panel.getByRole('button', { name: /README\.md/ })).toBeVisible()
 })

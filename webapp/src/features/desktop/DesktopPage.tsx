@@ -11,6 +11,7 @@ import { confirmLight } from '@/features/ops/confirm'
 import { runOp } from '@/features/ops/run'
 import { attempt, confirmDialog, copy, textDialog, toast } from '@/features/shell/feedback'
 import { useMedia } from '@/features/shell/media'
+import { NewButton } from '@/features/shell/NewButton'
 import { goBack, machinePath } from '@/features/shell/nav'
 import { request } from '@/lib/api'
 import type { DesktopState } from '@/lib/contract'
@@ -154,6 +155,7 @@ function Desk({ machine, device, state }: { machine: MachineView; device: Device
           {able ? <IconButton icon={full ? Minimize : Maximize} label={full ? t('Sair da tela cheia') : t('Tela cheia')} onClick={() => void toggle()} /> : null}
           {menu}
         </> : null}
+        {full ? null : <NewButton />}
       </header>
       {idle !== undefined ? <p role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-warn-soft px-3 py-1.5 text-sm"><span>{t('Sem uso: desliga em {{seconds}} s.', { seconds: idle })}</span><Button size="sm" onClick={() => { touch(); rfb?.sendKey(KEY.shift, 'ShiftLeft') }}>{t('Continuar usando')}</Button></p> : null}
       {live && ports && ports !== known ? <p role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-warn-soft px-3 py-1.5 text-sm"><span className="min-w-0 break-words">{t('Programas abertos nesta tela escutam na rede: {{list}}. Se não for de propósito, feche-os.', { list: ports })}</span><Button size="sm" onClick={() => setKnown(ports)}>{t('Entendi')}</Button></p> : null}
@@ -240,7 +242,7 @@ export default function DesktopPage() {
   if (device && data) return <div className="flex h-full min-h-0 flex-col"><Desk key={pc} machine={machine} device={device} state={data.desktop} /></div>
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center gap-2 border-b px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]"><IconButton icon={ArrowLeft} label={t('Voltar')} data-back="" onClick={() => goBack(machinePath(pc))} /><div className="@container min-w-0 flex-1"><h1 className="truncate text-base">{t('Área de trabalho')}</h1><Origin pc={pc} /></div></header>
+      <header className="flex shrink-0 items-center gap-2 border-b px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]"><IconButton icon={ArrowLeft} label={t('Voltar')} data-back="" onClick={() => goBack(machinePath(pc))} /><div className="@container min-w-0 flex-1"><h1 className="truncate text-base">{t('Área de trabalho')}</h1><Origin pc={pc} /></div><NewButton /></header>
       <div className="grid min-h-0 flex-1 content-center overflow-y-auto p-4">{isLoading ? <Skeletons /> : <Problem error={error} pc={pc} retry={refetch} />}</div>
     </div>
   )

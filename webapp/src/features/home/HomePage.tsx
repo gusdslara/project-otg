@@ -1,7 +1,7 @@
 import { BellRing, CircleCheck, MessageCircle, Server, Sparkles, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { Empty, Hint, Tools } from '@/components/ui/basics'
+import { Empty, Heading } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { MachineName } from '@/components/Origin'
 import { awayLabel } from '@/features/cloud/moment'
@@ -13,7 +13,7 @@ import { Waiting } from '@/features/machines/state'
 import { newSession } from '@/features/sessions/NewSession'
 import { SessionCard } from '@/features/sessions/SessionCard'
 import { keepMachine, lastMachine, sessionViews, viewPath } from '@/features/shell/nav'
-import { useMedia } from '@/features/shell/media'
+import { useMedia, WIDE } from '@/features/shell/media'
 import { alarmed, Page, PcFilter } from '@/features/shell/Shell'
 import { openSheet } from '@/features/shell/sheets'
 import { useT } from '@/lib/i18n'
@@ -29,10 +29,11 @@ const fits = ['', '@max-[44rem]/page:hidden', '@max-[66rem]/page:hidden', '@max-
 
 /** Atalhos para o mesmo trabalho em lista, em quadro ou no escritório. São links, não abas: no Painel nenhum está escolhido. */
 function Views() {
-  const t = useT(), person = usePerson()
-  if (!person.may('sessions.view')) return null
+  const t = useT(), person = usePerson(), wide = useMedia(WIDE)
+  // No celular os três estão na barra de baixo.
+  if (!wide || !person.may('sessions.view')) return null
   return (
-    <nav aria-label={t('Ver sessões em')} className="flex min-w-0 gap-1.5 max-lg:basis-full">
+    <nav aria-label={t('Ver sessões em')} className="flex min-w-0 gap-1.5">
       {sessionViews.filter(view => !view.needs || person.may(view.needs)).map(({ id, label, icon: Icon }) => (
         <Link key={id} to={viewPath[id]} className="inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg border bg-surface px-2.5 text-[0.82rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink pointer-coarse:min-h-11 max-sm:flex-1"><Icon className="size-4 shrink-0" aria-hidden /><span className="truncate">{t(label)}</span></Link>
       ))}
@@ -79,7 +80,7 @@ export function HomePage() {
   return (
     <Page width="max-w-[104rem]" className="gap-4 max-sm:gap-3">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div className="flex min-w-0 items-center gap-2 max-lg:basis-full"><div className="min-w-0 flex-1"><h1>{t('Painel')}</h1><Hint className="mt-0.5">{waitingFirst ? t('Carregando…') : subtitle}</Hint></div><Tools /></div>
+        <Heading title={t('Painel')} subtitle={waitingFirst ? t('Carregando…') : subtitle} />
         <Views />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-lg:basis-full lg:justify-end">
           <div className="-ml-3 max-w-full lg:hidden"><PcFilter fleet={fleet} /></div>

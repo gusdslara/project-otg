@@ -1,8 +1,8 @@
-import { expect, login, test } from './helpers'
+import { expect, login, openPanel, test } from './helpers'
 
 test('o que a conversa gerou fica reunido: imagens na galeria, documentos na lista, e cada um abre, passa ao vizinho e baixa', async ({ page }) => {
   await login(page, '#/s/casa/s-direta')
-  await page.getByRole('button', { name: 'Abrir painel' }).click()
+  await openPanel(page)
   await page.getByRole('tab', { name: 'Gerados' }).click()
   const panel = page.getByRole('tabpanel', { name: 'Gerados' }), files = panel.getByRole('region', { name: 'Arquivos gerados' }), pictures = panel.getByRole('region', { name: 'Imagens' })
   // As capturas que a IA tirou durante o trabalho e os arquivos que ela escreveu, do mais novo para o mais antigo.
@@ -27,14 +27,14 @@ test('o que a conversa gerou fica reunido: imagens na galeria, documentos na lis
 
 test('uma conversa que não gerou nada diz isso', async ({ page }) => {
   await login(page, '#/s/casa/s-limite')
-  await page.getByRole('button', { name: 'Abrir painel' }).click()
+  await openPanel(page)
   await page.getByRole('tab', { name: 'Gerados' }).click()
   await expect(page.getByRole('tabpanel', { name: 'Gerados' })).toContainText('Nada gerado ainda')
 })
 
 test('os gerados são privados; quem pode liga um link, e quem só tem o endereço vê e baixa sem entrar; desligado, o link morre', async ({ page, browser }) => {
   await login(page, '#/s/casa/s-direta')
-  await page.getByRole('button', { name: 'Abrir painel' }).click()
+  await openPanel(page)
   await page.getByRole('tab', { name: 'Gerados' }).click()
   const panel = page.getByRole('tabpanel', { name: 'Gerados' })
   await panel.getByRole('button', { name: 'Compartilhar' }).click()

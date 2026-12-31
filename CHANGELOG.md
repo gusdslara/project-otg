@@ -2,6 +2,18 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.13.0
+
+### Antes de atualizar
+
+- **Atualize só o painel.** O aplicativo e as máquinas continuam valendo como estão.
+
+### Mudou
+
+- **Barra de baixo no celular:** **Sessões**, **Kanban** e **Escritório** agora têm cada um o seu botão, ao lado do **Painel**. **Projetos**, **Máquinas** e **Financeiro** ficam em **Mais**.
+- **Topo fixo no celular:** **Nova** sessão fica sempre no canto direito, em toda tela, também na conversa, no terminal e na área de trabalho. À esquerda, o topo mostra o nome da página e o resumo dela, como quantos agentes trabalham e quantos precisam de você.
+- **Painel da conversa no celular:** mudanças, arquivos, terminal e gerados se abrem pelo menu **⋯**, que já os listava.
+
 ## 0.12.0
 
 ### Antes de atualizar

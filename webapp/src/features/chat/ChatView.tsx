@@ -32,6 +32,7 @@ import { askForDocs, interrupt, sessionAction, toCard } from '@/features/session
 import { bring, finish, goOnText, isStopped } from '@/features/sessions/over'
 import { acceptsOf } from '@/features/sessions/capabilities'
 import { newSession } from '@/features/sessions/NewSession'
+import { NewButton } from '@/features/shell/NewButton'
 import { progressSaid, sessionCard, sessionProgress, type ShownProgress } from '@/features/sessions/progress'
 import { sessionView, stamp, type SessionView } from '@/features/sessions/view'
 import { attempt, copy, confirmDialog, toast } from '@/features/shell/feedback'
@@ -94,11 +95,11 @@ export function ChatView({ pc, id, several, bare, onClose, onReplaced }: { pc: s
   const asleep = isAsleep(machine), write = machine.can.includes('sessions.write')
   if (detail.error && write && waysOf(machine).length) return <Asleep pc={pc} id={id} device={device} machine={machine} onClose={several ? onClose : () => void navigate('/sessoes')} />
   if (detail.error) return <Problem title={asleep ? t('A conversa abre quando a máquina ligar') : t('Não foi possível abrir a conversa')} message={isAway(machine) ? <div className="text-left"><PowerLine machine={machine} /></div> : errorText(detail.error)} retry={asleep ? undefined : () => void detail.refetch()} onClose={several ? onClose : () => void navigate('/sessoes')} />
-  return <div className="flex h-full flex-col"><div className="h-14 border-b" /><div className="mx-auto w-full max-w-3xl p-5"><Skeletons count={4} /></div></div>
+  return <div className="flex h-full flex-col"><div className="flex h-14 items-center justify-end border-b px-1.5"><NewButton /></div><div className="mx-auto w-full max-w-3xl p-5"><Skeletons count={4} /></div></div>
 }
 function Problem({ title, message, retry, onClose }: { title: string; message: ReactNode; retry?(): void; onClose(): void }) {
   const t = useT()
-  return <div className="flex h-full flex-col"><div className="flex h-14 items-center border-b px-2"><IconButton icon={ArrowLeft} label={t('Voltar')} onClick={onClose} /></div>
+  return <div className="flex h-full flex-col"><div className="flex h-14 items-center justify-between border-b px-2"><IconButton icon={ArrowLeft} label={t('Voltar')} onClick={onClose} /><NewButton /></div>
     <Empty icon={CircleAlert} title={title} action={retry ? <Button variant="primary" onClick={retry}>{t('Tentar de novo')}</Button> : null}>{message}</Empty></div>
 }
 
@@ -106,7 +107,7 @@ function Problem({ title, message, retry, onClose }: { title: string; message: R
 function Asleep({ pc, id, device, machine, onClose }: { pc: string; id: string; device: Device; machine: MachineView; onClose(): void }) {
   const t = useT(), { data } = useLast(pc), kept = data?.sessions.find(item => item.id === id), agent = kept ? agentNames[kept.agent] ?? kept.agent : ''
   return (
-    <div className="flex h-full flex-col"><header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-2"><IconButton icon={ArrowLeft} label={t('Voltar')} onClick={onClose} />{kept ? <><Brand id={kept.agent} title={agent} className="size-4.5" /><h1 className="min-w-0 truncate text-[0.95rem] font-semibold tracking-normal">{kept.title}</h1></> : null}</header>
+    <div className="flex h-full flex-col"><header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-2"><IconButton icon={ArrowLeft} label={t('Voltar')} onClick={onClose} />{kept ? <><Brand id={kept.agent} title={agent} className="size-4.5" /><h1 className="min-w-0 truncate text-[0.95rem] font-semibold tracking-normal">{kept.title}</h1></> : null}<NewButton className="ml-auto" /></header>
       <div className="min-h-0 flex-1 overflow-y-auto"><Empty icon={MessageSquareText} title={t('A conversa abre quando a máquina ligar')}>{data ? t('O painel guarda o título e o estado, nunca as mensagens. Visto {{when}}.', { when: when(data.at) }) : t('O painel guarda o título e o estado, nunca as mensagens.')}</Empty></div>
       <div className="mx-auto grid max-h-[70%] w-full max-w-3xl shrink-0 gap-2 overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"><AwayMessage pc={pc} id={id} device={device} machine={machine} agent={agent} /></div></div>
   )
@@ -157,10 +158,11 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const asked = wantedAgent && route.pc === pc && route.id === id ? wantedAgent : null, [answered, setAnswered] = useState<string | null>(null)
   if (asked !== answered) { setAnswered(asked); if (asked) { setHelper(asked === '1' ? null : { id: asked }); setPanel('agents') } }
   // Fechar o painel devolve o foco ao botão que o abre: o painel some da tela e o foco não pode ficar no vazio.
-  const panelToggle = useRef<HTMLButtonElement>(null)
+  const panelToggle = useRef<HTMLButtonElement>(null), actions = useRef<HTMLButtonElement>(null)
   // No celular, quem desce lendo ganha espaço: o cabeçalho fica com o título, o estado e o nome da máquina.
   const [reading, setReading] = useState(false)
-  const closePanel = useCallback(() => { setPanel(null); panelToggle.current?.focus() }, [])
+  // No celular o painel abre pelo menu de ações, que é onde o foco volta; o botão próprio só existe onde há largura.
+  const closePanel = useCallback(() => { setPanel(null); panelToggle.current?.focus(); if (document.activeElement !== panelToggle.current) actions.current?.focus() }, [])
   const [optimistic, setOptimistic] = useState<Optimistic | null>(null)
   const addFiles = useRef<((files: Iterable<File>, text?: string) => void) | null>(null)
   const onReady = useCallback((add: (files: Iterable<File>, text?: string) => void) => { addFiles.current = add }, [])
@@ -362,8 +364,8 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         {canStop ? <Button size="sm" variant="danger" icon={Square} className="hidden @md:inline-flex" onClick={() => void interrupt(pc, id)}>{t('Interromper')}</Button> : null}
         {general ? null : <SessionAddress pc={pc} project={session.project} session={id} card={cardId ?? undefined} />}
         <CommandMenu machine={machine} session={shown} path={data.cwd ?? session.cwd} running={data.running} />
-        {tabs.length ? <IconButton ref={panelToggle} icon={PanelRight} label={panel ? t('Fechar painel') : t('Abrir painel')} aria-pressed={Boolean(panel)} disabled={offline && !panel} onClick={() => setPanel(panel ? null : tabs[0]!.id)} /> : null}
-        <Menu label={t('Ações da conversa')} trigger={<IconButton icon={Ellipsis} label={t('Ações da conversa')} />}>
+        {tabs.length ? <IconButton ref={panelToggle} className="max-sm:hidden" icon={PanelRight} label={panel ? t('Fechar painel') : t('Abrir painel')} aria-pressed={Boolean(panel)} disabled={offline && !panel} onClick={() => setPanel(panel ? null : tabs[0]!.id)} /> : null}
+        <Menu label={t('Ações da conversa')} trigger={<IconButton ref={actions} icon={Ellipsis} label={t('Ações da conversa')} />}>
           {tabs.map(tab => <MenuItem key={tab.id} icon={tab.icon} disabled={offline} onSelect={() => setPanel(tab.id)}>{t(tab.label)}</MenuItem>)}
           {mayCommand(machine) ? <MenuItem icon={SquareTerminal} onSelect={() => openCommands(pc, { session: id })}>{t('Continuar no terminal')}</MenuItem> : null}
           <MenuSeparator />
@@ -382,6 +384,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
           {data.cwd ?? session.cwd ? <MenuItem icon={Copy} onSelect={() => void copy(String(data.cwd ?? session.cwd), t('Caminho copiado.'))}>{t('Copiar caminho da pasta')}</MenuItem> : null}
           {canStop ? <MenuItem icon={Square} danger onSelect={() => void interrupt(pc, id)}>{t('Interromper')}</MenuItem> : null}
         </Menu>
+        {bare ? null : <NewButton />}
         {several ? <IconButton icon={X} label={t('Fechar conversa')} onClick={onClose} /> : null}
       </header>
       <div className={cn('shrink-0', reading && 'max-lg:hidden')}><Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} team={open => <Team id={open} pc={pc} agents={agents} known={session.subagents ?? []} opened={opened} onPick={pick => { setHelper(pick); setPanel('agents') }} />} /></div>

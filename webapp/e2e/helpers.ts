@@ -36,6 +36,14 @@ export async function confirmPassword(page: Page, password = PASSWORD) {
   await ask.getByRole('button', { name: 'Confirmar', exact: true }).click()
   await expect(ask).toBeHidden()
 }
+/** O painel da conversa: um botão no topo e, no celular, o primeiro item do menu de ações. */
+export async function openPanel(page: Page) {
+  const actions = page.getByRole('button', { name: 'Ações da conversa' }), toggle = page.getByRole('button', { name: 'Abrir painel' })
+  await expect(actions).toBeVisible()
+  if (await toggle.isVisible()) return toggle.click()
+  await actions.click()
+  await page.getByRole('menuitem').first().click()
+}
 /** O comando rápido abre pela busca, em qualquer tela. */
 export async function quickCommand(page: Page) {
   await page.keyboard.press('Control+k')

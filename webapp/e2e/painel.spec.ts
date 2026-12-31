@@ -77,13 +77,15 @@ test('as máquinas em grade: duas por linha em 1360 px, as quatro em 1920, uma s
   await expect.poll(async () => Math.abs((await home(page).locator('[data-measure=net]').boundingBox())!.y - (await home(page).locator('[data-measure=load]').boundingBox())!.y)).toBeLessThan(2)
 })
 
-test('do Painel se vai direto à Lista, ao Kanban e ao Escritório', async ({ page }) => {
+test('do Painel se vai direto à Lista, ao Kanban e ao Escritório', async ({ page, isMobile }) => {
   await login(page)
-  const views = page.getByRole('navigation', { name: 'Ver sessões em' })
-  await expect(views.getByRole('link')).toHaveText(['Lista', 'Kanban', 'Escritório'])
-  await expect(views.locator('[aria-current]')).toHaveCount(0)
-  for (const [name, path] of [['Lista', '/sessoes'], ['Kanban', '/kanban'], ['Escritório', '/escritorio']] as const) {
-    await views.getByRole('link', { name, exact: true }).click()
+  // No celular são botões da barra de baixo, e o Painel não os repete.
+  const views = page.getByRole('navigation', { name: isMobile ? 'Seções' : 'Ver sessões em' }).filter({ visible: true })
+  if (isMobile) await expect(page.getByRole('navigation', { name: 'Ver sessões em' })).toHaveCount(0)
+  else await expect(views.getByRole('link')).toHaveText(['Lista', 'Kanban', 'Escritório'])
+  await expect(views.locator('[aria-current]')).toHaveCount(isMobile ? 1 : 0)
+  for (const [name, path] of [[isMobile ? 'Sessões' : 'Lista', '/sessoes'], ['Kanban', '/kanban'], ['Escritório', '/escritorio']] as const) {
+    await views.getByRole('link', { name }).click()
     await expect(page).toHaveURL(new RegExp('#' + path + '$'))
     await go(page, '#/')
   }
