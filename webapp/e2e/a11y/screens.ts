@@ -37,7 +37,7 @@ export async function elevate(page: Page) {
   await page.getByRole('dialog', { name: 'Confirme a sua senha' }).waitFor({ state: 'hidden' })
 }
 /** O menu da conta, em qualquer idioma da tela. */
-export async function openAccount(page: Page) { await page.getByRole('button', { name: /^(Conta|Cuenta|Account|Compte)\s*: / }).filter({ visible: true }).first().click(); await menu(page).waitFor() }
+export async function openAccount(page: Page) { await page.getByRole('button', { name: /^((Conta|Cuenta|Account|Compte)\s*: |Mais opções|Más opciones|More options|Plus d'options)/ }).filter({ visible: true }).first().click(); await menu(page).waitFor() }
 const wide = (view: View) => view.width >= 1024
 /** O painel lateral (?lado=): por cima da página nas telas menores, ao lado dela nas largas. */
 const sheet = (page: Page) => page.locator('[data-sheet]')
@@ -63,7 +63,8 @@ export const screens: Screen[] = [
   { name: 'painel', hash: '#/', open: async page => { await page.getByRole('region', { name: 'Espera você' }).waitFor(); await page.getByRole('region', { name: 'Em andamento' }).filter({ visible: true }).first().waitFor() } },
   { name: 'painel: o comando inteiro', hash: '#/', open: async page => { await page.getByRole('button', { name: 'Ver o comando' }).click(); await page.getByRole('button', { name: 'Permitir desta vez', exact: true }).waitFor() } },
   { name: 'painel: pedir algo', hash: '#/', open: async page => { await page.getByRole('button', { name: /^Pedir algo: / }).click(); await page.getByRole('dialog', { name: 'Pedir algo' }).getByRole('textbox').fill('Atualizar o Node') }, layer: dialog('Pedir algo') },
-  { name: 'painel: menu de máquinas', hash: '#/', open: async page => { await page.getByRole('button', { name: /^Máquina: / }).filter({ visible: true }).first().click(); await menu(page).waitFor() }, layer: menu, arrows: true },
+  { name: 'projetos: menu de máquinas', hash: '#/projetos', open: async page => { await page.getByRole('button', { name: /^Máquina: / }).filter({ visible: true }).first().click(); await menu(page).waitFor() }, layer: menu, arrows: true },
+  { name: 'todas as máquinas', hash: '#/maquinas' },
   { name: 'painel: menu da conta', hash: '#/', open: openAccount, layer: menu, arrows: true },
   { name: 'painel: projeto aberto', hash: '#/', open: async page => { await page.getByRole('main').getByRole('button', { name: 'Ver medidas e serviços de lojamodelo' }).filter({ visible: true }).first().click(); await page.getByText('Feito com').filter({ visible: true }).first().waitFor() } },
   { name: 'painel: menu da máquina', hash: '#/', open: async page => { await page.getByRole('main').getByRole('button', { name: /^Ações de (Desktop|VPS|Notebook)/ }).filter({ visible: true }).first().click(); await menu(page).waitFor() }, layer: menu, arrows: true },

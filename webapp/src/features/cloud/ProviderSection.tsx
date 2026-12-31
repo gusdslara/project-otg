@@ -64,7 +64,7 @@ function Linked({ machine, report, link, manages }: { machine: MachineView; repo
           : manages && panel.where.length ? t('O painel roda em {{machine}}.', { machine: names(panel.where) }) : t('O painel não roda nesta máquina.')}{manages && !panel.needed && panel.needs.length ? ' ' + t('Ele também depende de {{machines}}.', { machines: names(panel.needs) }) : ''}</p>
           {manages ? <Button variant={panel.asked || panel.moved ? 'primary' : 'outline'} onClick={() => openSheet('nuvem', machine.id + '/painel')}>{panel.asked || panel.moved ? t('Responder') : t('Mudar')}</Button> : null}</div></div>
       <div className="grid gap-1.5"><h3 className="text-sm">{t('Produção')}</h3>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><p className="min-w-0 flex-1 basis-60">{production ? t('Tratada como produção: só para com o nome dela digitado, e sozinha apenas se alguém escolher um horário na seção Energia.') : t('Não é de produção.')}</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"><p className="min-w-0 flex-1 basis-60">{production ? t('Tratada como produção: só para com o nome dela digitado, e sozinha apenas se alguém ligar uma das chaves da seção Energia.') : t('Não é de produção.')}</p>
           {manages ? production ? <Button onClick={() => void mark('dev')}>{t('Não é de produção')}</Button> : <Button onClick={() => void mark('deploy')}>{t('É de produção')}</Button> : null}</div></div>
       {manages && link.snapshots !== 'none' ? <Snapshots machine={machine} keeps={link.snapshots} /> : null}
     </div>

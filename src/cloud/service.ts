@@ -30,8 +30,8 @@ export interface CloudService {
   fixed(machine: string): Text | undefined
   view(machine: string, who: Principal): PowerView | undefined
   report(machine: string, who: Principal): Promise<PowerReport>
-  /** With the same checks, order and record of when a person asks. "idle" also gives up when anything holds the machine. sure: asked right before the provider is called; what it answers is why not. */
-  stop(machine: string, by: PowerBy, sure?: () => Promise<Text | undefined>): Promise<PowerAsked>
+  /** With the same checks, order and record of when a person asks. "idle" also gives up when anything holds the machine. sure: asked right before the provider is called; what it answers is why not. cut: an hour that somebody chose came, and what runs is interrupted as when a person says "now". */
+  stop(machine: string, by: PowerBy, sure?: () => Promise<Text | undefined>, cut?: boolean): Promise<PowerAsked>
   /** Why this person does not turn it on, when another OTG of the same machine is out of their reach. */
   outOfStart(machine: string, who: Principal): Text | undefined
   /** Already on is not a refusal. Without room at the provider it tries again in 2, 5 and 10 min. */

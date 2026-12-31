@@ -5,7 +5,7 @@ import { expect, login, mock, test } from './helpers'
 const WIDTHS = [360, 390, 768, 1280, 1440]
 const LANGUAGES = [['pt-BR', 'Português', 'Ajustes', 'Máquinas'], ['es', 'Español', 'Ajustes', 'Máquinas'], ['en', 'English', 'Settings', 'Machines'], ['fr', 'Français', 'Réglages', 'Machines']] as const
 const SECTIONS = 'nav:has(a[href="#/kanban"]):has(a[href="#/sessoes"]):not(main *)'
-const account = (page: Page) => page.getByRole('button', { name: /^(Conta|Cuenta|Account|Compte)/ }).filter({ visible: true }).first()
+const account = (page: Page) => page.getByRole('button', { name: /^(Conta|Cuenta|Account|Compte|Mais opções|Más opciones|More options|Plus d'options)/ }).filter({ visible: true }).first()
 
 /** O texto que, dentro de um elemento, passa da caixa dele, sai da tela ou aparece cortado com reticências. */
 const clipped = (page: Page, selector: string) => page.locator(selector).filter({ visible: true }).evaluateAll(roots => roots.flatMap(root => {
@@ -167,7 +167,7 @@ test('no celular o topo não sai do lugar: Nova sessão no canto, e à esquerda 
   await login(page, '#/sessoes')
   const top = page.locator('main > header'), start = page.getByRole('button', { name: 'Nova', exact: true })
   const heights = new Set<number>()
-  for (const [hash, title, said] of [['#/sessoes', 'Sessões', /conversas/], ['#/kanban', 'Kanban', /precisam de você/], ['#/escritorio', 'Escritório', /esperam você/], ['#/projetos', 'Projetos', /projetos em/], ['#/maquinas/vps', 'VPS de produção', /conectada/], ['#/', 'Painel', /3 de 4 conectadas/]] as const) {
+  for (const [hash, title, said] of [['#/sessoes', 'Sessões', /conversas/], ['#/kanban', 'Kanban', /precisam de você/], ['#/escritorio', 'Agentes', /esperam você/], ['#/projetos', 'Projetos', /projetos em/], ['#/maquinas/vps', 'VPS de produção', /conectada/], ['#/', 'Painel', /3 de 4 conectadas/]] as const) {
     await page.evaluate(to => { location.hash = to }, hash)
     await expect(top.getByRole('heading', { level: 1 }), hash).toContainText(title)
     await expect(top, hash).toContainText(said)

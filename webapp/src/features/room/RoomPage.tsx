@@ -166,7 +166,7 @@ export default function RoomPage() {
   const start = person.may('sessions.write') ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession()}>{t('Novo agente')}</Button> : null, loading = fleet.loading && !fleet.sessions.length, several = fleet.devices.length > 1
   return (
     <Page width="max-w-[100rem]" className="gap-4">
-      <PageHead title={t('Escritório')} subtitle={loading ? t('Carregando…') : said || t('Ninguém trabalhando agora')}><ListBoard value="escritorio" /><ResourcesButton fleet={fleet} />{desk ? start : null}</PageHead>
+      <PageHead title={t('Agentes')} subtitle={loading ? t('Carregando…') : said || t('Ninguém trabalhando agora')}><ListBoard value="escritorio" /><ResourcesButton fleet={fleet} />{desk ? start : null}</PageHead>
       {loading ? <Skeletons count={3} className="h-56" /> : (
         <div ref={box} className="grid min-w-0 gap-4">
           <TightLine fleet={fleet} />

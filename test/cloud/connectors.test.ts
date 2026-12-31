@@ -25,7 +25,7 @@ test('Magalu: junta as duas regiões e todas as páginas, lê o endereço nos do
   const { items, failed } = await magalu().list()
   cloud.settings.pageSize = 50
   assert.deepEqual([items.length, failed, items.filter(item => item.region === 'br-ne1').length], [8, [], 7])
-  assert.deepEqual(items[0], { provider: 'magalu', ref: MREF, uid: M.id, name: 'vps-dev', region: 'br-se1', zone: 'br-se1-a', size: 'BV4-8-100', state: 'running', busy: false, publicIps: ['203.0.113.20'], privateIps: ['192.0.2.10'], guards: [] })
+  assert.deepEqual(items[0], { provider: 'magalu', ref: MREF, uid: M.id, name: 'vps-dev', region: 'br-se1', zone: 'br-se1-a', size: 'BV4-8-100', state: 'running', busy: false, ipFixed: true, publicIps: ['203.0.113.20'], privateIps: ['192.0.2.10'], guards: [] })
   assert.ok(!JSON.stringify(items).includes('IyEv'), 'user_data ficou no intermediador')
   const { network: _network, ...row } = sample('magalu-maquinas.json').instances[0]
   cloud.fail(/instances\/\S+$/, { body: { ...row, network: { ports: [{ ipAddresses: { publicIpAddress: '203.0.113.21', privateIpAddress: '172.18.0.21' } }] } } }, 1)

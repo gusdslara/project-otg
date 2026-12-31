@@ -384,7 +384,7 @@
   "Testar e conectar": "Tester et connecter",
   "Testar e trocar": "Tester et changer",
   "Token da API": "Jeton de l'API",
-  "Tratada como produção: só para com o nome dela digitado, e sozinha apenas se alguém escolher um horário na seção Energia.": "Traitée comme production : elle ne s'arrête qu'en tapant son nom, et seule uniquement si quelqu'un choisit un horaire dans la section Énergie.",
+  "Tratada como produção: só para com o nome dela digitado, e sozinha apenas se alguém ligar uma das chaves da seção Energia.": "Traitée comme production : elle ne s'arrête qu'avec son nom saisi, et seule uniquement si quelqu'un active une des options de la section Énergie.",
   "Trocar a chave": "Changer la clé",
   "Trocar a chave de {{name}}": "Changer la clé de {{name}}",
   "Trocar a conta ou a máquina": "Changer le compte ou la machine",

@@ -3,6 +3,8 @@
   "e mais {{count}}_other": "e mais {{count}}",
   "{{count}} atrasadas_one": "{{count}} atrasada",
   "{{count}} atrasadas_other": "{{count}} atrasadas",
+  "{{count}} desligadas_one": "{{count}} desligada",
+  "{{count}} desligadas_other": "{{count}} desligadas",
   "{{count}} linhas_one": "{{count}} linha",
   "{{count}} linhas_other": "{{count}} linhas",
   "{{count}} minutos_one": "{{count}} minuto",

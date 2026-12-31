@@ -2,6 +2,28 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.14.0
+
+### Antes de atualizar
+
+- **Atualize só o painel.** O aplicativo e as máquinas continuam valendo como estão.
+- As chaves de desligar precisam da conta do provedor conectada à máquina, e de uma parada e uma partida feitas pelo painel. Até lá ficam guardadas, e a tela diz o que falta.
+
+### Novo
+
+- **Desligar a máquina para poupar**, em **Máquinas → Ajustes → Energia**, com duas chaves que valem juntas ou separadas: **Desligar quando ficar ociosa** e **Desligar em um horário**, com os dias, as horas e o fuso.
+- **Quando der o horário**, você escolhe entre **Esperar terminar** o que está rodando e **Parar tudo na hora**. O aviso vem antes, dá para adiar, e nada liga a máquina sozinho até o horário acabar.
+- **Quanto se poupa:** sem o custo medido pelo provedor, a conta usa o valor mensal escrito no Financeiro, pela parte de cada hora desligada.
+
+### Mudou
+
+- **Painel:** as máquinas ligadas aparecem todas de uma vez, em grade, sem tocar para trocar. **Todas as máquinas**, também as desligadas, têm uma página só delas.
+- **Barra de baixo no celular:** só **Sessões**, **Kanban** e **Agentes**, o novo nome do Escritório. O **Painel** fica no canto esquerdo do topo.
+- **Três pontinhos no topo do celular**, ao lado de **Nova** sessão: todas as máquinas, projetos, financeiro, busca, ajustes e a sua conta.
+- **Painel sem botões repetidos:** Lista, Kanban e Escritório saíram de dentro dele.
+- **Máquina de produção** não exige mais um horário para desligar sozinha: pede só a senha e o nome dela. A regra passa a valer ao ligar a chave; quem quer ver antes usa **Só observar**.
+- **Magalu Cloud:** o painel sabe que o IP público não muda ao desligar.
+
 ## 0.13.0
 
 ### Antes de atualizar

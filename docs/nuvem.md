@@ -29,7 +29,7 @@ A lista do que pode sair do painel está fixa no código (`src/cloud`). Um pedid
 | Provedor | Parada, o que continua cobrado | IP ao ligar de novo | Cópia | Console |
 | --- | --- | --- | --- | --- |
 | Hostinger | o plano inteiro | confira: o OTG avisa se mudar | uma só, vale 1 dia, e a nova apaga a anterior | só no painel deles |
-| Magalu Cloud | volumes extras (regra de hoje, pode mudar) | confira: o OTG avisa se mudar | várias; voltar uma cria outra máquina | só com a máquina ligada |
+| Magalu Cloud | volumes extras (regra de hoje, pode mudar) | o mesmo: o IP público é um recurso à parte. O OTG avisa se mudar | várias; voltar uma cria outra máquina | só com a máquina ligada |
 | Amazon EC2 | discos e IP fixo | muda, se não for um IP fixo (Elastic IP) | não faz | minutos depois de ligar ou parar |
 | Amazon Lightsail | o plano inteiro, até a máquina ser apagada | muda, se não for um IP estático | não faz | só no painel deles |
 | Microsoft Azure | discos e IP fixo, **se a máquina for liberada** (é o que o OTG faz) | não muda, se for um IP estático | não faz | com o diagnóstico de inicialização ligado |

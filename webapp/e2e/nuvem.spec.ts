@@ -131,9 +131,7 @@ test('quem não pode ligar e parar vê o estado, sem os botões; quem nem vê a 
   await expect(items.getByRole('menuitem', { name: /Ligar a máquina|Parar a máquina|provedor/i })).toHaveCount(0)
   await mock(page, 'me', { user: 'u-bia' })
   await page.goto('about:blank')
-  await login(page)
-  const chip = page.getByRole('main').getByRole('button', { name: /VPS de produção/ })
-  if (await line(page).count() === 0 && await chip.count()) await chip.first().click()
+  await login(page, '#/maquinas')
   await expect(line(page)).toHaveText('Máquina parada')
 })
 

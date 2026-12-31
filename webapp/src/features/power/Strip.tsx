@@ -13,7 +13,7 @@ import { errorText, said } from '@/lib/api'
 import { msg, tr, useT } from '@/lib/i18n'
 import { clock, remaining } from '@/lib/time'
 import { machinesKey, useMachines, type MachineView } from '@/live/machines'
-import { postpone } from './data'
+import { hourOf, postpone } from './data'
 
 export const isWarned = ({ state, power }: Pick<MachineView, 'state' | 'power'>) => state === 'online' && power?.idle?.phase === 'warning'
 /** Por que o botão da notificação abriu o painel em vez de adiar (public/sw.js). */
@@ -37,7 +37,7 @@ export function Strip() {
   useWatch(warned.length > 0)
   if (!warned.length && !notice) return null
   return (
-    <section aria-label={t('Vai parar por falta de uso')} className="grid shrink-0 divide-y divide-line-strong/50 border-b bg-warn-soft">
+    <section aria-label={warned.some(({ power }) => power!.idle!.asleep) ? t('Vai desligar sozinha') : t('Vai parar por falta de uso')} className="grid shrink-0 divide-y divide-line-strong/50 border-b bg-warn-soft">
       {notice ? <div className="flex items-center gap-2.5 px-3 py-1 text-sm sm:px-4"><Info className="size-4 shrink-0 text-warn" aria-hidden /><p role="alert" className="min-w-0 flex-1 py-1">{t(notice)}</p><IconButton icon={X} label={t('Fechar o aviso')} onClick={() => setParams(old => { old.delete('aviso'); return old }, { replace: true })} /></div> : null}
       {warned.map(machine => <Counting key={machine.id} machine={machine} />)}
     </section>
@@ -45,7 +45,7 @@ export function Strip() {
 }
 
 function Counting({ machine }: { machine: MachineView }) {
-  const t = useT(), send = useCloudSend(), ask = usePowerDialog(), now = useMachineClock(machine.id), { until = now, why } = machine.power!.idle!, left = until - now
+  const t = useT(), send = useCloudSend(), ask = usePowerDialog(), now = useMachineClock(machine.id), { until = now, why, asleep } = machine.power!.idle!, left = until - now
   const [open, setOpen] = useState(false), [busy, setBusy] = useState<'delay' | 'today'>()
   const put = (action: 'delay' | 'today') => attempt(async () => { setBusy(action); try { toast(await postpone(send, machine, action)) } finally { setBusy(undefined) } })
   const works = machine.can.includes('sessions.write'), stop = machine.power!.can.stop
@@ -53,7 +53,8 @@ function Counting({ machine }: { machine: MachineView }) {
     <div data-strip={machine.id} className="grid gap-1 px-3 py-2 sm:px-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-64 items-center gap-2.5 text-sm"><Timer className="size-4 shrink-0 text-warn" aria-hidden />
-          <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-medium">{left > 0 ? t('{{machine}} para às {{time}} por falta de uso.', { machine: machine.name, time: clock(until) }) : t('{{machine}} vai parar agora por falta de uso.', { machine: machine.name })}</span>{' '}
+          <p role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-medium">{asleep ? left > 0 ? t('{{machine}} desliga às {{time}}, no horário programado.', { machine: machine.name, time: clock(until) }) : t('{{machine}} vai desligar agora, no horário programado.', { machine: machine.name })
+            : left > 0 ? t('{{machine}} para às {{time}} por falta de uso.', { machine: machine.name, time: clock(until) }) : t('{{machine}} vai parar agora por falta de uso.', { machine: machine.name })}</span>{' '}
             <button type="button" aria-expanded={open} className="hit text-muted underline hover:text-ink" onClick={() => setOpen(!open)}>{t('Por quê?')}</button></p>
           {left > 0 ? <span aria-hidden className="shrink-0 font-mono text-base font-semibold tabular-nums">{remaining(until, now)}</span> : null}</div>
         {works || stop.ready ? <div className="flex flex-wrap gap-2">
@@ -61,7 +62,7 @@ function Counting({ machine }: { machine: MachineView }) {
           {stop.ready ? <Button size="sm" variant="ghost" onClick={() => void ask(machine, 'stop')}>{t('Parar agora')}</Button> : null}
         </div> : null}
       </div>
-      {open ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6.5 text-[0.82rem] text-muted"><p className="min-w-0">{why ? said(why) + ' ' : ''}{t('Qualquer conversa, card, terminal ou pessoa usando a máquina cancela a parada.')}</p>{machine.can.includes('machines.manage') ? <LinkButton size="sm" variant="link" href={'#' + machinePath(machine.id, 'ajustes')}>{t('Ver a regra')}</LinkButton> : null}</div> : null}
+      {open ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-6.5 text-[0.82rem] text-muted"><p className="min-w-0">{why ? said(why) + ' ' : ''}{asleep ? t('Ela fica desligada até {{time}}. Se ainda precisar dela, adie por aqui.', { time: hourOf(asleep) }) : t('Qualquer conversa, card, terminal ou pessoa usando a máquina cancela a parada.')}</p>{machine.can.includes('machines.manage') ? <LinkButton size="sm" variant="link" href={'#' + machinePath(machine.id, 'ajustes')}>{t('Ver a regra')}</LinkButton> : null}</div> : null}
     </div>
   )
 }

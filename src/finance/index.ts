@@ -1,4 +1,4 @@
-import { bookFor, rewritten, withDueDay, type Away, type Book, type Consent, type CostItem, type Device, type FinanceAccess, type FinanceCapability, type FinanceRoute } from '../../shared/finance.ts'
+import { bookFor, informedIn, rewritten, withDueDay, type Away, type Book, type Consent, type CostItem, type Device, type FinanceAccess, type FinanceCapability, type FinanceRoute } from '../../shared/finance.ts'
 import { HttpError, reply, type Data, type Reply } from '../common.ts'
 import type { RelayCall, RelayModuleFactory } from '../relay-modules.ts'
 import { consent, day, deviceInput, devicePatch, energyInput, itemInput, itemPatch, levelInput, ordered, priceInput, settingsInput, settle, sourceInput } from './input.ts'
@@ -11,6 +11,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 /** What the machines cost. Only an administrator enters, and whoever an administrator lets in; the check comes before any reading. */
 export const financeModule = (store?: FinanceStore): RelayModuleFactory => ({ audit, accounts, directory, machines, services }) => {
   const db = (): FinanceStore => { if (!store) throw new HttpError(422, NO_DATABASE); return store }
+  if (store) services.informed = async month => informedIn(await store.book(), month)
   const administrator = ({ who }: RelayCall) => Boolean(who) && (!who!.account || who!.account.role === 'admin')
 
   async function reach(call: RelayCall): Promise<Record<'view' | 'manage', boolean>> {

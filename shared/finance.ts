@@ -278,6 +278,11 @@ function add(totals: Totals, currency: Currency, cents: number, estimated = 0) {
 const BESIDE: readonly Category[] = ['domain', 'ai', 'software', 'maintenance']
 type Ledger = Pick<Book, 'items' | 'energy' | 'measured' | 'sources' | 'same'>
 const keyOf = ({ machine, twin }: { machine: string | null } & Twin) => twin === undefined ? machine : ELSEWHERE + twin
+/** What a person wrote for each machine in that month, as long as it is charged every month or year: a purchase does not go down with it off. */
+export const informedIn = ({ items }: Pick<Book, 'items'>, month: Month): { machine: string; currency: Currency; cents: number }[] => items.flatMap(item => {
+  const cents = item.machine === null || item.recurrence === 'once' || BESIDE.includes(item.category) ? 0 : monthCost(item, month)
+  return cents ? [{ machine: item.machine!, currency: item.currency, cents }] : []
+})
 /** One name for every OTG of the same physical machine, whichever of them the value was written in. */
 export function physical({ same }: Pick<Book, 'same'>): (machine: string) => string {
   const first = new Map((same ?? []).flatMap(group => group.map(id => [id, group[0]!] as const)))

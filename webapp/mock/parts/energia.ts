@@ -43,11 +43,14 @@ async function busyOf(pc: Pc): Promise<Busy[]> {
   const manages = capsOn(pc.id).includes('machines.manage')
   return [...work, ...holdsOf(pc.id).map((hold): Busy => !manages && hold.by?.id !== person().id ? { kind: 'hold', what: text('Outros') } : ({ kind: 'hold', id: hold.id, what: said(hold), since: hold.at, ...(hold.until ? { until: hold.until } : {}) }))]
 }
-function idleOf(id: string): Idle | undefined {
+const acts = ({ mode, sleep }: PowerRule) => mode === 'idle' || sleep?.on === true
+function idleOf(id: string, provided: boolean): Idle | undefined {
   const rule = energy.rules.get(id), idle = energy.idle.get(id)
   if (!rule) return undefined
-  if (rule.mode === 'never') return { phase: 'off' }
+  if (!acts(rule)) return { phase: 'off' }
   if (idle?.phase === 'blocked') return idle
+  // Sem o provedor, a chave fica guardada e nada para.
+  if (!provided) return { phase: 'blocked', block: 'provider', why: text(BLOCKS.provider![0]), fix: text(BLOCKS.provider![1]) }
   if (rule.observing) return { phase: 'watching', until: rule.observing.until }
   return holdsOf(id).length ? { phase: 'busy' } : idle ?? { phase: 'busy' }
 }
@@ -55,13 +58,13 @@ async function powerOf(id: string, power: PowerView): Promise<PowerView> {
   const pc = world.pcs.get(id)
   if (!pc || !capsOn(id).includes('machines.view')) return power
   if (isOld(pc)) return { ...power, old: true }
-  const idle = pc.online ? idleOf(id) : undefined, waiting = (energy.jobs.get(id) ?? []).filter(({ job }) => job.state === 'waiting' || job.state === 'starting').map(({ job }) => text('Pedido guardado de {{name}}', { name: job.by.name }))
+  const idle = pc.online ? idleOf(id, Boolean(power.provider)) : undefined, waiting = (energy.jobs.get(id) ?? []).filter(({ job }) => job.state === 'waiting' || job.state === 'starting').map(({ job }) => text('Pedido guardado de {{name}}', { name: job.by.name }))
   const holding = [...(idle ? (await busyOf(pc)).filter(item => item.holds !== false).map(({ what }) => what) : []), ...energy.cards.get(id) ?? [], ...waiting]
   return { ...power, ...(idle ? { idle } : {}), ...(holding.length ? { holding } : {}) }
 }
 async function reportOf(ask: Ask): Promise<PowerReport> {
   const pc = pcOf(ask.id), base = await nuvem.relay!['GET machines/:id/power']!(ask) as unknown as PowerReport, { id } = ask, rule = energy.rules.get(id) ?? null, manages = capsOn(id).includes('machines.manage')
-  return { ...base, power: await powerOf(id, base.power), rule, busy: rule ? await busyOf(pc) : [], holds: holdsOf(id).map(hold => ({ ...hold, can: manages || hold.by?.id === person().id })), ...(energy.would.has(id) ? { wouldStop: energy.would.get(id) } : {}), ...(rule?.mode === 'idle' ? energy.more.get(id) : {}) }
+  return { ...base, power: await powerOf(id, base.power), rule, busy: rule ? await busyOf(pc) : [], holds: holdsOf(id).map(hold => ({ ...hold, can: manages || hold.by?.id === person().id })), ...(energy.would.has(id) ? { wouldStop: energy.would.get(id) } : {}), ...(rule && acts(rule) ? energy.more.get(id) : {}) }
 }
 
 // ---------- pedidos guardados ----------
@@ -121,7 +124,7 @@ function scene(body: Row, pc: Pc): void {
   const nothing = text('Nada roda nela há {{minutes}} min.', { minutes: 51 })
   energy.idle.delete(id); energy.holds.delete(id); energy.would.delete(id); energy.more.delete(id); energy.cards.delete(id)
   energy.rules.set(id, { ...RULE, ...body.rule })
-  if (name === 'contagem') energy.idle.set(id, { phase: 'warning', until: now + Number(body.ms ?? 9 * MIN + 30_000), since, why: nothing })
+  if (name === 'contagem') energy.idle.set(id, { phase: 'warning', until: now + Number(body.ms ?? 9 * MIN + 30_000), since, why: body.asleep ? text('Chegou o horário de ela ficar desligada.') : nothing, ...(body.asleep ? { asleep: now + 7 * HOUR } : {}) })
   else if (name === 'livre') energy.idle.set(id, { phase: 'idle', until: now + 25 * MIN, since })
   else if (name === 'bloqueada') { const block = (body.block ?? 'unproved') as PowerBlock, [why, fix] = BLOCKS[block]!; energy.idle.set(id, { phase: 'blocked', block, why: text(why), fix: text(fix) }) }
   else if (name === 'observando' || name === 'observada') {
@@ -144,14 +147,13 @@ export const energia: Part = {
       const { id } = ask, input = ask.body as PowerRuleInput & Row, { production } = await reportOf(ask), old = energy.rules.get(id), { observe, confirm, ...change } = input, next = { ...(old ?? { ...RULE, mode: 'never' as const }), ...change } as PowerRule
       if (next.hours === null) delete next.hours
       if (next.startAt === null) delete next.startAt
-      if (next.mode === 'idle' && production) {
-        if (!next.hours) throw new Fail(400, 'Em produção, escolha em que horário ela pode parar.')
+      if (acts(next) && production) {
         const name = pcOf(id).data.machine.name as string
         if (confirm !== name) throw new Fail(409, 'Esta é uma máquina de produção. Digite o nome dela para deixá-la parar sozinha.', { confirm: name, down: DOWN })
       }
-      if (next.mode === 'never') { delete next.observing; energy.idle.delete(id); energy.would.delete(id) }
-      else if (old?.mode !== 'idle') { next.observing = { until: Date.now() + 3 * DAY }; energy.would.set(id, []) }
-      if (observe === false) { delete next.observing; energy.idle.set(id, { phase: 'idle', until: Date.now() + next.afterMin * MIN, since: Date.now() }) }
+      if (!acts(next)) { delete next.observing; energy.idle.delete(id); energy.would.delete(id) }
+      else if ((!old || !acts(old) || observe === true) && observe !== false) { next.observing = { until: Date.now() + 3 * DAY }; energy.would.set(id, []) }
+      if (observe === false && acts(next)) { delete next.observing; energy.idle.set(id, { phase: 'idle', until: Date.now() + next.afterMin * MIN, since: Date.now() }) }
       energy.rules.set(id, next)
       return { ...await reportOf(ask) }
     },

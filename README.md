@@ -73,7 +73,7 @@ Copia o banco e a configuração antes de trocar a versão. Se a nova não se co
 - [Kanban](docs/kanban.md)
 - [Continuidade: o que volta sozinho depois de uma queda ou de um reinício](docs/continuidade.md)
 - [Nuvem: ligar, parar e reiniciar as máquinas pelo provedor](docs/nuvem.md)
-- [Parar sozinha quando ninguém usa, e ligar quando precisar](docs/parada-inteligente.md)
+- [Desligar sozinha quando ociosa ou em um horário, e ligar quando precisar](docs/parada-inteligente.md)
 - [Servidores de desenvolvimento e endereços com DNS](docs/servidores-de-dev.md)
 - [Atualizar um painel que já está no ar, e voltar](docs/implantacao-v2.md)
 - [O que mudou em cada versão](CHANGELOG.md)

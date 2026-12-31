@@ -201,6 +201,11 @@ describe('o que liga uma máquina sozinho', { skip }, () => {
     // What it saves comes from what the provider measured in the month, over the hours it was on, and only for who administrates.
     const { savings } = await f.power(), month = wall(ruleClock.now(), 'UTC').date.slice(0, 7), from = Date.parse(month + '-01T00:00:00Z')
     assert.ok(savings.hours >= 3 && savings.cents === undefined, JSON.stringify(savings))
+    // What a person wrote in the Financeiro is a whole month on: 730 hours.
+    f.context.services.informed = async () => [{ machine: 'outra', currency: 'BRL', cents: 1 }, { machine: 'casa', currency: 'BRL', cents: 73000 }]
+    const wrote = (await f.power()).savings
+    assert.deepEqual([wrote.currency, wrote.cents], ['BRL', Math.round(wrote.hours * 100)])
+    f.context.services.informed = undefined
     f.context.services.costs = { ...f.context.services.costs, measured: async () => [{ machine: 'casa', provider: 'aws-ec2', currency: 'USD', cents: 1000, at: Date.now() }] } as never
     assert.equal((await f.power()).savings.cents, undefined, 'com pouco tempo medido, a conta não diz nada')
     await f.db.query("insert into power.samples (tenant_id, machine, at, measures) select '00000000-0000-4000-8000-000000000001', 'casa', to_timestamp($1::bigint / 1000) + turn * interval '5 minutes', '{}' from generate_series(1, 120) turn", [from])

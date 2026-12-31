@@ -790,8 +790,8 @@ export function createPower({ context, store, accounts, panel }: { context: Rela
     background(() => follow(action))
   }
 
-  /** Asked by a rule, which looked at everything before. Anything at all that holds the machine is a refusal. */
-  async function stop(machine: string, by: PowerBy, sure?: () => Promise<Text | undefined>): Promise<PowerAsked> {
+  /** Asked by a rule, which looked at everything before. Anything at all that holds the machine is a refusal, unless it is to cut what runs. */
+  async function stop(machine: string, by: PowerBy, sure?: () => Promise<Text | undefined>, cut = false): Promise<PowerAsked> {
     look(true)
     const link = linkOf(machine), refuse = (refused: Text): PowerAsked => { note({ machine, action: 'stop', by: byOf(by), via: 'provider' }, 'failed', refused); return { refused } }
     if (!link) return refuse(say(NO_LINK))
@@ -802,8 +802,8 @@ export function createPower({ context, store, accounts, panel }: { context: Rela
     if (why) return refuse(why)
     const now = await collect(machine, id => context.system(id))
     if (now.mute.length) return refuse(say(MUTE))
-    if (now.keys.length || now.acted || now.people.length) return refuse(say('A máquina voltou a trabalhar. Nada foi parado.'))
-    const action = await begin(machine, 'stop', 'provider', by, 'preparing', { reason: 'idle' })
+    if (!cut && (now.keys.length || now.acted || now.people.length)) return refuse(say('A máquina voltou a trabalhar. Nada foi parado.'))
+    const action = await begin(machine, 'stop', 'provider', by, 'preparing', { reason: cut ? 'person' : 'idle' })
     background(() => driveStop(action, sure))
     return { id: action.id }
   }

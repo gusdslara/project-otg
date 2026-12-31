@@ -57,6 +57,8 @@ export function createMagalu(open: () => Record<string, string>, limiter: Limite
     const texts = (values: unknown[]) => [...new Set(values.filter((value): value is string => typeof value === 'string' && value !== ''))]
     return { provider: 'magalu', ref: region + '/' + row.id, uid: String(row.id), name: String(row.name || row.id), region, ...(row.availability_zone ? { zone: String(row.availability_zone) } : {}), ...(row.machine_type?.name ? { size: String(row.machine_type.name) } : {}),
       state, busy: state !== 'error' && row.status !== 'completed',
+      // The public IPv4 is a resource of its own, that stays associated and outlives even the machine: docs.magalu.cloud, "Criar instância".
+      ...(faces.some(face => face.associated_public_ipv4) || ports.some(port => port.ipAddresses?.publicIpAddress) ? { ipFixed: true } : {}),
       publicIps: texts([...faces.flatMap(face => [face.associated_public_ipv4, face.ip_addresses?.public_ipv6]), ...ports.flatMap(port => [port.ipAddresses?.publicIpAddress, port.ipAddresses?.ipV6Address])]),
       privateIps: texts([...faces.map(face => face.ip_addresses?.private_ipv4), ...ports.map(port => port.ipAddresses?.privateIpAddress)]), guards: [] }
   }

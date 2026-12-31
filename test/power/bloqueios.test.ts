@@ -141,8 +141,8 @@ describe('bloqueios fixos: nenhum deixa contar, e cada um diz o motivo e como li
 })
 
 describe('quem muda a regra, e o cuidado com produção', { skip }, () => {
-  test('produção não sai de nunca parar sem senha de agora, nome digitado e horário, nem por rota chamada à mão', () => scene(async f => {
-    const wanted = { mode: 'idle', zone: 'UTC', hours: night, observe: false }, never = async () => assert.equal((await f.power()).rule, null)
+  test('produção não sai de nunca parar sem senha de agora e nome digitado, nem por rota chamada à mão', () => scene(async f => {
+    const wanted = { mode: 'idle', zone: 'UTC', hours: night }, never = async () => assert.equal((await f.power()).rule, null)
     assert.equal((await f.power()).production, true)
     const late = await f.login()
     const cold = await f.rule({ ...wanted, confirm: 'vps-dev' }, 'casa', late)
@@ -152,7 +152,6 @@ describe('quem muda a regra, e o cuidado com produção', { skip }, () => {
     const asks = await f.rule(wanted)
     assert.deepEqual([asks.status, asks.body.confirm, asks.body.down], [409, 'vps-dev', ['loja.exemplo.com']]); await never()
     assert.equal((await f.rule({ ...wanted, confirm: 'vps' })).status, 400); await never()
-    assert.equal((await f.rule({ mode: 'idle', zone: 'UTC', confirm: 'vps-dev' })).status, 400); await never()
     assert.equal((await f.rule({ ...wanted, warnMin: 10, confirm: 'vps-dev' })).status, 400); await never()
     const { status, body } = await f.rule({ ...wanted, confirm: 'vps-dev' })
     assert.equal(status, 200, JSON.stringify(body))

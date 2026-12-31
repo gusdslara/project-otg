@@ -10,10 +10,10 @@ import { ROLES, type Machine, type Me, type Role } from '@/lib/contract'
 import { LANGUAGES, setLanguage } from '@/lib/i18n'
 import { setPref } from '@/lib/prefs'
 import { createStore } from '@/lib/store'
-import { keys } from '@/live/live'
+import { GONE, keys } from '@/live/live'
 import { enter, inventory, leave, online, pc, touchScreen } from '@/test/app'
 import { card, session } from '@/test/helpers'
-import { listMachines, machine } from '@/test/machines'
+import { listMachines, machine, stopped } from '@/test/machines'
 import { routes } from './app'
 
 /** O nome em inglês de cada coluna do quadro. */
@@ -47,7 +47,8 @@ describe('endereços', () => {
     ['/kanban', '/kanban', 'Kanban'],
     ['/projetos', '/projetos', 'Projetos'],
     ['/projetos/casa/p1', '/projetos?lado=projeto%3Acasa%2Fp1', 'Projetos'],
-    ['/maquinas', '/maquinas/casa', /Notebook de casa/],
+    ['/maquinas', '/maquinas', 'Máquinas'],
+    ['/maquinas?lado=nova-maquina', '/maquinas?lado=nova-maquina', 'Máquinas'],
     ['/maquinas/vps-dev?aba=seguranca', '/maquinas/vps-dev?aba=seguranca', /VPS de testes/],
     ['/ajustes', '/ajustes', 'Ajustes'],
     ['/ajustes/maquinas', '/ajustes/maquinas', 'Ajustes'],
@@ -57,7 +58,7 @@ describe('endereços', () => {
     ['/quadro', '/quadro', /GitHub/],
     // De antes da v3.
     ['/pcs/casa', '/maquinas/casa?lado=conectar%3Acasa', /Notebook de casa/],
-    ['/servidores', '/maquinas/casa', /Notebook de casa/],
+    ['/servidores', '/maquinas', 'Máquinas'],
     ['/mais', '/ajustes', 'Ajustes'],
     ['/inexistente', '/', 'Painel'],
   ])('#%s abre %s', async (path, end, title) => {
@@ -115,45 +116,74 @@ describe('endereços', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Máquina' })).toHaveDisplayValue('Notebook de casa')
     await userEvent.keyboard('{Escape}')
   })
-  it('#/maquinas volta à última máquina vista', async () => {
+  it('#/maquinas lista todas, as ligadas primeiro, com Adicionar só para quem administra', async () => {
+    const all = [machine({ role: 'deploy' }), stopped({ id: 'vps-dev', name: 'VPS de testes' })]
+    vi.spyOn(access, 'liveFor').mockImplementation(id => ({ device: pc(id), skew: 0, status: createStore({ link: id === 'casa' ? 'live' : 'offline', lastSync: 0, ...(id === 'casa' ? {} : { error: GONE }) }), on: () => () => {} }) as never)
+    open('/maquinas', { machines: all })
+    const main = await screen.findByRole('main')
+    expect(await within(main).findByRole('button', { name: 'Adicionar máquina' }, { timeout: 5000 })).toBeVisible()
+    expect([...main.querySelectorAll<HTMLElement>('[data-machine]')].map(item => item.dataset.machine)).toEqual(['casa', 'vps-dev'])
+    const off = within(main).getByRole('article', { name: 'VPS de testes' })
+    expect(within(off).getByRole('button', { name: 'Ligar a máquina' })).toBeVisible()
+    expect(within(off).getByRole('link', { name: 'VPS de testes' })).toHaveAttribute('href', '/maquinas/vps-dev')
+  })
+  it('#/maquinas sem machines.manage não oferece Adicionar', async () => {
+    open('/maquinas', { role: 'dev' })
+    expect(await screen.findByRole('article', { name: 'Notebook de casa' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).queryByRole('button', { name: 'Adicionar máquina' })).toBeNull()
+  })
+  it('#/maquinas com uma máquina só abre ela', async () => {
+    enter(pc('casa', 'Notebook de casa'))
+    const { at } = open('/maquinas', { machines: [machine()] })
+    await waitFor(() => expect(at()).toBe('/maquinas/casa'))
+  })
+  it('#/maquinas?aba=ferramentas, dos links antigos, volta à última máquina vista', async () => {
     keepMachine('vps-dev')
-    const { at } = open('/maquinas')
-    await waitFor(() => expect(at()).toBe('/maquinas/vps-dev'))
+    const { at } = open('/maquinas?aba=ferramentas')
+    await waitFor(() => expect(at()).toBe('/maquinas/vps-dev?aba=ferramentas'))
   })
 })
 
 /** A barra lateral e a de baixo; o CSS mostra uma de cada vez, conforme a largura. */
 const side = () => screen.getAllByRole('complementary')[0]!.querySelector('nav')!
 const bar = () => screen.getAllByRole('navigation').find(nav => !nav.closest('aside, main'))!
+/** O topo do celular, e os três pontinhos dele. */
+const top = () => document.querySelector<HTMLElement>('main > header')!
+const more = () => within(top()).getByRole('button', { name: /^Mais opções/ })
 const names = (nav: HTMLElement) => [...nav.children].map(item => item.textContent?.replace(/\d.*$/, ''))
 
 describe('menu', () => {
-  it('no computador são seis itens, na ordem do desenho, com o Escritório depois do Kanban', () => {
+  it('no computador são seis itens, na ordem do desenho, com Agentes depois do Kanban', () => {
     open('/')
-    expect(names(side())).toEqual(['Painel', 'Sessões', 'Kanban', 'Escritório', 'Projetos', 'Máquinas'])
+    expect(names(side())).toEqual(['Painel', 'Sessões', 'Kanban', 'Agentes', 'Projetos', 'Máquinas'])
     expect(within(side()).getByRole('link', { name: /^Painel/ })).toHaveAttribute('aria-current', 'page')
   })
-  it('no celular a barra leva direto às visões do trabalho, e o resto fica em Mais', async () => {
-    open('/', { wide: false })
-    expect(names(bar())).toEqual(['Painel', 'Sessões', 'Kanban', 'Escritório', 'Mais'])
-    expect(within(bar()).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/', '/sessoes', '/kanban', '/escritorio'])
-    await userEvent.click(within(bar()).getByRole('button', { name: /^Mais/ }))
-    expect((await screen.findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Projetos', 'Máquinas'])
-    await userEvent.keyboard('{Escape}')
+  it('no celular a barra tem só Sessões, Kanban e Agentes; o Painel fica no topo, e o resto nos três pontinhos ao lado de Nova', async () => {
+    const { at } = open('/', { wide: false })
+    expect(names(bar())).toEqual(['Sessões', 'Kanban', 'Agentes'])
+    expect(within(bar()).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/sessoes', '/kanban', '/escritorio'])
+    expect(within(top()).getByRole('link', { name: /^Painel/ })).toHaveAttribute('aria-current', 'page')
+    expect([...top().querySelectorAll('button')].slice(-2).map(button => button.textContent || button.ariaLabel || button.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Mais opções/), 'Nova'])
+    await userEvent.click(more())
+    expect((await screen.findAllByRole('menuitem')).map(item => item.firstElementChild!.nextElementSibling!.firstElementChild?.textContent ?? item.textContent).slice(0, 3)).toEqual(['Todas as máquinas', 'Projetos', 'Buscar'])
+    expect(screen.getByRole('menuitem', { name: 'Ajustes' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Todas as máquinas/ }))
+    await waitFor(() => expect(at()).toMatch(/^\/maquinas/))
+    await waitFor(() => expect(more()).toHaveAttribute('aria-current', 'page'))
+    expect(within(top()).getByRole('link', { name: /^Painel/ })).not.toHaveAttribute('aria-current')
   })
-  it('no celular a página de dentro de Mais marca Mais como a atual', () => {
-    open('/projetos', { wide: false })
-    expect(within(bar()).getByRole('button', { name: /^Mais/ })).toHaveAttribute('aria-current')
-    expect(within(bar()).getByRole('link', { name: /^Painel/ })).not.toHaveAttribute('aria-current')
-  })
-  it('Vendas não vê o que nunca vai ter: nem Sessões, nem Projetos, nem Máquinas, nem Nova', () => {
+  it('Vendas não vê o que nunca vai ter: nem Sessões, nem Projetos, nem Máquinas, nem Nova', async () => {
     open('/', { role: 'sales', wide: false })
-    expect(names(bar())).toEqual(['Painel', 'Kanban'])
+    expect(names(bar())).toEqual(['Kanban'])
     expect(names(side())).toEqual(['Painel', 'Kanban'])
+    await userEvent.click(more())
+    expect(await screen.findByRole('menuitem', { name: 'Ajustes' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /máquinas|Projetos/ })).toBeNull()
+    await userEvent.keyboard('{Escape}')
   })
   it.each(LANGUAGES.map(item => item.id))('trocar para %s muda o menu na hora, sem recarregar', async id => {
     open('/')
-    const wanted = { 'pt-BR': ['Painel', 'Sessões', 'Kanban', 'Escritório', 'Projetos', 'Máquinas'], es: ['Panel', 'Sesiones', 'Kanban', 'Oficina', 'Proyectos', 'Máquinas'], en: ['Dashboard', 'Sessions', 'Kanban', 'Office', 'Projects', 'Machines'], fr: ['Tableau', 'Sessions', 'Kanban', 'Bureau', 'Projets', 'Machines'] }[id]
+    const wanted = { 'pt-BR': ['Painel', 'Sessões', 'Kanban', 'Agentes', 'Projetos', 'Máquinas'], es: ['Panel', 'Sesiones', 'Kanban', 'Agentes', 'Proyectos', 'Máquinas'], en: ['Dashboard', 'Sessions', 'Kanban', 'Agents', 'Projects', 'Machines'], fr: ['Tableau', 'Sessions', 'Kanban', 'Agents', 'Projets', 'Machines'] }[id]
     const nav = side()
     await act(() => setLanguage(id, false))
     expect(names(nav)).toEqual(wanted)
@@ -162,7 +192,6 @@ describe('menu', () => {
 })
 
 describe('topo do celular', () => {
-  const top = () => document.querySelector<HTMLElement>('main header')!
   it('fica fora do que rola, com o título e o resumo da página à esquerda e Nova no canto direito', async () => {
     const { router } = open('/sessoes', { wide: false })
     await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Sessões'))

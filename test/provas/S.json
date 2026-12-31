@@ -768,7 +768,7 @@
       "test": "test/power/ciclo.test.ts",
       "name": "qualquer sinal cancela o aviso, e a contagem recomeça inteira",
       "file": "src/power/cycle.ts",
-      "remove": "if (rule.mode === 'never' || block || holds.length) {",
+      "remove": "if (!acts(rule) || block || kept(forced, holds).length) {",
       "put": "if (rule.mode === 'never' || block) {"
     },
     {
@@ -782,9 +782,9 @@
     {
       "req": "R72",
       "test": "test/power/bloqueios.test.ts",
-      "name": "produção não sai de nunca parar sem senha de agora, nome digitado e horário, nem por rota chamada à mão",
+      "name": "produção não sai de nunca parar sem senha de agora e nome digitado, nem por rota chamada à mão",
       "file": "src/power/index.ts",
-      "remove": "if (production && rule.mode === 'idle') {",
+      "remove": "if (production && acts(rule)) {",
       "put": "if (false) {"
     },
     {
@@ -1802,6 +1802,38 @@
       "file": "src/tools/login.ts",
       "remove": "if (sent.searchParams.get('state') !== new URL(link).searchParams.get('state')) throw",
       "put": "if (false) throw"
+    },
+    {
+      "req": "R114",
+      "test": "test/power/horario.test.ts",
+      "name": "esperando: fora dele não para por falta de uso; dentro, espera terminar, avisa, para, e nada a liga sozinho até acabar",
+      "file": "src/power/cycle.ts",
+      "remove": "const asleep = asleepAt(rule, now),",
+      "put": "const asleep = false,"
+    },
+    {
+      "req": "R114",
+      "test": "test/power/horario.test.ts",
+      "name": "parando tudo: avisa antes, interrompe na hora o que está rodando, e não derruba de novo quem a ligou no meio dele",
+      "file": "src/power/cycle.ts",
+      "remove": "const kept = (forced: boolean, list: Busy[]) => forced ? list.filter(({ kind }) => kind === 'hold') : list",
+      "put": "const kept = (_forced: boolean, list: Busy[]) => list"
+    },
+    {
+      "req": "R114",
+      "test": "test/power/horario.test.ts",
+      "name": "\"Hoje não\" no aviso vale pelo horário inteiro, também quando ele força, e desligar a chave cancela o aviso",
+      "file": "src/power/index.ts",
+      "remove": "Math.max(end, night.to)",
+      "put": "end"
+    },
+    {
+      "req": "R114",
+      "test": "test/power/partidas.test.ts",
+      "name": "teto de partidas: a sétima do dia não acontece sozinha, e uma pessoa ainda liga",
+      "file": "src/power/cycle.ts",
+      "remove": "cents: Math.round(told.reduce((sum, { cents }) => sum + cents, 0) / MONTH_HOURS * hours), currency: first.currency",
+      "put": ""
     }
   ]
 }

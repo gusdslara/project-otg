@@ -29,7 +29,7 @@ import { useMachine, useMachines, useMetrics, type MachineView } from '@/live/ma
 import { AccountMenu, Avatar, useAccount } from './AccountMenu'
 import { CommandHost } from './CommandDialog'
 import { useFinanceAccess } from '@/features/finance/api'
-import { financeItem, isFocus, machinePath, navItems, NewSessionIcon, sectionOf, type Section } from './nav'
+import { barItems, financeItem, isFocus, machinePath, navItems, NewSessionIcon, sectionOf, type Section } from './nav'
 import { Lanes, type Seen } from './Lanes'
 import { useMedia, WIDE } from './media'
 import { NewButton } from './NewButton'
@@ -186,40 +186,49 @@ function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; coun
 interface Count { said: string; count?: number; tone: 'warn' | 'plain' | 'alarm' }
 type Counts = Partial<Record<Section, Count>>
 
-/** O que a barra de baixo mostra: o trabalho primeiro, e o resto em Mais. Quem tem até cinco itens vê todos. */
-const SLOTS = 5
+/** O que pede atenção, em cima do ícone: a bolinha de uma máquina com problema, ou quantos esperam. */
+const mark = (extra: Count | undefined) => !extra || extra.tone === 'plain' ? null : extra.tone === 'alarm' ? <span role="img" aria-label={extra.said} className="absolute left-1/2 top-2 ml-2 size-2.5 rounded-full border-2 border-side bg-danger" /> : <Badge tone="warn" role="img" aria-label={extra.said} className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{extra.count}</Badge>
+
+/** Só as formas de ver o trabalho, uma por item. */
 function BottomBar({ counts }: { counts: Counts }) {
   const t = useT()
   const { pathname } = useLocation()
-  const navigate = useNavigate()
-  const items = useNavItems(), section = sectionOf(pathname)
-  const tab = 'relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5'
-  const mark = (extra: Count | undefined) => !extra || extra.tone === 'plain' ? null : extra.tone === 'alarm' ? <span role="img" aria-label={extra.said} className="absolute left-1/2 top-2 ml-2 size-2.5 rounded-full border-2 border-side bg-danger" /> : <Badge tone="warn" role="img" aria-label={extra.said} className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{extra.count}</Badge>
-  const shown = items.length > SLOTS ? items.slice(0, SLOTS - 1) : items, rest = items.slice(shown.length)
-  return (
+  const items = useNavItems().filter(item => barItems.includes(item.to)), section = sectionOf(pathname)
+  return !items.length ? null : (
     <nav aria-label={t('Seções')} className="grid shrink-0 auto-cols-fr grid-flow-col border-t bg-side pb-[env(safe-area-inset-bottom)] lg:hidden">
-      {shown.map(({ to, label, icon: Icon }) => <Link key={to} to={to} aria-current={section === to ? 'page' : undefined} className={tab}><Icon aria-hidden /><span className="max-w-full truncate">{t(label)}</span>{mark(counts[to])}</Link>)}
-      {rest.length ? <Menu label={t('Mais')} trigger={<button type="button" aria-current={rest.some(item => item.to === section) ? 'page' : undefined} className={tab}><Ellipsis aria-hidden /><span className="max-w-full truncate">{t('Mais')}</span>{mark(rest.map(item => counts[item.to]).find(extra => extra && extra.tone !== 'plain'))}</button>}>
-        {rest.map(({ to, label, icon }) => <MenuItem key={to} icon={icon} hint={counts[to]?.said} onSelect={() => void navigate(to)}>{t(label)}</MenuItem>)}
-      </Menu> : null}
+      {items.map(({ to, label, icon: Icon }) => <Link key={to} to={to} aria-current={section === to ? 'page' : undefined} className="relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5"><Icon aria-hidden /><span className="max-w-full truncate">{t(label)}</span>{mark(counts[to])}</Link>)}
     </nav>
   )
 }
 
-/** O topo do celular, fora do que rola: à esquerda o que a tela aberta tem a dizer; à direita buscar, a conta e, no canto, começar uma sessão. */
-function TopBar({ slot }: { slot(node: HTMLElement | null): void }) {
+/** Os três pontinhos do topo: as outras telas, buscar e a conta. O alarme de uma máquina aparece neles, porque é por eles que se chega lá. */
+function MoreMenu({ counts }: { counts: Counts }) {
   const t = useT()
-  const { name } = useAccount()
+  const navigate = useNavigate()
   const { pathname } = useLocation()
-  const items = useNavItems(), label = items.find(item => item.to === sectionOf(pathname))?.label
+  const rest = useNavItems().filter(item => item.to !== '/' && !barItems.includes(item.to)).sort((a, b) => Number(b.to === '/maquinas') - Number(a.to === '/maquinas')), section = sectionOf(pathname)
   return (
-    <header className="flex min-h-16 shrink-0 items-center gap-1 border-b py-1 pl-4 pr-2 pt-[max(0.25rem,env(safe-area-inset-top))] short:min-h-11 sm:pl-6">
+    <AccountMenu label={t('Mais opções')} trigger={<button type="button" aria-current={rest.some(item => item.to === section) ? 'page' : undefined} className="tap relative grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><Ellipsis aria-hidden /><span className="sr-only">{t('Mais opções')}</span>{mark(rest.map(item => counts[item.to]).find(extra => extra && extra.tone !== 'plain'))}</button>}>
+      {rest.map(({ to, label, icon }) => <MenuItem key={to} icon={icon} checked={to === section ? true : undefined} hint={counts[to]?.said} onSelect={() => void navigate(to)}>{to === '/maquinas' ? t('Todas as máquinas') : t(label)}</MenuItem>)}
+      <MenuItem icon={Search} onSelect={() => paletteOpen.set(true)}>{t('Buscar')}</MenuItem>
+      <MenuSeparator />
+    </AccountMenu>
+  )
+}
+
+/** O topo do celular, fora do que rola: o Painel no canto esquerdo, depois o que a tela aberta tem a dizer, e à direita os três pontinhos e, no canto, começar uma sessão. */
+function TopBar({ slot, counts }: { slot(node: HTMLElement | null): void; counts: Counts }) {
+  const t = useT()
+  const { pathname } = useLocation()
+  const items = useNavItems(), section = sectionOf(pathname), label = items.find(item => item.to === section)?.label, home = navItems[0]
+  return (
+    <header className="flex min-h-16 shrink-0 items-center gap-1 border-b px-2 py-1 pt-[max(0.25rem,env(safe-area-inset-top))] short:min-h-11 sm:px-4">
+      <Link to={home.to} aria-current={section === '/' ? 'page' : undefined} className="tap relative mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><home.icon aria-hidden /><span className="sr-only">{t(home.label)}</span>{mark(counts['/'])}</Link>
       <div ref={slot} className="peer grid min-w-0 flex-1 gap-0.5 empty:hidden" />
       {/* Enquanto a tela carrega, ou quando ela não tem o que dizer, fica o nome dela. */}
       <p className="hidden min-w-0 flex-1 truncate font-semibold peer-empty:block">{label ? t(label) : null}</p>
-      <IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} />
-      <AccountMenu trigger={<button type="button" aria-label={t('Conta: {{name}}', { name })} className="grid size-11 shrink-0 place-items-center rounded-full"><Avatar name={name} /></button>} />
-      <NewButton className="ml-1" />
+      <MoreMenu counts={counts} />
+      <NewButton />
     </header>
   )
 }
@@ -269,7 +278,7 @@ export function Shell() {
       <div className="flex min-h-0 flex-1">
         <Sidebar fleet={fleet} counts={counts} talks={talks} canStart={canStart} focus={focus} />
         <main id="conteudo" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
-          {wide || whole ? null : <TopBar slot={setSlot} />}
+          {wide || whole ? null : <TopBar slot={setSlot} counts={counts} />}
           <div className="min-h-0 flex-1"><TopSlot value={wide || whole ? undefined : slot}><Suspense fallback={<Page><Skeletons /></Page>}><Outlet /></Suspense></TopSlot></div>
         </main>
         <SideSheet />
