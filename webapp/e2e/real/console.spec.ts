@@ -53,9 +53,8 @@ test('conversa, anexo, fila, git, arquivos e terminal no servidor real', async (
   // Gravar na pasta do projeto pede a senha de novo.
   await confirmPassword(page, 'senha-de-teste')
   await expect(page.getByText('Arquivo salvo.')).toBeVisible()
-  await panel.getByRole('tab', { name: 'Terminal', exact: true }).click()
-  // A senha que acabou de ser confirmada vale também aqui.
-  await panel.getByRole('button', { name: 'Abrir terminal' }).click()
+  // A senha que acabou de ser confirmada vale também aqui: um toque e o terminal já está aberto.
+  await page.getByRole('button', { name: 'Terminal', exact: true }).click()
   await page.locator('.xterm').click()
   await page.waitForTimeout(800)
   await page.keyboard.type('echo real-$((40+2))')
