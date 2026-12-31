@@ -1,47 +1,42 @@
-import { BellRing, CircleCheck, MessageCircle, Server, Sparkles, TriangleAlert } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowRight, BellRing, CircleCheck, MessageCircle, PowerOff, Server, Sparkles, TriangleAlert } from 'lucide-react'
+import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router'
 import { Empty, Heading } from '@/components/ui/basics'
-import { Button } from '@/components/ui/button'
-import { MachineName } from '@/components/Origin'
-import { awayLabel } from '@/features/cloud/moment'
+import { Button, LinkButton } from '@/components/ui/button'
+import { isLit } from '@/features/cloud/moment'
 import { useInbox } from '@/features/inbox/useInbox'
 import { HomeStandings } from '@/features/kanban/Standings'
 import { UsageBox } from '@/features/usage/UsagePanel'
-import { InboxEntry, itemMachine, ListHead, MachineStrip, MachineWork, Quiet } from '@/features/machines/MachineBlock'
+import { InboxEntry, ListHead, MachineGrid, MachineWork, Quiet } from '@/features/machines/MachineBlock'
 import { Waiting } from '@/features/machines/state'
 import { newSession } from '@/features/sessions/NewSession'
 import { SessionCard } from '@/features/sessions/SessionCard'
-import { keepMachine, lastMachine, sessionViews, viewPath } from '@/features/shell/nav'
-import { useMedia, WIDE } from '@/features/shell/media'
-import { alarmed, Page, PcFilter } from '@/features/shell/Shell'
+import { alarmed, Page } from '@/features/shell/Shell'
 import { openSheet } from '@/features/shell/sheets'
-import { useT } from '@/lib/i18n'
+import { useT, type Translate } from '@/lib/i18n'
 import { useStore } from '@/lib/store'
 import { isToday } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { pcFilter, useFleet } from '@/live/hooks'
-import { useMachines, usePerson } from '@/live/machines'
+import { useMachines, usePerson, type MachineView } from '@/live/machines'
 import { NeedCard } from './NeedCard'
 
 /** Do segundo cartão em diante, só quando há largura para ele: o que não cabe está em "Ver os N". */
 const fits = ['', '@max-[44rem]/page:hidden', '@max-[66rem]/page:hidden', '@max-[96rem]/page:hidden']
 
-/** Atalhos para o mesmo trabalho em lista, em quadro ou no escritório. São links, não abas: no Painel nenhum está escolhido. */
-function Views() {
-  const t = useT(), person = usePerson(), wide = useMedia(WIDE)
-  // No celular os três estão na barra de baixo.
-  if (!wide || !person.may('sessions.view')) return null
-  return (
-    <nav aria-label={t('Ver sessões em')} className="flex min-w-0 gap-1.5">
-      {sessionViews.filter(view => !view.needs || person.may(view.needs)).map(({ id, label, icon: Icon }) => (
-        <Link key={id} to={viewPath[id]} className="inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg border bg-surface px-2.5 text-[0.82rem] font-medium text-muted transition-colors hover:border-line-strong hover:text-ink pointer-coarse:min-h-11 max-sm:flex-1"><Icon className="size-4 shrink-0" aria-hidden /><span className="truncate">{t(label)}</span></Link>
-      ))}
-    </nav>
-  )
+/** Quem caiu de verdade, para a queda não sumir do Painel com o cartão dela. */
+const attention = (t: Translate, down: MachineView[]) => t('Atenção em {{machines}}', { machines: down.map(machine => machine.name).join(', ') })
+/** O que não está à vista, num link só: as desligadas, com o aviso quando uma delas caiu, ou o filtro que deixou uma máquina só. */
+function Elsewhere({ off, chosen }: { off: MachineView[]; chosen: boolean }) {
+  const t = useT()
+  const look = 'tap inline-flex items-center gap-1.5 rounded-lg px-1 text-[0.82rem] font-medium text-muted hover:text-ink hover:underline'
+  // No computador quem desfaz o filtro é a barra lateral.
+  if (chosen) return <button type="button" className={cn(look, 'lg:hidden')} onClick={() => pcFilter.set('')}>{t('Ver todas as máquinas')}</button>
+  const down = off.filter(alarmed)
+  return off.length ? <Link to="/maquinas" className={look}>{down.length ? <TriangleAlert className="size-4 shrink-0 text-danger" role="img" aria-label={attention(t, down)} /> : null}{t('{{count}} desligadas', { count: off.length })}<ArrowRight className="size-3.5 shrink-0" aria-hidden /></Link> : null
 }
 
-/** O Painel: 1) as máquinas, um cartão cada, em grade; 2) o que espera você; 3) o que roda e o que está no ar, por máquina; 4) o que terminou. */
+/** O Painel: 1) as máquinas ligadas, um cartão cada, em grade; 2) o que espera você; 3) o que roda e o que está no ar, por máquina; 4) o que terminou. */
 export function HomePage() {
   const t = useT()
   const fleet = useFleet()
@@ -49,17 +44,10 @@ export function HomePage() {
   const { machines: all, loading } = useMachines()
   const person = usePerson()
   const chosen = useStore(pcFilter)
-  const [tab, setTab] = useState(lastMachine)
   const machines = chosen ? all.filter(machine => machine.id === chosen) : all
-  // Sem escolha guardada vale a primeira, e ela fica: a ordem muda quando uma máquina cai, e a que está à vista não pode trocar sozinha.
-  const [first, setFirst] = useState<string>()
-  if (!first && all[0]) setFirst(all[0].id)
-  const current = machines.find(machine => machine.id === tab) ?? machines.find(machine => machine.id === first) ?? machines[0]
-  // Janela menor que 56rem nunca mostra duas máquinas: as outras nem são montadas, para não consultar o que não está à vista.
-  // Acima disso quem esconde é o CSS, porque a página estreita e alarga com o painel lateral, e o cartão aberto tem de estar lá na volta.
-  const room = useMedia('(min-width: 56rem)')
-  const shown = room || !current ? machines : [current]
-  const hidden = (id: string) => id !== current?.id && '@max-[56rem]/page:hidden'
+  // A escolhida no filtro aparece mesmo desligada: foi a pessoa que a escolheu.
+  const shown = chosen ? machines : machines.filter(isLit), off = machines.filter(machine => !shown.includes(machine))
+  const down = off.filter(alarmed)
   const online = machines.filter(machine => machine.state === 'online').length
   const general = useMemo(() => fleet.sessions.filter(row => row.kind === 'general' && !row.archived), [fleet.sessions])
   const today = inbox.finished.filter(item => isToday(item.at))
@@ -81,34 +69,16 @@ export function HomePage() {
     <Page width="max-w-[104rem]" className="gap-4 max-sm:gap-3">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <Heading title={t('Painel')} subtitle={waitingFirst ? t('Carregando…') : subtitle} />
-        <Views />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-lg:basis-full lg:justify-end">
-          <div className="-ml-3 max-w-full lg:hidden"><PcFilter fleet={fleet} /></div>
+          {waitingFirst || (!shown.length && !chosen) ? null : <Elsewhere off={off} chosen={Boolean(chosen)} />}
           {ask ? <Button icon={Sparkles} aria-label={t('Pedir algo: instalar, verificar, configurar…')} className="max-w-xl flex-1 justify-start max-sm:min-w-max max-sm:basis-auto sm:min-w-0 sm:basis-48 font-normal text-muted" onClick={() => newSession({ general: true, pc: chosen || undefined })}><span className="truncate sm:hidden">{t('Pedir algo')}</span><span className="truncate max-sm:hidden">{t('Pedir algo: instalar, verificar, configurar…')}</span></Button> : null}
         </div>
       </header>
 
       {waitingFirst ? <Waiting count={3} className="h-40" />
         : !machines.length ? <Empty icon={Server} title={t('Conecte a primeira máquina')} action={person.may('machines.manage') ? <Button variant="primary" onClick={() => openSheet('nova-maquina')}>{t('Adicionar máquina')}</Button> : null}>{t('Um comando no terminal dela instala o OTG e a traz para cá.')}</Empty>
-        : <>
-          {machines.length > 1 ? (
-            <div role="group" aria-label={t('Máquinas')} onFocus={event => event.target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })} className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 @min-[56rem]/page:hidden sm:-mx-6 sm:px-6">
-              {machines.map(machine => {
-                const here = machine.id === current?.id
-                const count = inbox.working.filter(item => itemMachine(item) === machine.id).length
-                return (
-                  <button key={machine.id} type="button" aria-pressed={here} onClick={() => { setTab(machine.id); keepMachine(machine.id) }} className={cn('grid min-h-13 w-max min-w-32 max-w-[70vw] shrink-0 grow content-center gap-0.5 rounded-xl border px-3 py-1.5 text-left transition-colors', here ? 'border-accent bg-accent-soft' : 'bg-surface hover:border-line-strong')}>
-                    <span className="flex min-w-0 items-center gap-1.5 text-sm"><MachineName machine={{ ...machine, state: 'online' }} className="min-w-0 shrink" />{alarmed(machine) || machine.alerts?.length ? <TriangleAlert className={cn('ml-auto size-3.5 shrink-0', alarmed(machine) ? 'text-danger' : 'text-warn')} role="img" aria-label={t('Atenção')} /> : null}</span>
-                    <span className="truncate text-xs text-muted">{machine.state !== 'online' ? t(awayLabel(machine)) : count ? t('{{count}} rodando', { count }) : t('conectada')}</span>
-                  </button>
-                )
-              })}
-            </div>
-          ) : null}
-          <section aria-label={t('Máquinas')} className="grid gap-3 @min-[56rem]/page:grid-cols-[repeat(auto-fit,minmax(23.5rem,1fr))]">
-            {shown.map(machine => <MachineStrip key={machine.id} machine={machine} known={fleet.inventories.has(machine.id)} className={hidden(machine.id) || undefined} />)}
-          </section>
-        </>}
+        : !shown.length ? <Empty icon={down.length ? TriangleAlert : PowerOff} title={t('Nenhuma máquina ligada agora')} className="py-6" action={<LinkButton href="#/maquinas" icon={Server}>{t('Ver as máquinas')}</LinkButton>}>{t('Desligadas ou sem conexão, elas estão na página de máquinas.')}{down.length ? ' ' + attention(t, down) + '.' : ''}</Empty>
+        : <MachineGrid machines={shown} fleet={fleet} />}
 
       {inbox.needs.length ? (
         <section aria-label={t('Espera você')} className="grid gap-2.5">
@@ -120,8 +90,8 @@ export function HomePage() {
 
       {waitingFirst ? null : <UsageBox pc={chosen || undefined} />}
 
-      {waitingFirst || !machines.length ? null : <div className="grid items-start gap-3 @min-[56rem]/page:grid-cols-[repeat(auto-fit,minmax(23.5rem,1fr))]">
-        {shown.map(machine => <MachineWork key={machine.id} machine={machine} fleet={fleet} inbox={inbox} className={hidden(machine.id) || undefined} />)}
+      {waitingFirst || !shown.length ? null : <div className="flex flex-wrap items-start gap-3 [&>*]:grow [&>*]:basis-full @min-[56rem]/page:[&>*]:basis-[23.5rem]">
+        {shown.map(machine => <MachineWork key={machine.id} machine={machine} fleet={fleet} inbox={inbox} />)}
       </div>}
 
       {waitingFirst ? null : <div className="grid items-start gap-5 @min-[56rem]/page:grid-cols-2 @min-[80rem]/page:grid-cols-[repeat(auto-fit,minmax(20rem,1fr))]">

@@ -20,8 +20,8 @@ export function RunningTasks({ pc }: { pc: string }) {
   if (!items.length) return null
   return (
     <ul aria-label={t('Tarefas em andamento')} className="grid gap-1.5">{items.map(task => (
-      <li key={task.id}><Link {...sheetLink(location, 'tarefa', pc + '/' + task.id)} className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg border bg-surface px-3 py-1.5 text-sm transition-colors hover:border-line-strong">
-        <Wrench className="size-4 shrink-0 text-muted" aria-hidden /><span className="min-w-0 flex-1 truncate">{said(task.title)}</span>
+      <li key={task.id}><Link {...sheetLink(location, 'tarefa', pc + '/' + task.id)} className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-lg border bg-surface px-3 py-1.5 text-sm transition-colors hover:border-line-strong">
+        <Wrench className="size-4 shrink-0 text-muted" aria-hidden /><span className="min-w-0 flex-1 basis-20">{said(task.title)}</span>
         {task.state === 'waiting' ? <Badge tone="warn">{t(taskLook.waiting.label)}</Badge> : <Elapsed since={task.startedAt} skew={liveFor(pc)?.skew} />}<ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
       </Link></li>
     ))}</ul>

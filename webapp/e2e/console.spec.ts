@@ -85,7 +85,7 @@ test('uma conversa aberta por notificação volta para a lista sem laço', async
 const midday = () => { const ahead = new Date().getUTCHours() - 12; return 'Etc/GMT' + (ahead < 0 ? '-' : '+') + Math.abs(ahead) }
 test.describe('com o relógio do navegador no meio do dia', () => {
   test.use({ timezoneId: midday() })
-  test('o Painel mostra em uma olhada o que espera a pessoa, o que roda em cada máquina e o que terminou', async ({ page, isMobile }) => {
+  test('o Painel mostra em uma olhada o que espera a pessoa, o que roda em cada máquina e o que terminou', async ({ page }) => {
     await login(page)
     // O selo do Painel conta tudo o que espera a pessoa: os 7 cards que o Kanban conta e mais 2 conversas sem card.
     await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('9')
@@ -96,9 +96,8 @@ test.describe('com o relógio do navegador no meio do dia', () => {
     await expect(permission).toContainText('#6')
     await expect(permission).toContainText('Desktop de casa')
     await expect(needs.getByRole('button', { name: 'Ver o comando' })).toBeVisible()
-    // Uma máquina por bloco; no celular, uma de cada vez, escolhida nas pílulas.
+    // Uma máquina por bloco.
     const home = page.getByRole('region', { name: 'Desktop de casa', exact: true })
-    if (isMobile) await page.getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /Desktop de casa/ }).click()
     const working = home.getByRole('region', { name: 'Em andamento' })
     await expect(working.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toBeVisible()
     await expect(working.getByRole('article', { name: 'Fila de mensagens editável' })).toContainText('Testes rodando')
@@ -136,9 +135,11 @@ test('com as máquinas sem conexão nada que dependa delas é oferecido, e os ca
   await page.goto('/#/')
   await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
   await expect(page.locator('main')).toContainText('0 de 4 conectadas')
-  await expect(page.getByRole('button', { name: 'Como reconectar' }).filter({ visible: true }).first()).toBeVisible()
+  await expect(page.getByText('Nenhuma máquina ligada agora')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Permitir desta vez', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Pedir algo/ })).toHaveCount(0)
+  await page.goto('/#/maquinas')
+  await expect(page.locator('[data-machine]').getByRole('button', { name: 'Como reconectar' })).toHaveCount(4)
   await page.goto('/#/sessoes?situacao=voce')
   await expect(page.getByRole('region', { name: 'Espera você' }).getByRole('article', { name: /Busca de lojas por nome/ })).toBeVisible()
   await page.goto('/#/sessoes?situacao=parou')
@@ -226,16 +227,21 @@ test('o filtro de máquina vale no Painel e em Sessões, e o selo continua conta
   // Escolher a máquina nos Ajustes não filtra o console.
   const needs = page.getByRole('region', { name: 'Espera você' })
   await expect(needs.getByRole('heading')).toContainText('9')
+  // No celular o Painel não tem o filtro: ele se escolhe em Projetos e vale aqui também.
+  if (isMobile) await page.goto('/#/projetos')
   await page.getByRole('button', { name: /^Máquina: todas/ }).filter({ visible: true }).click()
   await page.getByRole('menuitemcheckbox', { name: /Notebook/ }).or(page.getByRole('menuitem', { name: /Notebook/ })).first().click()
+  if (isMobile) await page.goto('/#/')
   await expect(page.getByRole('article', { name: 'Notebook', exact: true })).toBeVisible()
   await expect(page.getByRole('article', { name: 'Desktop de casa', exact: true })).toHaveCount(0)
   // Os cards são do relay e continuam à vista; as 2 conversas sem card da outra máquina saem da lista, e o selo conta por elas.
   await expect(needs.getByRole('heading')).toContainText('7')
   await expect(page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true }).getByRole('link', { name: /Painel/ })).toContainText('9')
-  if (isMobile) return
-  await page.getByRole('button', { name: /^Máquina: Notebook/ }).filter({ visible: true }).click()
-  await page.getByRole('menuitemcheckbox', { name: /Todas/ }).or(page.getByRole('menuitem', { name: /Todas/ })).first().click()
+  if (isMobile) await page.getByRole('main').getByRole('button', { name: 'Ver todas as máquinas' }).click()
+  else {
+    await page.getByRole('button', { name: /^Máquina: Notebook/ }).filter({ visible: true }).click()
+    await page.getByRole('menuitemcheckbox', { name: /Todas/ }).or(page.getByRole('menuitem', { name: /Todas/ })).first().click()
+  }
   await expect(needs.getByRole('heading')).toContainText('9')
 })
 

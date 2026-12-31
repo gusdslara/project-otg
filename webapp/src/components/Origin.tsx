@@ -34,18 +34,18 @@ export const fullAddress = (machine: Pick<Where, 'user' | 'address'>) => (machin
 export const whereText = (machine: Where, hide: boolean) => !machine.can.includes('machines.view') || !machine.address ? '' : (machine.user ? machine.user + '@' : '') + (hide ? '•••' : shortAddress(machine.address))
 
 /** usuário@IP, para copiar. Quem não tem machines.view não recebe o endereço, e nada aparece no lugar. */
-export function Address({ machine, still, className }: { machine: Where; still?: boolean; className?: string }) {
+export function Address({ machine, still, whole, className }: { machine: Where; still?: boolean; /** Inteiro, quebrando a linha onde não cabe: o cartão da máquina não corta nada. */ whole?: boolean; className?: string }) {
   const t = useT()
   const { hideAddresses } = usePrefs()
   if (!machine.can.includes('machines.view')) return null
   const look = cn('font-mono text-[0.76rem] text-muted', className)
-  const user = machine.user ? <span className="min-w-0 truncate">{machine.user}</span> : null
-  if (!machine.address) return <span className={cn('inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5', look)}>{machine.user ? <span className="truncate">{machine.user}@</span> : null}<span className="font-sans">{t('endereço não informado')}</span></span>
-  const shown = hideAddresses ? '•••' : shortAddress(machine.address)
+  const user = machine.user ? <span className={whole ? undefined : 'min-w-0 truncate'}>{machine.user}</span> : null
+  if (!machine.address) return <span className={cn('inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5', look)}>{machine.user ? <span className={whole ? undefined : 'truncate'}>{machine.user}@</span> : null}<span className="font-sans">{t('endereço não informado')}</span></span>
+  const shown = hideAddresses ? '•••' : whole ? machine.address : shortAddress(machine.address)
   if (still) return <span className={cn('inline-flex min-w-0 max-w-full items-center', look)}>{user}<span className="shrink-0">{machine.user ? '@' : ''}{shown}</span></span>
   return (
     <Copy value={fullAddress(machine)} label={hideAddresses ? t('Copiar o endereço de {{machine}}', { machine: machine.name }) : undefined} className={look}>
-      {user}<span className={cn('shrink-0', machine.user && '-ml-1')}>{machine.user ? '@' : ''}{shown}</span>
+      {whole ? <span className="min-w-0">{user}{user ? <>@<wbr /></> : null}<span>{shown}</span></span> : <>{user}<span className={cn('shrink-0', machine.user && '-ml-1')}>{machine.user ? '@' : ''}{shown}</span></>}
     </Copy>
   )
 }

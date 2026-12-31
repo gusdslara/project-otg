@@ -110,8 +110,6 @@ test('depois de um reinício a linha da volta aparece no Painel e na máquina, e
   await mock(page, 'always', { pc: 'vps', bootedAt: Date.now() - 20 * 60_000, change: { boot: back(Date.now() - 20 * 60_000) } })
   await login(page)
   const line = page.locator('[data-machine=vps] [data-return]')
-  // Em tela estreita o Painel mostra uma máquina por vez.
-  if (test.info().project.name === 'celular') await page.getByRole('group', { name: 'Máquinas' }).getByRole('button', { name: /VPS de produção/ }).click()
   await expect(line).toContainText(/^Voltou /)
   await expect(line).toContainText('OTG em 40 s · 6 de 6 serviços · 3 conversas retomadas · 1 card espera você')
   await page.goto('/#/maquinas/vps')
