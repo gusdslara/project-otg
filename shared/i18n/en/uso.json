@@ -84,5 +84,7 @@
   "uso não informado": "usage not reported",
   "Uso não informado por nenhuma máquina agora.": "No machine is reporting usage right now.",
   "Vale na próxima mensagem. A resposta em andamento segue como está.": "Applies to the next message. The reply in progress stays as it is.",
-  "Você pediu {{asked}}, mas a última resposta usou {{used}}.": "You asked for {{asked}}, but the last reply used {{used}}."
+  "Você pediu {{asked}}, mas a última resposta usou {{used}}.": "You asked for {{asked}}, but the last reply used {{used}}.",
+  "5 h": "5 h",
+  "Sem.": "Week"
 }

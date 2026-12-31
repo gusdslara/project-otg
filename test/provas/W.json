@@ -1922,6 +1922,22 @@
       "file": "webapp/src/features/chat/doors.tsx",
       "remove": "disabled={!reached?.checked}",
       "put": "disabled={!reached}"
+    },
+    {
+      "req": "R119",
+      "test": "webapp/e2e/uso.spec.ts",
+      "name": "os limites cabem lado a lado: as contas do mesmo agente dividem a linha, e nada é cortado nem no celular",
+      "file": "webapp/src/features/usage/UsageStrip.tsx",
+      "remove": "const list = byAgent(limitsOf(reports))",
+      "put": "const list = limitsOf(reports).map(item => [item])"
+    },
+    {
+      "req": "R119",
+      "test": "webapp/src/features/usage/usage.test.tsx",
+      "name": "as contas do mesmo agente ficam juntas, e o resumo mostra a mais apertada delas",
+      "file": "webapp/src/features/usage/UsageStrip.tsx",
+      "remove": "accounts.flatMap(account => account.limits)",
+      "put": "item.limits"
     }
   ]
 }

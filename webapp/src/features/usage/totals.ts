@@ -48,6 +48,8 @@ export function limitsOf(reports: MachineReport[]): AgentLimits[] {
     }))
   })
 }
+/** As contas de cada agente juntas, na ordem em que vieram. */
+export const byAgent = (list: AgentLimits[]): AgentLimits[][] => [...new Set(list.map(item => item.agent))].map(agent => list.filter(item => item.agent === agent))
 /** O mais apertado de cada janela: é o que para o trabalho primeiro. */
 export function tightest(limits: PlanLimit[]): PlanLimit[] {
   return (['5h', 'week', 'other'] as const).flatMap(window => { const list = limits.filter(item => item.window === window); return list.length ? [list.reduce((a, b) => (b.used ?? -1) > (a.used ?? -1) ? b : a)] : [] })

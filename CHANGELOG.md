@@ -2,6 +2,16 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.17.2
+
+### Antes de atualizar
+
+- **Atualize só o painel.** O aplicativo e as máquinas continuam valendo como estão.
+
+### Mudou
+
+- **Uso dos agentes mais compacto.** Um cartão por agente, lado a lado enquanto couberem. As contas do mesmo agente em máquinas diferentes, como dois Antigravity, ficam no mesmo cartão e na mesma linha. Cada limite ocupa uma linha, com a hora de renovar ao lado, e os totais por modelo, máquina e projeto se dividem em colunas.
+
 ## 0.17.1
 
 ### Antes de atualizar

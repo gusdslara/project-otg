@@ -21,7 +21,10 @@ export function report(pc: Pc): Row {
     at: now, reading: null, whole, rows, projects: pc.data.projects.map((item: Row) => ({ id: item.id, name: item.name })).filter((item: Row) => rows.some(row => row.project === item.id)),
     agents: [
       { agent: 'claude', ...limits([{ id: '5h', window: '5h', used: 38, resetsAt: five }, { id: 'week', window: 'week', used: 81.4, resetsAt: week }, { id: 'week-fable', window: 'week', scope: 'Fable', used: 26, resetsAt: week }]) },
-      ...(vps ? [] : [
+      ...(vps ? [
+        // Outra conta: as janelas dela renovam em outra hora.
+        { agent: 'antigravity', ...limits([{ id: 'g5', window: '5h', scope: 'Gemini Models', used: 4, resetsAt: five + 55 * MIN }, { id: 'gw', window: 'week', scope: 'Gemini Models', used: 47, resetsAt: week + DAY }, { id: '3p-5h', window: '5h', scope: 'Claude and GPT models', used: 78, resetsAt: five + 55 * MIN }, { id: '3p-weekly', window: 'week', scope: 'Claude and GPT models', used: 33, resetsAt: week + DAY }]) },
+      ] : [
         { agent: 'antigravity', ...limits([{ id: 'g5', window: '5h', scope: 'Gemini Models', used: 12, resetsAt: five }, { id: 'gw', window: 'week', scope: 'Gemini Models', used: 24, resetsAt: week }, { id: '3p-5h', window: '5h', scope: 'Claude and GPT models', used: 61 }, { id: '3p-weekly', window: 'week', scope: 'Claude and GPT models', used: 8 }]) },
         { agent: 'codex', limits: null, limitsWhy: { text: 'O Codex não informou os limites desta conta.' }, limitsAt: now },
       ]),

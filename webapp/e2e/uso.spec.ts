@@ -104,6 +104,22 @@ test('conversa aberta no terminal mostra o modelo do histórico; nas Sessões, c
   await expect(box.getByText('O Codex não informou os limites desta conta.')).toBeVisible()
   await box.getByRole('tab', { name: '30 dias' }).click()
   await box.getByRole('tab', { name: 'Máquina' }).click()
-  await expect(box.getByText('VPS de produção')).toBeVisible()
+  await expect(box.getByText('VPS de produção').last()).toBeVisible()
   await expect(box.getByText(/^Sem o uso de /)).toBeVisible()
+})
+
+test('os limites cabem lado a lado: as contas do mesmo agente dividem a linha, e nada é cortado nem no celular', async ({ page, isMobile }) => {
+  await login(page, '#/')
+  const list = page.getByRole('main').getByRole('list', { name: 'Limites dos agentes' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  const antigravity = list.getByRole('listitem').filter({ hasText: 'Antigravity' })
+  await expect(antigravity.getByRole('group', { name: 'Gemini Models' })).toHaveCount(2)
+  for (const width of isMobile ? [360, 390] : [1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    const [one, two] = await antigravity.getByRole('group', { name: 'Gemini Models' }).evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON() as DOMRect))
+    if (isMobile) expect(two!.y, 'uma embaixo da outra').toBeGreaterThan(one!.y + one!.height)
+    else { expect(Math.abs(one!.y - two!.y), 'na mesma linha').toBeLessThan(2); expect(two!.x).toBeGreaterThan(one!.x + one!.width) }
+    expect(await list.locator('.truncate').evaluateAll(items => items.filter(item => item.clientWidth && item.scrollWidth > item.clientWidth + 1).map(item => item.textContent)), 'nada cortado em ' + width).toEqual([])
+    expect((await list.boundingBox())!.height, 'altura em ' + width).toBeLessThan(isMobile ? 460 : 200)
+  }
 })

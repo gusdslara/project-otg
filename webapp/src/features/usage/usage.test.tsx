@@ -6,8 +6,9 @@ import * as api from '@/lib/api'
 import { keys } from '@/live/live'
 import { enter, inventory, leave, online, pc } from '@/test/app'
 import { mount } from '@/test/render'
-import { limitsOf, quotas, sum, tightest, totals, type MachineReport } from './totals'
+import { byAgent, limitsOf, quotas, sum, tightest, totals, type MachineReport } from './totals'
 import { UsageBox } from './UsagePanel'
+import { UsageMini } from './UsageStrip'
 
 const tokens = (output: number) => ({ input: 0, cacheRead: 0, cacheWrite: 0, output, calls: output ? 1 : 0 })
 const row = (agent: string, model: string | null, project: string, month: number, today = 0): UsageRow => ({ agent, model, label: null, project, today: tokens(today), week: tokens(month), month: tokens(month) })
@@ -31,6 +32,13 @@ it('a mesma conta em duas máquinas aparece uma vez, com a leitura mais nova; co
   expect(limitsOf([machine('Casa', report([], [week(50)])), machine('VPS', report([], [week(9, soon + 9e7)]))]).map(item => item.where)).toEqual(['Casa', 'VPS'])
   expect(limitsOf([machine('Casa', report([], null)), machine('VPS', report([], [week(9)]))])).toHaveLength(1)
   expect(tightest([week(10), week(80, soon, 'Fable'), week(null, soon, 'x')]).map(item => item.used)).toEqual([80])
+})
+it('as contas do mesmo agente ficam juntas, e o resumo mostra a mais apertada delas', async () => {
+  const agy = (used: number, at: number) => [{ agent: 'antigravity', limitsAt: 1, limits: [week(used, at)] }], both = [machine('Casa', report([], null, { agents: [{ agent: 'claude', limitsAt: 1, limits: [week(5)] }, ...agy(10, soon)] })), machine('VPS', report([], null, { agents: agy(80, soon + 9e7) }))]
+  expect(byAgent(limitsOf(both)).map(list => list.map(item => [item.agent, item.where]))).toEqual([[['claude', undefined]], [['antigravity', 'Casa'], ['antigravity', 'VPS']]])
+  mount(<UsageMini reports={both} />)
+  expect(screen.getByText('Antigravity: 80%, Semana')).toBeInTheDocument()
+  expect(screen.queryByText('Antigravity: 10%, Semana')).toBeNull()
 })
 
 beforeEach(() => { localStorage.clear(); enter(pc()); online() })
