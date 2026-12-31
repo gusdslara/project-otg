@@ -6,7 +6,7 @@ import { Bar } from '@/components/Meter'
 import { language, msg, tr, useT } from '@/lib/i18n'
 import { clock, isToday } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { byAgent, limitsOf, quotas, stale, tightest, type AgentLimits, type MachineReport } from './totals'
+import { brief, byAgent, connected, limitsOf, quotas, stale, tightest, type AgentLimits, type MachineReport } from './totals'
 import { useUsage } from './useUsage'
 
 /** Os motivos que a máquina manda, para eles terem tradução. */
@@ -72,7 +72,7 @@ export function UsageStrip({ pc }: { pc?: string }) {
   const t = useT()
   const { reports } = useUsage(pc)
   // Quem tem mais contas vai por último: os menores dividem a primeira linha.
-  const list = byAgent(limitsOf(reports)).sort((a, b) => a.length - b.length)
+  const list = byAgent(connected(limitsOf(reports))).sort((a, b) => a.length - b.length)
   if (!list.length) return null
   return <ul aria-label={t('Limites dos agentes')} className="flex min-w-0 flex-wrap gap-2">{list.map(accounts => (
     <li key={accounts[0]!.agent} style={{ flex: accounts.length + ' 1 ' + accounts.length * 15.5 + 'rem' }} className="grid min-w-0 content-start gap-x-5 gap-y-2.5 rounded-xl border bg-surface px-3 py-2.5 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))]">
@@ -80,12 +80,14 @@ export function UsageStrip({ pc }: { pc?: string }) {
     </li>
   ))}</ul>
 }
-/** Só o logo e a porcentagem do limite mais apertado de cada agente, entre todas as contas dele, para caber em uma linha. Quem não informa mostra "–". */
+/** Uma linha: o logo de cada agente e a porcentagem do limite mais apertado dele, entre todas as contas. Quem tem cotas separadas, como o Antigravity, mostra uma por cota. Quem não informa mostra "–". */
 export function UsageMini({ reports }: { reports: MachineReport[] }) {
   const t = useT()
-  return <span className="flex shrink-0 items-center gap-2.5 text-xs">{byAgent(limitsOf(reports)).map(accounts => {
-    const item = accounts[0]!, [most] = accounts.flatMap(account => account.limits).filter(limit => limit.used !== null && !stale(limit)).sort((a, b) => b.used! - a.used!)
-    const said = most ? item.name + ': ' + Math.round(most.used!) + '%, ' + windowName(most) : t('{{agent}}: limite não informado', { agent: item.name })
-    return <span key={item.agent} title={said} data-tone={most ? toneOf(most.used!) : 'muted'} className="inline-flex items-center gap-1"><Brand id={item.agent} className="size-3.5" /><span className="sr-only">{said}</span><span aria-hidden className={cn('font-semibold', most && most.used! >= 75 ? 'text-tone' : 'text-muted')}>{most ? Math.round(most.used!) + '%' : '–'}</span></span>
+  return <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">{byAgent(connected(limitsOf(reports))).map(accounts => {
+    const { agent, name } = accounts[0]!
+    return <span key={agent} data-agent={agent} className="inline-flex items-center gap-1.5 whitespace-nowrap"><Brand id={agent} className="size-3.5" />{brief(accounts).map(({ scope, most }) => {
+      const said = most ? name + (scope ? ' ' + briefly(scope) : '') + ': ' + Math.round(most.used!) + '%, ' + windowName(most) : t('{{agent}}: limite não informado', { agent: name })
+      return <span key={scope} title={said} data-tone={most ? toneOf(most.used!) : 'muted'} className="inline-flex items-center gap-1"><span className="sr-only">{said}</span>{scope ? <span aria-hidden className="text-muted">{briefly(scope).split('/')[0]}</span> : null}<span aria-hidden className={cn('font-semibold', most && most.used! >= 75 ? 'text-tone' : 'text-muted')}>{most ? Math.round(most.used!) + '%' : '–'}</span></span>
+    })}</span>
   })}</span>
 }

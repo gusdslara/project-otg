@@ -2,6 +2,21 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.17.3
+
+### Antes de atualizar
+
+- **Atualize só o painel.** O aplicativo e as máquinas continuam valendo como estão.
+
+### Mudou
+
+- **Uso dos agentes começa recolhido, em uma linha:** quanto o Claude, o Antigravity (Gemini e Claude) e o Codex já usaram do limite mais apertado. Um toque abre os limites e os totais; outro fecha.
+- **O Codex só aparece com a conta conectada.**
+
+### Corrigido
+
+- **O botão do bloco abre e fecha tudo.** Antes ele só escondia os totais, e os cartões ficavam sempre abertos.
+
 ## 0.17.2
 
 ### Antes de atualizar

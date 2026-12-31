@@ -1928,16 +1928,40 @@
       "test": "webapp/e2e/uso.spec.ts",
       "name": "os limites cabem lado a lado: as contas do mesmo agente dividem a linha, e nada é cortado nem no celular",
       "file": "webapp/src/features/usage/UsageStrip.tsx",
-      "remove": "const list = byAgent(limitsOf(reports))",
+      "remove": "const list = byAgent(connected(limitsOf(reports)))",
       "put": "const list = limitsOf(reports).map(item => [item])"
     },
     {
       "req": "R119",
       "test": "webapp/src/features/usage/usage.test.tsx",
       "name": "as contas do mesmo agente ficam juntas, e o resumo mostra a mais apertada delas",
-      "file": "webapp/src/features/usage/UsageStrip.tsx",
-      "remove": "accounts.flatMap(account => account.limits)",
-      "put": "item.limits"
+      "file": "webapp/src/features/usage/totals.ts",
+      "remove": "for (const { limits } of accounts) for",
+      "put": "for (const { limits } of accounts.slice(0, 1)) for"
+    },
+    {
+      "req": "R120",
+      "test": "webapp/src/features/usage/usage.test.tsx",
+      "name": "começa recolhido, só com o resumo por cota; aberto, o Antigravity mostra a cota do Gemini e a do Claude, cada uma com as janelas dela",
+      "file": "webapp/src/features/usage/totals.ts",
+      "remove": "quotas(limits) ?? [{ scope: '', limits }]",
+      "put": "[{ scope: '', limits }]"
+    },
+    {
+      "req": "R120",
+      "test": "webapp/src/features/usage/usage.test.tsx",
+      "name": "o Codex só aparece com a conta conectada",
+      "file": "webapp/src/features/usage/totals.ts",
+      "remove": "item.agent !== 'codex' ||",
+      "put": "true ||"
+    },
+    {
+      "req": "R120",
+      "test": "webapp/e2e/andamento.spec.ts",
+      "name": "o uso dos agentes começa em uma linha no Painel, abre e fecha no toque, e o Antigravity mostra a cota do Gemini e a do Claude",
+      "file": "webapp/src/features/usage/UsagePanel.tsx",
+      "remove": "createStore(saved.get(OPEN) === '1')",
+      "put": "createStore(true)"
     }
   ]
 }

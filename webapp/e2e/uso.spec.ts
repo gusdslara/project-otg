@@ -110,6 +110,7 @@ test('conversa aberta no terminal mostra o modelo do histórico; nas Sessões, c
 
 test('os limites cabem lado a lado: as contas do mesmo agente dividem a linha, e nada é cortado nem no celular', async ({ page, isMobile }) => {
   await login(page, '#/')
+  await page.getByRole('main').getByRole('button', { name: /^Uso dos agentes/ }).click()
   const list = page.getByRole('main').getByRole('list', { name: 'Limites dos agentes' })
   await expect(list.getByRole('listitem')).toHaveCount(3)
   const antigravity = list.getByRole('listitem').filter({ hasText: 'Antigravity' })

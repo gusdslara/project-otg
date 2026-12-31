@@ -169,7 +169,8 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R118 (S) A IA de qualquer conversa de um administrador, com qualquer agente e em qualquer máquina, vê os domínios da conta da Hostinger do painel e aponta endereços, sem chave na máquina. Nome livre sai na hora; o que já está no ar, ou se apaga, só muda depois de uma mensagem da pessoa. A conta também se conecta pelo terminal do servidor.
   - Situação: provado com uma Hostinger falsa.
 - [x] R119 (W) O uso dos agentes cabe em menos altura: um cartão por agente, lado a lado, com as contas dele em máquinas diferentes na mesma linha, e cada janela em uma linha com a hora de renovar.
+- [x] R120 (W) O bloco de uso começa recolhido em uma linha, com Claude, Antigravity (Gemini e Claude) e Codex; um toque abre os limites e os totais, e outro fecha. O Codex só aparece com a conta conectada.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 718 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 721 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
