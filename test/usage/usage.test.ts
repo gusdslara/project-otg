@@ -10,7 +10,8 @@ import { createUsage } from '../../src/usage/index.ts'
 import { antigravityLimits, claudeLimits, claudeModels, codexLimits } from '../../src/usage/plan.ts'
 import { bytes, claudeAnswer, claudeRequest, codexLines, jsonl } from './samples.ts'
 
-const DAY = 86_400_000, today = new Date().setHours(0, 0, 0, 0), noon = Date.now() - 60_000
+// A minute ago, but never yesterday: in the first minute of the day it is midnight.
+const DAY = 86_400_000, today = new Date().setHours(0, 0, 0, 0), noon = Math.max(today, Date.now() - 60_000)
 const before = { home: process.env.HOME, claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }
 const homes: string[] = []
 let home = ''
