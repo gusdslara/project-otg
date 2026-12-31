@@ -2,7 +2,7 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
-## 0.17.1
+## 0.17.2
 
 ### Antes de atualizar
 
@@ -11,6 +11,21 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 ### Mudou
 
 - **Uso dos agentes mais compacto.** Um cartão por agente, lado a lado enquanto couberem. As contas do mesmo agente em máquinas diferentes, como dois Antigravity, ficam no mesmo cartão e na mesma linha. Cada limite ocupa uma linha, com a hora de renovar ao lado, e os totais por modelo, máquina e projeto se dividem em colunas.
+
+## 0.17.1
+
+### Antes de atualizar
+
+- **Atualize só o aplicativo**, no celular e no relógio. O painel e as máquinas continuam valendo como estão.
+
+### Mudou
+
+- **Atualização do aplicativo com janela própria**, igual em qualquer aparelho, no claro e no escuro. Antes os botões seguiam a cor do sistema.
+- **A explicação da permissão de instalar só aparece enquanto ela não foi dada.** Ganhou uma segunda página, que mostra onde fica o botão escondido no aviso do Play Protect e por que o aplicativo não está na Play Store.
+
+### Corrigido
+
+- Se o Android fechar o aplicativo quando você dá a permissão, a atualização continua sozinha ao voltar.
 
 ## 0.17.0
 
