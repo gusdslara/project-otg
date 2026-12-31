@@ -40,6 +40,9 @@ describe('o mesmo projeto em duas máquinas', () => {
       ['vps', listed({ id: 'e', name: 'loja', repos: ['exemplo/loja'] }, { id: 'f', name: 'Notas' }, { id: 'g', name: 'dev', root: true })]])
     const entries = joined([...machines].flatMap(([pc, { projects }]) => projectsOf(pc, projects, undefined, machines)))
     expect(entries.map(entry => [entry.name, entry.places.map(place => place.id).sort().join(), Boolean(entry.root)]).sort()).toEqual([['dev', 'd,g', true], ['loja', 'a,b,e', false], ['notas', 'c,f', false]])
+    // Sem outra máquina que ligue uma à outra, as duas cópias continuam sendo uma linha.
+    const alone = new Map([['casa', machines.get('casa')!]])
+    expect(joined(projectsOf('casa', alone.get('casa')!.projects, undefined, alone)).find(entry => entry.name === 'loja')!.places).toHaveLength(2)
   })
   it('a pasta com vários repositórios não aparece com o nome de um deles', () => {
     const [folder] = projectsOf('vps', [{ id: 'p3', name: 'pasta', repos: ['exemplo/api', 'exemplo/outro'] }], [info({ id: 'p3', name: 'pasta', repo: undefined })], new Map())
