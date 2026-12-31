@@ -10,6 +10,8 @@ interface Account {
   login: Command; link: RegExp; code?: RegExp
   /** Shows a code to be pasted back here. */
   paste?: true
+  /** Waits, in this machine, for the browser to come back to the address inside the link. */
+  back?: true
   status: Command; read(code: number, output: string): Login['state'] | { state: Login['state']; account?: string }
   logout: Command
   key?: { pattern: RegExp; setting?: string; command?: Command
@@ -40,7 +42,8 @@ export const ACCOUNTS: Record<AgentId, Account> = {
     key: { pattern: /^sk-ant-[A-Za-z0-9_-]{20,400}$/, setting: 'claudeKey', check: claudeKeyWorks },
   },
   codex: {
-    login: c('codex', 'login', '--device-auth'), link: /https:\/\/(?:auth\.openai\.com|chatgpt\.com)\/[^\s"'<>]+/, code: /\b[A-Z0-9]{4}-[A-Z0-9]{4,5}\b/, logout: c('codex', 'logout'), status: c('codex', 'login', 'status'),
+    // Not by the code of a device: each account has to allow that first, in the settings of ChatGPT.
+    login: c('codex', 'login'), link: /https:\/\/auth\.openai\.com\/oauth\/[^\s"'<>]+/, back: true, logout: c('codex', 'logout'), status: c('codex', 'login', 'status'),
     read: (code, output) => code === 0 && !/not logged in/i.test(output) ? { state: 'ok', ...(MAIL.exec(output) ? { account: MAIL.exec(output)![0] } : {}) } : /expired/i.test(output) ? 'expired' : 'missing',
     key: { pattern: /^sk-[A-Za-z0-9_-]{20,400}$/, command: c('codex', 'login', '--with-api-key') },
   },

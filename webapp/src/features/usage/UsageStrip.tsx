@@ -10,7 +10,7 @@ import { useUsage } from './useUsage'
 /** Os motivos que a máquina manda, para eles terem tradução. */
 export const REASONS = [msg('Esta conta do Claude não usa limites de plano.'), msg('O Claude Code não informou os limites agora.'), msg('O Antigravity não informou os limites agora.'), msg('O Codex não informou os limites desta conta.'), msg('O agente não respondeu sobre os limites.'),
   msg('Perguntando ao agente…'), msg('Os limites são da conta inteira. Só quem vê a máquina toda vê.'), msg('O agente não está instalado nesta máquina.'), msg('As conversas daqui usam uma chave de API, que não tem limite de plano.'), msg('Nenhum uso registrado nos últimos 30 dias.'),
-  msg('A contagem de uso está desligada nesta máquina.'), msg('O histórico do agente não traz o uso desta conversa.'), msg('Entre no Codex nesta máquina com codex login.')]
+  msg('A contagem de uso está desligada nesta máquina.'), msg('O histórico do agente não traz o uso desta conversa.'), msg('Conecte o Codex desta máquina em Ajustes, Contas e Drive.')]
 
 const windowName = (limit: PlanLimit) => limit.window === '5h' ? tr('5 horas') : limit.window === 'week' ? tr('Semana') : tr('Limite')
 /** "às 14:10", ou "seg. às 14:10" quando é outro dia. */

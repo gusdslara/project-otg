@@ -27,7 +27,7 @@
   "entrada {{input}}, saída {{output}}": "entrée {{input}}, sortie {{output}}",
   "entrada {{size}}": "entrée {{size}}",
   "entrada {{size}}, {{cache}} do cache": "entrée {{size}}, {{cache}} du cache",
-  "Entre no Codex nesta máquina com codex login.": "Connectez-vous à Codex sur cette machine avec codex login.",
+  "Conecte o Codex desta máquina em Ajustes, Contas e Drive.": "Connectez Codex sur cette machine dans Réglages, Comptes et Drive.",
   "esforço {{name}}": "effort {{name}}",
   "esforço de {{from}} a {{to}}": "effort de {{from}} à {{to}}",
   "Esforço de {{name}}": "Effort de {{name}}",

@@ -101,6 +101,7 @@ class OtgActivity : ComponentActivity() {
     private val recorders = mutableSetOf<PermissionRequest>()
     private var onMicrophone: ((Boolean) -> Unit)? = null
     private val voice by lazy { Voice(this, ::withMicrophone) { id, state, text -> console?.dictation(id, state, text) } }
+    private var returning: SignInReturn? = null
     private var retrying: Job? = null
     private var pause = FIRST_RETRY
     private val crashes = ArrayDeque<Long>()
@@ -215,6 +216,7 @@ class OtgActivity : ComponentActivity() {
 
     override fun onDestroy() {
         chooser?.onReceiveValue(null)
+        returning?.close()
         console?.destroy()
         super.onDestroy()
     }
@@ -701,6 +703,33 @@ class OtgActivity : ComponentActivity() {
             startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
             say(tr(R.string.no_app_address))
+        }
+    }
+
+    /**
+     * Página de entrada que no fim volta para um endereço do próprio aparelho: abre por cima do app, na aba do navegador da
+     * pessoa, onde as contas dela já estão, e fecha sozinha quando a volta chega.
+     */
+    fun signIn(url: String) {
+        val uri = Uri.parse(url)
+        returning?.close()
+        returning = SignInReturn.open(uri, SignInReturn.page(tr(R.string.sign_in_done), tr(R.string.sign_in_back))) { address ->
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                console?.returned(address)
+                startActivity(Intent(this, OtgActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+        }
+        if (uri.scheme != "https") return external(url)
+        // O app do próprio site pode se oferecer para abrir o endereço, e nele a entrada não termina: vai direto ao navegador.
+        val browser = packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://")).addCategory(Intent.CATEGORY_BROWSABLE), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser.takeIf { it != "android" })
+                    .putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }),
+            )
+        } catch (_: ActivityNotFoundException) {
+            external(url)
         }
     }
 

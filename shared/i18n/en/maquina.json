@@ -258,6 +258,10 @@
   "1. Abra o link e entre na sua conta": "1. Open the link and sign in to your account",
   "2. Abra o link, entre na sua conta e cole o código lá": "2. Open the link, sign in to your account and paste the code there",
   "2. No fim o site mostra um código. Copie e cole aqui": "2. At the end the site shows a code. Copy it and paste it here",
+  "2. No fim o navegador mostra uma página que não abre. É assim mesmo: copie o endereço inteiro dela e cole aqui.": "2. At the end the browser shows a page that does not open. That is expected: copy its whole address and paste it here.",
+  "No fim você volta para cá e a conta entra sozinha.": "At the end you come back here and the account signs in by itself.",
+  "Conferindo a sua conta…": "Checking your account…",
+  "Entrou em outro aparelho?": "Signed in on another device?",
   "Abra o link e entre na sua conta": "Open the link and sign in to your account",
   "Abrir link": "Open link",
   "Copiar link": "Copy link"

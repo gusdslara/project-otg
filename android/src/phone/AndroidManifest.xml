@@ -8,6 +8,7 @@
     <queries>
         <intent><action android:name="android.media.action.IMAGE_CAPTURE"/></intent>
         <intent><action android:name="android.media.action.VIDEO_CAPTURE"/></intent>
+        <intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/></intent>
     </queries>
     <application>
         <activity android:name="otg.OtgActivity" android:exported="true" android:launchMode="singleTask"
@@ -28,6 +29,7 @@
                 <data android:host="kanban"/>
                 <data android:host="home"/>
                 <data android:host="login"/>
+                <data android:host="back"/>
             </intent-filter>
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND"/>

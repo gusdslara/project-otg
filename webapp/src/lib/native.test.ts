@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { can, nativeSession, onDictation, sharedFiles, tell } from './native'
+import { can, nativeSession, onDictation, onReturned, returned, sharedFiles, tell } from './native'
 
 afterEach(() => { delete window.OtgNative; delete window.otgDictation })
 it('lê os PCs do app e recusa prefixos estranhos', () => {
@@ -38,4 +38,16 @@ it('converte o que foi compartilhado em arquivos', async () => {
   const [file] = sharedFiles(JSON.stringify([{ name: 'nota.txt', mime: 'text/plain', data: btoa('oi') }, { name: 'sem dados' }]))
   expect(file).toMatchObject({ name: 'nota.txt', type: 'text/plain', size: 2 })
   expect(sharedFiles('lixo')).toEqual([])
+})
+it('a volta da entrada chega a quem a espera mesmo numa WebView sem URL.canParse, e a de outra tentativa não', () => {
+  // Achado num Android 14 com a WebView 113: o app voltava sozinho e a conta não entrava.
+  vi.stubGlobal('URL', class extends URL { static override canParse = undefined as never })
+  const got: string[] = [], link = 'https://exemplo.com/oauth?state=e1'
+  returned('http://127.0.0.1:1455/auth/callback?code=velho&state=e0')
+  const off = onReturned(link, address => got.push(address))
+  returned('isto não é um endereço')
+  returned('http://127.0.0.1:1455/auth/callback?code=c1&state=e1')
+  off()
+  expect(got).toEqual(['http://127.0.0.1:1455/auth/callback?code=c1&state=e1'])
+  vi.unstubAllGlobals()
 })

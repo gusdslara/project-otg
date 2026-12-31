@@ -1786,6 +1786,22 @@
       "file": "src/host.ts",
       "remove": "if (own) owned.set(project.id, own); else owned.delete(project.id)",
       "put": ""
+    },
+    {
+      "req": "R112",
+      "test": "test/tools/tools.test.ts",
+      "name": "entrar com a conta do Codex: sem ligar nada no ChatGPT, o endereço de volta é entregue ao programa na própria máquina",
+      "file": "src/tools/accounts.ts",
+      "remove": "login: c('codex', 'login'), link",
+      "put": "login: c('codex', 'login', '--device-auth'), link"
+    },
+    {
+      "req": "R112",
+      "test": "test/tools/tools.test.ts",
+      "name": "entrar com a conta do Codex: sem ligar nada no ChatGPT, o endereço de volta é entregue ao programa na própria máquina",
+      "file": "src/tools/login.ts",
+      "remove": "if (sent.searchParams.get('state') !== new URL(link).searchParams.get('state')) throw",
+      "put": "if (false) throw"
     }
   ]
 }

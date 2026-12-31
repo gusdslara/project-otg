@@ -294,6 +294,45 @@ esac`, 0o755)
   for (const place of [a.calls(), ended, a.app.items]) assert.ok(!JSON.stringify(place).includes(code))
 })
 
+/** A Codex that waits for the browser as the real one does: in this machine, and ending only after its last page is opened. */
+const CODEX = `#!${process.execPath}
+const { existsSync, writeFileSync } = require('node:fs'), at = process.env.HOME + '/entrou', asked = process.argv.slice(2).join(' ')
+if (asked === 'login status') { console.log(existsSync(at) ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(existsSync(at) ? 0 : 1) }
+if (asked === 'login --device-auth') { console.log('Enable device code login for Codex in ChatGPT security settings'); process.exit(1) }
+if (asked !== 'login') { console.log('codex-cli 0.99.0'); process.exit(0) }
+const server = require('node:http').createServer((request, response) => {
+  const url = new URL(request.url, 'http://localhost'), port = server.address().port
+  if (url.pathname === '/success') { response.end('pronto', () => process.exit(0)); return }
+  if (url.pathname !== '/auth/callback' || url.searchParams.get('state') !== 'estado-1') { response.writeHead(400).end(); return }
+  if (url.searchParams.get('code') !== 'codigo-de-mentira') { response.end('erro', () => process.exit(1)); return }
+  writeFileSync(at, ''); response.writeHead(302, { location: 'http://localhost:' + port + '/success?id_token=x' }).end()
+}).listen(0, '127.0.0.1', () => console.log('Starting local login server on http://localhost:' + server.address().port + '.\\nIf your browser did not open, navigate to this URL to authenticate:\\n\\nhttps://auth.openai.com/oauth/authorize?response_type=code&client_id=app_x&redirect_uri=' + encodeURIComponent('http://localhost:' + server.address().port + '/auth/callback') + '&code_challenge=' + 'z'.repeat(300) + '&state=estado-1\\n\\nOn a remote or headless machine? Use codex login --device-auth instead.'))
+`
+test('entrar com a conta do Codex: sem ligar nada no ChatGPT, o endereço de volta é entregue ao programa na própria máquina', { skip: !TMUX }, async t => {
+  const a = await signing(t)
+  a.put('codex', CODEX, 0o755)
+  const begin = async () => {
+    const { body } = await a.start(await a.plan('agent.connect', { agent: 'codex', method: 'account' })), asked = await asks(a, body.id)
+    assert.ok(asked!.kind === 'input', JSON.stringify(asked))
+    return { id: body.id as string, back: new URL(new URL(String(asked.label.params!.url)).searchParams.get('redirect_uri')!) }
+  }
+  const answered = async (make: (back: URL) => string) => { const { id, back } = await begin(); await a.act(id, { action: 'answer', text: make(back) }); return a.ended(id) }
+  for (const [make, why] of [
+    [() => 'codigo-de-mentira', /não é o endereço da página/], [() => 'http://127.0.0.1:1/auth/callback?code=codigo-de-mentira&state=estado-1', /não é o endereço da página/],
+    [back => back + '?code=codigo-de-mentira&state=outro', /outra tentativa/], [back => back + '?error=access_denied&state=estado-1', /não liberou/], [back => back + '?code=vencido&state=estado-1', /não terminou de entrar/],
+  ] as [(back: URL) => string, RegExp][]) assert.match((await answered(make)).error!.text, why)
+  assert.equal((await a.list()).codex.login!.state, 'missing')
+  const ended = await answered(back => back + '?code=codigo-de-mentira&state=estado-1')
+  assert.deepEqual([ended.state, ended.output], ['done', ''], JSON.stringify(ended))
+  assert.equal((await a.list()).codex.login!.state, 'ok')
+  for (const place of [a.calls(), ended, a.app.items]) assert.ok(!JSON.stringify(place).includes('codigo-de-mentira'))
+
+  // The browser of the machine itself needs nobody to paste anything.
+  a.put('entrou', ''); const { id, back } = await begin()
+  await fetch(back + '?code=codigo-de-mentira&state=estado-1')
+  assert.equal((await a.ended(id)).state, 'done')
+})
+
 test('cancelar fecha o terminal invisível', { skip: !TMUX }, async t => {
   const a = await signing(t)
   a.tool('gh', 'case "$*" in "auth login"*) echo "code: AB12-CD34 https://github.com/login/device"; espera-real 30 ;; esac')

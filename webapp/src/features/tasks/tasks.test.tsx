@@ -1,12 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import * as run from '@/features/ops/run'
 import { remember } from '@/features/ops/started'
 import * as sessions from '@/features/sessions/NewSession'
 import { Dialogs } from '@/features/shell/feedback'
 import { sheetIn } from '@/features/shell/sheets'
 import type { TaskDetail } from '@/lib/contract'
+import { returned } from '@/lib/native'
 import { keys } from '@/live/live'
 import { enter, inventory, leave, online, pc } from '@/test/app'
 import { json } from '@/test/helpers'
@@ -116,6 +117,32 @@ it('entrar no Claude ou no Antigravity: o link é um botão, e o campo diz o que
   await userEvent.type(box.getByLabelText(/Copie e cole aqui/), ' abc#123 ')
   await userEvent.click(box.getByRole('button', { name: 'Enviar' }))
   await waitFor(() => expect(posted).toEqual([{ action: 'answer', text: 'abc#123' }]))
+})
+const BACK = 'http://127.0.0.1:1455/auth/callback', codex = { text: 'Abra {{url}}, entre na conta e cole aqui o endereço da página que não abriu no fim.', params: { url: 'https://exemplo.com/oauth?redirect_uri=' + encodeURIComponent(BACK) + '&state=e1' } }
+it('entrar no Codex pelo app: a volta do site responde sozinha, e só a desta tentativa', async () => {
+  window.OtgNative = { signIn: vi.fn() } as unknown as Window['OtgNative']
+  onTestFinished(() => { delete window.OtgNative })
+  answer = task({ state: 'waiting', asks: { kind: 'input', label: codex } })
+  // Chegou antes de a tela abrir: fica guardada até ela abrir.
+  returned(BACK + '?code=c1&state=e1')
+  open()
+  const box = within(await screen.findByRole('region', { name: 'Falta você entrar' }))
+  expect(box.getByText('No fim você volta para cá e a conta entra sozinha.')).toBeVisible()
+  expect(box.getByLabelText('Endereço da página que não abriu')).not.toBeVisible()
+  await waitFor(() => expect(posted).toEqual([{ action: 'answer', text: BACK + '?code=c1&state=e1' }]))
+  act(() => returned(BACK + '?code=c2&state=outra'))
+  act(() => returned(BACK + '?code=c3&state=e1'))
+  await waitFor(() => expect(posted.slice(1)).toEqual([{ action: 'answer', text: BACK + '?code=c3&state=e1' }]))
+})
+it('entrar no Codex pelo computador: diz que a página não abre e recebe o endereço dela', async () => {
+  answer = task({ state: 'waiting', asks: { kind: 'input', label: codex } })
+  open()
+  const box = within(await screen.findByRole('region', { name: 'Falta você entrar' }))
+  expect(box.getByText(/uma página que não abre\. É assim mesmo/)).toBeVisible()
+  await userEvent.click(box.getByLabelText('Endereço da página que não abriu'))
+  await userEvent.paste(BACK + '?code=c1&state=e1')
+  await userEvent.click(box.getByRole('button', { name: 'Enviar' }))
+  await waitFor(() => expect(posted).toEqual([{ action: 'answer', text: BACK + '?code=c1&state=e1' }]))
 })
 it('endereço que não é http não vira botão', async () => {
   answer = task({ state: 'waiting', asks: { kind: 'link', url: 'javascript:alert(1)' } })

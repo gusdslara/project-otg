@@ -2,6 +2,18 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.12.0
+
+### Antes de atualizar
+
+- **Atualize o painel, as máquinas e o aplicativo**, em qualquer ordem. O Codex só conecta do jeito novo na máquina já atualizada, e só entra sozinho no aplicativo novo.
+
+### Mudou
+
+- **Conectar o Codex é só entrar na conta.** Ele pedia para ligar uma opção de segurança no ChatGPT e rodar um comando no terminal. Agora, no aplicativo do celular, você toca em **Abrir link**, entra e volta para o app com a conta conectada. No navegador do computador, cola-se o endereço da última página.
+- **Google Drive no aplicativo:** a volta do Google também chega sozinha, sem copiar endereço.
+- **Conta vencida:** os avisos do Codex, do Claude Code e do Antigravity levam a **Ajustes → Contas e Drive**, em vez de mandar usar o terminal.
+
 ## 0.11.3
 
 ### Antes de atualizar

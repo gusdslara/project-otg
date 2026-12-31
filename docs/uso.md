@@ -188,14 +188,20 @@ No menu **⋯** de qualquer máquina, **Nome e ícone** muda como ela aparece no
 
 ## Contas e Drive
 
-Em **Ajustes → Contas e Drive** ficam, em um lugar só, as contas do Claude Code, do Antigravity, do Codex e do GitHub em cada máquina. **Conectar** abre o pedido na máquina escolhida e mostra aqui o botão **Abrir link**, então dá para entrar pelo navegador do celular numa máquina que nem tem tela. No Codex e no GitHub, copie o código da tela e cole no site; no Claude Code e no Antigravity é o contrário: o site mostra um código no fim, e ele é colado aqui. **Copiar link** serve para entrar em outro aparelho. **Instalar** aparece quando falta o programa. A conta fica guardada só na máquina. A busca rápida (**Ctrl K**) também leva até lá: digite "conectar".
+Em **Ajustes → Contas e Drive** ficam, em um lugar só, as contas do Claude Code, do Antigravity, do Codex e do GitHub em cada máquina. **Conectar** abre o pedido na máquina escolhida e mostra aqui o botão **Abrir link**, então dá para entrar pelo navegador do celular numa máquina que nem tem tela. O resto depende da conta:
+
+- **Codex:** no aplicativo do celular, entre na conta e pronto: a página fecha, você volta ao app e a conta entra sozinha. Não é preciso ligar nada no ChatGPT. No navegador do computador, a última página não abre; é assim mesmo: copie o endereço inteiro dela e cole na tela.
+- **GitHub:** copie o código da tela e cole no site.
+- **Claude Code e Antigravity:** o site mostra um código no fim, e ele é colado aqui.
+
+**Copiar link** serve para entrar em outro aparelho. **Instalar** aparece quando falta o programa. A conta fica guardada só na máquina. A busca rápida (**Ctrl K**) também leva até lá: digite "conectar".
 
 ### Google Drive
 
 Quem administra o painel entra **uma vez** e o Drive passa a ser uma pasta em todas as máquinas, inclusive nas que entrarem depois.
 
 1. **App do Google.** O Google pede a identificação de um app seu. Se uma máquina já usa o rclone com um, ele aparece na lista e nada precisa ser digitado. Senão, a tela mostra como criar. **Publique o app** em Público-alvo: em teste, o Google encerra o acesso a cada 7 dias.
-2. **Entrar.** Abra a página do Google e aceite. No fim, o navegador tenta abrir um endereço em `127.0.0.1` que não carrega: copie-o inteiro e cole na tela.
+2. **Entrar.** Abra a página do Google e aceite. No fim, o navegador tenta abrir um endereço em `127.0.0.1` que não carrega: copie-o inteiro e cole na tela. No aplicativo do celular ele chega sozinho.
 
 O acesso do Google fica fechado no cofre do painel e nunca vai para uma máquina. Cada uma tem só uma chave própria, que o painel troca por um acesso de uma hora. **Desconectar** corta todas na hora, até as que estiverem desligadas. A chave do cofre não vai em nenhuma cópia: guarde-a, como diz [a instalação](instalacao.md#a-chave-do-cofre).
 

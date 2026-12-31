@@ -258,6 +258,10 @@
   "1. Abra o link e entre na sua conta": "1. Ouvre le lien et connecte-toi à ton compte",
   "2. Abra o link, entre na sua conta e cole o código lá": "2. Ouvre le lien, connecte-toi à ton compte et colles-y le code",
   "2. No fim o site mostra um código. Copie e cole aqui": "2. À la fin, le site affiche un code. Copie-le et colle-le ici",
+  "2. No fim o navegador mostra uma página que não abre. É assim mesmo: copie o endereço inteiro dela e cole aqui.": "2. À la fin, le navigateur affiche une page qui ne s'ouvre pas. C'est normal : copie son adresse complète et colle-la ici.",
+  "No fim você volta para cá e a conta entra sozinha.": "À la fin, tu reviens ici et le compte se connecte tout seul.",
+  "Conferindo a sua conta…": "Vérification de ton compte…",
+  "Entrou em outro aparelho?": "Connecté sur un autre appareil ?",
   "Abra o link e entre na sua conta": "Ouvre le lien et connecte-toi à ton compte",
   "Abrir link": "Ouvrir le lien",
   "Copiar link": "Copier le lien"

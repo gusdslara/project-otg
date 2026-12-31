@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query'
 import { ExternalLink, RotateCw, Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Copy } from '@/components/Copy'
 import { Problem } from '@/components/Problem'
 import { Badge, Elapsed, Field, Hint, Input, Skeletons } from '@/components/ui/basics'
@@ -17,6 +17,7 @@ import type { SheetProps } from '@/features/shell/sheets'
 import { request, said } from '@/lib/api'
 import type { Task, TaskDetail, TaskInput } from '@/lib/contract'
 import { useT } from '@/lib/i18n'
+import { can, onReturned } from '@/lib/native'
 import { duration, when } from '@/lib/time'
 import { cn, safeUrl } from '@/lib/utils'
 import { useDevices } from '@/live/hooks'
@@ -25,6 +26,7 @@ import { useMachines } from '@/live/machines'
 import { askAi, mayAsk } from './ask'
 import { Output, plain } from './Output'
 import { ongoing, stepLook, taskLook } from './look'
+import { returnOf } from '../../../../shared/signin'
 
 /**
  * lado=tarefa:<máquina>/<id>: os passos, o que a tarefa pede à pessoa e a saída ao vivo. Fechar não para nada: ela segue na máquina.
@@ -100,6 +102,13 @@ function Asks({ task, act }: { task: Task; act(body: TaskInput): Promise<unknown
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const { asks } = task
+  // A pergunta que cita um endereço é a de entrar numa conta: ele vira botão, em vez de ficar escrito no meio da frase.
+  const url = asks?.kind === 'input' && asks.label.params?.url ? String(asks.label.params.url) : undefined
+  // Quando a página volta para um endereço do próprio aparelho, o app a recebe e responde no lugar da pessoa.
+  const returns = Boolean(url && returnOf(url)), alone = returns && can('signIn')
+  const send = useEffectEvent((address: string) => { void answer(address) })
+  useEffect(() => returns ? onReturned(url!, send) : undefined, [url, returns])
+  async function answer(value: string) { setSending(true); try { await act({ action: 'answer', text: value }); setText('') } finally { setSending(false) } }
   if (!asks || asks.kind === 'keep') return null
   if (asks.kind === 'link') return (
     <section aria-label={t('Falta você entrar')} className="grid justify-items-start gap-3 rounded-xl border border-warn/60 bg-surface p-4 text-sm">
@@ -109,12 +118,9 @@ function Asks({ task, act }: { task: Task; act(body: TaskInput): Promise<unknown
       <Hint>{t('Pode ser em qualquer aparelho. Esta tela segue sozinha depois que você entrar.')}</Hint>
     </section>
   )
-  const answer = async () => { setSending(true); try { await act({ action: 'answer', text: text.trim() }); setText('') } finally { setSending(false) } }
-  // A pergunta que cita um endereço é a de entrar numa conta: ele vira botão, em vez de ficar escrito no meio da frase.
-  const url = asks.label.params?.url
   const form = (
-    <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (text.trim()) void answer() }}>
-      <Field label={url ? t('2. No fim o site mostra um código. Copie e cole aqui') : said(asks.label)}><Input value={text} onChange={event => setText(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} /></Field>
+    <form className="grid gap-3" onSubmit={event => { event.preventDefault(); if (text.trim()) void answer(text.trim()) }}>
+      <Field label={returns ? t('Endereço da página que não abriu') : url ? t('2. No fim o site mostra um código. Copie e cole aqui') : said(asks.label)}><Input value={text} onChange={event => setText(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} /></Field>
       <Button type="submit" variant="primary" className="justify-self-start" busy={sending} disabled={!text.trim()}>{t('Enviar')}</Button>
     </form>
   )
@@ -122,8 +128,11 @@ function Asks({ task, act }: { task: Task; act(body: TaskInput): Promise<unknown
   return (
     <section aria-label={t('Falta você entrar')} className="grid gap-4 rounded-xl border border-warn/60 bg-surface p-4 text-sm">
       <h3>{t('Falta você entrar')}</h3>
-      <div className="grid gap-1.5"><p>{t('1. Abra o link e entre na sua conta')}</p><OpenLink address={String(url)} /></div>
-      {form}
+      <div className="grid gap-1.5"><p>{alone ? t('Abra o link e entre na sua conta') : t('1. Abra o link e entre na sua conta')}</p><OpenLink address={url} /></div>
+      {alone ? <>
+        <Hint role="status">{sending ? t('Conferindo a sua conta…') : t('No fim você volta para cá e a conta entra sozinha.')}</Hint>
+        <details><summary className="min-h-11 content-center text-muted underline underline-offset-4">{t('Entrou em outro aparelho?')}</summary><div className="grid gap-3"><p>{t('No fim o navegador mostra uma página que não abre, em 127.0.0.1. É assim mesmo: copie o endereço inteiro dela.')}</p>{form}</div></details>
+      </> : <>{returns ? <p>{t('2. No fim o navegador mostra uma página que não abre. É assim mesmo: copie o endereço inteiro dela e cole aqui.')}</p> : null}{form}</>}
     </section>
   )
 }

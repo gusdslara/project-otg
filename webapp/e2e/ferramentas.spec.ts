@@ -28,8 +28,7 @@ test('ferramentas: instala, atualiza e a linha mostra o depois', async ({ page }
 })
 
 test('conectar por link: mostra o endereço e o código, e a conta aparece quando a pessoa entra', async ({ page }) => {
-  await login(page, '#/maquinas/vps?aba=ferramentas&lado=ferramenta:vps/codex')
-  await expect(sheet(page)).toContainText('sem conta conectada')
+  await login(page, '#/maquinas/vps?aba=ferramentas&lado=ferramenta:vps/github')
   await sheet(page).getByRole('button', { name: 'Entrar com a conta' }).click()
   const ask = page.getByRole('dialog', { name: /^Conectar/ })
   await ask.getByRole('button', { name: 'Conectar', exact: true }).click()
@@ -40,7 +39,7 @@ test('conectar por link: mostra o endereço e o código, e a conta aparece quand
   // Nada a apertar aqui depois de entrar: a tarefa segue sozinha.
   await mock(page, 'entered', { pc: 'vps' })
   await expect(sheet(page)).toContainText('pronto', { timeout: 15_000 })
-  await go(page, '#/maquinas/vps?aba=ferramentas&lado=ferramenta:vps/codex')
+  await go(page, '#/maquinas/vps?aba=ferramentas&lado=ferramenta:vps/github')
   await expect(sheet(page)).toContainText('ana@exemplo.com')
 })
 

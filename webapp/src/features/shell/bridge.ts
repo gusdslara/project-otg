@@ -1,7 +1,8 @@
-import { native, sharedFiles, tell } from '@/lib/native'
+import { native, returned, sharedFiles, tell } from '@/lib/native'
 import { attempt } from './feedback'
 import { goBack } from './nav'
 import { receiveShare } from './share'
+import { returnOf } from '../../../../shared/signin'
 
 const LAYERS = '[role=dialog], [role=menu]'
 const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
@@ -32,8 +33,9 @@ export function installBridge() {
   window.otgOpen = hash => { if (/^#?\//.test(hash)) void closeLayers().then(() => { location.hash = hash.startsWith('#') ? hash : '#' + hash }) }
   // Não espera a escolha do destino: o app só precisa saber que o console recebeu o conteúdo.
   window.otgShare = (value, text) => { void attempt(() => closeLayers().then(() => receiveShare({ files: sharedFiles(value), text: typeof text === 'string' ? text.trim() : '' }))) }
+  window.otgReturned = returned
   document.addEventListener('click', event => {
     const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>('a[target=_blank]')
-    if (link && /^(https?|mailto):/.test(link.href) && tell('openExternal', link.href)) event.preventDefault()
+    if (link && /^(https?|mailto):/.test(link.href) && ((returnOf(link.href) && tell('signIn', link.href)) || tell('openExternal', link.href))) event.preventDefault()
   })
 }
