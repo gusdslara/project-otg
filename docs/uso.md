@@ -49,7 +49,7 @@ Em Sessões, **Encerrar as que pararam** faz isso com todas de uma vez. As que t
 
 ### Lista, Kanban e Escritório
 
-O seletor no topo de **Sessões**, do **Kanban** e do **Escritório** mostra o mesmo trabalho de três formas, e o **Painel** tem os três atalhos. No computador, o **Escritório** também está no menu da esquerda. No celular, **Sessões** abre na última que você usou.
+**Sessões**, **Kanban** e **Escritório** mostram o mesmo trabalho de três formas. No computador estão no menu da esquerda, no seletor do topo de cada uma e nos atalhos do **Painel**. No celular são botões da barra de baixo; **Projetos**, **Máquinas** e **Financeiro** ficam em **Mais**. O topo do celular não rola com a página: à esquerda, o resumo do que está aberto; à direita, a busca, a sua conta e, no canto, **Nova** sessão.
 
 - **Lista**: todas as conversas, com busca e filtros.
 - **Kanban**: os cards, por coluna. **Espera você** junta o que parou e precisa de você para seguir.

@@ -1,5 +1,5 @@
 import type {} from '../src/lib/native'
-import { confirmPassword, expect, login, mock, PASSWORD, sideways, test } from './helpers'
+import { confirmPassword, expect, login, mock, openPanel, PASSWORD, sideways, test } from './helpers'
 
 test('console que não carrega diz isso em vez de ficar em branco', async ({ page }) => {
   await page.route('**/assets/*.js', route => route.fulfill({ status: 404, body: '' }))
@@ -39,7 +39,7 @@ test('dentro do app usa as credenciais dele, abre notificações e trata o botã
   await page.getByRole('button', { name: 'Ações da conversa' }).click()
   expect(await page.evaluate(() => window.otgBack!())).toBe(true)
   await expect(page.getByRole('menu')).toBeHidden()
-  await page.getByRole('button', { name: 'Abrir painel' }).click()
+  await openPanel(page)
   await expect(page.getByRole('complementary', { name: 'Lateral da conversa' })).toBeVisible()
   expect(await page.evaluate(() => window.otgBack!())).toBe(true)
   await expect(page.getByRole('complementary', { name: 'Lateral da conversa' })).toBeHidden()
@@ -120,7 +120,7 @@ test.describe('com o relógio do navegador no meio do dia', () => {
   })
 })
 
-test('com as máquinas sem conexão nada que dependa delas é oferecido, e os cards continuam à vista', async ({ page }) => {
+test('com as máquinas sem conexão nada que dependa delas é oferecido, e os cards continuam à vista', async ({ page, isMobile }) => {
   await login(page, '#/s/casa/s-perm')
   const request = page.getByRole('article', { name: 'Claude quer usar Bash' })
   await expect(request.getByRole('button', { name: 'Permitir desta vez', exact: true })).toBeEnabled()
@@ -128,7 +128,11 @@ test('com as máquinas sem conexão nada que dependa delas é oferecido, e os ca
   await expect(request.getByRole('status')).toContainText('A máquina está sem conexão. Dá para responder quando ela voltar.', { timeout: 15_000 })
   await expect(request.getByRole('button', { name: 'Permitir desta vez', exact: true })).toBeDisabled()
   await expect(page.getByRole('form', { name: 'Mensagem' })).toContainText('A máquina está sem conexão.')
-  await expect(page.getByRole('button', { name: 'Abrir painel' })).toBeDisabled()
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Ações da conversa' }).click()
+    await expect(page.getByRole('menuitem').first()).toBeDisabled()
+    await page.keyboard.press('Escape')
+  } else await expect(page.getByRole('button', { name: 'Abrir painel' })).toBeDisabled()
   await page.goto('/#/')
   await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
   await expect(page.locator('main')).toContainText('0 de 4 conectadas')

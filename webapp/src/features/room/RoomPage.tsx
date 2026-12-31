@@ -15,6 +15,7 @@ import { progressSaid, useSessionProgress } from '@/features/sessions/progress'
 import { SessionCard } from '@/features/sessions/SessionCard'
 import { pendingBySession } from '@/features/sessions/view'
 import { ListBoard } from '@/features/shell/ListBoard'
+import { useMedia, WIDE } from '@/features/shell/media'
 import { chatPath, NewSessionIcon } from '@/features/shell/nav'
 import { sheetLink } from '@/features/shell/sheets'
 import { Page } from '@/features/shell/Shell'
@@ -142,7 +143,7 @@ function Place({ label, detail, badges, count, resting, children }: { label: str
 }
 
 export default function RoomPage() {
-  const t = useT(), fleet = useFleet(), person = usePerson(), now = useNow(10), box = useRef<HTMLDivElement>(null)
+  const t = useT(), fleet = useFleet(), person = usePerson(), desk = useMedia(WIDE), now = useNow(10), box = useRef<HTMLDivElement>(null)
   const [window, setWindow] = useState<Window>(() => { const kept = saved.get(KEY); return WINDOWS.find(item => item === kept) ?? '2h' }), [wide, setWide] = useState<ReadonlySet<string>>(new Set())
   const { machines } = useMachines(), asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending]), names = useMemo(() => new Map(fleet.projects.map(project => [project.pc + '/' + project.id, project.name])), [fleet.projects])
   const room = useMemo(() => roomOf(fleet.sessions, { pending: asked, offline: pc => fleet.offline.has(pc), asleep: pc => { const machine = machines.find(item => item.id === pc); return Boolean(machine && isAsleep(machine)) }, window, now }), [fleet.sessions, fleet.offline, asked, machines, window, now])
@@ -165,7 +166,7 @@ export default function RoomPage() {
   const start = person.may('sessions.write') ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession()}>{t('Novo agente')}</Button> : null, loading = fleet.loading && !fleet.sessions.length, several = fleet.devices.length > 1
   return (
     <Page width="max-w-[100rem]" className="gap-4">
-      <PageHead title={t('Escritório')} subtitle={loading ? t('Carregando…') : said || t('Ninguém trabalhando agora')}><ListBoard value="escritorio" /><ResourcesButton fleet={fleet} /><span className="max-lg:hidden">{start}</span></PageHead>
+      <PageHead title={t('Escritório')} subtitle={loading ? t('Carregando…') : said || t('Ninguém trabalhando agora')}><ListBoard value="escritorio" /><ResourcesButton fleet={fleet} />{desk ? start : null}</PageHead>
       {loading ? <Skeletons count={3} className="h-56" /> : (
         <div ref={box} className="grid min-w-0 gap-4">
           <TightLine fleet={fleet} />

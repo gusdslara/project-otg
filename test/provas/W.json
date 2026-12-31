@@ -1826,6 +1826,30 @@
       "file": "webapp/src/features/shell/bridge.ts",
       "remove": "(returnOf(link.href) && tell('signIn', link.href)) || ",
       "put": ""
+    },
+    {
+      "req": "R113",
+      "test": "webapp/src/app.test.tsx",
+      "name": "no celular a barra leva direto às visões do trabalho, e o resto fica em Mais",
+      "file": "webapp/src/features/shell/Shell.tsx",
+      "remove": "items.length > SLOTS ? items.slice(0, SLOTS - 1) : items",
+      "put": "items"
+    },
+    {
+      "req": "R113",
+      "test": "webapp/src/app.test.tsx",
+      "name": "fica fora do que rola, com o título e o resumo da página à esquerda e Nova no canto direito",
+      "file": "webapp/src/components/ui/basics.tsx",
+      "remove": "if (slot) return createPortal(",
+      "put": "if (slot && !slot) return createPortal("
+    },
+    {
+      "req": "R113",
+      "test": "webapp/src/app.test.tsx",
+      "name": "fica fora do que rola, com o título e o resumo da página à esquerda e Nova no canto direito",
+      "file": "webapp/src/features/shell/Shell.tsx",
+      "remove": "      <NewButton className=\"ml-1\" />\n",
+      "put": ""
     }
   ]
 }

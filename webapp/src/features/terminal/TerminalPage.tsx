@@ -11,6 +11,7 @@ import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { isAsleep } from '@/features/cloud/moment'
 import { attempt, confirmDialog, infoDialog, textDialog } from '@/features/shell/feedback'
 import { useMedia } from '@/features/shell/media'
+import { NewButton } from '@/features/shell/NewButton'
 import { goBack, machinePath } from '@/features/shell/nav'
 import { errorText, request } from '@/lib/api'
 import type { SshTarget, TerminalArea, TerminalTarget } from '@/lib/contract'
@@ -252,7 +253,7 @@ export default function TerminalPage() {
   const online = machine.state === 'online'
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center gap-2 border-b px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]"><IconButton icon={ArrowLeft} label={t('Voltar')} data-back="" onClick={() => goBack(machinePath(pc))} /><div className="@container min-w-0 flex-1"><h1 className="truncate text-base">{t('Terminal')}</h1><Origin pc={pc} /></div></header>
+      <header className="flex shrink-0 items-center gap-2 border-b px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]"><IconButton icon={ArrowLeft} label={t('Voltar')} data-back="" onClick={() => goBack(machinePath(pc))} /><div className="@container min-w-0 flex-1"><h1 className="truncate text-base">{t('Terminal')}</h1><Origin pc={pc} /></div><NewButton /></header>
       <div className="flex min-h-0 flex-1 flex-col">{/* O OTG até a 0.3.1 só abre terminal na pasta de um projeto ou de uma conversa. */}
         {device && online && machine.outdated ? <Problem error={null} pc={pc} /> : device && online && machine.can.includes('terminal.open') ? <Terminals pc={pc} device={device} machine={machine} />
         : <Empty icon={Unplug} title={online ? t('Seu acesso não inclui o terminal desta máquina') : isAsleep(machine) ? t('Máquina parada') : t('Máquina sem conexão')}>{online ? t('Peça a um administrador.') : t('O terminal volta quando ela conectar.')}</Empty>}</div>

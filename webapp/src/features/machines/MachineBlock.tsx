@@ -52,7 +52,7 @@ export const ListHead = ({ title, count, to, more, icon }: { title: string; coun
 export const Quiet = ({ children }: { children: ReactNode }) => <p className="text-sm text-muted">{children}</p>
 
 /** Quem é a máquina: sistema, papel, há quanto tempo está ligada e o endereço. Em tela estreita o endereço passa por baixo dos botões, para caber inteiro. */
-export function MachineHead({ machine, title, menu = true, children }: { machine: MachineView; title?: ReactNode; menu?: boolean; /** Ao lado do menu. */ children?: ReactNode }) {
+export function MachineHead({ machine, title, menu = true }: { machine: MachineView; title?: ReactNode; menu?: boolean }) {
   const t = useT()
   const now = useMachineClock(machine.id, 60)
   const role = machineRoles[machine.role] ?? machineRoles.other
@@ -62,7 +62,7 @@ export function MachineHead({ machine, title, menu = true, children }: { machine
       <Plate big className="row-span-2" id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
       {/* No toque, a área de copiar o endereço é maior que o desenho. Sem a linha do sistema no meio, ou com ela curta ao lado (máquina fora do ar), a altura mínima a tira de baixo dos botões. */}
       <div className={cn('flex min-w-0 flex-wrap content-start items-center gap-x-2.5 gap-y-1', !system && 'max-sm:pointer-coarse:min-h-14', machine.state !== 'online' && 'sm:pointer-coarse:min-h-14')}>{title ?? <h2 className="min-w-0"><Link to={machinePath(machine.id)} className="hit hover:underline">{machine.name}</Link></h2>}<span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8rem] text-muted"><MachineGlyph machine={machine} className="size-3.5" aria-hidden />{t(role.label)}</span></div>
-      <div className="flex items-start gap-2 sm:row-span-2">{menu ? <MachineMenu machine={machine} /> : null}{children}</div>
+      <div className="sm:row-span-2">{menu ? <MachineMenu machine={machine} /> : null}</div>
       <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.8rem] text-muted sm:col-span-1">{system ? <span className="max-sm:basis-full">{system}</span> : null}<Address machine={machine} /></div>
     </header>
   )

@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Menu, MenuItem, MenuLabel, MenuSeparator, MenuSub } from '@/components/ui/menu'
 import { access, liveFor, logout } from '@/features/auth/access'
-import { useFinanceAccess } from '@/features/finance/api'
 import { useBoard } from '@/features/kanban/api'
 import { useStopAll } from '@/features/kanban/StopAll'
 import { setTheme, themeStore, type Theme } from '@/features/settings/theme'
@@ -16,7 +15,6 @@ import { cn } from '@/lib/utils'
 import { usePerson } from '@/live/machines'
 import { openCommand } from './CommandDialog'
 import { attempt, confirmDialog } from './feedback'
-import { financeItem } from './nav'
 import { showShortcuts } from './shortcuts'
 
 export const themes: { id: Theme; label: string; icon: LucideIcon }[] = [
@@ -39,11 +37,10 @@ export function useAccount() {
 export const Avatar = ({ name, className }: { name: string; className?: string }) => <span aria-hidden className={cn('grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent-deep', className)}>{initials(name)}</span>
 
 /** O menu da conta: na barra lateral, no computador; no topo das páginas, no celular. */
-export function AccountMenu({ trigger, align = 'end', finance }: { trigger: ReactNode; align?: 'start' | 'end'; /** No celular o Financeiro fica aqui; no computador ele tem lugar na barra. */ finance?: boolean }) {
+export function AccountMenu({ trigger, align = 'end' }: { trigger: ReactNode; align?: 'start' | 'end' }) {
   const t = useT()
   const navigate = useNavigate()
   const { person, name, role } = useAccount()
-  const { view } = useFinanceAccess()
   const { passwordLogin } = useStore(access)
   const language = useLanguage()
   const theme = useStore(themeStore)
@@ -56,7 +53,6 @@ export function AccountMenu({ trigger, align = 'end', finance }: { trigger: Reac
     <Menu label={t('Conta')} align={align} trigger={trigger}>
       <MenuLabel>{name} · {role}</MenuLabel>
       <MenuItem icon={Settings} onSelect={() => void navigate('/ajustes')}>{t('Ajustes')}</MenuItem>
-      {finance && view ? <MenuItem icon={financeItem.icon} onSelect={() => void navigate(financeItem.to)}>{t(financeItem.label)}</MenuItem> : null}
       <MenuSub icon={Languages} label={t('Idioma')} hint={LANGUAGES.find(item => item.id === language)?.name}>{LANGUAGES.map(item => <MenuItem key={item.id} checked={item.id === language} onSelect={() => void chooseLanguage(item.id, Boolean(person.me))}><span lang={item.id}>{item.name}</span></MenuItem>)}</MenuSub>
       <MenuSub icon={SunMoon} label={t('Tema')} hint={t(themes.find(item => item.id === theme)!.label)}>{themes.map(item => <MenuItem key={item.id} icon={item.icon} checked={item.id === theme} onSelect={() => setTheme(item.id)}>{t(item.label)}</MenuItem>)}</MenuSub>
       {person.may('tests.run') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/quadro')}>{t('GitHub Projects')}</MenuItem> : null}

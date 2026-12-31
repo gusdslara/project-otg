@@ -1,8 +1,8 @@
 import { ChevronDown, Plus, PowerOff, Server, Unplug } from 'lucide-react'
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, use, useEffect, useRef } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { iconOf, machineRoles } from '@/components/Origin'
-import { Empty, Skeletons, Tabs, Tools } from '@/components/ui/basics'
+import { Empty, Heading, Skeletons, Tabs, TopSlot } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { awayLabel, isAsleep } from '@/features/cloud/moment'
@@ -34,7 +34,7 @@ export default function MachinesPage() {
   const { machines, loading } = useMachines()
   const person = usePerson()
   const navigate = useNavigate()
-  const machine = machines.find(item => item.id === pc)
+  const machine = machines.find(item => item.id === pc), top = use(TopSlot) !== undefined
   useEffect(() => { if (machine) keepMachine(machine.id) }, [machine])
   // No celular as abas rolam para o lado: a escolhida fica à vista.
   const wanted = params.get('aba')
@@ -45,10 +45,12 @@ export default function MachinesPage() {
   if (!pc) return <Navigate replace to={machinePath((machines.find(item => item.id === lastMachine()) ?? machines[0]!).id) + (params.toString() ? '?' + params : '')} />
   if (!machine) return <Page><Astray />{loading ? <Skeletons /> : <Empty icon={Unplug} title={t('Máquina não encontrada')} action={<Button onClick={() => void navigate('/maquinas')}>{t('Ver as máquinas')}</Button>}>{t('Ela pode ter sido removida ou não estar no seu acesso.')}</Empty>}</Page>
   const Body = tab === 'ferramentas' ? Tools_ : tab === 'seguranca' ? Security : tab === 'rede' ? Network : tab === 'ajustes' ? Adjust : Overview
+  const picker = <Picker machine={machine} machines={machines} add={person.may('machines.manage')} tab={tab} brief={top ? machine.state === 'online' ? t('conectada') : t(awayLabel(machine)) : undefined} />
   return (
     <Page width="max-w-[92rem]" className="gap-4">
       <Astray />
-      <MachineHead machine={machine} title={<h1 className="-ml-1.5 min-w-0 max-w-full"><Picker machine={machine} machines={machines} add={person.may('machines.manage')} tab={tab} /></h1>}><Tools /></MachineHead>
+      {top ? <Heading title={<span className="-ml-1.5 inline-flex max-w-full">{picker}</span>} /> : null}
+      <MachineHead machine={machine} title={top ? <></> : <h1 className="-ml-1.5 min-w-0 max-w-full">{picker}</h1>} />
       <MachineCost pc={machine.id} />
       {machine.state === 'online' ? <MachineActions machine={machine} /> : null}
       <MachineGap machine={machine} />
@@ -60,11 +62,11 @@ export default function MachinesPage() {
 }
 
 /** O título é o seletor de máquina. */
-function Picker({ machine, machines, add, tab }: { machine: MachineView; machines: MachineView[]; add: boolean; tab: MachineTab }) {
+function Picker({ machine, machines, add, tab, brief }: { machine: MachineView; machines: MachineView[]; add: boolean; tab: MachineTab; /** Embaixo do nome, no topo do celular: o toque pega as duas linhas. */ brief?: string }) {
   const t = useT()
   const navigate = useNavigate()
   return (
-    <Menu align="start" label={t('Escolher máquina')} trigger={<button type="button" aria-label={t('{{machine}}, trocar de máquina', { machine: machine.name })} className="tap inline-flex max-w-full items-center gap-1.5 rounded-lg px-1.5 text-left hover:bg-surface-2"><span className="line-clamp-2 [overflow-wrap:anywhere]">{machine.name}</span><ChevronDown className="size-4 shrink-0 text-muted" aria-hidden /></button>}>
+    <Menu align="start" label={t('Escolher máquina')} trigger={<button type="button" aria-label={t('{{machine}}, trocar de máquina', { machine: machine.name })} className="tap inline-flex max-w-full items-center gap-1.5 rounded-lg px-1.5 text-left hover:bg-surface-2">{brief ? <span className="grid min-w-0 gap-0.5"><span className="truncate">{machine.name}</span><span className="truncate text-xs font-normal tracking-normal text-muted">{brief}</span></span> : <span className="line-clamp-2 [overflow-wrap:anywhere]">{machine.name}</span>}<ChevronDown className="size-4 shrink-0 text-muted" aria-hidden /></button>}>
       {machines.map(item => <MenuItem key={item.id} icon={item.state === 'online' ? iconOf(item) : isAsleep(item) ? PowerOff : Unplug} checked={item.id === machine.id} hint={item.state === 'online' ? t(machineRoles[item.role]?.label ?? machineRoles.other.label) : t(awayLabel(item))} onSelect={() => void navigate(machinePath(item.id, tab))}>{item.name}</MenuItem>)}
       {add ? <><MenuSeparator /><MenuItem icon={Plus} onSelect={() => openSheet('nova-maquina')}>{t('Adicionar máquina')}</MenuItem></> : null}
     </Menu>

@@ -7,3 +7,5 @@ export function useMedia(query: string, fallback = true): boolean {
     () => window.matchMedia?.(query).matches ?? fallback,
   )
 }
+/** Daqui para cima há barra lateral; abaixo, o topo fixo e a barra de baixo. */
+export const WIDE = '(min-width: 1024px)'

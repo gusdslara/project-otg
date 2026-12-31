@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { CircleAlert, DatabaseZap, ListFilter, Plus, SlidersHorizontal, SquareKanban } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { Badge, Empty, Mono, Select, Skeletons, Tools } from '@/components/ui/basics'
+import { Badge, Empty, Heading, Mono, Select, Skeletons } from '@/components/ui/basics'
 import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
@@ -132,16 +132,18 @@ export default function KanbanPage() {
   // Quem abriu o card pelo quadro volta para ele com o Voltar; fechar faz o mesmo, sem empilhar outra tela.
   const open = (card: Card) => void navigate('/kanban/' + card.id + location.search, { state: { board: true } })
   const close = () => { if ((location.state as { board?: boolean } | null)?.board) void navigate(-1); else void navigate('/kanban' + location.search, { replace: true }) }
+  const going = cards.filter(card => placeOf(card) === 'coding').length, waiting = cards.filter(attention).length
+  const brief = [picked?.name, going ? t('{{count}} rodando', { count: going }) : '', waiting ? t('{{count}} precisam de você', { count: waiting }) : ''].filter(Boolean).join(' · ') || t('Ninguém trabalhando agora')
   const column = (id: BoardColumn, sortable: boolean) => <ColumnList key={id} id={id} cards={byColumn(id)} sortable={sortable} dragged={dragged} onOpen={open} onMove={(card, to, before) => actions.move(card, to, before)} onNew={id === 'ideas' ? () => setParam('novo', '1') : undefined} />
   const jump = 'flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-sm font-medium'
 
   return (
     <div className="flex h-full min-w-0 flex-col">
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3 lg:px-6">
-        <h1 className="mr-1">{t('Kanban')}</h1>
+        <div className="mr-1 empty:hidden"><Heading title={t('Kanban')} brief={brief} /></div>
         <ListBoard value="quadro" />
         {link !== 'live' && link !== 'unsupported' ? <Badge tone="idle">{t('Reconectando…')}</Badge> : null}
-        <Select aria-label={t('Projeto')} className="w-auto min-w-0 max-w-52 max-sm:flex-1" value={picked?.places[0]!.id ?? project} onChange={event => setParam('projeto', event.target.value)}><option value="">{t('Todos os projetos')}</option>{once.map(item => <option key={item.key} value={item.places[0]!.id}>{item.name}</option>)}</Select>
+        <Select aria-label={t('Projeto')} className="w-auto min-w-0 max-w-52 max-sm:min-w-40 max-sm:flex-1" value={picked?.places[0]!.id ?? project} onChange={event => setParam('projeto', event.target.value)}><option value="">{t('Todos os projetos')}</option>{once.map(item => <option key={item.key} value={item.places[0]!.id}>{item.name}</option>)}</Select>
         <Menu label={t('Filtros')} align="start" trigger={<Button icon={ListFilter} aria-label={filters ? t('Filtros: {{count}} ligados', { count: filters }) : t('Filtros')}><span className="max-sm:sr-only">{t('Filtros')}</span>{filters ? <Badge tone="busy">{filters}</Badge> : null}</Button>}>
           <MenuLabel>{t('Situação')}</MenuLabel>
           {situationGroups.map(group => <MenuItem key={group.id} checked={situation === group.id} onSelect={() => setParam('situacao', situation === group.id ? null : group.id)}>{t(group.label)}</MenuItem>)}
@@ -153,8 +155,7 @@ export default function KanbanPage() {
           <IconButton icon={SlidersHorizontal} label={t('Ajustes do projeto')} variant="outline" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
           <Button variant="primary" icon={Plus} className="max-sm:hidden" onClick={() => setParam('novo', '1')}>{t('Novo card')}</Button>
-          <IconButton variant="primary" icon={Plus} label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
-          <Tools />
+          <IconButton variant="tonal" icon={Plus} label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
         </div>
       </header>
       {controls.paused ? <p role="status" className="bg-warn-soft px-4 py-1.5 text-center text-sm">{controls.reason ? t('Automação parada: {{reason}}.', { reason: heard(controls.reason) }) : t('Automação parada.')} {t('Nenhum card novo começa até você retomar.')}</p> : null}

@@ -12,7 +12,7 @@ import { PendingCard } from '@/features/inbox/PendingCard'
 import { InboxEntry, itemMachine } from '@/features/machines/MachineBlock'
 import { ResourcesButton, TightLine } from '@/features/resources/TightLine'
 import { ListBoard } from '@/features/shell/ListBoard'
-import { useMedia } from '@/features/shell/media'
+import { useMedia, WIDE } from '@/features/shell/media'
 import { chatPath, NewSessionIcon, useAddressParams, useAddressText } from '@/features/shell/nav'
 import { useSessionSearch } from '@/features/shell/Palette'
 import { Page } from '@/features/shell/Shell'
@@ -56,7 +56,7 @@ export function SessionsPage() {
   const base = place ? all : chosen
   const fleet = useMemo(() => place ? { ...base, sessions: base.sessions.filter(row => row.pc === place), pending: base.pending.filter(item => item.pc === place), projects: base.projects.filter(item => item.pc === place) } : base, [base, place])
   const person = usePerson()
-  const wide = useMedia('(min-width: 1024px)')
+  const wide = useMedia(WIDE)
   const canStart = person.may('sessions.write')
   const { value: term, field } = useAddressText(params.get('busca') ?? '', value => set('busca', value))
   const agent = params.get('agente') ?? ''
@@ -175,8 +175,8 @@ export function SessionsPage() {
   return (
     <Page width="max-w-5xl" className="gap-5">
       <PageHead title={t('Sessões')} subtitle={fleet.loading && !total ? t('Carregando…') : [t('{{count}} conversas', { count: total }), place ? machineName(place) : t('{{count}} máquinas conectadas', { count: online })].join(' · ')}>
-        <ListBoard value="lista" />
-        {canStart ? <Button variant="primary" icon={NewSessionIcon} className="max-lg:hidden" onClick={() => newSession()}>{t('Nova sessão')}</Button> : null}
+        {wide ? <><ListBoard value="lista" />
+          {canStart ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession()}>{t('Nova sessão')}</Button> : null}</> : null}
       </PageHead>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 lg:basis-64"><span className="sr-only">{t('Buscar sessão ou projeto')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
