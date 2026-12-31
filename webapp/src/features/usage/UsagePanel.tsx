@@ -53,9 +53,10 @@ export function UsagePanel({ pc, project, className }: { pc?: string; project?: 
   )
 }
 
-const OPEN = 'otg-usage-open'
+// Outro nome que o de antes: quem abriu quando os limites não se recolhiam também começa no resumo.
+const OPEN = 'otg-usage-details'
 const opened = createStore(saved.get(OPEN) === '1')
-/** Os limites do plano de cada agente sempre à vista, com as janelas e a hora de renovar; em um toque, os totais de tokens no mesmo lugar. Sem nenhuma máquina que conte, não aparece. */
+/** Começa recolhido, em uma linha: quanto cada agente já usou. Em um toque, no mesmo lugar, os limites com as janelas e a hora de renovar e os totais de tokens. Sem nenhuma máquina que conte, não aparece. */
 export function UsageBox({ pc, project, className }: { pc?: string; project?: string; className?: string }) {
   const t = useT(), id = useId()
   const open = useStore(opened)
@@ -64,13 +65,12 @@ export function UsageBox({ pc, project, className }: { pc?: string; project?: st
   const today = sum(totals(reports, 'today', 'model', project))
   return (
     <section aria-label={t('Uso dos agentes')} className={cn('grid min-w-0 gap-2', className)}>
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => { saved.set(OPEN, open ? '' : '1'); opened.set(!open) }} className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-1 text-left text-sm">
-        <ChevronRight className={cn('size-4 shrink-0 text-muted transition-transform', open && 'rotate-90')} aria-hidden /><Gauge className="size-4 shrink-0 text-muted" aria-hidden /><span className="whitespace-nowrap font-semibold">{t('Uso dos agentes')}</span>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => { saved.set(OPEN, open ? '' : '1'); opened.set(!open) }} className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-lg px-1 py-1 text-left text-sm">
+        <span className="inline-flex items-center gap-2 whitespace-nowrap font-semibold"><ChevronRight className={cn('size-4 shrink-0 text-muted transition-transform', open && 'rotate-90')} aria-hidden /><Gauge className="size-4 shrink-0 text-muted" aria-hidden />{t('Uso dos agentes')}</span>
         {project === undefined ? <UsageMini reports={reports} /> : null}
-        <span className="ml-auto min-w-0 truncate text-xs text-muted max-sm:hidden">{today.calls ? t('hoje: {{total}} tokens', { total: compact(allTokens(today)) }) : t('nenhum uso hoje')}</span>
+        <span className="ml-auto min-w-0 truncate text-xs text-muted max-md:hidden">{today.calls ? t('hoje: {{total}} tokens', { total: compact(allTokens(today)) }) : t('nenhum uso hoje')}</span>
       </button>
-      {project === undefined ? <UsageStrip pc={pc} /> : null}
-      <div id={id} hidden={!open} className="grid min-w-0 gap-2 [&[hidden]]:hidden">{open ? <><UsagePanel pc={pc} project={project} className="rounded-xl border bg-surface p-3.5 sm:p-4" /></> : null}</div>
+      <div id={id} hidden={!open} className="grid min-w-0 gap-2 [&[hidden]]:hidden">{open ? <>{project === undefined ? <UsageStrip pc={pc} /> : null}<UsagePanel pc={pc} project={project} className="rounded-xl border bg-surface p-3.5 sm:p-4" /></> : null}</div>
     </section>
   )
 }

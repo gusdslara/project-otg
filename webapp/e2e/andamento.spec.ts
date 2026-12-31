@@ -34,10 +34,18 @@ test('o andamento tem linha própria com spinner, barra e feito/total, igual no 
   await expect(seat.getByRole('progressbar', { name: 'Progresso de Fila de mensagens editável' })).toBeVisible()
 })
 
-test('os limites dos planos ficam à vista no Painel sem abrir nada, e o Antigravity mostra a cota do Gemini e a do Claude', async ({ page }) => {
+test('o uso dos agentes começa em uma linha no Painel, abre e fecha no toque, e o Antigravity mostra a cota do Gemini e a do Claude', async ({ page }) => {
   await login(page, '#/')
-  const limits = page.getByRole('main').getByRole('region', { name: 'Uso dos agentes' }).getByRole('list', { name: 'Limites dos agentes' })
+  const box = page.getByRole('main').getByRole('region', { name: 'Uso dos agentes' }), button = box.getByRole('button', { name: /^Uso dos agentes/ })
+  const limits = box.getByRole('list', { name: 'Limites dos agentes' })
+  await expect(button).toContainText('Gemini')
+  await expect(limits).toBeHidden()
+  expect((await box.boundingBox())!.height, 'recolhido').toBeLessThan(72)
+  expect(await button.evaluate(item => item.scrollWidth <= item.clientWidth), 'nada sai da linha').toBe(true)
+  await button.click()
   await expect(limits.getByRole('meter', { name: 'Semana' }).first()).toBeVisible()
   await expect(limits.getByRole('group', { name: 'Gemini Models' }).first().getByRole('meter')).toHaveCount(2)
   await expect(limits.getByRole('group', { name: 'Claude and GPT models' }).first().getByRole('meter', { name: '5 horas' })).toHaveAttribute('aria-valuenow', '61')
+  await button.click()
+  await expect(limits).toBeHidden()
 })

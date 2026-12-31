@@ -6,7 +6,7 @@ import * as api from '@/lib/api'
 import { keys } from '@/live/live'
 import { enter, inventory, leave, online, pc } from '@/test/app'
 import { mount } from '@/test/render'
-import { byAgent, limitsOf, quotas, sum, tightest, totals, type MachineReport } from './totals'
+import { byAgent, connected, limitsOf, quotas, sum, tightest, totals, type MachineReport } from './totals'
 import { UsageBox } from './UsagePanel'
 import { UsageMini } from './UsageStrip'
 
@@ -40,6 +40,10 @@ it('as contas do mesmo agente ficam juntas, e o resumo mostra a mais apertada de
   expect(screen.getByText('Antigravity: 80%, Semana')).toBeInTheDocument()
   expect(screen.queryByText('Antigravity: 10%, Semana')).toBeNull()
 })
+it('o Codex só aparece com a conta conectada', () => {
+  const codex = (text: string | null) => connected(limitsOf([machine('Casa', report([], null, { agents: [{ agent: 'codex', limits: text === null ? [week(7)] : null, ...(text ? { limitsWhy: { text } } : {}) }] }))])).length
+  expect([null, 'O Codex não informou os limites desta conta.', 'Conecte o Codex desta máquina em Ajustes, Contas e Drive.', 'O agente não está instalado nesta máquina.', 'Perguntando ao agente…'].map(codex)).toEqual([1, 1, 0, 0, 0])
+})
 
 beforeEach(() => { localStorage.clear(); enter(pc()); online() })
 afterEach(leave)
@@ -61,23 +65,31 @@ it('mostra o limite com a hora de renovar e abre o total no mesmo lugar', async 
   expect(screen.getByText('O custo por período não é informado pelos agentes.')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: /^Uso dos agentes/ }))
   expect(screen.queryByRole('tab')).toBeNull()
+  expect(screen.queryByRole('list', { name: 'Limites dos agentes' })).toBeNull()
 })
-it('depois de fechado, sem limite informado diz o motivo, e não zero', async () => {
+it('sem limite informado diz o motivo, e não zero', async () => {
   box(report([], null, { whole: false }))
   await userEvent.click(await screen.findByRole('button', { name: /limite não informado/ }))
   const limits = screen.getByRole('list', { name: 'Limites dos agentes' })
   expect(limits).toHaveTextContent('O Claude Code não informou os limites agora.')
   expect(limits).not.toHaveTextContent('%')
+  await userEvent.click(screen.getByRole('button', { name: /limite não informado/ }))
 })
 it('máquina que ainda não conta o uso não mostra nada', async () => {
   const request = box(new api.ApiError('Sessão não encontrada.', 404))
   await vi.waitFor(() => expect(request).toHaveBeenCalled())
   expect(screen.queryByText('Uso dos agentes')).toBeNull()
 })
-it('os limites ficam à vista sem abrir nada, e o Antigravity mostra a cota do Gemini e a do Claude, cada uma com as janelas dela', async () => {
+it('começa recolhido, só com o resumo por cota; aberto, o Antigravity mostra a cota do Gemini e a do Claude, cada uma com as janelas dela', async () => {
   const five = (used: number, scope: string): PlanLimit => ({ id: '5h' + scope, window: '5h', used, scope, resetsAt: soon })
   box(report([], null, { agents: [{ agent: 'antigravity', limitsAt: 1, limits: [five(12, 'Gemini Models'), week(24, soon, 'Gemini Models'), five(61, 'Claude and GPT models'), { id: '3p-weekly', window: 'week', used: 8, scope: 'Claude and GPT models' }] }] }))
-  const limits = await screen.findByRole('list', { name: 'Limites dos agentes' })
+  const button = await screen.findByRole('button', { name: /^Uso dos agentes/ })
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText('Antigravity Gemini: 24%, Semana')).toBeInTheDocument()
+  expect(screen.getByText('Antigravity Claude/GPT: 61%, 5 horas')).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Limites dos agentes' })).toBeNull()
+  await userEvent.click(button)
+  const limits = screen.getByRole('list', { name: 'Limites dos agentes' })
   const gemini = within(limits).getByRole('group', { name: 'Gemini Models' }), claude = within(limits).getByRole('group', { name: 'Claude and GPT models' })
   expect(within(gemini).getAllByRole('meter').map(item => item.getAttribute('aria-valuenow'))).toEqual(['12', '24'])
   expect(within(claude).getAllByRole('meter').map(item => item.getAttribute('aria-valuenow'))).toEqual(['61', '8'])

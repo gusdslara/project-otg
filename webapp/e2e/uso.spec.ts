@@ -110,6 +110,7 @@ test('conversa aberta no terminal mostra o modelo do histórico; nas Sessões, c
 
 test('os limites cabem lado a lado: as contas do mesmo agente dividem a linha, e nada é cortado nem no celular', async ({ page, isMobile }) => {
   await login(page, '#/')
+  await page.getByRole('main').getByRole('button', { name: /^Uso dos agentes/ }).click()
   const list = page.getByRole('main').getByRole('list', { name: 'Limites dos agentes' })
   await expect(list.getByRole('listitem')).toHaveCount(3)
   const antigravity = list.getByRole('listitem').filter({ hasText: 'Antigravity' })
@@ -119,6 +120,8 @@ test('os limites cabem lado a lado: as contas do mesmo agente dividem a linha, e
     const [one, two] = await antigravity.getByRole('group', { name: 'Gemini Models' }).evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON() as DOMRect))
     if (isMobile) expect(two!.y, 'uma embaixo da outra').toBeGreaterThan(one!.y + one!.height)
     else { expect(Math.abs(one!.y - two!.y), 'na mesma linha').toBeLessThan(2); expect(two!.x).toBeGreaterThan(one!.x + one!.width) }
+    // A hora de verdade varia com o relógio: aqui entram as mais largas, "20:48" na de 5 horas e com o dia na da semana.
+    expect(await list.locator('span[title] > .truncate').evaluateAll(items => items.filter(item => { const old = item.textContent, week = item.closest('[data-tone]')!.querySelector('[aria-label="Semana"]'); item.textContent = (week ? 'qua ' : '') + '20:48'; const cut = item.scrollWidth > item.clientWidth + 1; item.textContent = old; return cut }).length), 'horas cortadas em ' + width).toBe(0)
     expect(await list.locator('.truncate').evaluateAll(items => items.filter(item => item.clientWidth && item.scrollWidth > item.clientWidth + 1).map(item => item.textContent)), 'nada cortado em ' + width).toEqual([])
     expect((await list.boundingBox())!.height, 'altura em ' + width).toBeLessThan(isMobile ? 460 : 200)
   }
