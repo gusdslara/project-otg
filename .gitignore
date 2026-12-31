@@ -35,3 +35,4 @@ fotos-*/
 /webapp/playwright-report/
 /deploy/.env
 /deploy/backups/
+android/.kotlin/
