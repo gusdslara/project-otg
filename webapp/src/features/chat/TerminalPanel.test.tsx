@@ -254,7 +254,7 @@ describe('acesso por ssh', () => {
     localStorage.clear(); touchScreen()
     enter(pc('vps', 'VPS'), pc())
     machine.opened = false
-    const opened: [string, object][] = [], posted: object[] = []
+    const opened: [string, object][] = [], posted: object[] = [], read: string[] = []
     let saved = targets
     vi.spyOn(api, 'request').mockImplementation(async (who, path, body) => {
       const device = who as Device, data = body as { action?: string; target?: object } | undefined
@@ -266,10 +266,11 @@ describe('acesso por ssh', () => {
       }
       if (data?.action === 'open') { opened.push([device.id, data.target!]); return { id: 'otg-00000000000' + opened.length } as never }
       if (data?.action === 'list') return { items: opened.flatMap(([id, target], index) => id === device.id ? [{ id: 'otg-00000000000' + (index + 1), cwd: '/home', target, owner: null, name: null }] : []) } as never
+      if (data?.action === 'snapshot') read.push(device.id)
       return (data?.action === 'snapshot' ? { data: btoa('$ '), offset: 2 } : {}) as never
     })
     mount(<><TerminalPanel pc="vps" device={pc('vps', 'VPS')} target={{ session: 's1' }} direct onDirect={() => {}} /><Dialogs /></>, '/', queries => listMachines(queries, [listed(prod), listed({ id: 'casa', name: 'Casa', address: '203.0.113.20' })]))
-    return { opened, posted }
+    return { opened, posted, read }
   }
 
   it('com um acesso cadastrado para a máquina, um toque entra por ele, a partir de quem tem a chave; a pasta da conversa continua à mão', async () => {
@@ -286,7 +287,7 @@ describe('acesso por ssh', () => {
   })
 
   it('sem nenhum, cadastra ali mesmo depois de conferir a impressão digital, e já entra', async () => {
-    const { opened, posted } = two([])
+    const { opened, posted, read } = two([])
     await waitFor(() => expect(opened).toEqual([['vps', { session: 's1' }]]))
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Com qual conta entrar: projectotg' }))
@@ -301,7 +302,7 @@ describe('acesso por ssh', () => {
     await user.click(dialog.getByRole('switch', { name: /É a mesma impressão digital/ }))
     await user.click(save)
     await waitFor(() => expect(opened.at(-1)).toEqual(['casa', { ssh: 'ssh-1' }]))
-    await waitFor(() => expect(term.text).toBe('$ '))
+    await waitFor(() => expect(read).toContain('casa'))
     expect(posted.at(-1)).toMatchObject({ action: 'save', user: 'ubuntu', address: '203.0.113.10', fingerprint: 'SHA256:x' })
     await screen.findByRole('button', { name: 'Com qual conta entrar: ubuntu' })
     await screen.findByRole('group', { name: 'Terminal' })
