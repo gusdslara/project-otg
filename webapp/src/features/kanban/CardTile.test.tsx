@@ -68,4 +68,6 @@ it('no card de conversa: abrir, copiar o SSH e concluir ficam à vista, com nome
   expect(open).toHaveTextContent('e mais 1')
   expect(open).not.toHaveTextContent('Impedida')
   expect(within(open).getByRole('button', { name: 'Concluir' })).not.toHaveClass('bg-accent')
+  // Seguir com a IA é dentro da conversa: aqui só se conclui ou se abre.
+  expect(within(open).getAllByRole('button', { name: /Concluir|Continuar|Tentar/ })).toHaveLength(1)
 })

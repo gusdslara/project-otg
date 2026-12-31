@@ -1277,6 +1277,22 @@
     },
     {
       "req": "R81",
+      "test": "webapp/src/features/home/NeedCard.test.tsx",
+      "name": "pergunta e card que falhou no quadro levam à conversa; sem conversa, ao card",
+      "file": "webapp/src/features/home/NeedCard.tsx",
+      "remove": "(own || card.flag === 'failed')",
+      "put": "own"
+    },
+    {
+      "req": "R81",
+      "test": "webapp/src/features/chat/ChatView.test.tsx",
+      "name": "a IA que terminou não falhou: a conversa oferece concluir e, com algo em aberto, terminar o que falta",
+      "file": "webapp/src/features/chat/ChatView.tsx",
+      "remove": "const ended = view.situation === 'blocked' && check && check.state !== 'complete'",
+      "put": "const ended = view.situation === 'working' && check && check.state !== 'complete'"
+    },
+    {
+      "req": "R81",
       "test": "webapp/e2e/encerrar.spec.ts",
       "name": "uma conversa que falhou se dá por terminada no Painel, some do que precisa de você, e dá para desfazer",
       "file": "webapp/src/features/sessions/StopActions.tsx",
@@ -1286,7 +1302,7 @@
     {
       "req": "R81",
       "test": "webapp/e2e/encerrar.spec.ts",
-      "name": "no quadro, Continuar manda a IA terminar o que a conferência achou em aberto",
+      "name": "na conversa que terminou com algo em aberto, um toque manda a IA terminar o que falta",
       "file": "webapp/src/features/sessions/over.ts",
       "remove": "return items.length ? tr(",
       "put": "return items.length < 0 ? tr("

@@ -2,6 +2,18 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.11.1
+
+### Antes de atualizar
+
+- **Atualize o painel e o aplicativo**, em qualquer ordem. Nas máquinas nada muda nesta versão.
+
+### Corrigido
+
+- **Uma conversa que terminou não oferece mais "Tentar de novo".** No Painel, em Sessões e no Kanban, a que parou tem duas saídas: **Abrir conversa**, em destaque, ou **Concluir**.
+- **Pergunta ou erro se resolve na conversa.** É lá dentro que ficam **Tentar de novo**, só quando a IA falhou, e **Terminar o que falta**, quando ela encerrou com algo em aberto.
+- **No celular e no relógio,** o aviso de um card que falhou abre a conversa dele, e o card que parou traz **Conversa** no botão principal.
+
 ## 0.11.0
 
 ### Antes de atualizar

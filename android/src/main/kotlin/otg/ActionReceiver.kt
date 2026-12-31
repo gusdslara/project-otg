@@ -130,10 +130,6 @@ class ActionReceiver : BroadcastReceiver() {
                 api.post(machine(api, alert), "/v1/decision", body, key)
                 return if (kind == "allow") tr(R.string.allowed) else if (kind == "deny") tr(R.string.denied) else tr(R.string.sent)
             }
-            if (kind == "retry") {
-                api.kanban("/cards/${alert.card}/action", json("action" to "retry"), key = key)
-                return tr(R.string.retrying)
-            }
             if (text.isNullOrBlank()) throw Failure(400, tr(R.string.empty_message))
             if (alert.card.isNotEmpty()) {
                 val reply = api.kanban("/cards/${alert.card}/comment", json("text" to text.trim(), "toSession" to true), key = key)

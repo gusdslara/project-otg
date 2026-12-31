@@ -30,7 +30,7 @@ afterEach(() => { vi.restoreAllMocks(); queryClient.clear() })
 it('o que a conferência achou depois da tela é mostrado antes de concluir; quem desiste não perde o aviso', async () => {
   const asked = vi.spyOn(feedback, 'confirmDialog').mockResolvedValue(false)
   await finish('casa', 's1')
-  expect(asked).toHaveBeenCalledExactlyOnceWith('Já terminou mesmo?', expect.stringContaining('Falta o push.'), 'Já terminou')
+  expect(asked).toHaveBeenCalledExactlyOnceWith('Concluir mesmo assim?', expect.stringContaining('Falta o push.'), 'Concluir')
   expect(sent).toEqual([{ action: 'conclude' }])
   expect(told).toEqual(['dismiss', 'restore'])
 })

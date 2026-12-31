@@ -101,7 +101,7 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [x] R77 (S W A) Financeiro: quanto custa cada máquina, informado e medido, sem somar moedas nem as duas fontes, só para quem recebeu esse acesso.
 - [x] R80 (S W) Conversa que parou não é conversa terminada: o card só oferece Concluir em destaque quando nada ficou em aberto (commit, push, deploy, tarefas, testes) e uma IA que leu a última resposta concorda; na dúvida, diz o que falta e pede confirmação. Abrir a conversa e copiar o SSH dela ficam à vista no card.
   - Situação: o que a IA que confere responde foi provado com uma resposta falsa nos testes, e com o Haiku de verdade em cinco respostas de exemplo.
-- [x] R81 (S W) Conversa que falhou, foi interrompida ou ficou em dúvida tem duas saídas à mão: a IA continua de onde parou, ou o dono diz que já terminou e ela deixa de aparecer, até trabalhar de novo.
+- [x] R81 (S W) Conversa que falhou, foi interrompida ou ficou em dúvida tem duas saídas à mão: abrir a conversa, em destaque, para responder ou resolver o que deu errado, ou concluir, e ela deixa de aparecer até trabalhar de novo. "Tentar de novo" só existe dentro da conversa, e só quando a IA falhou.
 - [x] R83 (S W) A fila anda sozinha, também com um comando em segundo plano; dá para enviar qualquer mensagem dela na hora, e a que parou continua com um toque, sem perder mensagem.
 - [x] R82 (S W) Pedir subagentes para várias tarefas de dentro da conversa e ver, sob ela, o que cada um faz, com a conversa inteira dele ao vivo.
   - Situação: a conversa inteira só existe no Claude Code. Um subagente não é interrompido sozinho. Provado com arquivos de exemplo e, uma vez, com dois subagentes de verdade ao mesmo tempo.
@@ -163,4 +163,4 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 685 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 687 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

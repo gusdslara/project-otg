@@ -93,7 +93,7 @@ export const SessionCard = memo(function SessionCard({ row, asked, offline, clas
       {working && shown.tasks ? <p className="text-xs text-muted">{shown.tasks}</p> : null}
       <TestsChip tests={row.tests} />
       <SessionUse row={row} />
-      {isStopped(view.situation) && !offline ? <div className="relative z-1 mt-1 flex flex-wrap gap-2 empty:hidden"><StopActions pc={row.pc} id={row.id} situation={view.situation} waits={Boolean(row.retry)} card={followerOf(row.pc, row.id)} primary={false} /></div> : null}
+      {isStopped(view.situation) && !offline ? <div className="relative z-1 mt-1 flex flex-wrap gap-2"><StopActions pc={row.pc} id={row.id} waits={Boolean(row.retry)} card={followerOf(row.pc, row.id)} quiet /></div> : null}
     </ItemCard>
   )
 })

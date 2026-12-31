@@ -712,8 +712,8 @@
       "test": "android/src/testWear/kotlin/otg/ScreensTest.kt",
       "name": "da conversa abre o card dela, e do card volta para a conversa",
       "file": "android/src/wear/kotlin/otg/Board.kt",
-      "remove": "{ nav.chat(model, machine, card.session) }",
-      "put": "{ }"
+      "remove": "{ { nav.chat(model, it, card.session) } }",
+      "put": "{ { } }"
     },
     {
       "req": "R26",

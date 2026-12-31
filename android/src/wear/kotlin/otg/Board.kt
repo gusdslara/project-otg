@@ -151,11 +151,15 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
         }
     }
     val actions = card.actions
+    val talk: (() -> Unit)? = machine?.takeIf { card.session.isNotEmpty() }?.let { { nav.chat(model, it, card.session) } }
+    // O que deu errado ou parou no meio se resolve na conversa; concluir e repetir continuam na lista.
+    val stuck = talk != null && (situation == Situation.ERROR || situation == Situation.BLOCKED || situation == Situation.INTERRUPTED)
     // A ação certa para o momento fica presa à borda: responder quando a IA pergunta, senão o próximo passo do card.
-    val first = actions.firstOrNull()?.takeIf { ask == null && situation != Situation.QUESTION }
+    val first = actions.firstOrNull()?.takeIf { ask == null && situation != Situation.QUESTION && !stuck }
     val edge: (@Composable () -> Unit)? = when {
         ask != null -> ({ Edge(tr(R.string.answer), ask.situation.icon, enabled) { nav.ask(model, ask.pending.id) } })
         situation == Situation.QUESTION -> ({ Edge(tr(R.string.answer), R.drawable.otg_mic, enabled, click = comment.speak) })
+        stuck -> ({ Edge(tr(R.string.talk), R.drawable.otg_message, enabled, click = talk!!) })
         first != null -> ({ Edge(brief(first), icon(first), enabled, if (first == CardAction.CANCEL || first == CardAction.ARCHIVE) danger() else primary()) { run(first) } })
         else -> null
     }
@@ -165,7 +169,7 @@ internal fun CardScreen(state: WearState, model: WearModel, nav: NavHostControll
         card.tests?.let { tests -> plain("tests") { modifier -> TestsLine(tests, modifier) } }
         button(if (situation == Situation.QUESTION) tr(R.string.answer_by_voice) else tr(R.string.comment_by_voice), R.drawable.otg_mic, tr(R.string.card_ai_gets), enabled, click = comment.speak)
         button(tr(R.string.keyboard), R.drawable.otg_keyboard, enabled = enabled, click = comment.type)
-        if (card.session.isNotEmpty() && machine != null) button(tr(R.string.see_talk), R.drawable.otg_message) { nav.chat(model, machine, card.session) }
+        if (talk != null && !stuck) button(tr(R.string.see_talk), R.drawable.otg_message, click = talk)
         for (action in actions.filter { it != first }) {
             button(action.label, icon(action), enabled = enabled, key = "a" + action.name, colors = { if (action == CardAction.CANCEL || action == CardAction.ARCHIVE) danger() else ButtonDefaults.filledTonalButtonColors() }) { run(action) }
         }
