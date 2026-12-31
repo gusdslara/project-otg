@@ -141,7 +141,7 @@ describe('bloqueios fixos: nenhum deixa contar, e cada um diz o motivo e como li
 })
 
 describe('quem muda a regra, e o cuidado com produção', { skip }, () => {
-  test('produção não sai de nunca parar sem senha de agora, e nome digitado, nem por rota chamada à mão', () => scene(async f => {
+  test('produção não sai de nunca parar sem senha de agora e nome digitado, nem por rota chamada à mão', () => scene(async f => {
     const wanted = { mode: 'idle', zone: 'UTC', hours: night }, never = async () => assert.equal((await f.power()).rule, null)
     assert.equal((await f.power()).production, true)
     const late = await f.login()

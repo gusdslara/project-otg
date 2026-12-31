@@ -1,12 +1,12 @@
-# Parar sozinha e ligar quando precisar
+# Desligar sozinha e ligar quando precisar
 
-Uma máquina de desenvolvimento não precisa ficar ligada a noite inteira. Com a [conta do provedor conectada](nuvem.md), o painel para a máquina depois de um tempo sem nada rodando, avisa antes, e a liga de novo quando alguém manda uma mensagem. Os exemplos usam máquinas chamadas `vps-dev` e `vps-deploy`: troque pelas suas.
+Uma máquina cobrada por segundo não precisa ficar ligada a noite inteira. Com a [conta do provedor conectada](nuvem.md), o painel a desliga quando ela fica ociosa, em um horário que você escolhe, ou nos dois casos, avisa antes, e a liga de novo quando alguém manda uma mensagem. Os exemplos usam máquinas chamadas `vps-dev` e `vps-deploy`: troque pelas suas.
 
-**Na dúvida, a máquina fica ligada.** Toda máquina nasce em "nunca para sozinha", e a regra começa só observando.
+**Na dúvida, a máquina fica ligada.** Toda máquina nasce com as duas chaves desligadas.
 
 1. [Antes de começar](#1-antes-de-começar)
-2. [Criar a regra](#2-criar-a-regra)
-3. [Os dias de observação](#3-os-dias-de-observação)
+2. [As duas chaves](#2-as-duas-chaves)
+3. [Só observar](#3-só-observar)
 4. [O que segura a máquina](#4-o-que-segura-a-máquina)
 5. [O aviso, e como adiar](#5-o-aviso-e-como-adiar)
 6. [Manter ligada](#6-manter-ligada)
@@ -18,10 +18,10 @@ Uma máquina de desenvolvimento não precisa ficar ligada a noite inteira. Com a
 
 ## 1. Antes de começar
 
-- O painel precisa do **Postgres** e do provedor conectado, com a máquina vinculada: siga [Ligar e parar a máquina pelo provedor](nuvem.md). Sem isso a parte Energia não aparece.
+- O painel precisa do **Postgres** e do provedor conectado, com a máquina vinculada: siga [Ligar e parar a máquina pelo provedor](nuvem.md). Sem isso as chaves ficam guardadas, e nada desliga.
 - O OTG da máquina precisa estar atualizado: é ele quem conta o que está rodando nela.
-- **Pare e ligue a máquina pelo painel uma vez**, com a chave de agora. Sem essa prova de que ela volta, a regra não para nada. Trocou a chave? A prova recomeça.
-- A máquina em que o painel roda, e as de que ele precisa, nunca param por aqui.
+- **Pare e ligue a máquina pelo painel uma vez**, com a chave de agora. Sem essa prova de que ela volta, nenhuma das duas chaves desliga nada. Trocou a chave? A prova recomeça.
+- A máquina em que o painel roda, e as de que ele precisa, nunca param por aqui: desligada, não haveria quem ligasse as outras. Nela as duas chaves não ligam.
 
 **Veja antes se vale a pena.** Parar só baixa a conta onde o provedor deixa de cobrar. A tela diz isso antes de você aceitar a regra.
 
@@ -31,19 +31,41 @@ Uma máquina de desenvolvimento não precisa ficar ligada a noite inteira. Com a
 | Amazon EC2, Microsoft Azure, Google Cloud | baixa; discos e IP fixo continuam |
 | Hostinger, Amazon Lightsail | **não baixa**: o plano inteiro é cobrado. Só faz sentido por segurança ou por barulho |
 
-## 2. Criar a regra
+## 2. As duas chaves
 
-Em **Máquinas**, escolha a máquina, abra **Ajustes** e vá até **Energia**. Toque em **Deixar parar sozinha**.
+Em **Máquinas**, escolha a máquina, abra **Ajustes** e vá até **Energia**. Cada chave vale assim que você a liga, com a sua senha, e uma não depende da outra.
+
+| Chave | O que faz |
+| --- | --- |
+| **Desligar quando ficar ociosa** | depois de 1 h sem nada rodando, a qualquer hora |
+| **Desligar em um horário** | fica desligada das 00:00 às 07:00, todos os dias; mude os dias, as horas e o fuso ali mesmo |
+
+Com as duas ligadas, ela desliga quando fica ociosa **e** fica desligada no horário.
+
+### O horário
+
+Escolha o que acontece **se algo estiver rodando quando der o horário**:
+
+- **Esperar terminar** (padrão): ela só desliga quando o que está rodando acabar. Se nada estiver rodando, desliga na hora.
+- **Parar tudo na hora:** conversas e tarefas param no meio. O aviso vem antes, e as conversas seguem de onde pararam quando ela voltar. Só uma publicação em andamento termina antes, porque cortá-la deixaria o site pela metade.
+
+Das duas formas o aviso aparece antes da hora, e dá para adiar. Dentro do horário nada a liga sozinho, nem um card: só uma pessoa, um pedido dela ou uma hora marcada em **Ligar na hora marcada**. Quem a liga no meio do horário não é derrubado: a partir dali ela espera o trabalho terminar, também em **Parar tudo na hora**.
+
+Acabou o horário, ela **não liga sozinha**: liga quando alguém precisar, ou na hora marcada em **Ajustar**.
+
+### Ajustar
+
+**Ajustar** abre os detalhes, que valem para as duas chaves:
 
 | Campo | Padrão | O menor aceito |
 | --- | --- | --- |
 | Parar depois de | 1 h sem nada rodando | 15 min (produção: 1 h) |
 | Avisar antes | 10 min | 5 min (produção: 30 min) |
 | Ao ligar, esperar | 15 min | 5 min (produção: 30 min) |
-| Quando ela pode parar | a qualquer hora | em produção, um horário é obrigatório |
+| Quando ela pode parar por falta de uso | a qualquer hora | |
 | Ligar na hora marcada | nenhuma | dias da semana e hora |
 
-O horário em que ela pode parar passa da meia-noite sem problema: das 20:00 às 07:00 vale. As horas usam o fuso escolhido na própria regra, e não o de quem olha a tela.
+Um horário que passa da meia-noite vale: das 20:00 às 07:00 é do dia em que começa. As horas usam o fuso escolhido na própria regra, e não o de quem olha a tela.
 
 Em **Cards e limites**:
 
@@ -54,17 +76,17 @@ Em **Cards e limites**:
 
 **Mudar a regra vale na hora.** Se ela já tinha avisado que ia parar, qualquer mudança cancela essa parada e a contagem recomeça com a regra nova. O mesmo acontece se a máquina vira de produção no meio.
 
-## 3. Os dias de observação
+## 3. Só observar
 
-Aceita a regra, **nada para ainda**. Por alguns dias a parte Energia só anota: "teria parado hoje às 14:32, por 3 h", com o motivo. Leia a lista, e veja se em alguma dessas horas você teria se incomodado.
+Quer ver antes o que aconteceria? Com uma chave ligada, toque em **Só observar**: **nada para**, e a parte Energia só anota: "teria parado hoje às 14:32, por 3 h", com o motivo. Leia a lista, e veja se em alguma dessas horas você teria se incomodado.
 
-Observando, ela também **não liga sozinha**: nem na hora marcada, que só fica anotada no registro, nem por um card. Em "nunca para sozinha", a hora marcada também não vale.
+Observando, ela também **não liga sozinha**: nem na hora marcada, que só fica anotada no registro, nem por um card. Com as duas chaves desligadas, a hora marcada também não vale.
 
-Depois de 3 dias a tela diz que já dá para decidir. **Começar a parar** é um segundo clique, com a sua senha. A observação não termina sozinha: sem esse clique, ela continua só anotando.
+Depois de 3 dias a tela diz que já dá para decidir. **Começar a parar** volta a valer de verdade. A observação não termina sozinha: sem esse clique, ela continua só anotando.
 
-Onde a conta baixa, a tela mostra também quantas horas ela teria ficado parada e, para quem administra, até quanto isso valeria no mês. É um teto: discos e IP fixo continuam cobrados.
+Onde a conta baixa, a tela mostra quantas horas ela ficou parada (ou teria ficado) e, para quem administra, até quanto isso vale. A conta usa o que o provedor mediu no mês. Sem isso, usa o **valor mensal que você escreveu no Financeiro**, dividido pelas horas de um mês (730): cada hora desligada é essa parte a menos. É um teto: discos e IP fixo continuam cobrados.
 
-Para desistir, **Nunca parar sozinha**, a qualquer momento.
+Para desistir, desligue a chave, a qualquer momento.
 
 ## 4. O que segura a máquina
 
@@ -94,11 +116,11 @@ O que não segura **cai junto** quando ela para. Um site público numa máquina 
 Quando o tempo passa, uma faixa com a contagem aparece em qualquer tela do painel, e quem trabalha na máquina recebe uma notificação.
 
 - **Adiar 1 h:** ela fica ligada por mais uma hora.
-- **Hoje não:** até o fim do dia, no fuso da regra.
+- **Hoje não:** até o fim do dia, no fuso da regra. No aviso do horário, vale pelo horário inteiro.
 - **Parar agora:** só para quem pode parar a máquina. Abre a mesma confirmação de sempre, com a lista do que cai. O aviso não é atalho para parar.
 - **Por quê?:** há quanto tempo nada roda nela.
 
-Qualquer trabalho novo cancela a parada, até o último instante. Se o painel reiniciar ou ficar fora do ar no meio do aviso, o aviso recomeça inteiro: contagem que ninguém viu não vale.
+Qualquer trabalho novo cancela a parada, até o último instante, menos no horário com **Parar tudo na hora**: ali só adiar, **Hoje não** ou **Manter ligada** seguram. Se o painel reiniciar ou ficar fora do ar no meio do aviso, o aviso recomeça inteiro: contagem que ninguém viu não vale.
 
 **Na notificação**, os botões funcionam com o painel aberto no aparelho, mesmo em outra aba, porque a notificação não guarda a sua senha. Sem ele aberto, ou se o prazo já passou, o toque abre o painel, e a faixa diz que nada foi adiado e por quê. Alguns navegadores, como o do iPhone, não mostram botões: toque na notificação e use a faixa.
 
@@ -152,17 +174,16 @@ Se o IP dela muda ao ligar e o nome está no [caderno de nomes](servidores-de-de
 
 ## 9. Produção
 
-Uma máquina de produção fica em "nunca para sozinha" até alguém aceitar uma regra de propósito. Além da senha, a tela pede:
+Uma máquina de produção fica com as chaves desligadas até alguém ligar uma de propósito. Além da senha, a tela pede:
 
-1. um **horário** em que ela pode parar;
-2. ler **o que sai do ar** quando ela parar;
-3. **digitar o nome** da máquina.
+1. ler **o que sai do ar** quando ela parar;
+2. **digitar o nome** da máquina.
 
-Ela também começa só observando, e o nome é pedido de novo em **Começar a parar**. Uma máquina de desenvolvimento que vira produção volta sozinha para "nunca para", e quem administra é avisado.
+O nome é pedido de novo a cada mudança que a deixe parar. Uma máquina de desenvolvimento que vira produção tem as chaves desligadas sozinha, e quem administra é avisado.
 
 ## 10. Por que ela não para
 
-A regra está aceita e a parte Energia diz **Por enquanto ela não para sozinha**:
+A chave está ligada e a parte Energia diz **Por enquanto ela não para sozinha**:
 
 | O que a tela diz | O que fazer |
 | --- | --- |
@@ -189,4 +210,4 @@ A regra está aceita e a parte Energia diz **Por enquanto ela não para sozinha*
 | Ligar e começar | também **Ligar e parar a máquina**, com a senha confirmada na última hora |
 | Criar e mudar a regra, manter ligada por mais tempo, cancelar o pedido de outra pessoa | administrar as máquinas; a regra pede a senha de novo |
 
-**A IA não para, não liga e não muda a regra.** Quem decide é uma pessoa, ou a regra que uma pessoa aceitou. Cada parada e partida fica no registro.
+**A IA não para, não liga e não muda a regra.** Quem decide é uma pessoa, ou a chave que uma pessoa ligou. Cada parada e partida fica no registro.

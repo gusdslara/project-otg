@@ -26,9 +26,9 @@ const kept = (forced: boolean, list: Busy[]) => forced ? list.filter(({ kind }) 
 /** The hour forces once, at its beginning. In one that somebody turned on in the middle of it, what they came to do ends first. */
 const forces = (rule: KeptRule, night: { from: number } | undefined, cycle: Pick<Cycle, 'upSince'> | undefined): boolean => rule.sleep?.busy === 'force' && night !== undefined && !(cycle && cycle.upSince !== null && cycle.upSince >= night.from)
 /** Both as the database gives them back, with their fields always in the same order. */
+const same = (one: KeptRule | undefined, other: KeptRule) => JSON.stringify(one) === JSON.stringify(other)
 /** A month of a bill, whole on. */
 const MONTH_HOURS = 730
-const same = (one: KeptRule | undefined, other: KeptRule) => JSON.stringify(one) === JSON.stringify(other)
 const said = new Map<string, number>()
 /** A round comes every few seconds, and a database that is out for an hour is one piece of news. */
 export const complain = (error: unknown) => {

@@ -1046,7 +1046,7 @@
     {
       "req": "R53",
       "test": "webapp/src/app.test.tsx",
-      "name": "no computador são seis itens, na ordem do desenho, com o Escritório depois do Kanban",
+      "name": "no computador são seis itens, na ordem do desenho, com Agentes depois do Kanban",
       "file": "webapp/src/features/shell/nav.ts",
       "remove": "  { to: '/kanban', label: msg('Kanban'), icon: SquareKanban, needs: 'cards.view' },\n",
       "put": ""
@@ -1190,10 +1190,10 @@
     {
       "req": "R72",
       "test": "webapp/src/features/power/energia.test.tsx",
-      "name": "uma máquina de produção só ganha regra com horário e com o nome digitado, depois de ler o que sai do ar",
-      "file": "webapp/src/features/power/RuleForm.tsx",
-      "remove": "{production ? <p className",
-      "put": "{!production ? <p className"
+      "name": "uma máquina de produção só ganha uma chave com o nome digitado, depois de ler o que sai do ar",
+      "file": "webapp/src/features/power/EnergySection.tsx",
+      "remove": "{ ...input, confirm: name }",
+      "put": "input"
     },
     {
       "req": "R73",
@@ -1830,10 +1830,10 @@
     {
       "req": "R113",
       "test": "webapp/src/app.test.tsx",
-      "name": "no celular a barra leva direto às visões do trabalho, e o resto fica em Mais",
+      "name": "no celular a barra tem só Sessões, Kanban e Agentes; o Painel fica no topo, e o resto nos três pontinhos ao lado de Nova",
       "file": "webapp/src/features/shell/Shell.tsx",
-      "remove": "items.length > SLOTS ? items.slice(0, SLOTS - 1) : items",
-      "put": "items"
+      "remove": ".filter(item => barItems.includes(item.to))",
+      "put": ""
     },
     {
       "req": "R113",
@@ -1848,8 +1848,24 @@
       "test": "webapp/src/app.test.tsx",
       "name": "fica fora do que rola, com o título e o resumo da página à esquerda e Nova no canto direito",
       "file": "webapp/src/features/shell/Shell.tsx",
-      "remove": "      <NewButton className=\"ml-1\" />\n",
+      "remove": "      <NewButton />\n",
       "put": ""
+    },
+    {
+      "req": "R114",
+      "test": "webapp/src/features/power/energia.test.tsx",
+      "name": "as duas chaves valem juntas ou separadas, e cada uma já vale ao ligar",
+      "file": "webapp/src/features/power/EnergySection.tsx",
+      "remove": "{ mode: 'idle', observe: false, ...zone }",
+      "put": "{ mode: 'idle', ...zone }"
+    },
+    {
+      "req": "R114",
+      "test": "webapp/src/features/power/energia.test.tsx",
+      "name": "a máquina do painel não tem como ligar as chaves, e uma VPS sem provedor mostra o que falta",
+      "file": "webapp/src/features/power/EnergySection.tsx",
+      "remove": "disabled={busy || (here && !sleep?.on)}",
+      "put": "disabled={busy}"
     }
   ]
 }

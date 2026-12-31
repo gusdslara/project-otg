@@ -223,7 +223,7 @@ function TopBar({ slot, counts }: { slot(node: HTMLElement | null): void; counts
   const items = useNavItems(), section = sectionOf(pathname), label = items.find(item => item.to === section)?.label, home = navItems[0]
   return (
     <header className="flex min-h-16 shrink-0 items-center gap-1 border-b px-2 py-1 pt-[max(0.25rem,env(safe-area-inset-top))] short:min-h-11 sm:px-4">
-      <Link to={home.to} aria-current={section === '/' ? 'page' : undefined} className="tap relative grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><home.icon aria-hidden /><span className="sr-only">{t(home.label)}</span>{mark(counts['/'])}</Link>
+      <Link to={home.to} aria-current={section === '/' ? 'page' : undefined} className="tap relative mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><home.icon aria-hidden /><span className="sr-only">{t(home.label)}</span>{mark(counts['/'])}</Link>
       <div ref={slot} className="peer grid min-w-0 flex-1 gap-0.5 empty:hidden" />
       {/* Enquanto a tela carrega, ou quando ela não tem o que dizer, fica o nome dela. */}
       <p className="hidden min-w-0 flex-1 truncate font-semibold peer-empty:block">{label ? t(label) : null}</p>

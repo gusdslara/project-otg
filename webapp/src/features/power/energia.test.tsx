@@ -177,7 +177,7 @@ const idleKey = () => screen.findByRole('switch', { name: 'Desligar quando ficar
 it('as duas chaves valem juntas ou separadas, e cada uma já vale ao ligar', async () => {
   let kept: PowerRule | null = null
   section(view(), report({ rule: null }))
-  answer = (_path, body) => { if (body) { const { observe: _, ...change } = body as Record<string, unknown>; kept = { ...rule, mode: 'never', ...kept, ...change } as PowerRule } return report({ rule: kept }) }
+  answer = (_path, body) => { if (body) { const { ...change } = body as Record<string, unknown>; delete change.observe; kept = { ...rule, mode: 'never', ...kept, ...change } as PowerRule } return report({ rule: kept }) }
   expect(await idleKey()).not.toBeChecked(); expect(await hourKey()).not.toBeChecked()
   expect(screen.queryByRole('form')).toBeNull()
   await userEvent.click(await hourKey())

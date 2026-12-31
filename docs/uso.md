@@ -47,15 +47,15 @@ Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, n
 
 Em Sessões, **Encerrar as que pararam** faz isso com todas de uma vez. As que têm algo em aberto ficam de fora.
 
-### Lista, Kanban e Escritório
+### Lista, Kanban e Agentes
 
-**Sessões**, **Kanban** e **Escritório** mostram o mesmo trabalho de três formas. No computador estão no menu da esquerda, no seletor do topo de cada uma e nos atalhos do **Painel**. No celular são botões da barra de baixo; **Projetos**, **Máquinas** e **Financeiro** ficam em **Mais**. O topo do celular não rola com a página: à esquerda, o resumo do que está aberto; à direita, a busca, a sua conta e, no canto, **Nova** sessão.
+**Sessões**, **Kanban** e **Agentes** mostram o mesmo trabalho de três formas. No computador estão no menu da esquerda, e no seletor do topo de cada uma. No celular são os três botões da barra de baixo. O topo do celular não rola com a página: à esquerda, o **Painel**, com quantos precisam de você, e o resumo do que está aberto; à direita, os três pontinhos (**⋯**) e, no canto, **Nova** sessão. Em **⋯** estão **Todas as máquinas**, **Projetos**, **Financeiro**, a busca, os ajustes e a sua conta.
 
 - **Lista**: todas as conversas, com busca e filtros.
 - **Kanban**: os cards, por coluna. **Espera você** junta o que parou e precisa de você para seguir.
-- **Escritório**: quem está trabalhando agora. Cada conversa é um agente na mesa do projeto dele, com a marca do agente no notebook e um balão que diz o que ele faz. Mão levantada é quem espera você; os menores ao lado da mesa são os subagentes de dentro da conversa.
+- **Agentes**: quem está trabalhando agora. Cada conversa é um agente na mesa do projeto dele, com a marca do agente no notebook e um balão que diz o que ele faz. Mão levantada é quem espera você; os menores ao lado da mesa são os subagentes de dentro da conversa.
 
-No Escritório, os agentes chegam quando um pedido começa e vão para **Terminaram há pouco** quando ele acaba, com há quanto tempo foi e quanto trabalharam no último pedido. Ali você escolhe ver 30 minutos, 2 horas ou o dia de hoje. Quem espera resposta fica por um dia. O que é mais antigo, foi arquivado ou encerrado está na Lista. Toque em um agente para ver os detalhes, continuar o que parou ou abrir a conversa. **Novo agente** começa uma sessão.
+Em Agentes, eles chegam quando um pedido começa e vão para **Terminaram há pouco** quando ele acaba, com há quanto tempo foi e quanto trabalharam no último pedido. Ali você escolhe ver 30 minutos, 2 horas ou o dia de hoje. Quem espera resposta fica por um dia. O que é mais antigo, foi arquivado ou encerrado está na Lista. Toque em um agente para ver os detalhes, continuar o que parou ou abrir a conversa. **Novo agente** começa uma sessão.
 
 Quando uma conversa abre outras, a sala do projeto ganha um **cubículo** para a equipe: a **Líder** primeiro, com o selo, e ao lado cada **Subagente de…** dela. A líder fica no cubículo enquanto alguém da equipe trabalha, mesmo depois de terminar o pedido dela. Quem está no mesmo projeto sem ser de nenhuma equipe fica fora dos cubículos, em **No mesmo projeto, sem equipe**.
 
@@ -230,7 +230,7 @@ O OTG olha a memória, o processador e o disco da máquina a cada 3 segundos:
 | Apertada | Quem trabalha continua, e nada novo começa: o pedido espera na fila e começa sozinho. |
 | No limite | Quem tem menos prioridade pausa no fim do passo, uma de cada vez, e continua de onde parou. A última nunca pausa. |
 
-O botão do medidor, em **Sessões** e no **Escritório**, abre **Vez e recursos**: as medidas, quem trabalha e quem espera, na ordem.
+O botão do medidor, em **Sessões** e em **Agentes**, abre **Vez e recursos**: as medidas, quem trabalha e quem espera, na ordem.
 
 **Prioridade.** Cada conversa segue a do projeto, ou a que você escolher para ela, no menu da conversa ou ao criar o pedido:
 
