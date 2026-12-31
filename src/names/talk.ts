@@ -20,7 +20,7 @@ export type DomainsAnswer =
 
 /** New names a day that nobody has to look at. From there on each one asks for the word of the person. */
 export const TALK_LIMIT = { day: 40 }
-const MOST = 300, ADDRESS = ['A', 'AAAA', 'CNAME']
+const MOST = 300
 const ONLY_ADMIN = 'Só um administrador mexe nos domínios.', PAIRED = 'Este acesso não mexe nos domínios. Entre com a senha do painel e peça de novo.'
 const CHANGED = 'O DNS mudou desde que a pessoa confirmou. Mostre a mudança nova e pergunte de novo.'
 

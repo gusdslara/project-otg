@@ -288,11 +288,7 @@ export const namesModule: RelayModuleFactory = (context): RelayModule => {
     connect(given) {
       link = given
       const domains = store && book && createDomains({ context, store, book, addressOf, nameOf, tell: (user, action, target, machine, result = 'ok') => context.audit({ user, ip: null, machine, action: 'names ' + action, target, result, detail: 'IA' }) })
-      given.domains = async (machine, input) => {
-        need()
-        if (!caller()) throw new HttpError(409, 'Nenhuma conta da Hostinger está conectada ao painel. Um administrador conecta em uma máquina, Ajustes, Provedor.')
-        return domains!(machine, input)
-      }
+      given.domains = async (machine, input) => { need(); return domains!(machine, input) }
       given.ask = input => { const next = asking.then(() => ask(input)); asking = next.catch(() => {}); return next }
       given.settle = async (project, mode, { token, machine }) => {
         const { store } = need()
