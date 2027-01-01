@@ -1,21 +1,52 @@
 import type { WebSocket, WebSocketServer } from 'ws'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
-import type { ChannelTicket } from '../../shared/contract.ts'
+import { CHANNEL_PATHS, type Capability, type ChannelTicket, type ChannelUse } from '../../shared/contract.ts'
 import { digest, HttpError, reply, secret, type Reply } from '../common.ts'
-import type { RelayModuleFactory } from '../relay-modules.ts'
-import { refuseUpgrade } from '../upgrade.ts'
+import type { RelayModule, RelayModuleFactory } from '../relay-modules.ts'
+import { refuseUpgrade, type Upgrade } from '../upgrade.ts'
 import { CLOSED, PROOF, proofOf, PROTOCOL_NAME, short, TICKET } from './codes.ts'
 import { MESSAGE, pump, type End } from './pump.ts'
 
-export const CHANNEL_PATH = '/v1/channel'
 /** The waits of the channel, which the tests shorten. Not every loss of access is told, so it is also asked for, more often than whether the lines are alive. */
 export const channelTiming = { ticketMs: 30_000, checkMs: 20_000, accessMs: 1000, lifeMs: 8 * 3_600_000, closeMs: 5000 }
-const PER_PERSON = 4, ALL = 200
 
-type Side = 'host' | 'browser'
+/** What one use of the channel asks for. A new use is a line in CHANNEL_USES and a path in CHANNEL_PATHS of the contract: nothing else here knows which one it is. */
+export interface UseRule {
+  /** The route of the host that asks for a channel, and the actions of it that do. The other actions go through untouched. */
+  route: string; opens: readonly string[]
+  /** Asked again while the channel is open: without it, it ends. */
+  can: Capability
+  /**
+   * Who is at the other end. browser: a page of this panel, which says its origin and has to come back from the same one. app: the credential
+   * of a device, never the login of a page, and a request with an origin is refused because only a page sends it.
+   */
+  from: 'browser' | 'app'
+  /** Whether an open channel is somebody looking at the machine, which is asked before it is turned off. */
+  present: boolean
+  /** How many at the same time. One use never takes the room of another. */
+  perPerson: number; all: number
+  /** What is said when there is no room, and when the machine accepted but did not call. */
+  full: string; silent: string
+}
+export const CHANNEL_USES: Record<ChannelUse, UseRule> = {
+  desktop: {
+    route: 'POST desktop', opens: ['open'], can: 'desktop.open', from: 'browser', present: true, perPerson: 4, all: 200,
+    full: 'Há telas demais abertas. Feche uma para abrir outra.', silent: 'A máquina não abriu o canal da área de trabalho.',
+  },
+  // Each device holds one channel, and one more while it pairs. What falls in a bad network is still counted until it is noticed.
+  devices: {
+    route: 'POST devices/adb', opens: ['pair', 'open', 'resume'], can: 'devices.connect', from: 'app', present: false, perPerson: 12, all: 200,
+    full: 'Há aparelhos demais ligados. Desligue um para ligar outro.', silent: 'A máquina não abriu o canal do aparelho.',
+  },
+}
+const USES = Object.entries(CHANNEL_USES) as [ChannelUse, UseRule][]
+
+type Side = 'host' | 'client'
 interface Line { ws: WebSocket; paused: boolean; alive: boolean; queued: number; misses: number }
 interface Channel {
-  id: string; machine: string; user: string; origin: string
+  id: string; use: ChannelUse; machine: string; user: string
+  /** Only of a browser. */
+  origin?: string
   /** Only in memory: it is what tells, at any moment, whether the person still has the permission. */
   token: string
   /** The hash of the credential the machine came in with. A new one given to the machine ends what the old one opened. */
@@ -28,7 +59,7 @@ interface Ticket { channel: Channel; side: Side; expiresAt: number }
 const said = (code: number) => code === 1000 || (code >= 4000 && code <= 4999) ? code : CLOSED.lost
 
 /**
- * The binary channel between a browser and a machine. The relay only copies bytes: it does not read, keep or compress them.
+ * The binary channel between a person, in a browser or in the app, and a machine. The relay only copies bytes: it does not read, keep or compress them.
  * "ws" is loaded on the first use because this file also reaches hosts without node_modules, such as Termux.
  */
 export const channelModule: RelayModuleFactory = context => {
@@ -36,8 +67,8 @@ export const channelModule: RelayModuleFactory = context => {
   let server: Promise<WebSocketServer> | undefined
   const sockets = () => server ??= import('ws').then(({ WebSocketServer }) => new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: MESSAGE, handleProtocols: () => PROTOCOL_NAME }))
 
-  const allowed = ({ token, machine, user }: Channel) => {
-    try { const who = context.principal(token, machine); return who?.id === user && who.can.includes('desktop.open') } catch { return false }
+  const allowed = ({ use, token, machine, user }: Channel) => {
+    try { const who = context.principal(token, machine); return who?.id === user && who.can.includes(CHANNEL_USES[use].can) } catch { return false }
   }
   const ofMachine = (channel: Channel, credential: string) => { const entry = context.machines.get(channel.machine); return Boolean(entry) && (credential === entry!.hash || credential === entry!.previous) }
   /** Ends what may not go on: the person lost the access, or the machine has another credential. */
@@ -82,14 +113,70 @@ export const channelModule: RelayModuleFactory = context => {
     ws.on('pong', () => { line.alive = true; line.misses = 0 })
     if (channel.ended) return void ws.close(CLOSED.lost)
     channel.lines[side] = line
-    const { host, browser } = channel.lines
+    const { host, client } = channel.lines
     // The first one waits without being read, so nothing of what it says is lost or piles up here.
-    if (!host || !browser) return endOf(line).pause()
-    for (const [from, to] of [[host, browser], [browser, host]]) {
+    if (!host || !client) return endOf(line).pause()
+    for (const [from, to] of [[host, client], [client, host]]) {
       const copy = pump(endOf(from), endOf(to))
       from.ws.on('message', (data, binary) => { if (channel.ended) return; if (binary) copy(data as Buffer); else end(channel, CLOSED.lost, 'binary only') })
       endOf(from).resume()
     }
+  }
+
+  /** The request that asks for a channel: the machine gets its ticket with it, and the person gets theirs in the answer. */
+  const opening = (use: ChannelUse, rule: UseRule): NonNullable<RelayModule['through']>[string] => async (call, next) => {
+    const { body, token, machine, principal, origin, requestId, who } = call
+    if (!rule.opens.includes(String(body?.action))) return next()
+    // To who cannot be the other end there is no channel to give. The machine still answers why it does not open, a closed lock included.
+    if (!(rule.from === 'browser' ? origin : who?.kind === 'device') || !machine || !principal) return next()
+    // The console repeats a request whose answer was lost, with the same key: it gets the same ticket, not a second channel.
+    const key = use + ' ' + who?.hash + ' ' + requestId, before = requestId ? answers.get(key) : undefined
+    if (before) return before
+    const open = [...channels].filter(item => item.use === use)
+    if (open.length >= rule.all || open.filter(item => item.user === principal.id).length >= rule.perPerson) throw new HttpError(429, rule.full)
+    const channel: Channel = { id: randomUUID(), use, machine, user: principal.id, token, ...(rule.from === 'browser' ? { origin } : {}), lines: {}, since: Date.now(), ended: false }
+    channels.add(channel)
+    const answer = (async (): Promise<Reply> => {
+      try {
+        await sockets()
+        const given = await next({ channel: { id: channel.id, ticket: issue(channel, 'host').ticket } })
+        if (given.status >= 300) { end(channel, CLOSED.lost); return given }
+        // The machine calls before it answers, so without its line there is nothing to show.
+        if (channel.ended || !channel.lines.host) { end(channel, CLOSED.lost); return reply({ error: rule.silent }, 502) }
+        return reply({ channel: channel.id, ...issue(channel, 'client') } satisfies ChannelTicket)
+      } catch (error) { end(channel, CLOSED.lost); throw error }
+    })()
+    if (requestId) {
+      answers.set(key, answer)
+      setTimeout(() => answers.delete(key), channelTiming.ticketMs).unref()
+    }
+    return answer
+  }
+
+  /** Somebody arrives with a ticket, in the path of one use. */
+  const arriving = (use: ChannelUse, rule: UseRule): Upgrade => (request, socket, head) => {
+    // A ticket that was refused is already spent, so its channel would only take up room.
+    let known: Channel | undefined
+    const refuse = () => { refuseUpgrade(socket, 403, 'Forbidden'); if (known) end(known, CLOSED.lost) }
+    const asked = String(request.headers['sec-websocket-protocol'] ?? '').split(',').map(item => item.trim())
+    const value = asked.find(item => item.startsWith(TICKET))?.slice(TICKET.length)
+    if (!value || !asked.includes(PROTOCOL_NAME)) return refuse()
+    const hash = digest(value), ticket = tickets.get(hash)
+    // One use, also when what comes next is refused.
+    tickets.delete(hash)
+    known = ticket?.channel
+    // A ticket only opens the use it was made for.
+    if (!ticket || ticket.channel.use !== use || Date.now() > ticket.expiresAt || ticket.channel.ended) return refuse()
+    const { channel, side } = ticket
+    if (side === 'host') {
+      const credential = digest(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '')
+      if (!ofMachine(channel, credential)) return refuse()
+      channel.credential = credential
+    } else {
+      const proof = Buffer.from(asked.find(item => item.startsWith(PROOF))?.slice(PROOF.length) ?? ''), wanted = Buffer.from(proofOf(value, channel.token))
+      if (request.headers.origin !== channel.origin || proof.length !== wanted.length || !timingSafeEqual(proof, wanted) || !allowed(channel)) return refuse()
+    }
+    void sockets().then(server => server.handleUpgrade(request, socket, head, ws => attach(channel, side, ws))).catch(refuse)
   }
 
   function check() {
@@ -97,10 +184,10 @@ export const channelModule: RelayModuleFactory = context => {
     guard()
     for (const [hash, ticket] of tickets) if (now > ticket.expiresAt) tickets.delete(hash)
     for (const channel of [...channels]) {
-      const { host, browser } = channel.lines
+      const { host, client } = channel.lines
       if (now - channel.since > channelTiming.lifeMs) { end(channel, CLOSED.limit); continue }
-      if (!(host && browser) && now - channel.since > channelTiming.ticketMs * 2) { end(channel, CLOSED.lost); continue }
-      for (const line of [host, browser]) {
+      if (!(host && client) && now - channel.since > channelTiming.ticketMs * 2) { end(channel, CLOSED.lost); continue }
+      for (const line of [host, client]) {
         if (!line || line.paused) continue
         // The answer to a ping may be behind a long queue: whoever is still draining it is alive.
         const { bufferedAmount } = line.ws
@@ -116,61 +203,9 @@ export const channelModule: RelayModuleFactory = context => {
   const listening = [context.onAccessChange(guard), context.machines.onChange(guard)]
 
   return {
-    present: machine => [...channels].filter(channel => channel.machine === machine && channel.lines.browser).map(channel => channel.user),
-    through: {
-      async 'POST desktop'(call, next) {
-        const { body, token, machine, principal, origin, requestId, who } = call
-        if (body?.action !== 'open') return next()
-        // Without a browser there is no channel to give. The machine still answers why it does not open, a closed lock included.
-        if (!origin || !machine || !principal) return next()
-        // The console repeats a request whose answer was lost, with the same key: it gets the same ticket, not a second channel.
-        const key = who?.hash + ' ' + requestId, before = requestId ? answers.get(key) : undefined
-        if (before) return before
-        if (channels.size >= ALL || [...channels].filter(item => item.user === principal.id).length >= PER_PERSON) throw new HttpError(429, 'Há telas demais abertas. Feche uma para abrir outra.')
-        const channel: Channel = { id: randomUUID(), machine, user: principal.id, token, origin, lines: {}, since: Date.now(), ended: false }
-        channels.add(channel)
-        const answer = (async (): Promise<Reply> => {
-          try {
-            await sockets()
-            const given = await next({ channel: { id: channel.id, ticket: issue(channel, 'host').ticket } })
-            if (given.status >= 300) { end(channel, CLOSED.lost); return given }
-            // The machine calls before it answers, so without its line there is nothing to show.
-            if (channel.ended || !channel.lines.host) { end(channel, CLOSED.lost); return reply({ error: 'A máquina não abriu o canal da área de trabalho.' }, 502) }
-            return reply({ channel: channel.id, ...issue(channel, 'browser') } satisfies ChannelTicket)
-          } catch (error) { end(channel, CLOSED.lost); throw error }
-        })()
-        if (requestId) {
-          answers.set(key, answer)
-          setTimeout(() => answers.delete(key), channelTiming.ticketMs).unref()
-        }
-        return answer
-      },
-    },
-    upgrade: {
-      [CHANNEL_PATH](request, socket, head) {
-        // A ticket that was refused is already spent, so its channel would only take up room.
-        let known: Channel | undefined
-        const refuse = () => { refuseUpgrade(socket, 403, 'Forbidden'); if (known) end(known, CLOSED.lost) }
-        const asked = String(request.headers['sec-websocket-protocol'] ?? '').split(',').map(item => item.trim())
-        const value = asked.find(item => item.startsWith(TICKET))?.slice(TICKET.length)
-        if (!value || !asked.includes(PROTOCOL_NAME)) return refuse()
-        const hash = digest(value), ticket = tickets.get(hash)
-        // One use, also when what comes next is refused.
-        tickets.delete(hash)
-        known = ticket?.channel
-        if (!ticket || Date.now() > ticket.expiresAt || ticket.channel.ended) return refuse()
-        const { channel, side } = ticket
-        if (side === 'host') {
-          const credential = digest(/^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? '')
-          if (!ofMachine(channel, credential)) return refuse()
-          channel.credential = credential
-        } else {
-          const proof = Buffer.from(asked.find(item => item.startsWith(PROOF))?.slice(PROOF.length) ?? ''), wanted = Buffer.from(proofOf(value, channel.token))
-          if (request.headers.origin !== channel.origin || proof.length !== wanted.length || !timingSafeEqual(proof, wanted) || !allowed(channel)) return refuse()
-        }
-        void sockets().then(server => server.handleUpgrade(request, socket, head, ws => attach(channel, side, ws))).catch(refuse)
-      },
-    },
+    present: machine => [...channels].filter(channel => channel.machine === machine && CHANNEL_USES[channel.use].present && channel.lines.client).map(channel => channel.user),
+    through: Object.fromEntries(USES.map(([use, rule]) => [rule.route, opening(use, rule)])),
+    upgrade: Object.fromEntries(USES.map(([use, rule]) => [CHANNEL_PATHS[use], arriving(use, rule)])),
     close() {
       for (const timer of timers) clearInterval(timer)
       for (const stop of listening) stop()

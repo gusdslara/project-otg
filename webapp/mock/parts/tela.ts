@@ -1,4 +1,4 @@
-// Tela: a área de trabalho remota. O canal binário não é simulado: o bilhete não leva a lugar nenhum, e e2e/tela.spec.ts põe uma tela falsa no lugar.
+// Tela: a área de trabalho remota e, com a trava fechada, os aparelhos por adb. O canal binário não é simulado: o bilhete não leva a lugar nenhum, e e2e/tela.spec.ts põe uma tela falsa no lugar.
 import type { DesktopState } from '../../../shared/contract.ts'
 import { Fail, sleep, STEP, type Part, type Pc } from '../core'
 import { person } from './contas'
@@ -8,6 +8,8 @@ const stateOf = (pc: Pc): DesktopState => pc.data.desktop ??= { state: 'missing'
 const change = (pc: Pc, next: Partial<DesktopState>) => { pc.data.desktop = { ...stateOf(pc), ...next }; pc.hub.publish('desktop', { desktop: pc.data.desktop }) }
 export const tela: Part = {
   host: {
+    'GET devices/adb': () => ({ items: [] }),
+    'POST devices/adb': () => { throw new Fail(404, 'Aparelho não encontrado.') },
     'GET desktop': ({ pc }) => ({ desktop: stateOf(pc) }),
     'POST desktop': async ({ pc, body }) => {
       const now = stateOf(pc)

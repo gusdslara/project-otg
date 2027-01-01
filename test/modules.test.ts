@@ -99,7 +99,7 @@ test('com a trava fechada nenhuma rota equivalente passa, nem para administrador
   const a = hostApp({ config: { remote: { ops: false, terminal: false, desktop: false } } })
   const b = hostApp({ config: { remote: { ops: false } } })
   try {
-    const shut: Record<Lock, [string, string][]> = { ops: [], terminal: [], desktop: [] }
+    const shut: Record<Lock, [string, string][]> = { ops: [], terminal: [], desktop: [], devices: [] }
     for (const [key, rule] of Object.entries(HOST_ROUTES)) for (const action of actionsOf(rule)) {
       const one = 'actions' in rule ? rule.actions[action!] : rule
       if (one.lock) shut[one.lock].push([key, action!])
@@ -110,6 +110,7 @@ test('com a trava fechada nenhuma rota equivalente passa, nem para administrador
       'runtime container', 'runtime start-dev', 'runtime stop-process', 'runtime tunnel-open', 'settings', 'storage use'])
     assert.ok(shut.terminal.some(([key, action]) => key === 'POST ssh' && action === 'probe') && shut.terminal.filter(([key]) => key === 'POST terminal').length >= 9)
     assert.deepEqual(shut.desktop, [['POST desktop', 'open']])
+    assert.deepEqual(shut.devices, [['POST devices/adb', 'pair'], ['POST devices/adb', 'open'], ['POST devices/adb', 'resume']])
     for (const [lock, routes] of Object.entries(shut)) for (const [key, action] of routes) {
       const body = { action, project: 'otg', id: 'web', op: 'stop', localPort: 5173, target: { project: 'otg' }, plan: 'x', path: 'package.json', content: '{}', message: 'x', confirm: true, key: 'autoCards', value: 'otg' }
       for (const extra of [as(person('admin')), { elevated: true }]) {

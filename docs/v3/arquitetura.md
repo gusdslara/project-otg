@@ -192,6 +192,7 @@ As que já existiam ficam iguais. Mudam só a permissão e a confirmação de se
 | `POST terminal` | mais `layout`, `save-layout`, `rename` | | `terminal.open` |
 | `GET ssh`, `POST ssh` | `probe`, `save`, `remove` | `SshTarget[]`, `SshProbe` | `terminal.open`; mudar, `machines.manage` |
 | `GET desktop`, `POST desktop` | `open`, `stop` | `DesktopState`, `ChannelTicket` | `desktop.open` |
+| `GET devices/adb`, `POST devices/adb` | `pair`, `open`, `resume`, `close` | `AdbDevice[]`, `ChannelTicket` | `devices.connect` ([aparelhos por adb](../aparelhos-adb.md)) |
 | `POST devices` | mais `{action: 'approve', device}` | `{ok}` | `users.manage`, senha recente (4.5) |
 | `POST session` | mais `{action: 'to-card', project}` | `{card}` | `sessions.write` e `cards.create` |
 | `POST start` | mais `kind: 'general'`, no lugar de `project` | como hoje | mais `sessions.general` |
@@ -597,6 +598,7 @@ O curinga do sudoers casa com o texto inteiro dos argumentos; por isso o ajudant
 | `ops` | `POST ops` `run`; `POST runtime` `container`, `start-dev`, `stop-process`, `tunnel-open`; `POST projects` `clone`, `test`; `POST dns` `local-expose`, `local-unexpose`; `POST files` `write`; `POST git` `stage`, `unstage`, `discard`, `commit`, `pull`, `push`; `POST settings` |
 | `terminal` | todo o `POST terminal`; `POST ssh` `probe` e `save` |
 | `desktop` | `POST desktop` `open` |
+| `devices` | `POST devices/adb` `pair`, `open` e `resume`. Ao contrário das outras, **ausente quer dizer fechada** |
 
 **A trava não segura os agentes de IA:** uma sessão roda como o mesmo usuário e pode fazer na máquina o que esse usuário faz. Ajustes da máquina e a documentação dizem isso com essas palavras. `POST start` e `POST message` não têm trava.
 
