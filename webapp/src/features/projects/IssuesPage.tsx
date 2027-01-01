@@ -10,6 +10,7 @@ import { errorText } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { safeUrl } from '@/lib/utils'
 import { useDevice, useProjectName } from '@/live/hooks'
+import { providerOf } from '../../../../shared/forge'
 import { github } from './github'
 
 interface Issue { number: number; title: string; url: string; repo?: string; labels?: { name: string }[] }
@@ -30,7 +31,7 @@ export default function IssuesPage() {
   })
   return (
     <Page width="max-w-4xl">
-      <PageHead title={t('Issues de {{name}}', { name })} subtitle={repos.join(' · ')}><LinkButton href="#/quadro">{t('GitHub Projects')}</LinkButton><Button variant="primary" icon={Plus} disabled={!data} onClick={() => void create()}>{t('Nova issue')}</Button></PageHead>
+      <PageHead title={t('Issues de {{name}}', { name })} subtitle={repos.join(' · ')}>{!data || repos.some(repo => providerOf(repo) === 'github') ? <LinkButton href="#/quadro">{t('GitHub Projects')}</LinkButton> : null}<Button variant="primary" icon={Plus} disabled={!data} onClick={() => void create()}>{t('Nova issue')}</Button></PageHead>
       {isPending ? <Skeletons /> : error ? <Empty icon={CircleDot} title={t('Não deu para ler as issues')} action={<Button onClick={() => void refetch()}>{t('Tentar de novo')}</Button>}>{errorText(error)}</Empty>
         : data.items.length ? <ul className="divide-y border-y">{data.items.map(issue => (
           <li key={(issue.repo ?? '') + issue.number} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">

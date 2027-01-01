@@ -80,9 +80,9 @@ O painel não guarda cópia dos arquivos: cada abertura do link é lida da máqu
 Na **Nova sessão**, **Projeto** e **Máquina** são escolhas separadas. Um projeto é um repositório: tem o nome dele e aparece uma vez só, no painel inteiro e no relógio, mesmo que esteja em várias máquinas ou em duas pastas da mesma. Ao escolhê-lo, a conversa vai para uma máquina ligada que já o tenha. Se nenhuma puder agora, vai para uma que possa baixá-lo, e a tela diz qual. Se a máquina escolhida ainda não tem o projeto, o OTG pede a senha do site, baixa o repositório, instala as dependências pelo arquivo de versões dele (Bun, npm, pnpm, Yarn, Go, Cargo, uv, Poetry, Composer ou Bundler) e começa a conversa. O andamento aparece na tela e em **Tarefas** da máquina, e segue sem ninguém olhando.
 
 - Uma dependência que não instalou não impede o começo: a IA é avisada do que faltou.
-- O que não foi enviado ao GitHub não vai junto. Repositório privado precisa do GitHub conectado naquela máquina.
+- O que não foi enviado ao GitHub ou ao GitLab não vai junto. Repositório privado precisa da conta dele conectada naquela máquina.
 - A IA escolhida precisa estar conectada na máquina, em **Ferramentas**.
-- Uma pasta sem repositório no GitHub fica com o nome dado a ela e só abre nas máquinas que já a têm. A segunda cópia de um repositório na mesma máquina diz também a pasta, por exemplo `loja (testes)`.
+- Uma pasta sem repositório no GitHub nem no GitLab fica com o nome dado a ela e só abre nas máquinas que já a têm. A segunda cópia de um repositório na mesma máquina diz também a pasta, por exemplo `loja (testes)`.
 
 ### Pasta raiz: vários projetos ou um projeto novo
 
@@ -209,10 +209,11 @@ No menu **⋯** de qualquer máquina, **Nome e ícone** muda como ela aparece no
 
 ## Contas e Drive
 
-Em **Ajustes → Contas e Drive** ficam, em um lugar só, as contas do Claude Code, do Antigravity, do Codex e do GitHub em cada máquina. **Conectar** abre o pedido na máquina escolhida e mostra aqui o botão **Abrir link**, então dá para entrar pelo navegador do celular numa máquina que nem tem tela. O resto depende da conta:
+Em **Ajustes → Contas e Drive** ficam, em um lugar só, as contas do Claude Code, do Antigravity, do Codex, do GitHub e do GitLab em cada máquina. **Conectar** abre o pedido na máquina escolhida e mostra aqui o botão **Abrir link**, então dá para entrar pelo navegador do celular numa máquina que nem tem tela. O resto depende da conta:
 
 - **Codex:** no aplicativo do celular, entre na conta e pronto: a página fecha, você volta ao app e a conta entra sozinha. Não é preciso ligar nada no ChatGPT. No navegador do computador, a última página não abre; é assim mesmo: copie o endereço inteiro dela e cole na tela.
 - **GitHub:** copie o código da tela e cole no site.
+- **GitLab:** o mesmo, ou um token. Para uma instância própria, diga o servidor antes de conectar. Veja [GitLab](#gitlab).
 - **Claude Code e Antigravity:** o site mostra um código no fim, e ele é colado aqui.
 
 **Copiar link** serve para entrar em outro aparelho. **Instalar** aparece quando falta o programa. A conta fica guardada só na máquina. A busca rápida (**Ctrl K**) também leva até lá: digite "conectar".
@@ -278,6 +279,23 @@ Quando uma máquina está perto do limite, ou já tem o máximo de conversas tra
 - Para desligar: **Vez e recursos**, **Limites**, **Mandar pedidos novos para outra máquina**.
 
 Vale para conversas novas começadas no console. Cards, conversas em andamento e o aplicativo Android ficam na máquina escolhida.
+
+## GitLab
+
+Funciona com o gitlab.com e com uma instância própria em https, inclusive projetos dentro de vários grupos. A conta é da máquina, no programa `glab` (GitLab CLI): vale para o OTG, para as conversas e para quem usa o terminal dela.
+
+1. Em **Ajustes → Contas e Drive**, escolha **GitLab** na máquina. Se faltar o `glab`, toque em **Instalar**.
+2. Para uma instância própria, escreva só o servidor, por exemplo `git.exemplo.com`. Cabe uma conta em cada servidor.
+3. Entre pelo link ou com um token de acesso pessoal com os escopos `api` e `write_repository`. Uma instância própria costuma pedir o token.
+
+Com a conta conectada:
+
+- **Clonar:** em **Projetos → Adicionar projeto**, a aba do GitLab lista os seus projetos, com busca. Clone e push usam essa conta.
+- **Publicar:** no menu de um projeto sem repositório, **Publicar no GitLab** cria o projeto lá e envia a branch atual. Só entra o que já está em commit.
+- **Issues:** aparecem na mesma tela das do GitHub, e dá para criar e renomear.
+- **Kanban:** o card abre um MR, espera a pipeline, comenta a revisão e faz o merge. Se o projeto pede aprovação ou tem um passo manual, o card para e pede você. Depois de resolver, retome.
+
+O token vai só para o servidor dele e não aparece em tela, registro nem endereço. Os quadros de issues do GitLab não aparecem no OTG. Os detalhes estão em [GitLab no Project OTG](gitlab.md).
 
 ## GitHub
 

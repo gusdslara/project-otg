@@ -39,27 +39,35 @@ function miseSteps(): Step[] {
   ]
 }
 
-export const INSTALLERS: Record<Exclude<AgentId, 'github'>, [url: string, shell: string, env?: Record<string, string>]> = {
+/** These two publish a ready file for each version, with the list of sums beside it. */
+type Published = 'github' | 'gitlab'
+const PUBLISHED: Record<Published, { package: string; inside: (name: string) => string; files: (version: string, kind: string) => { base: string; name: string; sums: string } }> = {
+  github: { package: 'gh', inside: name => name + '/bin/gh', files: (version, kind) => ({ base: `https://github.com/cli/cli/releases/download/v${version}/`, name: `gh_${version}_linux_${kind}`, sums: `gh_${version}_checksums.txt` }) },
+  gitlab: { package: 'glab', inside: () => 'bin/glab', files: (version, kind) => ({ base: `https://gitlab.com/gitlab-org/cli/-/releases/v${version}/downloads/`, name: `glab_${version}_linux_${kind}`, sums: 'checksums.txt' }) },
+}
+const isPublished = (agent: AgentId): agent is Published => Object.hasOwn(PUBLISHED, agent)
+
+export const INSTALLERS: Record<Exclude<AgentId, Published>, [url: string, shell: string, env?: Record<string, string>]> = {
   claude: ['https://claude.ai/install.sh', 'bash'], codex: ['https://chatgpt.com/codex/install.sh', 'sh', { CODEX_NON_INTERACTIVE: '1' }], antigravity: ['https://antigravity.google/cli/install.sh', 'bash'],
 }
 async function agentSteps(agent: AgentId, tools: Tools): Promise<Step[]> {
-  if (agent !== 'github') {
+  if (!isPublished(agent)) {
     const [url, shell, env] = INSTALLERS[agent], file = cache(agent + '-instalar.sh')
     return [{ what: DOWNLOAD, command: download(url, file) }, { what: INSTALL, command: { file: shell, args: [file], ...(env ? { env } : {}) } }]
   }
-  const { family } = distro()
-  if (family === 'termux' || family === 'brew') return [{ what: INSTALL, command: COMMANDS[family].install('gh') }]
+  const { family } = distro(), from = PUBLISHED[agent]
+  if (family === 'termux' || family === 'brew') return [{ what: INSTALL, command: COMMANDS[family].install(from.package) }]
   const kind = ({ x64: 'amd64', arm64: 'arm64' } as Record<string, string>)[arch()]
   if (!kind) throw new HttpError(409, 'Não há instalador para o processador desta máquina.')
-  if (!tools.latest.single('github')) await tools.latest.look()
-  const version = tools.latest.single('github')
+  if (!tools.latest.single(agent)) await tools.latest.look()
+  const version = tools.latest.single(agent)
   if (!version) throw new HttpError(409, 'Não consegui saber qual é a versão mais nova. Confira a internet desta máquina.')
-  const base = `https://github.com/cli/cli/releases/download/v${version}/`, name = `gh_${version}_linux_${kind}`, file = cache(name + '.tar.gz'), sums = cache('gh-somas.txt')
+  const { base, name, sums: list } = from.files(version, kind), program = from.inside(name), file = cache(name + '.tar.gz'), sums = cache(from.package + '-somas.txt')
   return [
-    { what: text('Baixar a lista de conferência'), command: download(base + `gh_${version}_checksums.txt`, sums) },
+    { what: text('Baixar a lista de conferência'), command: download(base + list, sums) },
     { what: DOWNLOAD, command: download(base + name + '.tar.gz', file), check: { file, sums, name: name + '.tar.gz' } },
-    { what: text('Abrir o arquivo'), command: { file: 'tar', args: ['-xzf', file, '-C', cache(), name + '/bin/gh'] } },
-    { what: INSTALL, command: { file: 'install', args: ['-D', '-m', '755', cache(name, 'bin/gh'), local('bin/gh')] } },
+    { what: text('Abrir o arquivo'), command: { file: 'tar', args: ['-xzf', file, '-C', cache(), program] } },
+    { what: INSTALL, command: { file: 'install', args: ['-D', '-m', '755', cache(program), local('bin/' + from.package)] } },
   ]
 }
 
@@ -89,14 +97,14 @@ export async function installSteps({ spec, versions }: Found, version: string | 
   return { version: chosen, steps: [...(id === 'mise' && !manager.present() ? miseSteps() : []), ...manager.install(spec, chosen, first).map(command => ({ what: text('Instalar {{name}} {{version}}', { name: spec.name, version: chosen }), command }))] }
 }
 
-const SELF: Record<Exclude<AgentId, 'github'>, Command> = { claude: { file: 'claude', args: ['update'] }, codex: { file: 'codex', args: ['update'] }, antigravity: { file: 'agy', args: ['update'] } }
+const SELF: Record<Exclude<AgentId, Published>, Command> = { claude: { file: 'claude', args: ['update'] }, codex: { file: 'codex', args: ['update'] }, antigravity: { file: 'agy', args: ['update'] } }
 /** Empty when there is nothing newer. The version that was in use stays installed: a project may ask for it. */
 export async function updateSteps(found: Found, tools: Tools): Promise<Step[]> {
   const { spec, versions, path, version } = found, what = text('Atualizar {{name}}', { name: spec.name })
   if (spec.agent) {
     const newest = tools.latest.single(spec.id)
     if (newest && newest === version) return []
-    return spec.agent === 'github' ? agentSteps('github', tools) : [{ what, command: SELF[spec.agent] }]
+    return isPublished(spec.agent) ? agentSteps(spec.agent, tools) : [{ what, command: SELF[spec.agent] }]
   }
   const active = versions.find(item => item.active && item.from !== 'system') ?? (versions[0]?.from === 'system' && !path?.includes('/.bun/') ? versions.find(item => item.from !== 'system') : undefined)
   if (!active) return spec.id === 'bun' && path?.includes('/.bun/') && tools.latest.best(spec) !== version ? [{ what, command: { file: path, args: ['upgrade'] } }] : []

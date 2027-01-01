@@ -37,9 +37,16 @@ export const needsLogin = (tool: Tool) => tool.installed && Boolean(tool.login) 
 /** As que já estão, os três agentes e o que algum projeto pede e falta. O resto fica atrás de "Instalar outra". */
 export const isShown = (tool: Tool) => tool.installed || tool.group === 'agents' || tool.usedBy.length > 0
 
-export const loginText = ({ state, account }: NonNullable<Tool['login']>) => state === 'ok' ? account ?? tr('conectada') : state === 'expired' ? tr('a conta expirou') : tr('sem conta conectada')
+export const loginText = ({ state, account }: Pick<NonNullable<Tool['login']>, 'state' | 'account'>) => state === 'ok' ? account ?? tr('conectada') : state === 'expired' ? tr('a conta expirou') : tr('sem conta conectada')
+/** Uma das contas do GitLab deixou de valer, mesmo com outra funcionando. */
+export const lapsed = (login: Tool['login']) => Boolean(login?.servers?.some(item => item.state !== 'ok'))
+/** As contas do GitLab: uma em cada servidor, com a que pede atenção na frente. Uma só, no gitlab.com, aparece como a do GitHub. */
+export const serversText = (login: NonNullable<Tool['login']>) => {
+  const servers = [...login.servers ?? []].sort((a, b) => Number(a.state === 'ok') - Number(b.state === 'ok'))
+  return servers.length > 1 || servers.some(({ host }) => host !== 'gitlab.com') ? servers.map(item => item.host + ': ' + loginText(item)).join(' · ') : loginText(login)
+}
 /** Da chave só se sabe quando foi guardada: ela não volta da máquina. */
-export const keyText = (login: Tool['login']) => login?.keySavedAt ? tr('Chave salva: {{day}}', { day: dayName(login.keySavedAt) }) : ''
+export const keyText = (login: { keySavedAt?: number } | undefined) => login?.keySavedAt ? tr('Chave salva: {{day}}', { day: dayName(login.keySavedAt) }) : ''
 
 export interface Elsewhere { machine: MachineView; tool: Tool }
 /** A mesma ferramenta nas outras máquinas ligadas, para comparar a versão e saber onde falta entrar na conta. */

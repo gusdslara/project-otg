@@ -22,7 +22,7 @@ export function bestPlace(choice: Choice, machines: Pick<MachineView, 'id' | 'st
 
 /** Por que esta máquina não pode baixar o projeto e começar nele agora. Nada: pode. */
 export function whyNotHere(t: ReturnType<typeof useT>, choice: Choice, machine: MachineView, inventory: Inventory | undefined): string | undefined {
-  if (!choice.repo) return choice.root ? t('Esta pasta só existe na máquina dela.') : t('O projeto não está aqui e não tem repositório no GitHub para baixar.')
+  if (!choice.repo) return choice.root ? t('Esta pasta só existe na máquina dela.') : t('O projeto não está aqui e não tem repositório no GitHub nem no GitLab para baixar.')
   if (machine.state !== 'online' || !inventory) return t('Ligue a máquina para baixar o projeto nela.')
   const able = inventory.capabilities?.cloneStart
   if (machine.outdated || !able) return t('Atualize o OTG desta máquina para usar.')

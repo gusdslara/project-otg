@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import { HttpError, object, string, type Data } from '../common.ts'
 import { SITUATIONS, type Check, type Progress, type Situation, type TestReport } from '../contract.ts'
+import { changeOf } from '../../shared/forge.ts'
 import { holdsNext, waitText, type CardBefore } from '../../shared/sequence.ts'
 import { savedCommand } from './command.ts'
 import { clip, mask } from './text.ts'
@@ -244,6 +245,8 @@ const copy = (card: Card): Card => ({ ...card, approvals: [...card.approvals] })
 export const live = (card: Card, now: number) => card.leaseUntil !== null && card.leaseUntil > now
 /** Whether a card in A fazer may begin without anybody else saying so. The switch of the project only makes a difference for the ones that were there before moving meant releasing. */
 const allowed = (card: Card, project: Project) => card.released || card.queued || project.autoStart
+/** PR or MR, as the one who keeps the repository of this card calls it. */
+const kindOf = (card: Card) => card.pr ? changeOf(card.pr).kind : 'PR'
 export const merged = (card: Card) => card.pr?.state === 'merged'
 export const autoReview = (card: Card, project: Project) => card.autoReview ?? project.autoReview
 export const autoPublish = (card: Card, project: Project) => card.autoPublish ?? project.autoPublish
@@ -455,7 +458,7 @@ export function move(before: Card, column: unknown, now: number): Change {
     return { card, events: [state('Card movido para A fazer.')] }
   }
   if (to === 'todo' && (from === 'ready' || from === 'review')) {
-    if (merged(before)) throw new Conflict('O PR deste card já foi mesclado. Crie outro card para continuar.')
+    if (merged(before)) throw new Conflict('O ' + kindOf(before) + ' deste card já foi mesclado. Crie outro card para continuar.')
     if (before.stage === 'merging' && live(before, now)) throw new Conflict('O merge está em andamento. Pause o card antes.')
     halt(card)
     unflag(card)
@@ -567,7 +570,7 @@ export function act(before: Card, value: unknown, project: Project, now: number,
     return done('Você assumiu o card. Sessão, branch e pasta foram mantidas.' + (card.worktree ? ' Pasta: ' + card.worktree : ''), 'take_over', true)
   }
   if (action === 'cancel') {
-    if (merged(card) || card.column === 'delivered') throw new Conflict('O PR deste card já foi mesclado.')
+    if (merged(card) || card.column === 'delivered') throw new Conflict('O ' + kindOf(card) + ' deste card já foi mesclado.')
     if (card.column === 'ideas') return same
     halt(card)
     unflag(card)
@@ -632,7 +635,7 @@ export function message(before: Card, project: Project, context: Context): { car
     const waits = card.signal !== null && ['question', 'permission'].includes(card.signal.situation)
     return keep(!context.seen(card.sessionHost!) || waits ? 'next_round' : card.column === 'delivered' ? 'reopened' : 'now')
   }
-  if (card.column === 'delivered' || merged(card)) throw new Conflict('O PR deste card já foi mesclado. Crie outro card com o pedido.')
+  if (card.column === 'delivered' || merged(card)) throw new Conflict('O ' + kindOf(card) + ' deste card já foi mesclado. Crie outro card com o pedido.')
   if (['ideas', 'todo'].includes(card.column)) return keep('next_round')
   // Pausing and spending more are decisions of their own: a message does not take them.
   if (card.flag === 'paused' && card.hold !== 'interrupted') return keep('next_round')
@@ -773,7 +776,7 @@ export function advance(before: Card, report: Report, project: Project, ctx: { l
   }
   if (next && next !== card.stage) {
     if (!NEXT[card.stage].includes(next)) throw new Conflict('Etapa fora de ordem: ' + card.stage + ' → ' + next + '.')
-    if (AFTER_MERGE.includes(next) !== merged(card)) throw new Conflict(merged(card) ? 'O PR deste card já foi mesclado.' : 'O PR ainda não foi mesclado.')
+    if (AFTER_MERGE.includes(next) !== merged(card)) throw new Conflict('O ' + kindOf(card) + (merged(card) ? ' deste card já foi mesclado.' : ' ainda não foi mesclado.'))
     if (next === 'opening_pr' && (card.tests?.state !== 'passed' || card.column !== 'coding')) throw new Conflict('Testes não aprovados.')
     if (next === 'waiting_review' && card.pr?.state !== 'open') throw new Conflict('O PR ainda não foi aberto.')
     if (next === 'reviewing' && card.column !== 'review') throw new Conflict('A review ainda não foi autorizada.')

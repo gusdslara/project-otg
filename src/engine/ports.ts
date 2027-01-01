@@ -75,9 +75,13 @@ export type DevServers = {
 export type PullRequest = {
   number: number; url: string; state: 'open' | 'merged' | 'closed'; headSha: string
   mergeable: 'yes' | 'no' | 'unknown'; mergeSha: string | null
-  checks: { state: 'none' | 'pending' | 'passed' | 'failed'; failed: string[] }
+  /** Waiting does not solve it: what a person has to do there, in one sentence. */
+  blocked?: string
+  /** manual: everything ran, and the rest waits for somebody to press a button there. */
+  checks: { state: 'none' | 'pending' | 'passed' | 'failed' | 'manual'; failed: string[] }
 }
-export type GitHub = {
+/** Who keeps the repository: GitHub or GitLab. A PullRequest is also the merge request of GitLab. */
+export type Forge = {
   find: (repo: string, branch: string) => Promise<PullRequest | null>
   create: (repo: string, input: { branch: string; base: string; title: string; body: string }) => Promise<PullRequest>
   get: (repo: string, number: number) => Promise<PullRequest>

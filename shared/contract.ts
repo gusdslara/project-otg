@@ -164,8 +164,8 @@ export interface AuditEntry {
 // ---------- máquina ----------
 
 export type MachineRole = 'dev' | 'deploy' | 'other' | 'phone'
-/** ops, terminal, desktop e devices também refletem as travas do host.json. inspect: a leitura com root do otg-admin; admin: os verbos dele que mudam a máquina. */
-export type Feature = 'metrics' | 'docker' | 'services' | 'caddy' | 'updates' | 'ops' | 'inspect' | 'admin' | 'terminal' | 'desktop' | 'devices' | 'dependencies'
+/** gitlab: há conta em pelo menos um servidor, e a máquina lista, cria e publica projetos nele. ops, terminal, desktop e devices também refletem as travas do host.json. inspect: a leitura com root do otg-admin; admin: os verbos dele que mudam a máquina. */
+export type Feature = 'metrics' | 'docker' | 'services' | 'caddy' | 'updates' | 'ops' | 'inspect' | 'admin' | 'terminal' | 'desktop' | 'devices' | 'dependencies' | 'gitlab'
 /** Travas de "remote" no host.json. Valem no despacho único do host, para qualquer papel. Não seguram os agentes de IA, que rodam como o mesmo usuário.
  * Ausente, a trava está aberta; só devices é o contrário: sem "devices": true escrito, está fechada. */
 export type Lock = 'ops' | 'terminal' | 'desktop' | 'devices'
@@ -277,6 +277,8 @@ export interface ProjectUsage {
   disk: Known<{ total: number; redo: number }>
   net: Known<{ down: number; up: number; source: 'container' | 'caddy' | 'service' | 'estimate' }>
 }
+/** groups: cada grupo com o servidor na frente. missed: os servidores que não responderam agora. */
+export interface GitlabProjects { servers: string[]; items: { repo: string; description?: string; at?: number }[]; groups?: string[]; missed?: string[] }
 export interface Tech { id: string; name: string; version?: string; from?: string }
 export interface ProjectInfo {
   id: string; name: string; path?: string; repo?: string; machine: string
@@ -309,7 +311,9 @@ export interface Tool {
   installed: boolean; version?: string; latest?: string
   versions?: { version: string; active: boolean; from?: string; usedBy: string[] }[]
   from?: string; sizeBytes?: number
-  login?: { state: 'ok' | 'missing' | 'expired'; account?: string; methods: ('account' | 'key')[]; keySavedAt?: number }
+  login?: { state: 'ok' | 'missing' | 'expired'; account?: string; methods: ('account' | 'key')[]; keySavedAt?: number
+    /** Só no GitLab, que pode ter uma conta em cada servidor: gitlab.com e as instâncias próprias. */
+    servers?: { host: string; state: 'ok' | 'missing' | 'expired'; account?: string; keySavedAt?: number }[] }
   usedBy: string[]; actions: OpId[]; locked?: string
 }
 
@@ -328,8 +332,8 @@ export interface OpParams {
   'tool.remove': { tool: string; version?: string }
   'tool.default': { tool: string; version: string }
   /** key só existe com method "key" e é gravada no host. */
-  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github'; method: 'account' | 'key'; key?: string }
-  'agent.disconnect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' }
+  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string }
+  'agent.disconnect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; host?: string }
   'swap.create': { sizeMb: number }
   'swap.remove': Record<string, never>
   'space.free': { what: ('docker-images' | 'docker-cache' | 'package-cache')[] }
@@ -425,7 +429,7 @@ export type OpsInput =
   | { [Id in OpId]: { action: 'plan'; op: Id; params: PublicParams<Id> } }[OpId]
   | ({ action: 'run'; plan: string; confirm?: string } & Partial<Record<SecretParam, string>>)
 export interface Task {
-  id: string; op: OpId | 'project.clone' | 'project.test' | 'drive.setup'; machine: string; owner: string | null; title: Text
+  id: string; op: OpId | 'project.clone' | 'project.test' | 'project.publish' | 'drive.setup'; machine: string; owner: string | null; title: Text
   state: 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
   steps: { what: Text; state: 'pending' | 'running' | 'done' | 'failed' }[]
   /** A tarefa espera a pessoa: abrir um link e digitar o código, colar um código, ou confirmar que ainda alcança a máquina. O endereço de onde sai o código vai em `label.params.url`, e a tela o mostra como botão. */
@@ -628,6 +632,7 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
   'GET projects': added('published.view'),
   'GET projects/:id': added('published.view'),
   'POST projects': { actions: {
+    gitlab: added('projects.manage'), publish: added('projects.manage', { elevate: 'hour', audit: true, lock: 'ops' }),
     add: added('projects.manage', { elevate: 'hour', audit: true }), clone: added('projects.manage', { elevate: 'hour', audit: true, lock: 'ops' }), link: added('projects.manage', { audit: true }),
     remove: added('projects.manage', { elevate: 'fresh', audit: true }), refresh: added('published.view'), test: added('tests.run', { audit: true, lock: 'ops' }),
   } },
@@ -730,6 +735,10 @@ export interface HostInput {
   'POST projects':
     /** Só pasta dentro do alcance de quem pede; fora dele, só o administrador. */
     | { action: 'add'; path: string; name?: string } | { action: 'clone'; repo: string; parent?: string; /** Depois de baixar, instala as dependências e começa esta conversa no projeto: o corpo de POST start, sem project. */ start?: object }
+    /** Os projetos das contas do GitLab desta máquina. groups: também os grupos em que dá para criar. */
+    | { action: 'gitlab'; host?: string; search?: string; groups?: boolean }
+    /** Cria o projeto no GitLab, liga a pasta a ele como origin e envia a branch atual. Sem group, na própria conta. */
+    | { action: 'publish'; project: string; host: string; group?: string; name: string; visibility: 'private' | 'public' }
     | { action: 'link'; project: string; machine: string; other: string | null }
     /** Tira do painel; não apaga arquivo. */
     | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' } | { action: 'test'; project: string }
@@ -763,8 +772,8 @@ export interface HostReply {
   'GET machine/always': AlwaysReport
   'GET projects': { items: ProjectInfo[] }
   'GET projects/:id': { project: ProjectDetail }
-  /** clone e test devolvem a tarefa; os outros, o projeto. */
-  'POST projects': { project?: ProjectInfo; task?: Task }
+  /** clone, publish e test devolvem a tarefa; gitlab, a lista; os outros, o projeto. */
+  'POST projects': { project?: ProjectInfo; task?: Task; gitlab?: GitlabProjects }
   'GET tools': { items: Tool[] }
   /** A resposta de plan é a prévia; a de run é a tarefa, com 202. */
   'POST ops': Plan | Task

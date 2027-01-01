@@ -40,7 +40,7 @@ async function deliver(link: string, pasted: string) {
  * address to open and the code to type, and takes back what the person pastes, without passing it as an argument.
  */
 export async function signIn(task: OpHandle, { login, link, code, paste, back }: Pick<Account, 'login' | 'link' | 'code' | 'paste' | 'back'>) {
-  const env = { TERM: 'xterm-256color', BROWSER: 'true' }, folder = mkdtempSync(join(tmpdir(), 'otg-entrar-')), end = join(folder, 'fim')
+  const env = { TERM: 'xterm-256color', BROWSER: 'true', ...login.env }, folder = mkdtempSync(join(tmpdir(), 'otg-entrar-')), end = join(folder, 'fim')
   const ended = () => { try { return readFileSync(end, 'utf8').trim() } catch { return undefined } }
   const tmux = (args: string[], input?: string) => run('tmux', ['-S', join(folder, 'tmux'), '-f', '/dev/null', ...args], { env, input })
   try {

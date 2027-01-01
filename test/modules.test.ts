@@ -106,7 +106,7 @@ test('com a trava fechada nenhuma rota equivalente passa, nem para administrador
     }
     // The same list the documents promise to the owner of the machine.
     assert.deepEqual(shut.ops.map(([key, action]) => [key.slice(5), action].filter(Boolean).join(' ')).sort(), ['dev configure', 'dev down', 'dev restart', 'dev up', 'dns local-expose', 'dns local-unexpose', 'files write',
-      'git commit', 'git discard', 'git pull', 'git push', 'git stage', 'git unstage', 'machine prepare-stop', 'ops run', 'projects clone', 'projects test',
+      'git commit', 'git discard', 'git pull', 'git push', 'git stage', 'git unstage', 'machine prepare-stop', 'ops run', 'projects clone', 'projects publish', 'projects test',
       'runtime container', 'runtime start-dev', 'runtime stop-process', 'runtime tunnel-open', 'settings', 'storage use'])
     assert.ok(shut.terminal.some(([key, action]) => key === 'POST ssh' && action === 'probe') && shut.terminal.filter(([key]) => key === 'POST terminal').length >= 9)
     assert.deepEqual(shut.desktop, [['POST desktop', 'open']])

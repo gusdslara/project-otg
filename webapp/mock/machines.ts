@@ -31,7 +31,7 @@ export function machineFacts(id: string, now = Date.now()): Row | undefined {
     infos: [
       project('casa', now, 'p-otg', 'project-otg', { path: '/home/demo/dev/project-otg', repo: 'exemplo/project-otg', state: 'running', stack: [tech('react', 'React', '19.2'), tech('bun', 'Bun', '1.4'), tech('tailwindcss', 'Tailwind CSS', '4.1')], usage: usage(now, 5, 370, 3.2, 1200, 800), deps: known({ vulnerable: 0, outdated: 6 }, now) }),
       project('casa', now, 'p-loja', 'lojamodelo', { path: '/home/demo/dev/lojamodelo', repo: 'exemplo/lojamodelo', state: 'running', stack: [tech('nextdotjs', 'Next.js', '16'), tech('postgresql', 'PostgreSQL', '18'), tech('docker', 'Docker')], usage: usage(now, 2, 640, 5.8, 900, 400), deps: known({ vulnerable: 2, worst: 'high' as const, outdated: 11 }, now), links: [{ machine: 'vps', project: 'p-loja' }] }),
-      project('casa', now, 'p-api', 'API de preços', { path: '/home/demo/dev/precos', repo: 'exemplo/precos', stack: [tech('go', 'Go', '1.26'), tech('redis', 'Redis', '8')], deps: { unknown: 'pending' } }),
+      project('casa', now, 'p-api', 'API de preços', { path: '/home/demo/dev/precos', repo: 'gitlab.com/exemplo/loja/precos', stack: [tech('go', 'Go', '1.26'), tech('redis', 'Redis', '8')], deps: { unknown: 'pending' } }),
     ],
     consumers: [
       { id: 'agent:claude', kind: 'agent', name: 'Claude Code', brand: 'claude', ram: 2.6 * GB, cpu: 9, sessions: 2 }, { id: 'project:p-loja', kind: 'project', name: 'lojamodelo', brand: 'nextdotjs', ram: 640 * MB, cpu: 2 },
@@ -58,7 +58,7 @@ export function machineFacts(id: string, now = Date.now()): Row | undefined {
     ] as Unit[],
     infos: [
       project('vps', now, 'p-loja', 'lojamodelo', { path: '/srv/lojamodelo', repo: 'exemplo/lojamodelo', state: 'live', urls: ['https://loja.exemplo.com'], stack: [tech('nextdotjs', 'Next.js', '16'), tech('postgresql', 'PostgreSQL', '18'), tech('docker', 'Docker')], usage: usage(now, 28, 790, 14, 1_200_000, 4_100_000), deps: known({ vulnerable: 2, worst: 'high' as const, outdated: 11 }, now), links: [{ machine: 'casa', project: 'p-loja' }] }),
-      project('vps', now, 'p-api', 'API de preços', { path: '/srv/precos', repo: 'exemplo/precos', state: 'live', urls: ['https://precos.exemplo.com'], stack: [tech('go', 'Go', '1.26')], usage: usage(now, 3, 74, 0.6, 80_000, 210_000), deps: known({ vulnerable: 0, outdated: 1 }, now) }),
+      project('vps', now, 'p-api', 'API de preços', { path: '/srv/precos', repo: 'gitlab.com/exemplo/loja/precos', state: 'live', urls: ['https://precos.exemplo.com'], stack: [tech('go', 'Go', '1.26')], usage: usage(now, 3, 74, 0.6, 80_000, 210_000), deps: known({ vulnerable: 0, outdated: 1 }, now) }),
       project('vps', now, 'p-pagina', 'Página inicial', { path: '/srv/pagina', state: 'live', urls: ['https://exemplo.com'], stack: [tech('astro', 'Astro', '6')], usage: { cpu: { unknown: 'unsupported' }, ram: { unknown: 'unsupported' }, disk: known({ total: 90 * MB, redo: 0 }, now), net: known({ down: 9000, up: 60_000, source: 'caddy' as const }, now) }, deps: { unknown: 'unsupported' }, canTest: false }),
     ],
     consumers: [

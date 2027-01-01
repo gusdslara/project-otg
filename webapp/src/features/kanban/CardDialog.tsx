@@ -29,6 +29,7 @@ import { MoveMenu } from './CardTile'
 import { actionsFor, columnLabel, ownUrl, placeOf, priorityLabel, proofOf, type ActionId } from './model'
 import { Sequence, TurnOn } from './Sequence'
 import { Timeline } from './Timeline'
+import { changeOf } from '../../../../shared/forge'
 
 export function CardDialog({ id, projects, onClose }: { id: string; projects: KanbanProject[]; onClose(): void }) {
   const t = useT()
@@ -151,7 +152,7 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
           <Row label={t('Ambiente')}>{card.environment === 'dev' ? 'dev' + (project?.dev?.branch ? ' (branch ' + project.dev.branch + ')' : '') : 'main'}</Row>
           {url ? <Row label={t('Publicado em')}><Out href={url} icon={ExternalLink}>{bare(url)}</Out></Row> : projectUrl ? <Row label={t('Endereço do projeto')}><Out href={projectUrl} icon={ExternalLink}>{bare(projectUrl)}</Out></Row> : null}
           {card.deployment ? <Row label={t('Publicação')}><span className={cn(card.deployment.healthy === false && 'text-danger')}>{t(deployState[card.deployment.state] ?? card.deployment.state)}{card.deployment.healthy === true ? ', ' + t('respondendo') : card.deployment.healthy === false ? ', ' + t('sem resposta') : ''}</span>{card.deployment.sha ? <Mono className="ml-2 text-xs">{card.deployment.sha.slice(0, 7)}</Mono> : null}{card.deployment.checkedAt ? <span className="block text-xs text-muted">{t('conferido {{when}}', { when: ago(card.deployment.checkedAt) })}</span> : null}</Row> : null}
-          {card.pr && prUrl ? <Row label="PR"><Out href={prUrl} icon={GitPullRequest}>#{card.pr.number}</Out> <span className="text-muted">{t(prState[card.pr.state] ?? card.pr.state)}</span></Row> : null}
+          {card.pr && prUrl ? <Row label={changeOf(card.pr).kind}><Out href={prUrl} icon={GitPullRequest}>{changeOf(card.pr).short}</Out> <span className="text-muted">{t(prState[card.pr.state] ?? card.pr.state)}</span></Row> : null}
           {card.branch ? <Row label={t('Branch')}><Mono className="break-all">{card.branch}</Mono></Row> : null}
           <Row label={t('Prioridade')}>{t(priorityLabel[card.priority])}</Row>
           <Row label={t('Programa')}>{pickText(card.coder)}{card.inherits?.coder ? <span className="text-muted"> ({t('do projeto')})</span> : null}</Row>

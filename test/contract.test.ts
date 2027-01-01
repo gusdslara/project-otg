@@ -36,7 +36,7 @@ test('cada trava cobre todas as rotas que fazem o mesmo', () => {
   const locked = (lock: string) => rules(HOST_ROUTES).filter(([, rule]) => rule.lock === lock).map(([name]) => name).sort()
   assert.deepEqual(locked('ops'), [
     'POST dev configure', 'POST dev down', 'POST dev restart', 'POST dev up', 'POST dns local-expose', 'POST dns local-unexpose', 'POST files write',
-    'POST git commit', 'POST git discard', 'POST git pull', 'POST git push', 'POST git stage', 'POST git unstage', 'POST machine prepare-stop', 'POST ops run', 'POST projects clone', 'POST projects test',
+    'POST git commit', 'POST git discard', 'POST git pull', 'POST git push', 'POST git stage', 'POST git unstage', 'POST machine prepare-stop', 'POST ops run', 'POST projects clone', 'POST projects publish', 'POST projects test',
     'POST runtime container', 'POST runtime start-dev', 'POST runtime stop-process', 'POST runtime tunnel-open', 'POST settings', 'POST storage use',
   ])
   assert.deepEqual(locked('desktop'), ['POST desktop open'])

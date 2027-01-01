@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import type { Data } from '../common.ts'
 import { mask } from '../kanban/text.ts'
-import type { GitHub, PullRequest } from './ports.ts'
+import type { Forge, PullRequest } from './ports.ts'
 
 const exec = promisify(execFile)
 const FIELDS = 'number,url,state,headRefOid,mergeable,mergeCommit,statusCheckRollup'
@@ -24,7 +24,7 @@ export function parsePr(row: Data): PullRequest {
 }
 
 /** GitHub through the gh CLI logged in on this machine. */
-export function createGithubCli(options: { token?: () => string | undefined; env?: NodeJS.ProcessEnv; run?: (args: string[]) => Promise<string> } = {}): GitHub {
+export function createGithubCli(options: { token?: () => string | undefined; env?: NodeJS.ProcessEnv; run?: (args: string[]) => Promise<string> } = {}): Forge {
   const gh = options.run ?? (async (args: string[]) => {
     const token = options.token?.()
     try {

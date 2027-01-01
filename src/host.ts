@@ -239,13 +239,13 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   /** A project is its repository, so it has the same name on every machine. Another copy of it on this one also says its folder. */
   function nameAll() {
     const first = new Map<string, Project>()
-    const rank = (project: Project) => (unusable.has(project.id) ? 4 : 0) + (configured.has(project.id) ? 0 : 2) + (basename(project.cwd).toLowerCase() === owned.get(project.id)!.split('/')[1].toLowerCase() ? 0 : 1)
+    const rank = (project: Project) => (unusable.has(project.id) ? 4 : 0) + (configured.has(project.id) ? 0 : 2) + (basename(project.cwd).toLowerCase() === owned.get(project.id)!.split('/').at(-1)!.toLowerCase() ? 0 : 1)
     for (const project of projects.values()) {
       const repo = owned.get(project.id)?.toLowerCase(), before = repo && first.get(repo)
       if (repo && (!before || rank(project) < rank(before) || (rank(project) === rank(before) && project.cwd.length < before.cwd.length))) first.set(repo, project)
     }
     for (const project of projects.values()) {
-      const repo = owned.get(project.id), name = repo?.split('/')[1], folder = basename(project.cwd)
+      const repo = owned.get(project.id), name = repo?.split('/').at(-1), folder = basename(project.cwd)
       project.name = !repo || !name ? titles.get(project.id) ?? project.name : first.get(repo.toLowerCase()) === project ? name : name + ' (' + (folder === name ? basename(dirname(project.cwd)) : folder) + ')'
     }
   }
@@ -3013,7 +3013,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
 
   const FEATURES: Record<Feature, string> = {
     metrics: 'medidas', docker: 'contêineres', services: 'serviços', caddy: 'sites', updates: 'atualizações', ops: 'operações', inspect: 'a leitura com root',
-    admin: 'as mudanças com root', terminal: 'terminal', desktop: 'área de trabalho', devices: 'aparelhos por adb', dependencies: 'dependências',
+    admin: 'as mudanças com root', terminal: 'terminal', desktop: 'área de trabalho', devices: 'aparelhos por adb', dependencies: 'dependências', gitlab: 'GitLab',
   }
   /** Who this machine is and what can be done on it. The modules fill what they measure; a closed lock stands over all of them. */
   function machineInfo(): MachineInfo {

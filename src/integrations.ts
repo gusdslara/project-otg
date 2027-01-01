@@ -2,7 +2,10 @@ import { execFile } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { placeOf, providerOf } from '../shared/forge.ts'
 import { HttpError, string, type Data } from './common.ts'
+import { gitlabRepo } from './forge/gitlab-hosts.ts'
+import { githubTracker, gitlabTracker } from './forge/trackers.ts'
 const exec = promisify(execFile)
 
 const remotePattern = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/
@@ -13,10 +16,10 @@ async function origin(cwd: string) {
   if (!top || top.stdout.trim()) return
   const remote = await exec('git', ['remote', 'get-url', 'origin'], { cwd, timeout: 4000 }).catch(() => ({ stdout: '' }))
   const match = remotePattern.exec(remote.stdout.trim())
-  return match ? match[1] + '/' + match[2] : undefined
+  return match ? match[1] + '/' + match[2] : gitlabRepo(remote.stdout.trim())
 }
 
-/** GitHub repositories of a project: its own origin, or the repositories cloned directly inside a plain folder. */
+/** GitHub and GitLab repositories of a project: its own origin, or the repositories cloned directly inside a plain folder. */
 export async function repositories(cwd: string): Promise<string[]> {
   const own = await origin(cwd)
   if (own) return [own]
@@ -58,7 +61,7 @@ export async function github(cwd: string, data: Data, token?: string, account = 
 
   if (data.action === 'boards') {
     // The account's boards serve every project; organisations that own a project repository contribute theirs too.
-    const owners = ['@me', ...new Set(repos.map(repo => repo.split('/')[0]))]
+    const owners = ['@me', ...new Set(repos.flatMap(repo => providerOf(repo) === 'github' ? [placeOf(repo)!.owner] : []))]
     const lists = await Promise.allSettled(owners.map(async name =>
       (JSON.parse(await gh(['project', 'list', '--owner', name, '--format', 'json'])).projects as Data[])
         .filter(board => !board.closed).map(board => ({ ...board, owner: board.owner?.login ?? name }))))
@@ -86,20 +89,20 @@ export async function github(cwd: string, data: Data, token?: string, account = 
     return { item: JSON.parse(await gh(['project', 'item-create', String(data.board), '--owner', owner, '--title', title, '--format', 'json'])) }
   }
 
-  if (!repos.length) throw new HttpError(404, 'Esta pasta não é um repositório do GitHub. Os quadros da conta continuam disponíveis.')
+  if (!repos.length) throw new HttpError(404, 'Esta pasta não é um repositório do GitHub nem do GitLab. Os quadros da conta continuam disponíveis.')
+  const onGithub = githubTracker(gh), trackerOf = (repo: string) => providerOf(repo) === 'gitlab' ? gitlabTracker : onGithub
   if (data.action === 'issues') {
     const lists = await Promise.allSettled(repos.map(async repo =>
-      (JSON.parse(await gh(['issue', 'list', '--repo', repo, '--limit', repos.length > 1 ? '30' : '100', '--json', 'number,title,url,labels,state,updatedAt'])) as Data[])
-        .map(issue => ({ ...issue, repo }))))
+      (await trackerOf(repo).issues(repo, repos.length > 1 ? 30 : 100)).map(issue => ({ ...issue, repo }))))
     if (lists.every(list => list.status === 'rejected')) throw (lists[0] as PromiseRejectedResult).reason
     return { repo: repos[0], repos, items: lists.flatMap(list => list.status === 'fulfilled' ? list.value : []) }
   }
   const repo = data.repo === undefined ? repos[0] : repos.find(name => name === data.repo)
   if (!repo) throw new HttpError(400, 'Repositório fora deste projeto.')
   const title = string(data.title, 'Título', 256)
-  if (data.action === 'create') return { url: await gh(['issue', 'create', '--repo', repo, '--title', title, '--body', typeof data.body === 'string' ? data.body.slice(0, 8000) : '']) }
+  if (data.action === 'create') return { url: await trackerOf(repo).create(repo, title, typeof data.body === 'string' ? data.body.slice(0, 8000) : '') }
   if (data.action === 'update' && Number.isSafeInteger(data.number) && data.number > 0) {
-    return { url: await gh(['issue', 'edit', String(data.number), '--repo', repo, '--title', title]) }
+    return { url: await trackerOf(repo).rename(repo, data.number, title) }
   }
   throw new HttpError(400, 'Ação GitHub inválida.')
 }

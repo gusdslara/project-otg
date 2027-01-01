@@ -4,6 +4,7 @@ import { Brand } from '@/components/Brand'
 import { Origin } from '@/components/Origin'
 import type { sheetLink } from '@/features/shell/sheets'
 import { cn, safeUrl } from '@/lib/utils'
+import { changeOf } from '../../../shared/forge'
 
 /**
  * A moldura de todo cartão de item: placa com o logo à esquerda, título em até 2 linhas, e o resto em linhas próprias.
@@ -36,9 +37,10 @@ export const Facts = ({ children }: { children: ReactNode }) => <p className="fl
 export function Whence({ pc, pr }: { pc: string; pr?: { number: number; url: string } | null }) {
   const url = safeUrl(pr?.url)
   if (!pr || !url) return <Origin pc={pc} />
+  const change = changeOf(pr)
   return (
     <div className="flex min-w-0 items-start justify-between gap-3 @max-[15rem]:gap-1"><Origin pc={pc} />
-      <a href={url} target="_blank" rel="noopener noreferrer" className="hit relative z-1 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[0.8rem] text-muted hover:text-ink hover:underline @max-[15rem]:mr-3 @max-[9rem]:hidden"><Brand id="github" title="" className="size-3.5" /><span className="@max-[15rem]:sr-only">PR {pr.number}</span></a>
+      <a href={url} target="_blank" rel="noopener noreferrer" className="hit relative z-1 inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[0.8rem] text-muted hover:text-ink hover:underline @max-[15rem]:mr-3 @max-[9rem]:hidden"><Brand id={change.provider} title="" className="size-3.5" /><span className="@max-[15rem]:sr-only">{change.label}</span></a>
     </div>
   )
 }

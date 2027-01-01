@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import type { Data } from '../common.ts'
 import { webUrl } from '../kanban/domain.ts'
 import type { Git } from './git.ts'
-import type { GitHub, LocalProject } from './ports.ts'
+import { gitlabRepo } from '../forge/gitlab-hosts.ts'
+import type { Forge, LocalProject } from './ports.ts'
 
 const REMOTE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/
 const HOSTNAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i
@@ -49,12 +50,12 @@ export function manifestUrl(dir: string): string | null {
   return found.size === 1 ? [...found][0]! : null
 }
 
-export async function describe(project: LocalProject, git: Git, github: GitHub): Promise<Data> {
-  const match = REMOTE.exec(await git.originUrl(project.path) ?? '')
-  const repo = project.repo ?? (match ? match[1] + '/' + match[2] : null)
+export async function describe(project: LocalProject, git: Git, forge: Forge): Promise<Data> {
+  const origin = await git.originUrl(project.path) ?? '', match = REMOTE.exec(origin)
+  const repo = project.repo ?? (match ? match[1] + '/' + match[2] : gitlabRepo(origin) ?? null)
   let url = manifestUrl(project.path)
   if (!url && repo) {
-    const homepage = await github.homepage(repo).catch(() => null)
+    const homepage = await forge.homepage(repo).catch(() => null)
     try { if (homepage) url = webUrl(/^https?:/i.test(homepage) ? homepage : 'https://' + homepage) } catch { /* Free text in the repository settings. */ }
   }
   return { path: project.path, name: project.name, repo, url, testCommand: detectTest(project.path), targetBranch: await git.defaultBranch(project.path) ?? 'main' }

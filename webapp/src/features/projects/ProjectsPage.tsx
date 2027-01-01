@@ -91,7 +91,7 @@ export default function ProjectsPage() {
   const places = new Set(here.flatMap(entry => entry.places.map(item => item.machine)))
   const able = all.filter(item => canAdd(item) && (!place || item.id === place)), adders = able.length ? able : place ? [] : all.filter(canAdd)
   const clear = () => { setTerm(''); set('feito', null); set('aviso', null) }
-  const first = <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => void addProject(adders, 'clone', place)}>{t('Clonar do GitHub')}</Button><Button onClick={() => void addProject(adders, 'add', place)}>{t('Usar uma pasta')}</Button></div>
+  const first = <div className="flex flex-wrap justify-center gap-2"><Button variant="primary" onClick={() => void addProject(adders, 'clone', place)}>{t('Clonar um repositório')}</Button><Button onClick={() => void addProject(adders, 'add', place)}>{t('Usar uma pasta')}</Button></div>
 
   return (
     <Page width="max-w-6xl" className="gap-5">

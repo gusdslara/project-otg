@@ -144,7 +144,7 @@
       "test": "test/kanban/engine.test.ts",
       "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
       "file": "src/engine/index.ts",
-      "remove": "await github.create(repo, {",
+      "remove": "await forge.create(repo, {",
       "put": "(repo as never, {"
     },
     {
@@ -168,7 +168,7 @@
       "test": "test/kanban/engine.test.ts",
       "name": "do card à entrega: testes, PR, review, merge, publicação e endereço conferido",
       "file": "src/engine/index.ts",
-      "remove": "await github.merge(repo, pr.number, sha)",
+      "remove": "await forge.merge(repo, pr.number, sha)",
       "put": ""
     },
     {

@@ -18,7 +18,7 @@ const lines = (...rows: [cycle: string, latest: string, lts?: boolean][]) => row
 const PUBLISHED: Record<string, unknown> = {
   'nodejs.json': lines(['25', '25.9.0'], ['24', '24.12.0', true], ['22', '22.21.1', true]), 'eclipse-temurin.json': lines(['26', '26.0.1+8'], ['25', '25.0.5+9', true], ['21', '21.0.13+2', true]),
   'python.json': lines(['3.14', '3.14.2'], ['3.13', '3.13.11']), 'go.json': lines(['1.25', '1.25.5']), 'rust.json': lines(['1.92', '1.92.0']), 'bun.json': lines(['1', '1.4.2']), 'dotnet.json': lines(['10', '10.0.4', true]), 'deno.json': lines(['2.6', '2.6.3']),
-  '@anthropic-ai/claude-code/latest': { version: '2.2.0' }, '@openai/codex/latest': { version: '0.99.0' }, 'cli/cli/releases/latest': { tag_name: 'v2.90.0' }, 'v1/models?limit=1': { data: [] }, 'versions/all': '21.0.9-tem,21.0.13-tem,21.0.13-zulu,25.0.5-tem,26.0.1-tem',
+  '@anthropic-ai/claude-code/latest': { version: '2.2.0' }, '@openai/codex/latest': { version: '0.99.0' }, 'cli/cli/releases/latest': { tag_name: 'v2.90.0' }, 'gitlab-org%2Fcli/releases?per_page=1': [{ tag_name: 'v1.141.0' }], 'v1/models?limit=1': { data: [] }, 'versions/all': '21.0.9-tem,21.0.13-tem,21.0.13-zulu,25.0.5-tem,26.0.1-tem',
 }
 type Options = Parameters<typeof world>[1] & { offline?: boolean }
 /** A home with nvm, SDKMAN and rustup, and an internet that only has what the test wrote. */
@@ -199,16 +199,17 @@ test('agente: instala, atualiza e remove pelo caminho oficial, sem root', async 
   assert.equal(a.calls('sudo').filter(call => !['ready', 'read'].includes(call.args[2])).length, 0)
 })
 
-test('GitHub CLI: a soma do arquivo é conferida com a lista publicada', { skip: !['x64', 'arm64'].includes(arch()) }, async t => {
-  const a = await home(t), name = 'gh_2.90.0_linux_' + (arch() === 'x64' ? 'amd64' : 'arm64') + '.tar.gz', sum = createHash('sha256').update('pacote\n').digest('hex')
-  a.without('gh')
+for (const [tool, program, begin, title] of [['github', 'gh', 'gh_2.90.0', 'GitHub CLI'], ['gitlab', 'glab', 'glab_1.141.0', 'GitLab CLI']] as const) test(title + ': a soma do arquivo é conferida com a lista publicada', { skip: !['x64', 'arm64'].includes(arch()) }, async t => {
+  const a = await home(t), name = begin + '_linux_' + (arch() === 'x64' ? 'amd64' : 'arm64') + '.tar.gz', sum = createHash('sha256').update('pacote\n').digest('hex')
+  a.without(program)
   a.say('somas', '0'.repeat(64) + '  outro.tar.gz\n' + sum + '  ' + name + '\n')
   a.tool('curl', 'while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done; mkdir -p "${out%/*}"; case $1 in *checksums.txt) cat "$STATE/somas" >"$out" ;; *) echo pacote >"$out" ;; esac')
-  const ended = await a.go('tool.install', { tool: 'github' })
+  const ended = await a.go('tool.install', { tool })
   assert.equal(ended.state, 'done', JSON.stringify(ended))
   assert.deepEqual(a.calls('install')[0].args.slice(0, 3), ['-D', '-m', '755'])
+  assert.ok(a.calls('install')[0].args.at(-1)!.endsWith('/bin/' + program))
   a.say('somas', '0'.repeat(64) + '  ' + name + '\n')
-  assert.equal((await a.go('tool.install', { tool: 'github' })).state, 'failed')
+  assert.equal((await a.go('tool.install', { tool })).state, 'failed')
   assert.equal(a.calls('install').length, 1)
 })
 
@@ -219,7 +220,7 @@ test('sem internet a lista aparece do mesmo jeito, e instalar diz o que falta', 
   assert.deepEqual((await a.plan('tool.install', { tool: 'nodejs', version: '22.1.0' })).commands, ['nvm install 22.1.0'])
   assert.equal((await a.ask('tool.install', { tool: 'java', version: '25' })).status, 409)
   // Only fixed addresses go out, with nothing about the machine or its projects.
-  assert.ok(a.asked.every(url => /^https:\/\/(endoflife\.date|registry\.npmjs\.org|api\.github\.com|api\.sdkman\.io)\//.test(url) && !/otg|vps|projeto/i.test(url)))
+  assert.ok(a.asked.every(url => /^https:\/\/(endoflife\.date|registry\.npmjs\.org|api\.github\.com|gitlab\.com|api\.sdkman\.io)\//.test(url) && !/otg|vps|projeto/i.test(url)))
 })
 
 const KEYS = { claude: 'sk-ant-api03-' + 'Ab1_'.repeat(8), codex: 'sk-proj-' + 'Cd2-'.repeat(8), github: 'ghp_' + 'Ef3'.repeat(12) } as const

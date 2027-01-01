@@ -16,6 +16,9 @@ import type { Api, DevServers, Sessions } from './engine/ports.ts'
 import { commandDeployer } from './engine/process.ts'
 import type { Scope } from './engine/scope.ts'
 import { parseCommand } from './kanban/command.ts'
+import { createForge } from './forge/index.ts'
+import { createGitlab } from './forge/gitlab.ts'
+import { signedHosts } from './forge/gitlab-hosts.ts'
 import type { createHost, TurnExtras } from './host.ts'
 import { findRepositories, isFolder } from './repos.ts'
 import { startSessionCards } from './session-cards.ts'
@@ -106,13 +109,15 @@ export function createSessions(host: Pick<Host, 'automation' | 'projectAt'>, sto
   }
 }
 
-/** Uses the login of the gh command for git over HTTPS too, since a service has no SSH agent. */
+/** Uses the login of the gh command, and the ones of glab, for git over HTTPS too, since a service has no SSH agent. */
 export function remoteEnv(env: NodeJS.ProcessEnv, token?: string): NodeJS.ProcessEnv {
-  return { ...env, ...(token ? { GH_TOKEN: token } : {}), GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '4',
-    GIT_CONFIG_KEY_0: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_0: '',
-    GIT_CONFIG_KEY_1: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_1: '!gh auth git-credential',
-    GIT_CONFIG_KEY_2: 'url.https://github.com/.insteadOf', GIT_CONFIG_VALUE_2: 'git@github.com:',
-    GIT_CONFIG_KEY_3: 'url.https://github.com/.insteadOf', GIT_CONFIG_VALUE_3: 'ssh://git@github.com/' }
+  const servers = [{ host: 'github.com', ssh: 'github.com', tool: 'gh' }, ...signedHosts(env).map(({ host, ssh }) => ({ host, ssh, tool: 'glab' }))]
+  const rules = servers.flatMap(({ host, ssh, tool }) => [
+    ['credential.https://' + host + '.helper', ''], ['credential.https://' + host + '.helper', '!' + tool + ' auth git-credential'],
+    ['url.https://' + host + '/.insteadOf', 'git@' + ssh + ':'], ['url.https://' + host + '/.insteadOf', 'ssh://git@' + ssh + '/'],
+  ])
+  return { ...env, ...(token ? { GH_TOKEN: token } : {}), GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: String(rules.length),
+    ...Object.fromEntries(rules.flatMap(([key, value], index) => [['GIT_CONFIG_KEY_' + index, key], ['GIT_CONFIG_VALUE_' + index, value]])) }
 }
 
 /** The engine knows a project by its folder, and the dev servers by its id. */
@@ -139,10 +144,11 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
   }
   const env = { ...toolEnv(), ...secrets }
   const remote = remoteEnv(toolEnv(), token())
-  // The token saved in the settings can change while the service runs.
-  let saved = token(), current = createGit({ env: remote, cards: worktrees })
+  // The token saved in the settings and the accounts of GitLab can change while the service runs.
+  const access = () => JSON.stringify([token() ?? null, signedHosts(toolEnv())])
+  let saved = access(), current = createGit({ env: remote, cards: worktrees })
   const git = new Proxy({} as ReturnType<typeof createGit>, { get(_target, name) {
-    if (token() !== saved) { saved = token(); current = createGit({ env: remoteEnv(toolEnv(), saved), cards: worktrees }) }
+    if (access() !== saved) { saved = access(); current = createGit({ env: remoteEnv(toolEnv(), token()), cards: worktrees }) }
     return current[name as keyof typeof current]
   } })
   const diary = new Diary(string(config.database, 'Banco local', 4096) + '.kanban')
@@ -160,7 +166,7 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
     api,
     agents: async () => Object.fromEntries((await detectAgents()).map(agent => [agent.id, agent.capabilities.cards])),
     sessions: createSessions(host, store, async cwd => join(await git.commonDir(cwd), '..')),
-    git, github: createGithubCli({ env: toolEnv(), token }), diary, worktrees, env, onError,
+    git, forge: createForge({ github: createGithubCli({ env: toolEnv(), token }), gitlab: createGitlab() }), diary, worktrees, env, onError,
     deployer: commandDeployer({ parse: parseCommand, folder: string(config.database, 'Banco local', 4096) + '.publicacoes', env: remote, secrets: secretValues(env), scope }), scope, mark: host.mark,
     projects: () => findRepositories(host.roots()).filter(({ cwd }) => !host.isHidden(cwd)).map(({ name, cwd }) => ({ name, path: cwd })),
     capacity: Number.isInteger(settings.capacity) ? Math.min(20, Math.max(1, settings.capacity)) : 3,

@@ -1,6 +1,6 @@
 # Kanban automático
 
-Um card bem escrito vira branch, código, testes, PR, review, merge e publicação. O formato da API está em
+Um card bem escrito vira branch, código, testes, PR (no GitLab, MR), review, merge e publicação. O formato da API está em
 [contrato-v2.md](contrato-v2.md); este arquivo explica as peças, as regras e os limites.
 
 ## Peças
@@ -8,7 +8,7 @@ Um card bem escrito vira branch, código, testes, PR, review, merge e publicaç�
 | Pasta | Onde roda | Papel |
 |---|---|---|
 | `src/kanban/` | relay | Quadro em Postgres, regras, reservas e eventos. `domain.ts` é puro; `repository.ts` é o único com SQL. |
-| `src/engine/` | máquina | Executa os cards. `ports.ts` define o que ele usa: relay, sessões, GitHub, publicação e relógio. |
+| `src/engine/` | máquina | Executa os cards. `ports.ts` define o que ele usa: relay, sessões, GitHub e GitLab, publicação e relógio. |
 | `src/session-cards.ts` | máquina | Mantém o card de cada conversa iniciada sem card e leva os comentários dele para a conversa. |
 | `src/tests-report.ts` | máquina | Lê a saída dos testes: contagem e nomes das falhas. |
 
@@ -48,7 +48,8 @@ card sem publicação não aparece como publicado.
 4. **Review.** Uma pessoa move o card, ou `autoReview`. Antes, a branch recebe o que mudou no destino e é testada de novo. Outra sessão, em
    outra pasta e só leitura, dá o veredito para o commit exato. Reprovou: volta para Em andamento com os achados. O revisor recebe o texto do card, o que
    o dono disse e, como dado não confiável, o que as IAs registraram e as reviews anteriores. Só a palavra do dono amplia o pedido.
-5. **Merge.** Só com testes e review aprovados no mesmo commit, destino já contido nele e verificações do GitHub verdes, quando existem.
+5. **Merge.** Só com testes e review aprovados no mesmo commit, destino já contido nele e verificações do GitHub, ou pipeline do GitLab, verdes, quando existem.
+   No GitLab, falta de aprovação ou passo manual para o card e pede a pessoa. Veja [GitLab](gitlab.md#o-que-o-kanban-faz-com-cada-resposta-do-gitlab).
 6. **Publicação.** Com `deployCommand`: automática (`autoPublish`) ou pelo botão. Publica a ponta da branch de destino, para nunca desfazer um card
    publicado depois. O endereço só é dado como saudável depois de responder por HTTP. Sem comando, o card vai direto para Concluído.
 
@@ -209,11 +210,11 @@ migrations que já existem e scripts de teste ou de instalação do `package.jso
 ## Segurança: o que é garantido e o que não é
 
 **Garantido pelo código**
-- O ambiente das IAs e dos testes é montado por lista de permitidos: sem tokens, agente SSH, banco ou DNS. `git` e `gh` recebem ordem de não usar
+- O ambiente das IAs e dos testes é montado por lista de permitidos: sem tokens, agente SSH, banco ou DNS. `git`, `gh` e `glab` recebem ordem de não usar
   logins salvos.
 - Commit, push, PR, merge e publicação são do motor. Não existe push forçado, e o motor só envia `feature/*`.
 - O git do motor ignora hooks do repositório. Se a configuração do git mudar durante o card, ele para antes de usar credenciais.
-- Saída de testes, achados da review e nomes vindos do GitHub entram no prompt cercados como dados não confiáveis.
+- Saída de testes, achados da review e nomes vindos do GitHub ou do GitLab entram no prompt cercados como dados não confiáveis.
 - O acesso MCP vale para um card, um papel e enquanto a execução durar.
 - Comandos configurados rodam sem shell. `&&`, aspas e `NOME=valor` funcionam; para o resto, use um script do projeto.
   Código dentro do comando (`bash -c`, `python -c`) é recusado ao salvar, porque seria um shell de novo.
@@ -221,7 +222,7 @@ migrations que já existem e scripts de teste ou de instalação do `package.jso
 - Um aparelho pareado por código, ou criado na 0.3.1 ou pelo aplicativo 0.3.1, só vê cards, eventos e imagens da máquina dele.
 
 **Não garantido: a IA roda com o mesmo usuário do sistema que o host**
-- Ela consegue ler o que esse usuário lê: `~/.ssh`, `~/.config/gh`, a configuração do host e outros projetos. Limpar o ambiente evita uso
+- Ela consegue ler o que esse usuário lê: `~/.ssh`, `~/.config/gh`, `~/.config/glab-cli`, a configuração do host e outros projetos. Limpar o ambiente evita uso
   acidental, não um agente mal-intencionado ou enganado por um texto malicioso. Com isso ele poderia enviar código por fora do motor.
 - Ela também poderia ler o diário e forjar chamadas ao MCP de outro card, ou trocar programas que o motor executa.
 - "Só leitura" do revisor depende do modo do agente. O motor confere se a pasta mudou e descarta o veredito, mas não vê mudanças em outro lugar.
@@ -229,12 +230,12 @@ migrations que já existem e scripts de teste ou de instalação do `package.jso
 
 **Quando exigir um usuário ou container separado:** repositório que aceita código ou issues de terceiros; dependências pouco confiáveis; máquina com
 credenciais de clientes ou de produção que o projeto não usa; mais de uma pessoa criando cards. Nesses casos, rode os agentes e os testes em outro
-usuário ou container que só enxergue a pasta dos worktrees, e proteja a branch de destino no GitHub. O automático completo só é indicado para
+usuário ou container que só enxergue a pasta dos worktrees, e proteja a branch de destino no GitHub ou no GitLab. O automático completo só é indicado para
 repositórios do próprio dono.
 
 ## Limites conhecidos
 
-- Entre a última conferência e o merge, a branch de destino pode mudar; o GitHub só garante o commit do PR. O motor compara o resultado e, se for
+- Entre a última conferência e o merge, a branch de destino pode mudar; o GitHub e o GitLab só garantem o commit do PR. O motor compara o resultado e, se for
   diferente do que foi testado, avisa no card e não publica sozinho.
 - O worktree não tem arquivos ignorados pelo git (`node_modules`, `.env`). Inclua a instalação no comando: `bun install && bun run test`.
 - Como hooks não rodam, repositórios com Git LFS não têm os objetos enviados pelo motor.

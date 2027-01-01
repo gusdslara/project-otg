@@ -7,7 +7,7 @@ import type { Data, Reply, Request } from '../../src/common.ts'
 import type { Card, Project } from '../../src/kanban/domain.ts'
 import { createKanban, type KanbanOptions } from '../../src/kanban/index.ts'
 import { agentEnv } from '../../src/engine/guard.ts'
-import type { GitHub, PullRequest, SessionInput, Sessions, Turn } from '../../src/engine/ports.ts'
+import type { Forge, PullRequest, SessionInput, Sessions, Turn } from '../../src/engine/ports.ts'
 import { temporaryFolder } from '../temporary.ts'
 import { freePort } from '../ports.ts'
 
@@ -170,7 +170,7 @@ export function fakeGithub(repo: Repo) {
     checks: { state: state.checks, failed: state.checks === 'failed' ? ['ci'] : [] },
   })
   const find = (number: number) => prs.find(pr => pr.number === number)!
-  const github: GitHub = {
+  const github: Forge = {
     async find(_repo, branch) { const pr = prs.find(item => item.branch === branch && item.state === 'open'); return pr ? view(pr) : null },
     async create(_repo, { branch, base }) { prs.push({ number: prs.length + 1, branch, base, state: 'open', mergeSha: null }); return view(prs.at(-1)!) },
     async get(_repo, number) { return view(find(number)) },

@@ -7,8 +7,8 @@ test.beforeEach(async ({ page, isMobile }) => { if (!isMobile) await page.setVie
 
 test('contas: cada máquina mostra as IAs dela, e Conectar começa a entrada na máquina escolhida', async ({ page }) => {
   await login(page, SCREEN)
-  await expect(part(page, 'IAs e GitHub').getByRole('button', { name: /^Conectar Codex em / }).first()).toBeVisible()
-  await part(page, 'IAs e GitHub').getByRole('button', { name: /^Conectar Codex em VPS/ }).click()
+  await expect(part(page, 'IAs, GitHub e GitLab').getByRole('button', { name: /^Conectar Codex em / }).first()).toBeVisible()
+  await part(page, 'IAs, GitHub e GitLab').getByRole('button', { name: /^Conectar Codex em VPS/ }).click()
   await page.getByRole('dialog', { name: /^Conectar/ }).getByRole('button', { name: 'Conectar', exact: true }).click()
   await confirmPassword(page)
   // Pelo computador, o endereço para onde o site volta se cola aqui.
@@ -28,7 +28,7 @@ test('contas: dentro do app o Codex entra sozinho quando o site volta, sem códi
     Object.assign(window, { signed, OtgNative: { session: () => JSON.stringify({ pcs: [{ id: 'vps', name: 'VPS', prefix: '/pc/vps', token: value }] }), expired() {}, back() {}, haptic() {}, setBadge() {}, openExternal() {}, signIn: (url: string) => signed.push(url) } })
   }, token)
   await page.goto('/?app=android' + SCREEN)
-  await part(page, 'IAs e GitHub').getByRole('button', { name: /^Conectar Codex em VPS/ }).click()
+  await part(page, 'IAs, GitHub e GitLab').getByRole('button', { name: /^Conectar Codex em VPS/ }).click()
   await page.getByRole('dialog', { name: /^Conectar/ }).getByRole('button', { name: 'Conectar', exact: true }).click()
   await confirmPassword(page)
   const enter = page.getByRole('region', { name: 'Falta você entrar' })
@@ -43,7 +43,7 @@ test('contas: dentro do app o Codex entra sozinho quando o site volta, sem códi
 
 test('contas: no Antigravity o link é um botão, e o código que o site mostra se cola embaixo dele', async ({ page }) => {
   await login(page, SCREEN)
-  await part(page, 'IAs e GitHub').getByRole('button', { name: /^Conectar Antigravity em VPS/ }).click()
+  await part(page, 'IAs, GitHub e GitLab').getByRole('button', { name: /^Conectar Antigravity em VPS/ }).click()
   await page.getByRole('dialog', { name: /^Conectar/ }).getByRole('button', { name: 'Conectar', exact: true }).click()
   await confirmPassword(page)
   const enter = page.getByRole('region', { name: 'Falta você entrar' })

@@ -41,3 +41,8 @@ it('pergunta e card que falhou no quadro levam à conversa; sem conversa, ao car
   expect(answers(tile('error', { origin: 'board', flag: 'failed', session: undefined }))).toEqual(['*Abrir o card'])
   expect(answers(tile('review', { origin: 'board' }))).toEqual(['*Abrir o card', 'Abrir conversa'])
 })
+it('o pedido de mudança tem o nome de onde está', () => {
+  const at = (url: string) => answers(tile('review', { origin: 'board', pr: { number: 7, url, state: 'open' } }))
+  expect(at('https://github.com/x/y/pull/7')).toEqual(['*Abrir o card', 'Abrir o PR', 'Abrir conversa'])
+  expect(at('https://gitlab.com/x/y/-/merge_requests/7')).toEqual(['*Abrir o card', 'Abrir o MR', 'Abrir conversa'])
+})

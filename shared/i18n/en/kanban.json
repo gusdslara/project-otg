@@ -188,6 +188,8 @@
   "Não foi possível abrir o card": "Couldn't open the card",
   "Não gerar": "Don't generate",
   "O Codex não informa em dólar": "Codex doesn't report it in dollars",
+  "O MR deste card já foi mesclado. Crie outro card para continuar.": "This card's MR was already merged. Create another card to continue.",
+  "O MR deste card já foi mesclado: para pedir mudanças, crie outro card.": "This card's MR was already merged: to ask for changes, create another card.",
   "O OTG ainda confere se a IA terminou tudo. Espere alguns segundos.": "OTG is still checking whether the AI finished everything. Wait a few seconds.",
   "O PR deste card já foi mesclado. Crie outro card para continuar.": "This card's PR was already merged. Create another card to continue.",
   "O PR deste card já foi mesclado: para pedir mudanças, crie outro card.": "This card's PR was already merged: to ask for changes, create another card.",

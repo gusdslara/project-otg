@@ -3,6 +3,10 @@ import { availableParallelism, homedir, loadavg } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { reaches, type Known, type Principal, type ProjectDetail, type ProjectInfo, type ProjectUsage, type Ready, type Tech, type Text, type Unit } from '../../shared/contract.ts'
 import { HttpError, id, object, reply, string, type Data } from '../common.ts'
+import { placeOf, providerOf, webOf } from '../../shared/forge.ts'
+import { createProject, gitlabProjects, NO_ACCOUNT } from '../forge/gitlab-projects.ts'
+import { gitlabRepo, signedHosts } from '../forge/gitlab-hosts.ts'
+import { wholeMachine } from '../scope.ts'
 import { detectTest } from '../engine/discover.ts'
 import { repositories } from '../integrations.ts'
 import { parseCommand } from '../kanban/command.ts'
@@ -10,7 +14,7 @@ import type { MachineMeasures } from '../machine/index.ts'
 import { reachOf, unitFor } from '../machine/view.ts'
 import type { Call, HostContext, HostModule, ModuleFactory, ProjectPlace } from '../modules.ts'
 import { isFolder } from '../repos.ts'
-import { follow, OpError, which } from '../system/exec.ts'
+import { follow, OpError, run, which } from '../system/exec.ts'
 import type { OpHandle } from '../system/operation.ts'
 import { canScan, checkDependencies, createNewest, worstOf, type Report } from './dependencies.ts'
 import { readProject } from './files.ts'
@@ -32,16 +36,23 @@ export function source(value: unknown): { url: string; name: string; shown: stri
   const text = string(value, 'Repositório', 500).trim()
   let url: string | undefined
   if (/^[\w][\w.-]*\/[\w.-]+$/.test(text)) url = 'https://github.com/' + text.replace(/\.git$/, '') + '.git'
+  else if (providerOf(text) === 'gitlab') url = webOf(text.replace(/\.git$/, '')) + '.git'
   else if (/^git@[a-z0-9][\w.-]*:[\w~][\w./~-]*$/i.test(text)) url = text
   else try {
     const { protocol, username, password, search, hash, pathname } = new URL(text)
-    if (username || password) throw new HttpError(400, 'O endereço não pode ter senha nem token. Entre na conta do GitHub em Ferramentas.')
-    if (protocol === 'https:' && !search && !hash && /^(\/[\w.~-]+){2,}\/?$/.test(pathname)) url = text.replace(/\/$/, '')
+    if (username || password) throw new HttpError(400, 'O endereço não pode ter senha nem token. Entre na conta do GitHub ou do GitLab em Ferramentas.')
+    // A page inside of a project of GitLab, such as /-/tree/main, is still that project.
+    const inside = pathname.indexOf('/-/')
+    if (protocol === 'https:' && inside > 0 && placeOf(new URL(text).host + pathname.slice(0, inside))) url = 'https://' + new URL(text).host + pathname.slice(0, inside) + '.git'
+    else if (protocol === 'https:' && !search && !hash && /^(\/[\w.~-]+){2,}\/?$/.test(pathname)) url = text.replace(/\/$/, '')
   } catch (error) { if (error instanceof HttpError) throw error }
   const name = url?.split(/[/:]/).at(-1)!.replace(/\.git$/, '') ?? ''
   if (!url || !/^\w[\w.-]*$/.test(name)) throw new HttpError(400, 'Escreva dono/repositório ou o endereço https do repositório.')
-  return { url, name, shown: url.replace(/^https:\/\/(github\.com\/)?|^git@/, '').replace(/\.git$/, '') }
+  return { url, name, shown: gitlabRepo(url) ?? url.replace(/^https:\/\/(github\.com\/)?|^git@/, '').replace(/\.git$/, '') }
 }
+
+/** The account of this machine in a server, for one command of git. The token does not pass through here. */
+const gitlabCredential = (host: string) => ['-c', 'credential.https://' + host + '.helper=', '-c', 'credential.https://' + host + '.helper=!glab auth git-credential']
 
 export function createProjects(context: HostContext): HostModule {
   const { db } = context, reads = new Map<string, Read>(), reading = new Map<string, Promise<Read>>(), spoken = new Map<string, { at: number; list: ProjectDetail['languages'] }>()
@@ -220,7 +231,7 @@ export function createProjects(context: HostContext): HostModule {
     if (!call.principal.can.includes('sessions.write')) throw new HttpError(403, 'Você não tem permissão para isto nesta máquina.')
     if (!talks) throw new HttpError(503, 'Esta máquina ainda não terminou de ligar. Tente de novo.')
     talks.check(start, call.principal)
-    const { shown, name } = source(body.repo), parent = body.parent ?? await beside(call, shown.split('/').at(-2) ?? '')
+    const { shown, name } = source(body.repo), parent = body.parent ?? await beside(call, shown.slice(0, Math.max(0, shown.lastIndexOf('/'))))
     const at = download(call, { repo: body.repo, ...(parent === undefined ? {} : { parent }) }, true)
     try {
       return tasks!.start({ op: 'project.clone', title: { text: 'Preparar {{name}} e começar', params: { name } }, steps: [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }, { text: 'Instalar as dependências' }, { text: 'Começar a conversa' }],
@@ -252,6 +263,8 @@ export function createProjects(context: HostContext): HostModule {
     if (!which('git')) throw new HttpError(409, 'O git não está instalado nesta máquina.')
     const github = /^https:\/\/github\.com\//.test(url) && which('gh')
     const token = github ? (db.prepare("SELECT value FROM settings WHERE name = 'githubToken'").get() as { value: string } | undefined)?.value : undefined
+    // The account of a server is only offered to that server.
+    const gitlab = url.startsWith('https://') && which('glab') ? signedHosts().find(({ host }) => url.startsWith('https://' + host + '/'))?.host : undefined
     cloning.add(path)
     return {
       url, shown, path, release: () => { cloning.delete(path) },
@@ -267,10 +280,10 @@ export function createProjects(context: HostContext): HostModule {
           }
           mkdirSync(part, { mode: 0o755 })
           await follow(task, {
-            file: 'git', args: ['-c', 'core.hooksPath=/dev/null', ...(github ? ['-c', 'credential.https://github.com.helper=!gh auth git-credential'] : []), 'clone', '--no-recurse-submodules', '--', url, part],
+            file: 'git', args: ['-c', 'core.hooksPath=/dev/null', ...(github ? ['-c', 'credential.https://github.com.helper=!gh auth git-credential'] : []), ...(gitlab ? gitlabCredential(gitlab) : []), 'clone', '--no-recurse-submodules', '--', url, part],
             env: { GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'https:ssh', GIT_SSH_COMMAND: 'ssh -oBatchMode=yes', ...(process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}), ...(token ? { GH_TOKEN: token } : {}) },
           }).catch(error => {
-            if (error instanceof OpError && /could not read Username|Authentication failed|not found|Permission denied|access rights/i.test(error.message)) throw new OpError('Não achei este repositório, ou esta máquina não tem acesso a ele. Confira o nome e a conta do GitHub em Ferramentas.')
+            if (error instanceof OpError && /could not read Username|Authentication failed|not found|Permission denied|access rights/i.test(error.message)) throw new OpError(gitlabRepo(url) ? 'Não achei este repositório, ou esta máquina não tem acesso a ele. Confira o nome e a conta do GitLab em Ferramentas.' : 'Não achei este repositório, ou esta máquina não tem acesso a ele. Confira o nome e a conta do GitHub em Ferramentas.')
             throw error
           })
           if (task.signal.aborted) throw new OpError('Cancelada.')
@@ -283,6 +296,41 @@ export function createProjects(context: HostContext): HostModule {
         } finally { cloning.delete(path); rmSync(part, { recursive: true, force: true }) }
       },
     }
+  }
+
+  /** Puts on a GitLab a repository that only exists here. Nothing of a folder that already has an origin is touched. */
+  async function publish(call: Call, place: ProjectPlace, body: Data) {
+    const name = string(body.name, 'Nome', 100).trim(), visibility = body.visibility === undefined ? 'private' : body.visibility
+    const host = signedHosts().find(item => item.host === body.host)?.host, group = body.group === undefined ? undefined : string(body.group, 'Grupo', 400).trim()
+    if (visibility !== 'private' && visibility !== 'public') throw new HttpError(400, 'Escolha se o projeto é privado ou público.')
+    if (!host) throw new HttpError(409, NO_ACCOUNT)
+    if (!/^\w[\w.-]*$/.test(name) || /\.(git|atom)$/i.test(name)) throw new HttpError(400, 'O nome do projeto só pode ter letras, números, ponto, hífen e sublinhado.')
+    if (group !== undefined && !placeOf(host + '/' + group + '/' + name)) throw new HttpError(400, 'Este grupo não é válido.')
+    if (testing.has('publish:' + place.id)) throw new HttpError(409, 'Este projeto já está sendo publicado.')
+    const said = async (...args: string[]) => { const { code, out } = await run('git', args, { cwd: place.path }); return code === 0 ? out.trim() : undefined }
+    const [inside, branch, commit, origin] = [await said('rev-parse', '--show-prefix'), await said('symbolic-ref', '--short', 'HEAD'), await said('rev-parse', '--verify', 'HEAD'), await said('remote', 'get-url', 'origin')]
+    if (inside !== '') throw new HttpError(409, 'Esta pasta não é um repositório git.')
+    if (origin !== undefined) throw new HttpError(409, 'Este projeto já tem um repositório de origem.')
+    if (!branch || !commit) throw new HttpError(409, 'Faça o primeiro commit em uma branch antes de publicar.')
+    const where = host + '/' + (group ? group + '/' : '') + name
+    testing.add('publish:' + place.id)
+    try {
+      return context.services.tasks!.start({ op: 'project.publish', title: { text: 'Publicar {{name}} no GitLab', params: { name: place.name } }, steps: [{ text: 'Criar o projeto no GitLab' }, { text: 'Enviar a branch {{branch}}', params: { branch } }], who: call.principal, ip: call.ip, params: { project: place.id, repo: where, visibility }, commands: ['git remote add origin https://' + where + '.git', 'git push --set-upstream origin ' + branch] }, async handle => {
+        const task = handle as OpHandle
+        try {
+          task.step(0, 'running')
+          const repo = await createProject({ host, name, visibility, ...(group ? { group } : {}) }), url = webOf(repo) + '.git'
+          if (task.signal.aborted) throw new OpError('Cancelada.')
+          task.step(1, 'running')
+          await follow(task, { file: 'git', args: ['remote', 'add', 'origin', url], cwd: place.path })
+          // Without the code there, the folder goes back to having no origin, and publishing again uses the same empty project.
+          try { await follow(task, { file: 'git', args: [...gitlabCredential(host), 'push', '--set-upstream', 'origin', branch], cwd: place.path, env: { GIT_TERMINAL_PROMPT: '0' } }) }
+          catch (error) { await run('git', ['remote', 'remove', 'origin'], { cwd: place.path }); throw error }
+          context.addProject({ path: place.path })
+          reads.delete(place.id); changed()
+        } catch (error) { throw error instanceof HttpError ? new OpError(error.message) : error } finally { testing.delete('publish:' + place.id) }
+      })
+    } catch (error) { testing.delete('publish:' + place.id); throw error }
   }
 
   function test(call: Call, place: ProjectPlace) {
@@ -327,7 +375,13 @@ export function createProjects(context: HostContext): HostModule {
           return reply({ project: await one(place, who) })
         }
         if (body.action === 'clone') return reply({ task: body.start === undefined ? clone(call, body) : await cloneAndStart(call, body) }, 202)
+        if (body.action === 'gitlab' || body.action === 'publish') {
+          // The account is of the machine: what it reaches is not of who reaches only some projects.
+          if (!wholeMachine(who)) throw new HttpError(403, 'Os projetos do GitLab são da conta desta máquina e pedem acesso à máquina inteira.')
+          if (body.action === 'gitlab') return reply({ gitlab: await gitlabProjects({ host: body.host === undefined ? undefined : string(body.host, 'Servidor', 260), search: body.search ? string(body.search, 'Busca', 200).trim() : undefined, groups: body.groups === true }) })
+        }
         const place = find(call, body.project)
+        if (body.action === 'publish') return reply({ task: await publish(call, place, body) }, 202)
         if (body.action === 'test') return reply({ task: test(call, place) }, 202)
         if (body.action === 'remove') { context.removeProject(place.id); reads.delete(place.id); spoken.delete(place.id); failed.delete(place.id); return reply({}) }
         if (body.action === 'link') link(place, body)
@@ -347,7 +401,7 @@ export function createProjects(context: HostContext): HostModule {
     start() { timer = setInterval(beat, BEAT_MS).unref() },
     close() { clearInterval(timer); ending.abort(); reader.close() },
   }
-  function ready(): { dependencies: Ready } { return { dependencies: !on() ? { ready: false, reason: OFF } : canScan() ? { ready: true } : { ready: false, reason: 'Não há verificador de dependências para este sistema.' } } }
+  function ready(): { dependencies: Ready; gitlab: Ready } { return { gitlab: which('glab') && signedHosts().length ? { ready: true } : { ready: false, reason: NO_ACCOUNT }, dependencies: !on() ? { ready: false, reason: OFF } : canScan() ? { ready: true } : { ready: false, reason: 'Não há verificador de dependências para este sistema.' } } }
 }
 
 export const projectsModule: ModuleFactory = context => createProjects(context)

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CircleDot, Copy as CopyIcon, Ellipsis, ExternalLink, FlaskConical, FolderMinus, Link2, Link2Off, PanelRight, SlidersHorizontal, Square, SquareKanban, SquareTerminal } from 'lucide-react'
+import { CircleDot, Copy as CopyIcon, Ellipsis, ExternalLink, FlaskConical, FolderMinus, Link2, Link2Off, PanelRight, SlidersHorizontal, Square, SquareKanban, SquareTerminal, Upload } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
@@ -20,6 +20,8 @@ import { useDevice, useFleet } from '@/live/hooks'
 import { keys } from '@/live/live'
 import { useMachine, useMachines, usePerson, type MachineView } from '@/live/machines'
 import type { ProjectView } from './ProjectRow'
+import { providerOf, webOf } from '../../../../shared/forge'
+import { publishProject } from './PublishProject'
 
 /** O projeto inteiro, com as dependências uma a uma. A chave começa como a da lista: o evento que manda reler uma relê os dois. */
 export function useProjectDetail(pc: string, id: string, enabled = true) {
@@ -74,8 +76,6 @@ export async function askForFix(project: ProjectView, where: { machine: string; 
 
 // ---------- o menu ----------
 
-export const githubUrl = (repo: string | undefined) => repo && /^[\w.-]+\/[\w.-]+$/.test(repo) ? 'https://github.com/' + repo : undefined
-
 /** O que dá para fazer com um projeto, além do que já está à vista. */
 export function ProjectMenu({ project, sheet = true }: { project: ProjectView; /** Fora do painel do próprio projeto. */ sheet?: boolean }) {
   const t = useT()
@@ -87,7 +87,7 @@ export function ProjectMenu({ project, sheet = true }: { project: ProjectView; /
   const person = usePerson()
   const board = useBoard()
   const label = t('Ações de {{title}}', { title: project.name })
-  const repo = githubUrl(project.repo), online = machine.state === 'online' && !machine.outdated
+  const repo = webOf(project.repo), online = machine.state === 'online' && !machine.outdated
   const { to, ...history } = sheetLink(location, 'projeto', project.machine + '/' + project.id)
   const kanban = board.data?.projects.find(item => item.id === project.id || (item.repo && item.repo === project.repo))?.id
   const manage = online && project.state !== undefined && machine.can.includes('projects.manage')
@@ -118,8 +118,9 @@ export function ProjectMenu({ project, sheet = true }: { project: ProjectView; /
   return (
     <Menu label={label} trigger={<IconButton icon={Ellipsis} label={label} />}>
       {sheet ? <MenuItem icon={PanelRight} onSelect={() => void navigate(to, history)}>{t('Abrir o projeto')}</MenuItem> : null}
-      {repo ? <><MenuItem icon={ExternalLink} onSelect={() => window.open(repo, '_blank', 'noopener,noreferrer')}>{t('Abrir no GitHub')}</MenuItem>
+      {repo ? <><MenuItem icon={ExternalLink} onSelect={() => window.open(repo, '_blank', 'noopener,noreferrer')}>{providerOf(project.repo) === 'gitlab' ? t('Abrir no GitLab') : t('Abrir no GitHub')}</MenuItem>
         {online ? <MenuItem icon={CircleDot} onSelect={() => void navigate('/issues/' + encodeURIComponent(project.machine) + '/' + encodeURIComponent(project.id))}>{t('Issues')}</MenuItem> : null}</> : null}
+      {manage && !project.repo && !project.root && project.path && machine.features?.gitlab?.ready ? <MenuItem icon={Upload} disabled={Boolean(lock)} hint={lock} onSelect={() => void publishProject(project, machine)}>{t('Publicar no GitLab')}</MenuItem> : null}
       {person.can('cards.view') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/kanban?projeto=' + encodeURIComponent(kanban ?? project.id))}>{t('Kanban do projeto')}</MenuItem> : null}
       {kanban && person.can('cards.manage') ? <MenuItem icon={SlidersHorizontal} onSelect={() => void navigate('/kanban?projeto=' + encodeURIComponent(kanban) + '&ajustes=' + encodeURIComponent(kanban))}>{t('Ajustes e domínio')}</MenuItem> : null}
       {project.path ? <MenuItem icon={CopyIcon} onSelect={() => void copy(project.path!)}>{t('Copiar caminho')}</MenuItem> : null}

@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync, type Dirent } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { gitlabRepo } from '../forge/gitlab-hosts.ts'
 
 const SKIP = new Set(['node_modules', 'bower_components', 'dist', 'build', 'out', 'target', 'vendor', 'venv', '__pycache__', 'coverage', 'Pods', 'worktrees', 'testdata', 'fixtures'])
 /** Where to look: the project and two levels below, which is where the parts of a repository live. */
@@ -76,10 +77,10 @@ function originOf(root: string): string | undefined {
     return /^\s*url\s*=\s*"?([^"\s]+)/m.exec(/^\s*\[remote "origin"\]([^[]*)/m.exec(tidy(text))?.[1] ?? '')?.[1]
   } catch { return undefined }
 }
-/** "owner/name" on GitHub. */
+/** "owner/name" on GitHub, or "server/group/name" on a GitLab. */
 export function repoOf(root: string): string | undefined {
-  const [, owner, name] = REMOTE.exec(originOf(root) ?? '') ?? []
-  return owner && owner + '/' + name
+  const origin = originOf(root) ?? '', [, owner, name] = REMOTE.exec(origin) ?? []
+  return owner ? owner + '/' + name : gitlabRepo(origin)
 }
 /** Whose repository it is, on any server and by any way of writing the address: "git@casa:time/loja.git" is of "time". */
 export const ownerOf = (root: string): string | undefined => /^(?:[a-z+]+:\/\/[^/]+\/|[^/\s]+:)([\w.-]+)\/./i.exec(originOf(root) ?? '')?.[1].toLowerCase()

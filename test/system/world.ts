@@ -8,7 +8,7 @@ import { places, timing } from '../../src/system/places.ts'
 import { hostApp, until } from '../host-app.ts'
 import { fakeSystem } from './fake.ts'
 
-const MANAGERS = ['NVM_DIR', 'SDKMAN_DIR', 'RUSTUP_HOME', 'CARGO_HOME', 'BUN_INSTALL', 'MISE_DATA_DIR', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'GH_CONFIG_DIR', 'TERMUX_VERSION', 'DOCKER_HOST', 'PREFIX', 'OTG_SYSTEMD_DIR']
+const MANAGERS = ['NVM_DIR', 'SDKMAN_DIR', 'RUSTUP_HOME', 'CARGO_HOME', 'BUN_INSTALL', 'MISE_DATA_DIR', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'GH_CONFIG_DIR', 'GLAB_CONFIG_DIR', 'TERMUX_VERSION', 'DOCKER_HOST', 'PREFIX', 'OTG_SYSTEMD_DIR']
 
 type Options = NonNullable<Parameters<typeof fakeSystem>[0]> & { level?: 'none' | 'read' | 'full'; config?: Data; units?: Unit[]; files?: Record<string, string> }
 /** A host over a system of pretend: its PATH only has the programs of the test, and the files of the system come from a folder. */
@@ -19,7 +19,7 @@ export function world(t: TestContext, { level = 'full', config = {}, units = [],
   Object.assign(places, { root: fake.root, helper: fake.helper })
   Object.assign(timing, { cacheMs: 0, idleStepMs: 20, watchMs: 20, loginStepMs: 20, standMs: 20 })
   fake.rule(level)
-  for (const name of ['git', 'gh', 'tmux', 'codex']) fake.tool(name, name === 'gh' || name === 'codex' ? 'exit 1' : '')
+  for (const name of ['git', 'gh', 'glab', 'tmux', 'codex']) fake.tool(name, name === 'gh' || name === 'glab' || name === 'codex' ? 'exit 1' : '')
   let app!: ReturnType<typeof hostApp>
   app = hostApp({ config: { name: 'vps-dev', autoProjects: false, relay: { url: 'https://relay.exemplo.com', token: 'x'.repeat(43) }, ...config }, before: path => {
     for (const [name, content] of Object.entries(files)) { mkdirSync(dirname(join(path, name)), { recursive: true }); writeFileSync(join(path, name), content) }

@@ -402,6 +402,7 @@ export const INNER: Record<string, readonly string[]> = {
   "tools/catalog.ts": [
     "Claude Code",
     "GitHub CLI",
+    "GitLab CLI",
   ],
   "uploads.ts": [
     "Anexos salvos nesta máquina:\n{{}}",

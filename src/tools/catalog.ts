@@ -1,7 +1,7 @@
 import type { Tool } from '../../shared/contract.ts'
 import type { Family } from '../system/distro.ts'
 
-export type AgentId = 'claude' | 'codex' | 'antigravity' | 'github'
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'
 export type ManagerId = 'sdkman' | 'nvm' | 'rustup' | 'mise'
 export interface Spec {
   id: string; name: string; group: Tool['group']
@@ -22,6 +22,7 @@ export const SPECS: Spec[] = [
   { id: 'codex', name: 'Codex', group: 'agents', binaries: ['codex'], agent: 'codex' },
   { id: 'antigravity', name: 'Antigravity', group: 'agents', binaries: ['agy'], agent: 'antigravity' },
   { id: 'github', name: 'GitHub CLI', group: 'code', binaries: ['gh'], agent: 'github' },
+  { id: 'gitlab', name: 'GitLab CLI', group: 'code', binaries: ['glab'], agent: 'gitlab' },
   { id: 'git', name: 'Git', group: 'code', binaries: ['git'], packages: same('git', ...ALL) },
   { id: 'docker', name: 'Docker', group: 'code', binaries: ['docker'], packages: { ...same('docker', 'suse', 'arch', 'alpine'), debian: 'docker.io', fedora: 'moby-engine' } },
   { id: 'caddy', name: 'Caddy', group: 'code', binaries: ['caddy'], args: ['version'], packages: same('caddy', ...ALL) },
