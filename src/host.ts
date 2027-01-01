@@ -1534,7 +1534,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (extras.get(session.id)?.policy || /^\s*\//.test(asked)) return text
     // The first request of a front goes with what it has to know of the others. The conversation shows only the request.
     const about = session.front && !session.providerId ? frontOf(session)?.brief : undefined
-    return (about ? text + '\n\n' + SHARP.open + '\n' + about.replaceAll(SHARP.close, '') + '\n' + SHARP.close : '') || sharpen(text, { mode: store.setting('sharpen'), how: how ?? (files.some(item => item.kind === 'audio') ? 'voice' : undefined), cwd, whole: store.setting('delivery') === 'on' })
+    return (about ? text + '\n\n' + SHARP.open + '\n' + about.replaceAll(SHARP.close, '') + '\n' + SHARP.close : '') || sharpen(text, { mode: store.setting('sharpen'), how: how ?? (files.some(item => item.kind === 'audio') ? 'voice' : undefined), cwd, whole: store.setting('delivery') === 'on',
+      fronts: Boolean(conversationTools) && !session.front && governor.rules().children > 0 })
   }
 
   /**
