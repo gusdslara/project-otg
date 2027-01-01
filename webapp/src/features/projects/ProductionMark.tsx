@@ -1,19 +1,26 @@
 import { CircleDot, CircleQuestionMark, CirclePause, CircleX, Rocket, type LucideIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { useBoard } from '@/features/kanban/api'
+import { said } from '@/lib/heard'
 import { useT } from '@/lib/i18n'
 import { when } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { MachineView } from '@/live/machines'
-import { airs, productionOf, type Air, type Production } from './production'
+import { airs, boardProjects, productionOf, type Air, type Production } from './production'
+import { publicationOf, type Publication } from './published'
 import type { Entry } from './useProjects'
 
 const icons: Record<Air, LucideIcon> = { up: CircleDot, down: CircleX, stopped: CirclePause, unknown: CircleQuestionMark }
 
 /** A publicação de cada projeto da lista, pela chave dele. O quadro pode faltar (sem acesso ou sem banco): vale só o que as máquinas contam. */
-export function useProductions(entries: Entry[], machines: MachineView[]): Map<string, Production> {
+export function useProductions(entries: Entry[], machines: MachineView[]): Map<string, { publication: Publication; production?: Production }> {
   const board = useBoard().data
-  return useMemo(() => new Map(entries.flatMap(entry => { const found = productionOf(entry, board, machines); return found ? [[entry.key, found] as const] : [] })), [entries, board, machines])
+  return useMemo(() => new Map(entries.map(entry => {
+    const publication = publicationOf(entry, boardProjects(entry, board?.projects ?? [])), production = productionOf(entry, board, machines, publication)
+    // Um OTG antigo não conta o tipo, mas o que tem endereço na web é um site.
+    if (production && !publication.kinds.includes('web')) publication.kinds.unshift('web')
+    return [entry.key, { publication, ...(production ? { production } : {}) }] as const
+  })), [entries, board, machines])
 }
 
 /** Quem disse o estado, em poucas palavras. */
@@ -21,7 +28,8 @@ export function useProductionNote() {
   const t = useT()
   return (production: Production, machines: Pick<MachineView, 'id' | 'name'>[]): string => {
     const machine = machines.find(item => item.id === production.machine)?.name
-    if (production.by === 'check') return t('conferido {{when}}', { when: when(production.at!) })
+    if (production.why) return production.at ? t('{{why}} Conferido {{when}}.', { why: said(production.why), when: when(production.at) }) : said(production.why)
+    if (production.by === 'check' || production.by === 'site') return t('conferido {{when}}', { when: when(production.at!) })
     if (production.by === 'machine') return machine ? t('segundo {{machine}}', { machine }) : ''
     return machine ? t('{{machine}} está sem conexão', { machine }) : t('ninguém conferiu se responde')
   }

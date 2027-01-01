@@ -6,6 +6,16 @@ import { mask } from '../kanban/text.ts'
 import type { Forge, PullRequest } from './ports.ts'
 
 const exec = promisify(execFile)
+/** The field for the site of a repository often has one of these, which is a page about it and not where it runs. */
+const ABOUT = /(^|\.)(github\.com|gitlab\.com|discord\.(gg|com)|t\.me|youtube\.com|youtu\.be|twitter\.com|x\.com|reddit\.com|medium\.com|patreon\.com|ko-fi\.com|play\.google\.com|apps\.apple\.com|npmjs\.com|crates\.io|pypi\.org|itch\.io|f-droid\.org)$/i
+/** Where the repository says it runs. A copy brings the field of the original with it, and that is the site of somebody else. */
+export function siteSaid(homepage: unknown, original?: unknown): string | null {
+  if (typeof homepage !== 'string' || !homepage.trim() || homepage === original) return null
+  try {
+    const url = new URL(/^https?:/i.test(homepage) ? homepage.trim() : 'https://' + homepage.trim())
+    return url.hostname.includes('.') && !ABOUT.test(url.hostname) ? url.href : null
+  } catch { return null /* Free text in the repository settings. */ }
+}
 const FIELDS = 'number,url,state,headRefOid,mergeable,mergeCommit,statusCheckRollup'
 
 export function parsePr(row: Data): PullRequest {
@@ -59,6 +69,10 @@ export function createGithubCli(options: { token?: () => string | undefined; env
       const found = await gh(['api', '--paginate', 'repos/' + repo + '/issues/' + number + '/comments?per_page=100', '--jq', '.[].body'])
       if (!found.includes(note)) await gh(['pr', 'comment', String(number), '--repo', repo, '--body', body + '\n\n' + note])
     },
-    async homepage(repo) { return JSON.parse(await gh(['repo', 'view', repo, '--json', 'homepageUrl'])).homepageUrl || null },
+    async homepage(repo) {
+      const { homepage, fork, parent, permissions } = JSON.parse(await gh(['api', 'repos/' + repo, '--jq', '{homepage, fork, parent: {homepage: .parent.homepage}, permissions}'])) as Data
+      // What this account cannot write in is of somebody else, and so is its site.
+      return permissions?.push ? siteSaid(homepage, fork ? parent?.homepage : undefined) : null
+    },
   }
 }

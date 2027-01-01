@@ -350,6 +350,12 @@ export const INNER: Record<string, readonly string[]> = {
     "Resposta grande demais.",
     "Sem medidas: {{}}",
   ],
+  "projects/clues.ts": [
+    "Google Play",
+    "App Store",
+    "Microsoft Store",
+    "Snap Store",
+  ],
   "push.ts": [
     "WebPush: info\u0000",
     "Content-Encoding: aes128gcm\u0000",

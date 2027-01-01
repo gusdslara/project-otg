@@ -1,6 +1,8 @@
 {
   "{{count}} contêineres_one": "{{count}} contêiner",
   "{{count}} contêineres_other": "{{count}} contêineres",
+  "{{count}} de terceiros_one": "{{count}} de terceiros",
+  "{{count}} de terceiros_other": "{{count}} de terceiros",
   "{{count}} fora do ar_one": "{{count}} fora do ar",
   "{{count}} fora do ar_other": "{{count}} fora do ar",
   "{{count}} no ar_one": "{{count}} no ar",
@@ -13,6 +15,8 @@
   "{{count}} processos_other": "{{count}} processos",
   "{{count}} projetos_one": "{{count}} projeto",
   "{{count}} projetos_other": "{{count}} projetos",
+  "{{count}} publicados para baixar_one": "{{count}} publicado para baixar",
+  "{{count}} publicados para baixar_other": "{{count}} publicados para baixar",
   "{{count}} serviços_one": "{{count}} serviço",
   "{{count}} serviços_other": "{{count}} serviços",
   "{{count}} vulneráveis_one": "{{count}} vulnerável",

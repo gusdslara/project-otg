@@ -263,7 +263,6 @@
   "Entregue. Este projeto não tem publicação configurada.": "Delivered. This project has no publishing set up.",
   "Envie até 10 anexos por mensagem.": "Send up to 10 attachments per message.",
   "Escolha RAM, CPU ou rede.": "Choose RAM, CPU or network.",
-  "Escolha disco, dependências ou versões.": "Choose disk, dependencies or versions.",
   "Escolha inválida para o endereço pela IA.": "Invalid choice for the address requested by the AI.",
   "Escolha um projeto.": "Choose a project.",
   "Escolha uma hora que ainda não passou.": "Choose a time that has not passed.",
@@ -1079,5 +1078,16 @@
   "A análise parou.": "The analysis stopped.",
   "Nome da coluna": "Column name",
   "O banco do Kanban está fora do ar, ou ainda não foi configurado no painel.": "The Kanban database is offline, or has not been set up on the panel yet.",
-  "Título inválido.": "Invalid title."
+  "Título inválido.": "Invalid title.",
+  "Escolha disco, dependências, versões ou publicações.": "Choose disk, dependencies, versions or publications.",
+  "O domínio não existe no DNS.": "The domain does not exist in DNS.",
+  "Esta máquina não conseguiu sair para a internet.": "This machine could not reach the internet.",
+  "O certificado HTTPS venceu.": "The HTTPS certificate has expired.",
+  "O certificado HTTPS não é válido.": "The HTTPS certificate is not valid.",
+  "O servidor recusou a conexão.": "The server refused the connection.",
+  "O servidor cortou a conexão sem responder.": "The server closed the connection without answering.",
+  "O servidor demorou demais para responder.": "The server took too long to answer.",
+  "O endereço leva a uma rede particular, e o OTG não confere esses.": "The address leads to a private network, and OTG does not check those.",
+  "O OTG só confere endereços comuns de http e https.": "OTG only checks ordinary http and https addresses.",
+  "O servidor respondeu com o erro {{status}}.": "The server answered with error {{status}}."
 }

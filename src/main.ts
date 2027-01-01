@@ -195,6 +195,7 @@ async function boot() {
     const board = databaseUrl ? await openLater(() => createKanban({
       databaseUrl: string(databaseUrl, 'Banco do Kanban', 2048),
       names: () => names.port?.(), askName: input => names.ask?.(input), domains: (machine, ask) => names.domains?.(machine, ask), addressByAi: async (project, mode, by) => { if (!names.settle) throw new HttpError(503, 'O caderno de nomes ainda não abriu. Tente de novo em um minuto.'); await names.settle(project, mode, by) },
+      watchSites: data.watchSites !== false,
       onError: error => console.error('Kanban:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido'),
     }), kanban => { if (push) void kanbanNotices(kanban, push).catch(error => console.error('Avisos do Kanban:', told(error))) }) : undefined
     names.kanban = () => board?.()

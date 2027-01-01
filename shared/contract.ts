@@ -10,6 +10,7 @@ import type { CloudAccount, CloudAccountInput, CloudAccountPatch, CloudFound, Cl
 import type { DevInput, DevReply, DevReport, NamesPlan, NamesPlanInput, NamesReport } from './dev.ts'
 import type { ModelsAsked } from './models.ts'
 import type { LastSeen, PowerHoldInput, PowerPlan, PowerPlanInput, PowerReport, PowerRuleInput, PowerRunInput, PowerView, WakeInput, WakeJob } from './power.ts'
+import type { Published } from './published.ts'
 import type { ResourcesBrief, ResourcesInput, ResourcesReport } from './resources.ts'
 import type { CardBefore, CardRelease } from './sequence.ts'
 import type { CardDraft } from './slash.ts'
@@ -288,6 +289,8 @@ export interface ProjectInfo {
   stack: Tech[]; usage: ProjectUsage
   deps: Known<{ vulnerable: number; worst?: Severity; outdated: number }>
   units: Unit[]; canTest: boolean
+  /** O que é, de quem é e onde está publicado. Falta em máquina com OTG antigo e enquanto a primeira leitura não termina. */
+  published?: Published
   /** Os outros lugares do mesmo projeto. manual: ligado à mão em "É o mesmo projeto que…". */
   links: { machine: string; project: string; manual?: boolean }[]
 }
@@ -749,7 +752,7 @@ export interface HostInput {
     | { action: 'publish'; project: string; host: string; group?: string; name: string; visibility: 'private' | 'public' }
     | { action: 'link'; project: string; machine: string; other: string | null }
     /** Tira do painel; não apaga arquivo. */
-    | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' } | { action: 'test'; project: string }
+    | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' | /** Procura de novo onde está publicado e confere os endereços. */ 'published' } | { action: 'test'; project: string }
   'POST agents': { action: 'models'; agent: string }
   'POST resources': ResourcesInput
   'POST ops': OpsInput

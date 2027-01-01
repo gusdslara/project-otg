@@ -1,6 +1,7 @@
 import type { ModelListing } from '../../../shared/models'
 import type table from '../../../shared/situations.json'
 import type { CardSource } from '../../../shared/github'
+import type { SiteCheck } from '../../../shared/published'
 import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
 import type { Aside, Review } from '../../../shared/slash'
 import type { SessionUsage, UsedModel } from '../../../shared/usage'
@@ -245,6 +246,8 @@ export interface KanbanProject extends CardProject {
   enabled?: boolean; targetBranch?: string; testCommand?: string | null; deployCommand?: string | null; url?: string | null; urlDetected?: boolean; detectedTestCommand?: string | null; available?: boolean; pausedReason?: string | null
   autoStart?: boolean; autoReview?: boolean; autoPublish?: boolean; coder?: AgentPick; reviewer?: AgentPick
   maxAttempts?: number; maxMinutes?: number; budgetUsd?: number | null; failures?: number
+  /** Se o endereço de produção respondeu na última conferência do painel. Um relay antigo não manda o campo. */
+  check?: SiteCheck
   /** 'card': cada card traz a documentação do que mudou. Um relay antigo não manda o campo. */
   docs?: 'card' | 'off'
   /** Ambiente de dev: desligado por padrão; ligado, o card nasce e faz merge na branch de dev. */
