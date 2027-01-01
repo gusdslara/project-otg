@@ -5,8 +5,9 @@ import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { access } from '@/features/auth/access'
 import '@/features/auth/elevate'
-import { Dialogs } from '@/features/shell/feedback'
+import { Dialogs, Toasts } from '@/features/shell/feedback'
 import * as api from '@/lib/api'
+import { keys } from '@/live/live'
 import { useKanban } from './api'
 import { card, json } from '@/test/helpers'
 
@@ -14,10 +15,11 @@ const site = { id: 'site', name: 'Site', prefix: '', token: 't' }
 const signedIn = { ready: true, passwordLogin: true, devices: [site], adding: false, locked: false }
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); access.set({ ready: false, passwordLogin: false, devices: [], adding: false, locked: false }) })
 
-function kanban() {
+function kanban(seed?: (queries: QueryClient) => void) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  seed?.(queries)
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queries}>{children}</QueryClientProvider>
-  render(<Dialogs />)
+  render(<><Dialogs /><Toasts /></>)
   return renderHook(() => useKanban(), { wrapper }).result.current
 }
 /** O relay de mentira: recusa com elevate até a senha ser confirmada. A senha é pedida em lib/api, então aqui só a rede é trocada. */
@@ -53,6 +55,16 @@ it('levar o card para o fim da coluna diz isso ao relay: sem before ele não mud
   const { move } = kanban()
   move(card({ id: 'c1', column: 'todo', version: 3 }), 'todo')
   await waitFor(() => expect(request).toHaveBeenCalledWith(site, 'kanban/cards/c1/move', { column: 'todo', before: null, version: 3 }, {}))
+})
+it('mover para A fazer com a automação desligada diz que espera e liga ali mesmo', async () => {
+  access.set(signedIn)
+  const moved = card({ id: 'c1', number: 7, column: 'todo', project: { id: 'p1', name: 'Loja' } }), request = vi.spyOn(api, 'rootRequest').mockResolvedValue({ card: moved } as never)
+  const board = { cards: [], controls: { paused: false }, projects: [{ id: 'p1', name: 'Loja', enabled: false }] }
+  const { move } = kanban(queries => queries.setQueryData(keys.board, board))
+  move({ ...moved, column: 'ideas' }, 'todo')
+  expect(await screen.findByText('#7 foi para A fazer e espera: a automação de Loja está desligada.')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Ligar automação' }))
+  await waitFor(() => expect(request).toHaveBeenCalledWith(site, 'kanban/projects/p1', { enabled: true }, expect.objectContaining({ method: 'PATCH' })))
 })
 it('sem a senha nada é salvo, e a tela diz por quê', async () => {
   access.set(signedIn)

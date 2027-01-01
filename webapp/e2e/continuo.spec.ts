@@ -48,7 +48,7 @@ test('documentação: o card mostra o que a IA fez, o ajuste muda por projeto, e
   await expect(page.getByText(/^O card #\d+ já pede isso\.$/).first()).toBeVisible()
   const sent = (await mock(page, 'log')).items!
   expect(sent.find(item => item.method === 'PATCH' && item.path.endsWith('/kanban/projects/' + uid(901)))!.body).toMatchObject({ docs: 'off' })
-  expect(sent.filter(item => item.path.endsWith('/kanban/cards')).map(item => item.body)).toEqual([expect.objectContaining({ title: 'Completar a documentação do projeto', project: uid(901), column: 'todo' })])
+  expect(sent.filter(item => item.path.endsWith('/kanban/cards')).map(item => item.body)).toEqual([expect.objectContaining({ title: 'Completar a documentação do projeto', project: uid(901), column: 'ideas' })])
 })
 
 test('na conversa, o menu põe o pedido de documentação no campo e não envia', async ({ page }) => {

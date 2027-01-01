@@ -11,8 +11,9 @@ import type { Card, KanbanProject } from '@/lib/types'
 import { useVoicePc } from '@/live/hooks'
 import { useMachines } from '@/live/machines'
 import { AgentPicker, pickBody } from './AgentPicker'
-import { priorityLabel } from './model'
+import { afterChoices, priorityLabel } from './model'
 import { boardPlace, ProjectFields } from './ProjectFields'
+import { AfterSelect } from './Sequence'
 
 const choice = (value: string) => value === 'null' ? null : value === 'true'
 interface Draft { title: string; spec: string; acceptance: { text: string; done: boolean }[] }
@@ -20,8 +21,8 @@ const readDraft = (key: string): Draft | null => {
   try { const value = JSON.parse(drafts.get(key) || 'null') as Partial<Draft> | null; return value && typeof value.title === 'string' && typeof value.spec === 'string' && Array.isArray(value.acceptance) ? value as Draft : null } catch { return null }
 }
 
-export function CardForm({ card, projects, project: initialProject, submitLabel, onSubmit, onCancel }: {
-  card?: Card; projects: KanbanProject[]; project?: string; submitLabel: string; onSubmit(body: Record<string, unknown>): Promise<unknown>; onCancel(): void
+export function CardForm({ card, projects, cards = [], project: initialProject, submitLabel, onSubmit, onCancel }: {
+  card?: Card; projects: KanbanProject[]; /** Os do quadro: um card novo pode nascer depois de um deles. */ cards?: Card[]; project?: string; submitLabel: string; onSubmit(body: Record<string, unknown>): Promise<unknown>; onCancel(): void
 }) {
   const t = useT()
   // O texto (escrito ou ditado) fica guardado enquanto não é salvo: fechar o diálogo com Esc ou um toque fora não o apaga.
@@ -44,6 +45,9 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
   })
   const [priority, setPriority] = useState(card?.priority ?? 'normal')
   const [column, setColumn] = useState('ideas')
+  const [after, setAfter] = useState('')
+  // Um relay antigo não manda o campo, e criaria o card solto.
+  const before = card || !cards.some(item => item.after !== undefined) ? [] : afterChoices(cards)
   const [coder, setCoder] = useState(card?.inherits?.coder ? undefined : card?.coder)
   const [reviewer, setReviewer] = useState(card?.inherits?.reviewer ? undefined : card?.reviewer)
   // null herda do projeto, em cada opção separadamente.
@@ -65,7 +69,7 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
     try {
       await onSubmit({
         title: title.trim(), spec: spec.trim(), acceptance: acceptance.filter(a => a.text.trim()).map(a => ({ text: a.text.trim(), done: a.done })), priority,
-        ...(follows ? {} : { ...(card ? (project !== card.project.id ? { project } : {}) : { project, column }), coder: pickBody(coder), reviewer: pickBody(reviewer), automation: { review, publish } }),
+        ...(follows ? {} : { ...(card ? (project !== card.project.id ? { project } : {}) : { project, column, ...(after ? { after } : {}) }), coder: pickBody(coder), reviewer: pickBody(reviewer), automation: { review, publish } }),
       })
       drafts.set(draftKey, '')
     } catch (failure) { setError(errorText(failure)) } finally { setBusy(false) }
@@ -84,6 +88,8 @@ export function CardForm({ card, projects, project: initialProject, submitLabel,
         <Field label={t('Prioridade')}><Select value={priority} onChange={event => setPriority(event.target.value as Card['priority'])}>{Object.entries(priorityLabel).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</Select></Field>
         {card ? null : <Field label={t('Começa em')}><Select value={column} onChange={event => setColumn(event.target.value)}><option value="ideas">{t('Ideias')}</option><option value="todo">{t('A fazer')}</option></Select></Field>}
       </div>
+      {before.length ? <AfterSelect cards={before} project={project} value={after} onChange={setAfter} /> : null}
+      {!card && column === 'todo' ? <Hint>{chosen?.enabled === false ? t('A automação deste projeto está desligada: o card espera em A fazer até você ligar.') : after ? t('Ele começa sozinho quando o card escolhido for concluído.') : t('Em A fazer ele começa sozinho quando chegar a vez.')}</Hint> : null}
       <div className="grid gap-1">
         <Field label={t('Descrição')}><Textarea ref={specField} rows={7} value={spec} onChange={event => setSpec(event.target.value)} /></Field>
         <div className="flex min-w-0 flex-wrap items-center gap-2">

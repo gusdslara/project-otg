@@ -7,6 +7,7 @@ import type { Board } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useMachines } from '@/live/machines'
 import { useBoard } from './api'
+import { TurnOn } from './Sequence'
 import { boardOf, paces, standingOf, standings, type Pace, type ProjectStanding, type Standing } from './standing'
 
 const looks: Record<Pace, { icon: LucideIcon; tone: string }> = { moving: { icon: LoaderCircle, tone: 'busy' }, line: { icon: Clock, tone: 'muted' }, you: { icon: UserRound, tone: 'warn' }, stopped: { icon: CirclePause, tone: 'danger' }, over: { icon: CircleDashed, tone: 'muted' } }
@@ -24,7 +25,7 @@ function Rows({ items, className }: { items: ProjectStanding[]; className?: stri
     <ul className={cn('divide-y', className)}>{items.map(({ project, standing }) => (
       <li key={project.id} data-pace={standing.pace} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 py-2 text-sm">
         <span className="flex min-w-0 basis-52 items-center justify-between gap-3 max-sm:basis-full"><Link to={boardOf(project.id)} className="hit inline-flex min-w-0 items-center font-medium hover:underline pointer-coarse:min-h-11"><span className="truncate">{project.name}</span></Link><PaceMark pace={standing.pace} /></span>
-        <span className="min-w-0 flex-1 basis-40 text-muted [overflow-wrap:anywhere]">{standing.text}</span><Fix standing={standing} />
+        <span className="min-w-0 flex-1 basis-40 text-muted [overflow-wrap:anywhere]">{standing.text}</span>{standing.off ? <TurnOn project={project} variant="link" /> : null}<Fix standing={standing} />
       </li>
     ))}</ul>
   )
@@ -39,7 +40,7 @@ export function BoardStanding({ board, project }: { board: Board; project?: stri
   const items = chosen ? [{ project: chosen, standing: standingOf(chosen, board.cards, board.controls, machines.find(machine => machine.id === chosen.host)) }] : standings(board, machines)
   if (!items.length) return null
   const bar = 'border-b bg-side px-4 text-sm lg:px-6'
-  if (items.length === 1) return <div role="status" className={cn(bar, 'flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1')}><PaceMark pace={items[0]!.standing.pace} />{chosen ? null : <span className="font-medium">{items[0]!.project.name}</span>}<span className="min-w-0 text-muted">{items[0]!.standing.text}</span><Fix standing={items[0]!.standing} /></div>
+  if (items.length === 1) return <div role="status" className={cn(bar, 'flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1')}><PaceMark pace={items[0]!.standing.pace} />{chosen ? null : <span className="font-medium">{items[0]!.project.name}</span>}<span className="min-w-0 text-muted">{items[0]!.standing.text}</span>{items[0]!.standing.off ? <TurnOn project={items[0]!.project} variant="link" /> : null}<Fix standing={items[0]!.standing} /></div>
   const counts = (Object.keys(paces) as Pace[]).map(pace => ({ pace, count: items.filter(item => item.standing.pace === pace).length })).filter(item => item.count)
   return (
     <section aria-label={t('Andamento dos projetos')} className={bar}>

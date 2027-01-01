@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import { HttpError, object, string, type Data } from '../common.ts'
 import { SITUATIONS, type Check, type Progress, type Situation, type TestReport } from '../contract.ts'
+import { holdsNext, waitText, type CardBefore } from '../../shared/sequence.ts'
 import { savedCommand } from './command.ts'
 import { clip, mask } from './text.ts'
 
@@ -52,7 +53,13 @@ export type Card = {
   snapshot: Data | null; contentVersion: number; runVersion: number
   hold: Hold; holdKey: string | null; approvals: string[]
   /** Grows on every new start or retry, so comments and limits of a new round are not confused with the old ones. */
-  round: number; cycle: number; released: boolean; publishRequested: boolean
+  round: number; cycle: number; publishRequested: boolean
+  /** A person asked for it to begin now, so it does not wait for the usage limit to end. */
+  released: boolean
+  /** Somebody put it in A fazer: it begins by itself when its turn comes. False in the ones that were already there when this was born. */
+  queued: boolean
+  /** The card that comes before this one in the sequence, as it was asked for. What counts now is "Before". */
+  afterId: string | null
   fence: number; leaseUntil: number | null
   /** "session" cards follow a conversation the owner started; the engine never touches them. */
   origin: 'board' | 'session'; titleBy: 'auto' | 'ai' | 'user'; environment: 'main' | 'dev'
@@ -62,6 +69,9 @@ export type Card = {
   /** As last published; "situationOf" is the truth. */
   situation: Situation | null; situationText: string | null; situationAt: number | null
 }
+
+/** The card that this one waits for, or waited: the nearest one before it that was not put away without being concluded. */
+export type Before = CardBefore
 
 export type Project = {
   id: string; host: string; path: string; name: string; repo: string | null; available: boolean; enabled: boolean; pausedReason: string | null
@@ -143,7 +153,7 @@ export function criteria(value: unknown): Criterion[] {
     : { text: string(object(item).text, 'Critério', 500), done: object(item).done === true })
 }
 
-export type CardInput = Partial<Pick<Card, 'title' | 'spec' | 'acceptance' | 'priority' | 'coder' | 'reviewer' | 'autoReview' | 'autoPublish' | 'projectId'>>
+export type CardInput = Partial<Pick<Card, 'title' | 'spec' | 'acceptance' | 'priority' | 'coder' | 'reviewer' | 'autoReview' | 'autoPublish' | 'projectId' | 'afterId'>>
 
 const TITLE_MAX = 200
 export function cardInput(data: Data): CardInput {
@@ -169,6 +179,7 @@ export function cardInput(data: Data): CardInput {
     const project = typeof data.project === 'string' ? data.project : object(data.project).id
     out.projectId = uuid(project, 'Projeto')
   }
+  if (data.after !== undefined) out.afterId = data.after === null ? null : uuid(data.after, 'Card anterior')
   return out
 }
 
@@ -231,6 +242,8 @@ export function inEnvironment(card: Card, project: Project): Project {
 
 const copy = (card: Card): Card => ({ ...card, approvals: [...card.approvals] })
 export const live = (card: Card, now: number) => card.leaseUntil !== null && card.leaseUntil > now
+/** Whether a card in A fazer may begin without anybody else saying so. The switch of the project only makes a difference for the ones that were there before moving meant releasing. */
+const allowed = (card: Card, project: Project) => card.released || card.queued || project.autoStart
 export const merged = (card: Card) => card.pr?.state === 'merged'
 export const autoReview = (card: Card, project: Project) => card.autoReview ?? project.autoReview
 export const autoPublish = (card: Card, project: Project) => card.autoPublish ?? project.autoPublish
@@ -316,7 +329,7 @@ function doing(card: Card): string | null {
   return ['coding', 'reviewing'].includes(card.stage) && card.doing ? card.doing : DOING[card.stage] ?? null
 }
 
-export function situationOf(card: Card, project: Project, context: Context): { situation: Situation; text: string } {
+export function situationOf(card: Card, project: Project, context: Context, before: Before | null = null): { situation: Situation; text: string } {
   const is = (situation: Situation, text?: string | null) => ({ situation, text: line(text || SITUATIONS[situation].label) })
   // The board does not know why it is silent, nor its name: the console says whether it was stopped, and which one it is.
   const away = 'A máquina não responde agora.'
@@ -338,9 +351,13 @@ export function situationOf(card: Card, project: Project, context: Context): { s
     return is(card.hold === 'pending' ? card.signal?.situation ?? 'permission' : 'blocked', card.flagReason)
   }
   if (card.column === 'ideas') return is('idle', 'Ainda é uma ideia.')
-  const stopped = context.paused ? 'Parada geral' + (context.reason ? ': ' + context.reason : '.') : !project.enabled ? project.pausedReason ?? 'O projeto está desativado.' : null
+  const stopped = context.paused ? 'Parada geral' + (context.reason ? ': ' + context.reason : '.') : !project.enabled ? project.pausedReason ?? 'A automação deste projeto está desligada.' : null
   const queued = (text: string) => stopped ? is('paused', stopped) : is('queued', context.seen(project.host) ? text : 'Na fila. ' + away)
-  if (card.column === 'todo') return card.released || (project.autoStart && project.enabled) ? queued('Na fila para programar.') : is('idle', 'Espera você liberar.')
+  if (card.column === 'todo') {
+    if (!allowed(card, project)) return is('idle', 'Espera você liberar.')
+    // Which card it waits for says more than the state of the machine, which the other card already tells.
+    return holdsNext(before) && !stopped ? is('queued', waitText(before!).replace('{{number}}', String(before!.number))) : queued('Na fila para programar.')
+  }
   if (card.stage === 'waiting_review') return autoReview(card, project) || card.column === 'review' ? queued('Na fila para a review.') : is('review', 'Pronto para sua review.')
   if (card.stage === 'waiting_publish') return card.publishRequested || autoPublish(card, project) ? queued('Na fila para publicar.') : is('publish', 'Mesclado. Falta publicar.')
   if (live(card, context.now) && !lost) return is('working', doing(card))
@@ -371,7 +388,7 @@ function progressView(card: Card, project: Project): Progress {
 
 export function edit(before: Card, input: CardInput): Change {
   const card = copy(before)
-  if (before.origin === 'session' && (['coder', 'reviewer', 'autoReview', 'autoPublish', 'projectId'] as const).some(key => input[key] !== undefined)) throw new Conflict(FOLLOWS)
+  if (before.origin === 'session' && (['coder', 'reviewer', 'autoReview', 'autoPublish', 'projectId', 'afterId'] as const).some(key => input[key] !== undefined)) throw new Conflict(FOLLOWS)
   const changed = (['title', 'spec'] as const).some(key => input[key] !== undefined && input[key] !== before[key])
     || (input.acceptance !== undefined && JSON.stringify(input.acceptance.map(item => item.text)) !== JSON.stringify(before.acceptance.map(item => item.text)))
   if (input.projectId && input.projectId !== before.projectId && (!['ideas', 'todo'].includes(before.column) || before.branch)) {
@@ -388,6 +405,21 @@ export function edit(before: Card, input: CardInput): Change {
     events: running ? [{ author: 'user', kind: 'decision', important: true,
       text: 'Card editado durante a execução. A IA continua com a versão anterior e o merge vai esperar sua decisão: “Tentar de novo” aplica o texto novo; “Retomar” aceita o que foi feito.' }] : [],
   }
+}
+
+/**
+ * Puts a card after another one, or takes it out of the sequence. "chain" is everything that comes before the other one, put away or not:
+ * a card put away may come back, and then the circle would close. A card of a conversation may come before, since it ends, but never after: nobody starts it.
+ */
+export function order(before: Card, target: Card | null, chain: Pick<Card, 'id'>[] = []): Entry[] {
+  if (before.origin === 'session') throw new Conflict(FOLLOWS)
+  if (before.afterId === (target?.id ?? null)) return []
+  if (!['ideas', 'todo'].includes(before.column)) throw new Conflict('A ordem só muda antes de a IA começar o card.')
+  if (!target) return [{ author: 'user', kind: 'state', text: 'Saiu da sequência.' }]
+  if (target.id === before.id) throw new Conflict('Um card não pode vir depois dele mesmo.')
+  if (target.archivedAt) throw new Conflict('O card #' + target.number + ' está arquivado.')
+  if (chain.some(card => card.id === before.id)) throw new Conflict('O card #' + target.number + ' já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.')
+  return [{ author: 'user', kind: 'state', text: 'Vem depois do card #' + target.number + '.' }]
 }
 
 const FOLLOWS = 'Este card acompanha uma conversa. Use Concluir, Reabrir ou Arquivar, ou escreva para a conversa.'
@@ -414,11 +446,12 @@ export function move(before: Card, column: unknown, now: number): Change {
     }
     unflag(card)
     card.stage = 'idle'
-    card.released = false
+    card.released = card.queued = false
     return { card, events: [state('Card devolvido para Ideias.')] }
   }
   if (to === 'todo' && from === 'ideas') {
     card.stage = 'idle'
+    card.queued = true
     return { card, events: [state('Card movido para A fazer.')] }
   }
   if (to === 'todo' && (from === 'ready' || from === 'review')) {
@@ -541,7 +574,7 @@ export function act(before: Card, value: unknown, project: Project, now: number,
     clearWork(card)
     card.column = 'ideas'
     card.stage = 'idle'
-    card.released = false
+    card.released = card.queued = false
     return done('Execução cancelada. Branch, pasta e PR foram mantidos.', 'cancel', true)
   }
   if (action === 'publish') {
@@ -624,11 +657,12 @@ export function message(before: Card, project: Project, context: Context): { car
 }
 
 /** What a machine may reserve now. The SQL that lists candidates mirrors this rule, and each one is checked again here. */
-export function claimable(card: Card, project: Project, now: number, held = false): boolean {
+export function claimable(card: Card, project: Project, now: number, held = false, before: Before | null = null): boolean {
   if (card.origin !== 'board' || card.archivedAt || !project.enabled || !project.available || (live(card, now) && !held)) return false
+  if (card.column === 'todo' && holdsNext(before)) return false
   // A request dies with the run that made it, and a usage limit ends by itself; everything else waits for a person.
   if (card.flag) return card.hold === 'pending' || (card.hold === 'quota' && card.retryAt !== null && card.retryAt <= now)
-  if (card.column === 'todo') return card.released || project.autoStart
+  if (card.column === 'todo') return allowed(card, project)
   if (card.column === 'coding') return true
   if (card.column === 'ready') return autoReview(card, project)
   if (card.column === 'review') return card.stage !== 'waiting_publish' || card.publishRequested || autoPublish(card, project)
@@ -659,7 +693,7 @@ export function claim(before: Card, project: Project, leaseUntil: number): Chang
     card.version++
     card.column = 'coding'
     card.stage = 'preparing'
-    card.released = false
+    card.released = card.queued = false
     card.round++
     clearWork(card)
     // Marks made by the owner before the first start are kept.
@@ -1018,12 +1052,12 @@ export function reportInput(data: Data): Report {
 /** Marks a result that belongs to the attempt before the one going on. */
 const earlier = <T extends object>(result: T | null, before: boolean) => result && before ? { ...result, previous: true } : result
 
-export function cardView(card: Card, base: Project, full: boolean, context: Context): Data {
+export function cardView(card: Card, base: Project, full: boolean, context: Context, before: Before | null = null): Data {
   const project = inEnvironment(card, base)
-  const state = situationOf(card, base, context)
+  const state = situationOf(card, base, context, before)
   const running = card.origin === 'session' ? state.situation === 'working' : live(card, context.now) && context.seen(base.host)
   const again = card.origin === 'board' && ['preparing', 'coding'].includes(card.stage)
-  const queued = card.column === 'todo' && !card.flag && project.enabled && (card.released || project.autoStart)
+  const queued = card.column === 'todo' && !card.flag && project.enabled && allowed(card, project)
   return {
     id: card.id, number: card.number, version: card.version, title: card.title,
     // A shortened spec must never be mistaken for the real one and saved back.
@@ -1034,6 +1068,7 @@ export function cardView(card: Card, base: Project, full: boolean, context: Cont
     coder: card.coder ?? project.coder, reviewer: card.reviewer ?? project.reviewer,
     automation: { review: autoReview(card, project), publish: autoPublish(card, project) },
     inherits: { coder: !card.coder, reviewer: !card.reviewer, review: card.autoReview === null, publish: card.autoPublish === null },
+    after: before, release: card.column !== 'todo' ? null : card.released ? 'now' : allowed(card, project) ? 'turn' : null,
     attempt: card.attempt, maxAttempts: project.maxAttempts,
     session: card.sessionId ? { host: card.sessionHost, id: card.sessionId } : null,
     reviewSession: card.reviewSession ? { host: project.host, id: card.reviewSession } : null,

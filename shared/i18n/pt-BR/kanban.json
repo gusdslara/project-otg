@@ -10,5 +10,7 @@
   "{{count}} cards na fila: a IA pega o próximo sozinha._one": "{{count}} card na fila: a IA pega sozinha.",
   "{{count}} cards na fila: a IA pega o próximo sozinha._other": "{{count}} cards na fila: a IA pega o próximo sozinha.",
   "{{count}} prints guardados no card._one": "{{count}} print guardado no card.",
-  "{{count}} prints guardados no card._other": "{{count}} prints guardados no card."
+  "{{count}} prints guardados no card._other": "{{count}} prints guardados no card.",
+  "{{count}} cards esperam a vez._one": "{{count}} card espera a vez.",
+  "{{count}} cards esperam a vez._other": "{{count}} cards esperam a vez."
 }

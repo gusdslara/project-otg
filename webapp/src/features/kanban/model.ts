@@ -1,6 +1,7 @@
 import { heard } from '@/lib/heard'
 import { msg, tr } from '@/lib/i18n'
 import { cardSituation, needsYou } from '@/lib/situations'
+import { holdsNext, waitText } from '../../../../shared/sequence'
 import type { Card, CardEvent, Column, CommentReply, KanbanProject, Situation, Stage } from '@/lib/types'
 
 export const columns: { id: Column; label: string; hint: string }[] = [
@@ -47,7 +48,7 @@ export function canMove(card: Pick<Card, 'column' | 'stage' | 'flag' | 'pr'>, to
 }
 export const moveTargets = (card: Pick<Card, 'column' | 'stage' | 'flag' | 'pr'>) => columns.filter(c => c.id !== card.column && canMove(card, c.id))
 export const moveHint = (from: Column, to: Column) =>
-  to === 'review' ? tr('Autoriza a revisão e o merge') : to === 'todo' && from !== 'ideas' ? tr('Refazer a tarefa') : to === 'todo' ? tr('Pronto para a IA programar') : tr('Volta a ser rascunho')
+  to === 'review' ? tr('Autoriza a revisão e o merge') : to === 'todo' && from !== 'ideas' ? tr('Refazer a tarefa') : to === 'todo' ? tr('A IA começa quando chegar a vez') : tr('Volta a ser rascunho')
 export function moveBlocked(card: Pick<Card, 'column' | 'stage' | 'flag' | 'pr'>, to: Column): string {
   if (to === 'coding' || to === 'ready' || to === 'delivered') return tr('{{column}} só recebe cards pela automação.', { column: columnLabel(to) })
   if (to === 'ideas') return tr('Pause o card antes de voltar para Ideias.')
@@ -96,6 +97,18 @@ export function firstColumn(cards: Card[]): BoardColumn {
   return has(attention) ?? has(card => cardSituation(card) === 'working') ?? 'todo'
 }
 
+// ---------- sequência ----------
+/** O card que segura este, enquanto ele ainda não começou. */
+export const holding = (card: Card) => (card.column === 'ideas' || card.column === 'todo') && holdsNext(card.after) ? card.after! : undefined
+/** Por qual card se espera e por que ele não terminou, no idioma da tela. */
+export const waitLine = (before: NonNullable<Card['after']>) => tr(waitText(before), { number: before.number })
+/** Os cards que podem vir antes: nem ele, nem os concluídos, nem os que já vêm depois dele (a volta que o relay recusa). */
+export function afterChoices(cards: Card[], card?: Pick<Card, 'id'>): Card[] {
+  const out = new Set(card ? [card.id] : [])
+  for (let size = -1; size !== out.size;) { size = out.size; for (const item of cards) if (item.after && out.has(item.after.id)) out.add(item.id) }
+  return cards.filter(item => !out.has(item.id) && !item.archivedAt && item.column !== 'delivered').sort((a, b) => a.number - b.number)
+}
+
 // ---------- filtros ----------
 /** Toda situação cai em exatamente um grupo (o teste confere). */
 export const situationGroups: { id: string; label: string; has(situation: Situation): boolean }[] = [
@@ -134,7 +147,8 @@ export function actionsFor(card: Card, project?: Pick<KanbanProject, 'enabled'>)
   else {
     if (card.stage === 'waiting_publish') main.push('publish')
     if (situation === 'review' && canMove(card, 'review')) main.push('review')
-    if (card.column === 'todo' && card.stage !== 'queued' && project?.enabled !== false) main.push('start')
+    // Quem já começa sozinho na vez dele não tem como passar à frente do card que vem antes: o relay espera do mesmo jeito.
+    if (card.column === 'todo' && card.stage !== 'queued' && project?.enabled !== false && !(holding(card) && card.release)) main.push('start')
     if (isWorking(card) || card.stage === 'queued') main.push('pause')
   }
   if ((card.session || card.worktree) && inWork && !merged && card.hold !== 'taken_over') main.push('take_over')

@@ -24,12 +24,12 @@ Cada projeto tem os seus, na tela **Ajustes do projeto** do quadro. A máquina e
 
 | Ajuste | O que faz |
 |---|---|
-| Automação ligada | `enabled`. Desligada, a IA não pega nenhum card do projeto. |
+| Automação ligada | `enabled`. Desligada, a IA não pega nenhum card do projeto, nem os já liberados. A tela diz isso no card, na linha do projeto e ao mover para A fazer, com o botão **Ligar automação** para quem cuida dos cards. |
 | Programador e revisor | IA (Claude Code, Antigravity ou Codex), modelo e esforço de cada papel. O card pode trocar os dois só para ele. |
 | Branch de destino | De onde o card sai e onde é mesclado. |
 | Comando de testes | Vazio, o motor procura um no projeto. Sem nenhum, o card para e pede. |
 | Publicação, endereço e DNS | Comando que publica, endereço conferido depois e criação do nome. |
-| Automático | `autoStart`, `autoReview` e `autoPublish`. O card pode mudar os dois últimos só para ele. |
+| Automático | `autoStart`, `autoReview` e `autoPublish`. O card pode mudar os dois últimos só para ele. `autoStart` (**Pegar cards sozinha**) só faz diferença para o card que já estava em A fazer, sem liberar, antes de existir a fila: os outros começam sozinhos com ou sem ele. |
 | Limites | Tentativas por card, minutos por tentativa e custo em dólares. |
 | Documentação | `docs`: `card` (o padrão, também nos projetos que já existiam) ou `off`. Veja [Documentação](#documentação). |
 | Ambiente de dev | Branch, publicação e endereço próprios. Veja [Ambiente de dev](#ambiente-de-dev). |
@@ -39,8 +39,9 @@ card sem publicação não aparece como publicado.
 
 ## Caminho de um card
 
-1. **A fazer.** Com `autoStart` a máquina pega sozinha. Sem ele, o card espera a ação `start` (`resume` faz o mesmo). Devolver de Pronto
-   ou Review para A fazer já libera.
+1. **A fazer.** Mover para cá, ou criar aqui, já libera: a máquina pega o card sozinha quando chega a vez dele. Quem estava em A fazer antes de isso
+   existir continua esperando a ação `start` (ou `autoStart`): atualizar o OTG não começa nada. `start`, `resume` e devolver de Pronto ou Review também
+   dispensam esperar o limite de uso passar. Com um card antes dele na [sequência](#sequência-um-card-depois-do-outro), espera aquele ser concluído.
 2. **Em andamento.** Worktree próprio, branch `feature/<número>-<título>` a partir da branch de destino atualizada. A pasta de trabalho do dono não é
    tocada. A IA programa; o motor faz o commit e roda o comando de testes nesse commit. Só o resultado do motor conta.
 3. **Pronto.** Branch enviada e PR aberto.
@@ -80,16 +81,34 @@ card sem publicação não aparece como publicado.
 - `tests` mostra quando estão rodando, a contagem e até cinco nomes de falhas. Quem decide é o código de saída; a contagem só explica. No Gradle ela vem
   dos arquivos JUnit daquela execução.
 
+### Sequência: um card depois do outro
+
+Um card pode vir depois de outro (`after`): 82, 83, 84, 85. É ordem, não hierarquia. Ele só começa quando o de antes chega a **Concluído**: mesclado e ainda por
+publicar não basta. A conversa do card só nasce nessa hora.
+
+- Põe-se e desfaz-se no próprio card, em **Sequência**, ou ao criar, em **Vem depois de**. Muda enquanto a IA não começou (Ideias e A fazer).
+- O card que espera diz por qual (número e título) e por quê: em andamento, na fila, parado, falhou, precisa de você, sem conexão, ainda em Ideias. Se o de
+  antes para, os seguintes esperam; `start` não passa à frente.
+- **Arquivado sem concluir** não segura ninguém: vale o que vinha antes dele. Apagado, também não segura. Concluído e depois arquivado conta como concluído.
+  **Devolvido para Ideias** segura, e a tela diz isso.
+- A volta é recusada com o motivo, direta (A depois de B e B depois de A) ou por outros cards, contando os arquivados, que podem voltar.
+- Vários cards podem vir depois do mesmo. Os que ele solta juntos seguem as regras de sempre: prioridade, posição e um por repositório.
+- **Entre projetos pode**, também de máquinas diferentes: o card do site pode esperar o da API. Quem não alcança o outro projeto vê só o número e não consegue
+  apontar para ele.
+- Um card de conversa pode vir **antes** (solta quando a conversa é concluída), nunca depois: ele já nasce trabalhando.
+- Quem decide é o relay, na hora de reservar (`claimable`, em `src/kanban/domain.ts`, e a consulta de `repository.ts`). Uma máquina de versão antiga não fura a
+  fila, porque nunca recebe o card.
+
 ### Trabalho contínuo
 
-Com `autoStart`, ao terminar um card a máquina pega o próximo de A fazer sozinha, sem nenhuma tela aberta, e continua depois de um reinício e depois do
+Ao terminar um card a máquina pega o próximo liberado de A fazer sozinha, sem nenhuma tela aberta, e continua depois de um reinício e depois do
 limite de uso. Uma pergunta da IA para só o card dela. Um pedido de permissão em aberto mantém a conversa com a vez na pasta: a fila daquele repositório
 espera a resposta. O OTG não inventa tarefas: sem card em A fazer, a fila acabou.
 
 O quadro e o Painel dizem, em uma linha por projeto, se ele anda e, quando não, por quê, com o botão que leva aonde se resolve: parada geral, máquina
 desligada ou sem conexão, automação desligada, pasta que sumiu, pedido ou pergunta sem resposta, limite de uso (com a hora, também quando quem o achou foi um card
 de outro projeto com a mesma máquina e a mesma IA), card parado, publicação ou
-review à espera, card que espera ser liberado, fila vazia. A conta é da tela (`standingOf`, em `webapp/src/features/kanban/standing.ts`), só com o que o
+review à espera, fila que só espera outro card (qual e por quê), card que espera ser liberado, fila vazia. A conta é da tela (`standingOf`, em `webapp/src/features/kanban/standing.ts`), só com o que o
 quadro e a lista de máquinas já trazem. No Painel entram os projetos com a automação ligada ou com card do quadro em aberto.
 
 ### Falar com a IA pelo card
@@ -142,7 +161,7 @@ documentação não impede testes, review nem merge. O revisor recebe o resultad
 - A instrução proíbe senha, token, dado pessoal, endereço IP e conteúdo de `.env`. O motor barra só o que a conferência de credenciais reconhece (a mesma de
   todo card, antes do push); dado pessoal e IP dependem da IA e da review.
 - `AGENTS.md`, `CLAUDE.md` e `.claude/` continuam protegidos e não contam como documentação. A IA pode sugerir no card a linha que aponta para `docs/ia/`.
-- **Completar a documentação do projeto**, nos ajustes, cria um card comum em A fazer. Nada começa por causa do botão, e com um igual em aberto não nasce outro.
+- **Completar a documentação do projeto**, nos ajustes, cria um card comum em Ideias. Nada começa por causa do botão, e sim ao mover para A fazer; com um igual em aberto não nasce outro.
 - Conversas comuns não recebem instrução nenhuma. **Pedir documentação do que foi feito**, no menu da conversa, põe um texto pronto no campo para a pessoa
   revisar e enviar.
 - Máquina antiga com relay novo: o card segue sem conferência (`docs: null`). Relay antigo com máquina nova: ela não pede nada.
@@ -166,6 +185,8 @@ Uma conversa de projeto cria cards em Ideias de três jeitos: os achados de uma 
 - São até 30 por vez, com a origem no histórico e o endereço da conversa na descrição. Segredos são cortados antes.
 - Pedir de novo depois de uma falha não repete os que já entraram.
 - O motor não pega nenhum deles: em Ideias, quem manda executar é o dono.
+- Com `in_sequence`, `create_cards` já os cria em [sequência](#sequência-um-card-depois-do-outro), na ordem da lista. Continuam em Ideias: ao mover todos para A fazer,
+  um começa quando o anterior é concluído. Sem o campo, nada muda. Com um painel antigo, que não guarda a ordem, a IA recebe o aviso de que os cards ficaram soltos.
 
 ## Ambiente de dev
 

@@ -2,7 +2,7 @@ import type table from '../../../shared/situations.json'
 import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
 import type { Aside, Review } from '../../../shared/slash'
 import type { SessionUsage, UsedModel } from '../../../shared/usage'
-import type { HostEventV3, LiveEvent, MachineInfo, QueueRun } from './contract'
+import type { CardOrder, HostEventV3, LiveEvent, MachineInfo, QueueRun } from './contract'
 
 export type Json = Record<string, unknown>
 export type AgentId = 'claude' | 'codex' | 'antigravity' | (string & {})
@@ -191,7 +191,8 @@ export type Column = 'ideas' | 'todo' | 'coding' | 'ready' | 'review' | 'deliver
 export type Stage = 'idle' | 'queued' | 'preparing' | 'coding' | 'testing' | 'opening_pr' | 'waiting_review' | 'reviewing' | 'merging' | 'waiting_publish' | 'publishing' | 'checking' | 'done'
 export interface AgentPick { agent: AgentId; model?: string | null; effort?: string | null }
 export interface CardProject { id: string; name: string; repo?: string; host?: string; path?: string }
-export interface Card {
+/** after e release: a fila de cards. Um relay antigo não manda. */
+export interface Card extends Partial<CardOrder> {
   id: string; number: number; version: number; title: string; spec?: string; excerpt?: string; acceptance?: { text: string; done: boolean }[]
   priority: 'low' | 'normal' | 'high'; column: Column; stage: Stage; flag: null | 'needs_you' | 'paused' | 'failed'; flagReason?: string | null; hold?: string | null; position: number
   inherits?: { coder: boolean; reviewer: boolean; review: boolean; publish: boolean }; worktree?: string | null; edited?: boolean; archivedAt?: number

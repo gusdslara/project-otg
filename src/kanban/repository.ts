@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { HttpError, type Data } from '../common.ts'
-import { cardView, projectView, settle, situationOf, type Card, type Context, type Entry, type Image, type Limit, type Project } from './domain.ts'
+import { cardView, projectView, settle, situationOf, type Before, type Card, type Context, type Entry, type Image, type Limit, type Project } from './domain.ts'
 import type { Picture } from './evidence.ts'
 import type { Queryable } from './migrate.ts'
 
@@ -11,7 +11,7 @@ const fields = (kinds: Record<Kind, string>, renamed: Record<string, string> = {
   Object.entries(kinds).flatMap(([kind, names]) => names.split(' ').filter(Boolean).map((name): Field => [name, renamed[name] ?? snake(name), kind as Kind]))
 
 const CARD = fields({
-  plain: 'id version title spec priority column stage flag flagReason hold holdKey projectId autoReview autoPublish attempt sessionHost sessionId reviewSession branch worktree url contentVersion runVersion round cycle released publishRequested position origin titleBy environment percent doing archivedBy situation situationText',
+  plain: 'id version title spec priority column stage flag flagReason hold holdKey projectId autoReview autoPublish attempt sessionHost sessionId reviewSession branch worktree url contentVersion runVersion round cycle released publishRequested position origin titleBy environment percent doing archivedBy situation situationText queued afterId',
   json: 'acceptance approvals coder reviewer pr tests review deployment snapshot tasks signal docs',
   date: 'createdAt updatedAt archivedAt leaseUntil retryAt situationAt',
   number: 'number costUsd fence',
@@ -36,7 +36,8 @@ function write(kind: Kind, value: unknown) {
 }
 const list = (shape: Field[], alias: string) => shape.map(([, column]) => alias + '.' + column).join(', ')
 
-export type Row = { card: Card; project: Project }
+/** "before" is the card this one comes after, while it still has not begun. */
+export type Row = { card: Card; project: Project; before: Before | null }
 const FEED_KEEP = 5000
 
 /** One transaction of one tenant. Every query names the tenant, and row security repeats the filter in the database. */
@@ -49,6 +50,8 @@ export class Repository {
   /** Cards whose state may have changed without news of their own: only what really changed is told. */
   private checks = new Set<string>()
   private quiet = new Set<string>()
+  /** Cards that look different to the ones that come after them: these are told again. */
+  private ahead = new Set<string>()
   private seen: Context['seen']
   private others: Data[] = []
 
@@ -133,8 +136,50 @@ export class Repository {
     for (const { id } of changed) await this.announce(id)
   }
 
-  private rows(rows: Data[]): Row[] {
-    return rows.map(row => ({ card: read<Card>(CARD, row), project: read<Project>(PROJECT, row.project) }))
+  private rows(rows: Data[]): Promise<Row[]> {
+    return this.ordered(rows.map(row => ({ card: read<Card>(CARD, row), project: read<Project>(PROJECT, row.project) })))
+  }
+
+  /** Adds to each card the one it comes after. A card put away without being concluded counts for nothing, and the one before it takes its place. */
+  private async ordered(rows: Omit<Row, 'before'>[]): Promise<Row[]> {
+    const wanted = rows.filter(({ card }) => card.afterId && ['ideas', 'todo'].includes(card.column)).map(({ card }) => card.id)
+    const found = new Map<string, Before>()
+    if (wanted.length) {
+      const context = await this.context()
+      for (const row of await this.query(`with recursive chain(start, id) as (
+          select c.id, c.after_id from kanban.cards c where c.tenant_id = $1 and c.id = any($2::uuid[])
+          union select chain.start, c.after_id from chain join kanban.cards c on c.tenant_id = $1 and c.id = chain.id where c.archived_at is not null and c.board_column <> 'delivered'
+        ) select chain.start, ${list(CARD, 'c')}, to_jsonb(p) as project from chain
+          join kanban.cards c on c.tenant_id = $1 and c.id = chain.id and (c.archived_at is null or c.board_column = 'delivered')
+          join kanban.projects p on p.tenant_id = c.tenant_id and p.id = c.project_id`, [wanted])) {
+        const card = read<Card>(CARD, row), { id, name, host, path } = read<Project>(PROJECT, row.project)
+        found.set(row.start, { id: card.id, number: card.number, title: card.title, column: card.column, situation: situationOf(card, read<Project>(PROJECT, row.project), context).situation, project: { id, name, host, path } })
+      }
+    }
+    return rows.map(row => ({ ...row, before: found.get(row.card.id) ?? null }))
+  }
+
+  /** The card as it is being changed, with the one it comes after. */
+  async withBefore(card: Card, project: Project): Promise<Row> {
+    return (await this.ordered([{ card, project }]))[0]
+  }
+
+  /** The order of the cards changes one at a time, so two changes never close a circle together. Taken before any card is locked. */
+  async serializeOrder() {
+    await this.query("select pg_advisory_xact_lock(hashtextextended('kanban-order:' || $1::text, 0))")
+  }
+
+  /** Everything that comes before a card, put away or not, the nearest first. */
+  async chain(id: string): Promise<{ id: string }[]> {
+    return await this.query(`with recursive chain(id) as (select after_id from kanban.cards where tenant_id = $1 and id = $2
+      union select c.after_id from chain join kanban.cards c on c.tenant_id = $1 and c.id = chain.id) select id from chain where id is not null`, [id]) as { id: string }[]
+  }
+
+  /** The cards that have not begun and come after one of these, also through the ones put away between them. */
+  private async followers(ids: string[]): Promise<string[]> {
+    return (await this.query(`with recursive next(id, gone, board_column) as (select id, archived_at is not null, board_column from kanban.cards where tenant_id = $1 and after_id = any($2::uuid[])
+      union select c.id, c.archived_at is not null, c.board_column from next join kanban.cards c on c.tenant_id = $1 and c.after_id = next.id where next.gone)
+      select id from next where not gone and board_column in ('ideas', 'todo')`, [ids])).map(row => row.id as string)
   }
 
   async board(): Promise<Row[]> {
@@ -143,14 +188,14 @@ export class Repository {
         select ${list(CARD, 'c')}, row_number() over (partition by c.board_column order by c.updated_at desc) as recent
         from kanban.cards c where c.tenant_id = $1 and c.archived_at is null
       ) c where c.board_column <> 'delivered' or c.recent <= 100 order by c.position, c.number`)
-    return rows.map(row => { const card = read<Card>(CARD, row); return { card, project: projects.get(card.projectId)! } })
+    return this.ordered(rows.map(row => { const card = read<Card>(CARD, row); return { card, project: projects.get(card.projectId)! } }))
   }
 
   async card(id: string, lock = false): Promise<Row> {
     const [row] = await this.query('select ' + list(CARD, 'c') + ' from kanban.cards c where c.tenant_id = $1 and c.id = $2' + (lock ? ' for update' : ''), [id])
     if (!row) throw new HttpError(404, 'Card não encontrado.')
     const card = read<Card>(CARD, row)
-    return { card, project: await this.project(card.projectId) }
+    return this.withBefore(card, await this.project(card.projectId))
   }
 
   /** Two calls about the same new conversation create one card. */
@@ -204,6 +249,7 @@ export class Repository {
     if (!quiet) after = { ...after, updatedAt: this.now }
     await this.query('update kanban.cards set updated_at = $3, ' + entries.map(([, column], i) => column + ' = $' + (i + 4)).join(', ') + ' where tenant_id = $1 and id = $2',
       [after.id, new Date(after.updatedAt), ...entries.map(([property, , kind]) => write(kind, after[property as keyof Card]))])
+    if (entries.some(([property]) => ['column', 'archivedAt', 'title', 'afterId'].includes(property))) this.ahead.add(after.id)
     // Renewing a lease is not news for the board.
     if (entries.every(([property]) => ['leaseUntil', 'fence'].includes(property))) this.checks.add(after.id)
     else (quiet ? this.quiet : this.cards).add(after.id)
@@ -215,9 +261,8 @@ export class Repository {
     const context = await this.context()
     const projects = new Map((await this.projects()).map(project => [project.id, project]))
     const rows = await this.query('select ' + list(CARD, 'c') + " from kanban.cards c where c.tenant_id = $1 and c.archived_at is null and c.board_column <> 'delivered' order by c.id")
-    for (const row of rows) {
-      const card = read<Card>(CARD, row)
-      const { situation, text } = situationOf(card, projects.get(card.projectId)!, context)
+    for (const { card, project, before } of await this.ordered(rows.map(row => { const card = read<Card>(CARD, row); return { card, project: projects.get(card.projectId)! } }))) {
+      const { situation, text } = situationOf(card, project, context, before)
       if (situation !== card.situation || text !== card.situationText) this.checks.add(card.id)
     }
   }
@@ -254,10 +299,13 @@ export class Repository {
         and (c.lease_until is null or c.lease_until <= $5 or h.held)
         and c.origin = 'board'
         and (c.hold = 'pending' or (c.hold = 'quota' and c.retry_at <= $5) or (c.flag is null and (
-          (c.board_column = 'todo' and (c.released or p.auto_start))
+          (c.board_column = 'todo' and (c.released or c.queued or p.auto_start))
           or c.board_column = 'coding'
           or (c.board_column = 'ready' and coalesce(c.auto_review, p.auto_review))
           or (c.board_column = 'review' and (c.stage <> 'waiting_publish' or c.publish_requested or coalesce(c.auto_publish, p.auto_publish))))))
+        and (c.board_column <> 'todo' or c.after_id is null or not exists (with recursive chain(id) as (select c.after_id
+          union select b.after_id from chain join kanban.cards b on b.tenant_id = $1 and b.id = chain.id where b.archived_at is not null and b.board_column <> 'delivered')
+          select 1 from chain join kanban.cards b on b.tenant_id = $1 and b.id = chain.id where b.archived_at is null and b.board_column <> 'delivered'))
       order by case c.board_column when 'review' then 0 when 'coding' then 1 when 'ready' then 2 else 3 end,
         case c.priority when 'high' then 0 when 'normal' then 1 else 2 end, c.position, c.number
       limit 100 for update of c skip locked`, [host, held.map(item => item.card), held.map(item => item.fence), new Date(this.now)])
@@ -391,7 +439,7 @@ export class Repository {
   async rollback() {
     await this.db.query('rollback to savepoint operation')
     this.events = []
-    for (const set of [this.cards, this.checks, this.quiet]) set.clear()
+    for (const set of [this.cards, this.checks, this.quiet, this.ahead]) set.clear()
     this.others = []
   }
 
@@ -401,15 +449,18 @@ export class Repository {
    */
   async flush(): Promise<{ news: boolean; quiet: string[] }> {
     const context = this.cards.size || this.checks.size || this.quiet.size ? await this.context() : undefined
-    for (const id of new Set([...this.cards, ...this.checks, ...this.quiet])) {
-      const { card, project } = await this.card(id)
-      const { situation, text } = situationOf(card, project, context!)
-      if (situation === card.situation && text === card.situationText) continue
+    const settled = async (id: string) => {
+      const { card, project, before } = await this.card(id)
+      const { situation, text } = situationOf(card, project, context!, before)
+      if (situation === card.situation && text === card.situationText) return
       await this.query('update kanban.cards set situation = $3, situation_text = $4, situation_at = $5 where tenant_id = $1 and id = $2',
         [id, situation, text, new Date(situation === card.situation ? card.situationAt! : this.now)])
       if (situation === card.situation) this.quiet.add(id)
-      else this.cards.add(id)
+      else { this.cards.add(id); this.ahead.add(id) }
     }
+    for (const id of new Set([...this.cards, ...this.checks, ...this.quiet])) await settled(id)
+    // What these cards show of the one before is not in "card.live", so they go whole. How they wait does not change how the next ones see them.
+    if (this.ahead.size) for (const id of await this.followers([...this.ahead])) { this.cards.add(id); await settled(id) }
     const quiet = [...this.quiet].filter(id => !this.cards.has(id))
     const total = this.events.length + this.cards.size + this.others.length
     if (!total) return { news: false, quiet }
@@ -424,8 +475,8 @@ export class Repository {
       if (saved) feed.push({ seq, type: 'card.event', card, event: event(saved) })
     }
     for (const id of this.cards) {
-      const { card, project } = await this.card(id)
-      feed.push({ seq: ++seq, type: 'card', card: { ...cardView(card, project, false, context!), ...(card.archivedAt ? { archivedAt: card.archivedAt } : {}) } })
+      const { card, project, before } = await this.card(id)
+      feed.push({ seq: ++seq, type: 'card', card: { ...cardView(card, project, false, context!, before), ...(card.archivedAt ? { archivedAt: card.archivedAt } : {}) } })
     }
     for (const other of this.others) feed.push({ seq: ++seq, ...other })
     for (const { seq: number, ...payload } of feed) {

@@ -21,7 +21,7 @@ export const cardOf = (patch: Partial<Card> = {}): Card => ({
   id: 'c', number: 1, version: 1, title: 't', spec: 's', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, position: 1, projectId: 'p',
   coder: null, reviewer: null, autoReview: null, autoPublish: null, attempt: 0, sessionHost: null, sessionId: null, reviewSession: null, branch: null, worktree: null, pr: null, tests: null,
   review: null, deployment: null, docs: null, url: null, costUsd: null, createdAt: 0, updatedAt: 0, archivedAt: null, snapshot: null, contentVersion: 1, runVersion: 1, hold: null, holdKey: null, approvals: [],
-  round: 1, cycle: 1, released: false, publishRequested: false, fence: 5, leaseUntil: null, origin: 'board', titleBy: 'user', environment: 'main', tasks: null, percent: null, doing: null, signal: null,
+  round: 1, cycle: 1, released: false, queued: false, afterId: null, publishRequested: false, fence: 5, leaseUntil: null, origin: 'board', titleBy: 'user', environment: 'main', tasks: null, percent: null, doing: null, signal: null,
   retryAt: null, archivedBy: null, situation: null, situationText: null, situationAt: null, ...patch,
 })
 

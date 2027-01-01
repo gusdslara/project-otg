@@ -128,7 +128,7 @@
       "test": "test/kanban/domain.test.ts",
       "name": "reserva respeita início automático, liberação e publicação",
       "file": "src/kanban/domain.ts",
-      "remove": "if (card.column === 'todo') return card.released || project.autoStart\n",
+      "remove": "if (card.column === 'todo') return allowed(card, project)\n",
       "put": "if (card.column === 'todo') return false\n"
     },
     {

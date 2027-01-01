@@ -38,7 +38,7 @@ test('a pasta de migrations que a 0.3.1 confere fica como era nela: arquivo novo
   for (let turn = 0; turn < 8; turn++) {
     url = await database()
     const made = (await Promise.all([1, 2, 3, 4].map(() => query(url, client => migrateBoard(client)))) as string[][]).flat()
-    assert.deepEqual(made.filter(name => !known.includes(name)), ['20261228030000_docs.sql'])
+    assert.deepEqual(made.filter(name => !known.includes(name)), ['20261228030000_docs.sql', '20270101090000_sequencia.sql'])
   }
   assert.deepEqual(await query(url, client => migrateBoard(client)), [])
   assert.deepEqual(((await query(url, client => client.query('select name from kanban.schema_migrations order by 1'))) as any).rows.map((row: Data) => row.name), known)

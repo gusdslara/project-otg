@@ -71,3 +71,16 @@ it('no card de conversa: abrir, copiar o SSH e concluir ficam à vista, com nome
   // Seguir com a IA é dentro da conversa: aqui só se conclui ou se abre.
   expect(within(open).getAllByRole('button', { name: /Concluir|Continuar|Tentar/ })).toHaveLength(1)
 })
+it('em sequência, diz por qual card espera, o nome dele e por quê; concluído o de antes, a linha some', () => {
+  const after = { id: 'c82', number: 82, title: 'Login', column: 'coding' as const, situation: 'error' as const, project: null }, waits = tile({ column: 'todo', situation: 'queued', situationText: 'Espera o card #82, que falhou.', after, release: 'turn' })
+  expect(waits.querySelector('[data-after]')).toHaveTextContent('Espera o card #82, que falhou.Login')
+  // A frase do relay é a mesma: dita uma vez só.
+  expect(waits.textContent!.match(/Espera o card/g)).toHaveLength(1)
+  cleanup()
+  expect(tile({ column: 'ideas', after: { ...after, title: null, situation: 'working' } }).querySelector('[data-after]')).toHaveTextContent(/^Espera o card #82, que está em andamento\.$/)
+  cleanup()
+  expect(tile({ column: 'todo', situation: 'queued', after: { ...after, column: 'delivered', situation: 'delivered' } }).querySelector('[data-after]')).toBeNull()
+  cleanup()
+  // Com a automação desligada o motivo maior é ela: as duas coisas aparecem.
+  expect(tile({ column: 'todo', situation: 'paused', situationText: 'A automação deste projeto está desligada.', after })).toHaveTextContent('A automação deste projeto está desligada.')
+})

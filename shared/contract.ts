@@ -10,6 +10,7 @@ import type { CloudAccount, CloudAccountInput, CloudAccountPatch, CloudFound, Cl
 import type { DevInput, DevReply, DevReport, NamesPlan, NamesPlanInput, NamesReport } from './dev.ts'
 import type { LastSeen, PowerHoldInput, PowerPlan, PowerPlanInput, PowerReport, PowerRuleInput, PowerRunInput, PowerView, WakeInput, WakeJob } from './power.ts'
 import type { ResourcesBrief, ResourcesInput, ResourcesReport } from './resources.ts'
+import type { CardBefore, CardRelease } from './sequence.ts'
 import type { CardDraft } from './slash.ts'
 import type { CancelStop, PrepareStop, StopReply, WorkInfo, WorkReport } from './work.ts'
 
@@ -664,6 +665,10 @@ export const KANBAN_ROUTES: Record<string, Rule> = {
   'POST cards/:id/comment': view('cards.comment'), 'POST cards/:id/evidence': view('cards.comment'),
   'PATCH projects/:id': view('cards.manage'), 'POST projects/:id/domain': { can: 'settings.manage', elevate: 'hour', audit: true }, 'POST controls': { can: 'cards.manage', audit: true },
 }
+/** O que a fila de cards soma a cada card lido. Um relay antigo não manda nenhum dos dois, e a tela então não oferece a sequência. */
+export interface CardOrder { after: CardBefore | null; release: CardRelease }
+/** Em POST cards e PATCH cards/:id: o id do card que vem antes; null tira da sequência. Sem o campo, nada muda. */
+export interface CardOrderInput { after?: string | null }
 const account = (can: Capability | null, more: Omit<Rule, 'can' | 'account'> = {}): Rule => ({ can, account: true, ...more })
 /** A permissão na máquina de ":id", e não a que o papel dá fora delas. */
 const onOf = (can: Capability, more: Omit<Rule, 'can' | 'account' | 'machine'> = {}): Rule => ({ can, account: true, machine: true, ...more })

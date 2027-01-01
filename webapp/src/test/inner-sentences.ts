@@ -92,6 +92,8 @@ export const INNER: Record<string, readonly string[]> = {
     "Ação inválida.",
   ],
   "otg-tools.ts": [
+    "Criados em Ideias, em sequência (cada um só começa quando o anterior f",
+    "Criados em Ideias: {{}}. A sequência não foi guardada, porque o painel",
     "Muda a prioridade do trabalho nesta máquina. Use quando a pessoa pedir",
     "Nomes ou ids de projetos: vale para todas as conversas deles que não t",
     "Ids de conversas, de work_status.",

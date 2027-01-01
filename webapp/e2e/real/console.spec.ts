@@ -86,8 +86,8 @@ test('card do início ao fim no Kanban real: projeto desligado, começar, aprova
   await column('A fazer').getByRole('button', { name: /Somar números/ }).click()
   const card = page.getByRole('dialog')
   await expect(card).toContainText('Crie a soma.')
+  // Criado em A fazer ele já está liberado: ligada a automação, começa sozinho.
   await card.getByRole('button', { name: 'Ligar automação' }).click()
-  await card.getByRole('button', { name: 'Programar agora' }).click()
   await expect(card).toContainText('Aguardando review', { timeout: 30_000 })
   await expect(card.getByRole('link', { name: '#1' }).first()).toHaveAttribute('href', 'https://github.com/dono/app/pull/1')
   // Editar depois que a IA programou pede a decisão do dono antes do merge.
