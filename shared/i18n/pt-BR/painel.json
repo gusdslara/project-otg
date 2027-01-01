@@ -1,8 +1,18 @@
 {
   "Ver os {{count}}_one": "Ver {{count}}",
   "Ver os {{count}}_other": "Ver os {{count}}",
+  "e mais {{count}} na lista de projetos_one": "e mais {{count}} na lista de projetos",
+  "e mais {{count}} na lista de projetos_other": "e mais {{count}} na lista de projetos",
+  "{{count}} parados em produção_one": "{{count}} parado em produção",
+  "{{count}} parados em produção_other": "{{count}} parados em produção",
+  "{{count}} parados_one": "{{count}} parado",
+  "{{count}} parados_other": "{{count}} parados",
   "{{count}} pararam sem terminar_one": "{{count}} parou sem terminar",
   "{{count}} pararam sem terminar_other": "{{count}} pararam sem terminar",
+  "{{count}} rodando em desenvolvimento_one": "{{count}} rodando em desenvolvimento",
+  "{{count}} rodando em desenvolvimento_other": "{{count}} rodando em desenvolvimento",
+  "{{count}} sem conferência_one": "{{count}} sem conferência",
+  "{{count}} sem conferência_other": "{{count}} sem conferência",
   "{{online}} de {{count}} conectadas_one": "{{online}} de {{count}} conectada",
   "{{online}} de {{count}} conectadas_other": "{{online}} de {{count}} conectadas"
 }

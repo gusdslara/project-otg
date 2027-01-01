@@ -171,5 +171,16 @@
   "É o mesmo projeto que…": "It is the same project as…",
   "Preparar {{name}} e começar": "Prepare {{name}} and start",
   "Instalar as dependências": "Install the dependencies",
-  "Começar a conversa": "Start the conversation"
+  "Começar a conversa": "Start the conversation",
+  "Em produção": "In production",
+  "segundo {{machine}}": "according to {{machine}}",
+  "ninguém conferiu se responde": "nobody has checked whether it responds",
+  "O OTG não sabe se este endereço responde: a máquina que o serve não conta, e nenhuma publicação foi conferida.": "OTG does not know whether this address responds: the machine that serves it does not report it, and no publication has been checked.",
+  "não respondeu depois da última publicação": "did not respond after the last publication",
+  "fora do ar": "down",
+  "sem conferência": "not checked",
+  "{{count}} fora do ar_one": "{{count}} down",
+  "{{count}} fora do ar_other": "{{count}} down",
+  "{{count}} no ar_one": "{{count}} live",
+  "{{count}} no ar_other": "{{count}} live"
 }

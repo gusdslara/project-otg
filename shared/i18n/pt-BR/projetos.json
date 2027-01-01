@@ -1,6 +1,10 @@
 {
   "{{count}} contêineres_one": "{{count}} contêiner",
   "{{count}} contêineres_other": "{{count}} contêineres",
+  "{{count}} fora do ar_one": "{{count}} fora do ar",
+  "{{count}} fora do ar_other": "{{count}} fora do ar",
+  "{{count}} no ar_one": "{{count}} no ar",
+  "{{count}} no ar_other": "{{count}} no ar",
   "{{count}} pacotes lidos_one": "{{count}} pacote lido",
   "{{count}} pacotes lidos_other": "{{count}} pacotes lidos",
   "{{count}} pacotes não foram consultados porque podem ser privados._one": "{{count}} pacote não foi consultado porque pode ser privado.",

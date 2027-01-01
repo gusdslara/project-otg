@@ -10,7 +10,7 @@ import { createStore } from '@/lib/store'
 import type { Inventory } from '@/lib/types'
 import { keys } from '@/live/live'
 import { enter, inventory, leave, online, pc, touchScreen } from '@/test/app'
-import { json } from '@/test/helpers'
+import { card, json } from '@/test/helpers'
 import { listMachines, machine } from '@/test/machines'
 import { mount } from '@/test/render'
 import { fixedIn, fixRequest, workPlace } from './actions'
@@ -112,6 +112,24 @@ describe('telas', () => {
   it('sem nada rodando, os parados já aparecem abertos', () => {
     seed(<ProjectsPage />, [info({ state: 'stopped' })], [])
     expect(names()).toEqual(['loja'])
+  })
+  it('o projeto com endereço de produção no quadro aparece em "Em produção" mesmo parado na máquina, com o endereço e o que se sabe dele', async () => {
+    const published = { state: 'published', url: 'https://velho.exemplo.com/', healthy: false, checkedAt: Date.now() - 60_000 }
+    const view = seed(<ProjectsPage />, [info(), info({ id: 'p2', name: 'Velho', repo: 'exemplo/velho', state: 'stopped' }), info({ id: 'p3', name: 'Blog', repo: 'exemplo/blog', state: 'stopped' })], [])
+    view.queries.setQueryData(keys.board, { controls: { paused: false }, cards: [card({ project: { id: 'k2', name: 'Velho' }, deployment: published })],
+      projects: [{ id: 'k2', name: 'Velho', repo: 'exemplo/velho', host: 'casa', url: 'https://velho.exemplo.com/' }, { id: 'k3', name: 'Blog', repo: 'exemplo/blog', host: 'casa', url: 'https://blog.exemplo.com/', urlDetected: true }] })
+    const group = await waitFor(() => { const found = document.querySelector<HTMLElement>('[data-group=air]'); expect(found).toBeTruthy(); return found! })
+    expect(within(group).getByRole('button', { name: /^Em produção ?2$/ })).toBeTruthy()
+    expect(group.querySelector('[data-summary]')!.textContent).toBe('1 fora do ar1 sem conferência')
+    const rows = [...group.querySelectorAll<HTMLElement>('[data-project]')], [blog, old] = ['blog', 'velho'].map(name => rows.find(row => within(row).queryByRole('link', { name }))!)
+    expect(within(old!).getByText('fora do ar')).toBeTruthy()
+    expect(within(old!).getByText('velho.exemplo.com')).toBeTruthy()
+    expect(within(old!).getAllByText('não respondeu depois da última publicação').length).toBeGreaterThan(0)
+    expect(within(old!).getByRole('link', { name: 'Abrir velho' })).toHaveAttribute('href', 'https://velho.exemplo.com/')
+    expect(within(blog!).getByText('sem conferência')).toBeTruthy()
+    expect(within(blog!).getByText('ninguém conferiu se responde')).toBeTruthy()
+    // O que só roda em desenvolvimento continua fora dali.
+    expect(within(group).queryByRole('link', { name: 'loja' })).toBeNull()
   })
   it('filtra pelo que tem aviso e pela linguagem, e o que o filtro acha nunca fica escondido', async () => {
     seed(<ProjectsPage />, [info(), info({ id: 'p2', name: 'API', repo: 'exemplo/api', state: 'stopped', stack: [{ id: 'go', name: 'Go' }], deps: { value: { vulnerable: 1, worst: 'low', outdated: 0 }, at } })], [])

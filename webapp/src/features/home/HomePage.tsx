@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { pcFilter, useFleet } from '@/live/hooks'
 import { useMachines, usePerson, type MachineView } from '@/live/machines'
 import { NeedCard } from './NeedCard'
+import { Overview, ProjectsSummary, useProjectsNow } from './ProjectsSummary'
 
 /** Do segundo cartão em diante, só quando há largura para ele: o que não cabe está em "Ver os N". */
 const fits = ['', '@max-[44rem]/page:hidden', '@max-[66rem]/page:hidden', '@max-[96rem]/page:hidden']
@@ -36,7 +37,7 @@ function Elsewhere({ off, chosen }: { off: MachineView[]; chosen: boolean }) {
   return off.length ? <Link to="/maquinas" className={look}>{down.length ? <TriangleAlert className="size-4 shrink-0 text-danger" role="img" aria-label={attention(t, down)} /> : null}{t('{{count}} desligadas', { count: off.length })}<ArrowRight className="size-3.5 shrink-0" aria-hidden /></Link> : null
 }
 
-/** O Painel: 1) as máquinas ligadas, um cartão cada, em grade; 2) o que espera você; 3) o que roda e o que está no ar, por máquina; 4) o que terminou. */
+/** O Painel: 1) o resumo em números; 2) as máquinas ligadas, um cartão cada, em grade; 3) o que espera você; 4) os projetos: o que está no ar, o que não está e o que roda; 5) o trabalho de cada máquina; 6) o que terminou. */
 export function HomePage() {
   const t = useT()
   const fleet = useFleet()
@@ -63,7 +64,8 @@ export function HomePage() {
     return () => { document.removeEventListener('paste', paste); document.removeEventListener('dragover', over); document.removeEventListener('drop', drop) }
   }, [ask, chosen])
   const running = inbox.working.length
-  const subtitle = [running ? t('{{count}} rodando', { count: running }) : '', machines.length ? t('{{online}} de {{count}} conectadas', { online, count: machines.length }) : ''].filter(Boolean).join(' · ')
+  const projects = useProjectsNow(machines, fleet)
+  const subtitle = [running ? t('{{count}} rodando', { count: running }) : '', machines.length ? t('{{online}} de {{count}} conectadas', { online, count: machines.length }) : '', projects.sum.down ? t('{{count}} fora do ar', { count: projects.sum.down }) : ''].filter(Boolean).join(' · ')
   const waitingFirst = loading || (fleet.loading && !fleet.inventories.size)
   return (
     <Page width="max-w-[104rem]" className="gap-4 max-sm:gap-3">
@@ -74,6 +76,8 @@ export function HomePage() {
           {ask ? <Button icon={Sparkles} aria-label={t('Pedir algo: instalar, verificar, configurar…')} className="max-w-xl flex-1 justify-start max-sm:min-w-max max-sm:basis-auto sm:min-w-0 sm:basis-48 font-normal text-muted" onClick={() => newSession({ general: true, pc: chosen || undefined })}><span className="truncate sm:hidden">{t('Pedir algo')}</span><span className="truncate max-sm:hidden">{t('Pedir algo: instalar, verificar, configurar…')}</span></Button> : null}
         </div>
       </header>
+
+      {waitingFirst || !machines.length ? null : <Overview needs={inbox.needs.length} running={running} today={today.length} online={online} machines={machines.length} sum={projects.sum} />}
 
       {waitingFirst ? <Waiting count={3} className="h-40" />
         : !machines.length ? <Empty icon={Server} title={t('Conecte a primeira máquina')} action={person.may('machines.manage') ? <Button variant="primary" onClick={() => openSheet('nova-maquina')}>{t('Adicionar máquina')}</Button> : null}>{t('Um comando no terminal dela instala o OTG e a traz para cá.')}</Empty>
@@ -87,6 +91,8 @@ export function HomePage() {
         </section>
       ) : waitingFirst ? null : <p role="status" className="flex items-center gap-2 text-sm text-muted"><CircleCheck className="size-4 text-accent" aria-hidden />{t('Nada depende de você agora')}</p>}
       {inbox.stuck.length ? <p className="-mt-2 text-sm"><Link to="/sessoes?situacao=parou" className="hit text-muted underline hover:text-ink">{t('{{count}} pararam sem terminar', { count: inbox.stuck.length })}</Link></p> : null}
+
+      {waitingFirst || !machines.length ? null : <ProjectsSummary now={projects} machines={machines} />}
 
       {waitingFirst ? null : <UsageBox pc={chosen || undefined} />}
 

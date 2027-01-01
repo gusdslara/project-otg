@@ -104,3 +104,25 @@ it('o Painel não repete os atalhos Lista, Kanban e Escritório, e segue funcion
     unmount()
   }
 })
+it('o Painel conta o que está em produção e o que roda: fora do ar primeiro, o endereço de cada um, e o botão leva à lista inteira', async () => {
+  const unknown = { unknown: 'pending' as const }
+  const project = (id: string, name: string, pc: string, state: 'live' | 'running' | 'stopped' | 'failed', urls: string[] = []) => ({ id, name, machine: pc, repo: 'exemplo/' + name, state, urls, stack: [], usage: { cpu: unknown, ram: unknown, disk: unknown, net: unknown }, deps: unknown, units: [], canTest: false, links: [] })
+  const lists: Record<string, ReturnType<typeof project>[]> = { casa: [project('p1', 'loja', 'casa', 'running'), project('p2', 'velho', 'casa', 'stopped'), project('p3', 'rascunho', 'casa', 'stopped')], vps: [project('p8', 'site', 'vps', 'live', ['https://site.exemplo.com']), project('p9', 'api', 'vps', 'failed', ['https://api.exemplo.com'])] }
+  vi.mocked(fetch).mockImplementation(url => { const pc = /\/pc\/([^/]+)\/v1\/projects$/.exec(String(url))?.[1]; return Promise.resolve(String(url).endsWith('/machines') ? json({ items: machines }) : pc ? json({ items: lists[pc] }) : String(url).endsWith('/v1/machine') ? json({ error: 'Sem medidas.' }, 500) : json({ items: [] })) })
+  mount(<HomePage />, '/', queries => {
+    listMachines(queries, machines)
+    for (const item of machines) { queries.setQueryData(keys.inventory(item.id), inventory({ protocol: 3, projects: lists[item.id]!.map(({ id, name, repo }) => ({ id, name, repos: [repo], available: true, reason: null })) }, item)); queries.setQueryData(keys.machine(item.id, 'projects'), { items: lists[item.id] }) }
+    queries.setQueryData(keys.board, { controls: { paused: false }, cards: [], projects: [{ id: 'k2', name: 'velho', repo: 'exemplo/velho', host: 'casa', url: 'https://velho.exemplo.com/' }] })
+  })
+  const summary = await screen.findByRole('region', { name: 'Resumo dos projetos' })
+  expect([...summary.querySelector('[data-counts]')!.children].map(item => item.textContent)).toEqual(['1 fora do ar', '1 sem conferência', '1 no ar', '1 rodando em desenvolvimento', '1 parado'])
+  const rows = (part: string) => [...summary.querySelectorAll<HTMLElement>('[data-part=' + part + '] [data-project]')].map(row => row.textContent)
+  expect(rows('air')).toEqual([expect.stringMatching(/^apifora do arapi\.exemplo\.com/), expect.stringMatching(/^velhosem conferênciavelho\.exemplo\.com.*ninguém conferiu se responde$/), expect.stringMatching(/^siteno arsite\.exemplo\.com/)])
+  expect(rows('work')).toEqual([expect.stringMatching(/^lojarodando/)])
+  expect(within(summary).getByRole('link', { name: /Abrir velho$/ })).toHaveAttribute('href', 'https://velho.exemplo.com/')
+  expect(within(summary).getByRole('link', { name: 'Ver todos os projetos' })).toHaveAttribute('href', '#/projetos')
+  const tile = within(screen.getByRole('navigation', { name: 'Resumo do Painel' })).getByRole('link', { name: /Em produção/ })
+  expect(tile).toHaveAttribute('href', '/projetos')
+  expect(tile.textContent).toBe('31 fora do arEm produção')
+  expect(screen.getByText(/1 fora do ar$/, { selector: 'p' })).toBeTruthy()
+})
