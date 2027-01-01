@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AlertLimits, MachineAlert, Metrics, Remedy } from '../../shared/contract.ts'
+import { LOW_SPACE, type AlertLimits, type MachineAlert, type Metrics, type Remedy } from '../../shared/contract.ts'
 import { valueOf, type System } from './system.ts'
 import type { Piece } from './units.ts'
 
@@ -8,6 +8,8 @@ const DAY = 86_400_000, GB = 1024 ** 3
 /** Once told, it only goes away a little below the limit: a value that dances around it is not news each time. */
 const SLACK = 0.97
 const VALUE_MS = 30_000
+/** Free space that is already urgent, whatever the percentage says: one log out of control fills it in hours. A small disk never had it, and goes by the percentage alone. */
+const LOW_FREE = 10 * GB, ROOMY = 40 * GB
 
 /** The size to suggest: a quarter of the memory, between 2 and 8 GB, and never more than a tenth of what is free on the disk. */
 export function swapSize(ram: number, free: number): number {
@@ -38,7 +40,14 @@ export function createAlerts(sys: System, db: DatabaseSync) {
       const root = disks.find(disk => disk.mount === '/') ?? disks[0]
       found.push({ id: 'no-swap', level: 'warn', what: { text: 'Sem swap: se a RAM acabar, programas fecham.' }, ...(termux || !ram ? {} : { fix: { op: 'swap.create', params: { sizeMb: swapSize(ram.total, root ? root.total - root.used : Infinity) } } }) })
     }
-    for (const disk of disks) say('disk:' + disk.mount, percent(disk.used, disk.total), limits.disk, 'Disco {{mount}} em {{value}}.', freeable.length ? { op: 'space.free', params: { what: freeable } } : undefined, { mount: disk.mount })
+    for (const { mount, used, total } of disks) {
+      const fix: Remedy | undefined = freeable.length ? { op: 'space.free', params: { what: freeable } } : undefined, id = LOW_SPACE + mount, free = Math.max(0, total - used)
+      // One alert for each disk: this one says more than the percentage, and is the one that rings.
+      if (total >= ROOMY && free < LOW_FREE * (before.has(id) ? 2 - SLACK : 1)) {
+        const value = (free / GB).toFixed(1).replace('.', ',') + ' GB'
+        found.push({ id, level: 'danger', what: { text: 'Pouco espaço no disco {{mount}}: {{value}} livres.', params: { mount, value } }, value, ...(fix ? { fix } : {}) })
+      } else say('disk:' + mount, percent(used, total), limits.disk, 'Disco {{mount}} em {{value}}.', fix, { mount })
+    }
     if (load) say('load', load.five / Math.max(1, load.cores), limits.load, 'Carga de {{value}} para {{cores}} núcleos.', { open: 'sessions' }, { cores: String(load.cores) }, load.five.toFixed(1).replace('.', ','))
     // Upside down: the less there is, the worse it is.
     if (battery && !battery.plugged && battery.percent <= 20) found.push({ id: 'battery', level: battery.percent <= 10 ? 'danger' : 'warn', what: { text: 'Bateria em {{value}} e fora da tomada.', params: { value: Math.round(battery.percent) + '%' } }, value: Math.round(battery.percent) + '%' })

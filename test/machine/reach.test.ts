@@ -155,6 +155,31 @@ test('os avisos saem nos limites e mudam com a configuração', async t => {
   } finally { await a.close() }
 })
 
+test('com menos de 10 GB livres o aviso é crítico e diz quanto resta, qualquer que seja a porcentagem; disco pequeno vale pela porcentagem', async t => {
+  const a = await world()
+  try {
+    const time = clock(t), GB = 1024 ** 3
+    a.module.start!()
+    await a.get('machine/units')
+    await settled()
+    const read = async (free: number, total: number) => {
+      a.state.disk = { used: (total - free) * GB, total: total * GB }; a.state.now += 40_000
+      const before = a.lives.length
+      time.turn()
+      await breathe(() => a.lives.length > before)
+      await settled()
+      return ((await a.get('machine')).body.alerts as MachineAlert[]).filter(({ id }) => id.endsWith(':/')).map(({ id, level, value }) => [id, level, value])
+    }
+    assert.deepEqual(await read(10, 45), [], 'dez certos ainda passam')
+    assert.deepEqual(await read(9.5, 45), [['space:/', 'danger', '9,5 GB']], 'com 79% usados a porcentagem não diria nada')
+    assert.deepEqual(await read(10.1, 45), [['space:/', 'danger', '10,1 GB']], 'perto do limite não fica piscando')
+    assert.deepEqual(await read(11, 45), [])
+    assert.deepEqual(await read(0, 145), [['space:/', 'danger', '0,0 GB']], 'um aviso só para cada disco')
+    assert.deepEqual(await read(12, 145), [['disk:/', 'danger', '92%']])
+    assert.deepEqual(await read(5, 20), [], 'um disco de 20 GB com 5 livres está em 75%')
+  } finally { await a.close() }
+})
+
 test('sem swap o aviso sai sempre, com o conserto, e pode ser dispensado', async () => {
   const a = await world()
   try {

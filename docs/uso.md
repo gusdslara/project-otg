@@ -121,6 +121,10 @@ Em **Ajustes** da máquina, **Terminar a entrega** vem em **Só quando eu pedir*
 - Ligar autoriza commit, push, merge e publicação sem perguntar, em todos os projetos da máquina. Apagar dados, `push --force` e segredos continuam pedindo você.
 - Vale para conversas do OTG. Uma aberta no terminal só passa a valer quando continua por ele.
 
+### Pouco espaço em disco
+
+Com **menos de 10 GB livres** em um disco de 40 GB ou mais, a máquina mostra um aviso crítico com quanto resta, seja qual for a porcentagem de uso. O painel também manda uma **notificação**, uma vez só, a quem pode ver a máquina e ligou as notificações no navegador. Ela sai quando o espaço volta ou alguém toca em **Está certo assim**. O aplicativo Android ainda não a recebe: nele, o aviso aparece só na tela.
+
 ### Corrigir avisos sozinho
 
 Em **Avisos** da máquina, ou nos **Ajustes** dela, **Corrigir avisos sozinho** vem em **Só avisar**. Em **Sempre**:

@@ -2,6 +2,26 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.20.0
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas.** O aviso de espaço é medido na máquina, e a notificação sai do painel. Ao ligar, o painel acrescenta duas colunas aos cards do Kanban.
+- **Para receber as notificações**, ligue-as no navegador de cada aparelho. O aplicativo Android ainda não recebe a de espaço.
+
+### Novo
+
+- **Aviso de pouco espaço em disco.** Com menos de 10 GB livres, a máquina mostra um aviso crítico com quanto resta, e o painel manda uma notificação, uma vez só. Antes, o aviso de disco ia pela porcentagem e só aparecia na tela. Discos de menos de 40 GB continuam só pela porcentagem.
+- **Um card pode vir depois de outro.** O que espera mostra por qual card, e começa sozinho quando o de antes é concluído.
+
+### Mudou
+
+- **Mover um card para A fazer libera o card.** Com a automação do projeto desligada, a tela diz isso e liga ali mesmo.
+
+### Por baixo
+
+- A máquina já sabe parear e conectar aparelhos Android por adb. Falta a parte do aplicativo, então nada muda para quem usa.
+
 ## 0.19.0
 
 ### Antes de atualizar

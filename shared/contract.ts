@@ -239,6 +239,8 @@ export type Remedy = { op: OpId; params?: Record<string, unknown> } | { open: 's
  * watch: o OTG já segura; person: precisa de você, com o motivo em why.
  */
 export interface AlertCare { state: 'waiting' | 'working' | 'later' | 'watch' | 'person'; why?: Text }
+/** O começo do id do aviso de pouco espaço livre, seguido do disco. É o aviso de máquina que o painel também manda como notificação. */
+export const LOW_SPACE = 'space:'
 export interface MachineAlert {
   id: string; level: 'warn' | 'danger'; what: Text; value?: string; fix?: Remedy
   /** Ausente: é da máquina, e todo mundo que a vê recebe. null: de algo sem projeto, que só quem tem a máquina inteira alcança. */

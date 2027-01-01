@@ -206,6 +206,7 @@
   "Descrição inválida.": "Description non valide.",
   "Destino SSH inválido.": "Destination SSH non valide.",
   "Destino de terminal inválido.": "Destination de terminal non valide.",
+  "Pouco espaço no disco {{mount}}: {{value}} livres.": "Peu d’espace sur le disque {{mount}} : {{value}} libres.",
   "Disco {{mount}} em {{value}}.": "Disque {{mount}} à {{value}}.",
   "Dispositivo não pareado.": "Appareil non jumelé.",
   "Docker fora de alcance.": "Docker hors d'atteinte.",

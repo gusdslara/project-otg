@@ -206,6 +206,7 @@
   "Descrição inválida.": "Invalid description.",
   "Destino SSH inválido.": "Invalid SSH destination.",
   "Destino de terminal inválido.": "Invalid terminal destination.",
+  "Pouco espaço no disco {{mount}}: {{value}} livres.": "Low space on disk {{mount}}: {{value}} free.",
   "Disco {{mount}} em {{value}}.": "Disk {{mount}} at {{value}}.",
   "Dispositivo não pareado.": "Device not paired.",
   "Docker fora de alcance.": "Docker out of reach.",
