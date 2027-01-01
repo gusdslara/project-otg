@@ -51,7 +51,7 @@ describe('ferramentas', () => {
   it('GitLab: uma conta em cada servidor, cada uma com a própria saída, e o servidor escrito vai no pedido', async () => {
     const gitlab = tool('gitlab', 'GitLab CLI', { group: 'code', actions: ['agent.connect', 'agent.disconnect'], login: { state: 'ok', account: 'ana', methods: ['account', 'key'], servers: [{ host: 'gitlab.com', state: 'ok', account: 'ana' }, { host: 'git.exemplo.com', state: 'expired' }] } })
     show([gitlab])
-    expect(row('gitlab')).toHaveTextContent('gitlab.com: ana · git.exemplo.com: a conta expirou')
+    expect(row('gitlab')).toHaveTextContent('git.exemplo.com: a conta expirou · gitlab.com: ana')
     cleanup()
     show([gitlab], 'gitlab')
     await userEvent.click(screen.getByRole('button', { name: 'Sair da conta em git.exemplo.com' }))

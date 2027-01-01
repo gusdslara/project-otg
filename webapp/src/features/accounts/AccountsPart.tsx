@@ -1,4 +1,4 @@
-import { CircleCheck, KeyRound } from 'lucide-react'
+import { CircleAlert, CircleCheck, KeyRound } from 'lucide-react'
 import { Link, useLocation } from 'react-router'
 import { Brand } from '@/components/Brand'
 import { MachineName } from '@/components/Origin'
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { opsLock } from '@/features/machines/UnitRow'
 import { runOp } from '@/features/ops/run'
 import { sheetLink } from '@/features/shell/sheets'
-import { forMe, heldBy, needsLogin, serversText, type AgentId } from '@/features/tools/tools'
+import { forMe, heldBy, lapsed, needsLogin, serversText, type AgentId } from '@/features/tools/tools'
 import type { Tool } from '@/lib/contract'
 import { errorText } from '@/lib/api'
 import { useT } from '@/lib/i18n'
@@ -48,7 +48,7 @@ function AccountRow({ name, tool, machine, lock }: { name: string; tool: Tool; m
     <li className="flex min-h-11 items-center gap-2.5 py-1 text-sm" data-account={agent}>
       <Brand id={tool.id} name={name} className="size-4 shrink-0" />
       <span className="grid min-w-0 flex-1 @sm:flex @sm:gap-3"><Link {...sheet} className="hit w-fit shrink-0 font-medium sm:w-28">{name}</Link>
-        <span className="flex min-w-0 items-center gap-1.5 text-muted">{tool.installed && !needsLogin(tool) ? <CircleCheck className="size-3.5 shrink-0 text-accent" aria-hidden /> : null}<span className="truncate">{!tool.installed ? t('não instalada') : tool.login ? serversText(tool.login) : ''}</span></span></span>
+        <span className="flex min-w-0 items-center gap-1.5 text-muted">{lapsed(tool.login) ? <CircleAlert className="size-3.5 shrink-0 text-warn" aria-hidden /> : tool.installed && !needsLogin(tool) ? <CircleCheck className="size-3.5 shrink-0 text-accent" aria-hidden /> : null}<span className="truncate">{!tool.installed ? t('não instalada') : tool.login ? serversText(tool.login) : ''}</span></span></span>
       {!tool.installed ? tool.actions.includes('tool.install') ? <Button size="sm" disabled={Boolean(lock)} title={lock} aria-label={t('Instalar {{name}} em {{machine}}', label)} onClick={() => run('tool.install')}>{t('Instalar')}</Button> : null
         : needsLogin(tool) && tool.actions.includes('agent.connect') ? <Button size="sm" variant="tonal" disabled={Boolean(lock)} title={lock} aria-label={t('Conectar {{name}} em {{machine}}', label)} onClick={() => run('agent.connect')}>{t('Conectar')}</Button>
         // No GitLab sempre cabe mais uma conta: a de outro servidor.

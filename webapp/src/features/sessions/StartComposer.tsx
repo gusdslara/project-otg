@@ -34,6 +34,7 @@ import { keys } from '@/live/live'
 import { acceptsOf, capabilityNote } from './capabilities'
 import { Picker, type Option } from './Picker'
 import { choiceAt, choicesOf, keyOf, whyNotHere, type Choice } from './places'
+import { cloneOf } from '../../../../shared/forge'
 import { Preparing } from './Preparing'
 
 /** Sem pedido guardado não há de quem ler a lista. */
@@ -216,7 +217,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, on: wanted
             text={place === undefined ? loading ? t('Carregando projetos…') : t('Nenhum destino disponível') : machineName(place)} search={t('Buscar máquina')} none={term => t('Nenhuma máquina com “{{term}}”.', { term })} /> : null}
         </div>
         {place === undefined || kind === 'general' || several ? null : <Origin pc={place} />}
-        {cloning && !noClone ? <Hint data-clone-note>{t('{{name}} ainda não está em {{machine}}. O OTG baixa o repositório, instala as dependências e começa a conversa lá. O que não foi enviado ao GitHub não vai junto.', { name: choice!.name, machine: machineName(cloning) })}</Hint> : null}
+        {cloning && !noClone ? <Hint data-clone-note>{t('{{name}} ainda não está em {{machine}}. O OTG baixa o repositório, instala as dependências e começa a conversa lá. O que não foi enviado ao repositório não vai junto.', { name: choice!.name, machine: machineName(cloning) })}</Hint> : null}
         {project && 'root' in project && project.root && general === undefined ? <Hint data-root-note>{t('Pasta raiz: guarda outros projetos. Serve para trabalhar em vários de uma vez ou criar um novo, que entra na lista quando a IA terminar.')}</Hint> : null}
       </div>
       {moved && wanted ? <MovedNotice from={wanted} to={moved} device={origin} off={off} onStay={off && !waits(wanted.pc) ? undefined : () => stay(wanted.pc)} /> : null}
@@ -241,7 +242,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, on: wanted
           const extra = { ...(wasSpoken(prompt) ? { voice: true } : {}), ...price, ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}) }
           if (cloning) {
             const start = { ...body(prompt), ...extra, project: undefined }
-            const { task } = await request<HostReply['POST projects']>(device!, 'projects', { action: 'clone', repo: choice!.repo, start }, { patience: START_PATIENCE })
+            const { task } = await request<HostReply['POST projects']>(device!, 'projects', { action: 'clone', repo: cloneOf(choice!.repo!), start }, { patience: START_PATIENCE })
             if (task) setPreparing({ pc: cloning, task, text: prompt })
             return
           }

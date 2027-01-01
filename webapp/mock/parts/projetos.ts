@@ -55,6 +55,11 @@ export const projetos: Part = {
     'GET projects': ({ pc }) => ({ items: infos(pc) }),
     'GET projects/:id': ({ pc, id }) => ({ project: detail(pc, id) }),
     'POST projects': ({ pc, body }) => {
+      if (body.action === 'gitlab') {
+        const all = [['gitlab.com/exemplo/web/vitrine', 'Site da vitrine', 1], ['gitlab.com/exemplo/web/painel', 'Painel interno', 3], ['gitlab.com/ana.exemplo/anotacoes', '', 12], ['git.exemplo.com/time/estoque', 'Controle de estoque', 20]] as const
+        const items = all.filter(([repo]) => (!body.host || repo.startsWith(body.host + '/')) && repo.includes(String(body.search ?? '').toLowerCase())).map(([repo, description, days]) => ({ repo, ...(description ? { description } : {}), at: Date.now() - days * 86_400_000 }))
+        return { gitlab: { servers: ['gitlab.com', 'git.exemplo.com'], items, ...(body.groups ? { groups: ['gitlab.com/exemplo', 'gitlab.com/exemplo/web', 'git.exemplo.com/time'] } : {}) } }
+      }
       if (body.action === 'clone' && body.start) {
         const name = String(body.repo).split('/').pop()!
         return { task: startTask(pc, 'project.clone', { text: 'Preparar {{name}} e começar', params: { name } }, [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }, { text: 'Instalar as dependências' }, { text: 'Começar a conversa' }], item => {
@@ -65,6 +70,7 @@ export const projetos: Part = {
         }) }
       }
       if (body.action === 'clone') return { task: startTask(pc, 'project.clone', { text: 'Clonar {{name}}', params: { name: body.repo } }, [{ text: 'Baixar o repositório' }, { text: 'Colocar no painel' }]) }
+      if (body.action === 'publish') return { task: startTask(pc, 'project.publish', { text: 'Publicar {{name}} no GitLab', params: { name: one(pc, body.project).name } }, [{ text: 'Criar o projeto no GitLab' }, { text: 'Enviar a branch {{branch}}', params: { branch: 'main' } }]) }
       if (body.action === 'test') return { task: startTask(pc, 'project.test', { text: 'Rodar os testes de {{name}}', params: { name: one(pc, body.project).name } }, [{ text: 'Rodar os testes' }]) }
       if (body.action === 'add') {
         const id = 'p-' + crypto.randomUUID().slice(0, 6), name = body.name ?? String(body.path).split('/').pop()

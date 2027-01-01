@@ -27,7 +27,8 @@ import { known, measureLabel, type Measure } from '@/lib/measures'
 import { safeUrl } from '@/lib/utils'
 import { useFleet, type Fleet } from '@/live/hooks'
 import { useMachine, useMachines, useProjectUsage } from '@/live/machines'
-import { githubUrl, post, ProjectMenu, runTests, useProjectDetail } from './actions'
+import { webOf } from '../../../../shared/forge'
+import { post, ProjectMenu, runTests, useProjectDetail } from './actions'
 import { Dependencies } from './Dependencies'
 import { ProjectState, Usage4, useRunsAs, type ProjectView } from './ProjectRow'
 import { useMachineProjects } from './useProjects'
@@ -89,7 +90,7 @@ function Summary({ project, usage, go }: { project: ProjectView; usage: Usage; g
   const { machines } = useMachines()
   const v3 = project.state !== undefined, online = machine.state === 'online', view = machine.can.includes('machines.view')
   const detail = useProjectDetail(pc, project.id, v3).data
-  const deps = known(project.deps), repo = githubUrl(project.repo), lock = opsLock(machine)
+  const deps = known(project.deps), repo = webOf(project.repo), lock = opsLock(machine)
   const urls = (project.urls ?? []).map(url => safeUrl(url)).filter(url => url !== undefined)
   const [asking, setAsking] = useState(false)
   const weighing = asking || Boolean(detail?.checks?.busy.includes('disk'))

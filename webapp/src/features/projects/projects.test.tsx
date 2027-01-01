@@ -161,7 +161,7 @@ describe('telas', () => {
   })
   it('com as operações travadas no host.json, clonar diz o motivo e não envia', async () => {
     seed(<ProjectsPage />, [], [], '/projetos', { features: { ops: { ready: false, reason: 'Travado no host.json.' } } as never })
-    await userEvent.click(await screen.findByRole('button', { name: 'Clonar do GitHub' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Clonar um repositório' }))
     const dialog = within(screen.getByRole('dialog'))
     await userEvent.type(dialog.getByRole('textbox', { name: /^Repositório/ }), 'exemplo/loja')
     expect(dialog.getByRole('alert').textContent).toBe('Travado no host.json.')
@@ -169,6 +169,50 @@ describe('telas', () => {
     expect(sent).toEqual([])
     // A janela é de um estado global: aberta, ela esconderia a tela dos testes seguintes.
     await userEvent.click(dialog.getByRole('button', { name: 'Cancelar' }))
+  })
+  const signed = { features: { ops: { ready: true }, gitlab: { ready: true } } as never }
+  it('com conta do GitLab, o que se escreve filtra os projetos dela, e um toque preenche o que clonar', async () => {
+    seed(<ProjectsPage />, [], [], '/projetos', signed)
+    answers['POST casa projects'] = { gitlab: { servers: ['gitlab.com'], items: [{ repo: 'gitlab.com/time/web/site' }], missed: ['git.exemplo.com'] } }
+    await userEvent.click(await screen.findByRole('button', { name: 'Clonar um repositório' }))
+    const dialog = within(screen.getByRole('dialog')), field = dialog.getByRole('textbox', { name: /^Repositório/ })
+    await userEvent.type(field, 'sit')
+    await waitFor(() => expect(sent.at(-1)!.body).toEqual({ action: 'gitlab', search: 'sit' }))
+    expect(dialog.getByText('Sem resposta de git.exemplo.com.')).toBeInTheDocument()
+    await userEvent.click(dialog.getByRole('button', { name: /^site/ }))
+    expect(field).toHaveValue('gitlab.com/time/web/site')
+    onOpenSheet(vi.fn())
+    await userEvent.click(dialog.getByRole('button', { name: 'Clonar' }))
+    await waitFor(() => expect(sent.at(-1)!.body).toEqual({ action: 'clone', repo: 'gitlab.com/time/web/site' }))
+  })
+  it('sem conta do GitLab, ou numa máquina de versão anterior, a tela não pergunta nada', async () => {
+    seed(<ProjectsPage />, [], [])
+    await userEvent.click(await screen.findByRole('button', { name: 'Clonar um repositório' }))
+    expect(screen.queryByText('Seus projetos no GitLab')).toBeNull()
+    expect(sent).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+  })
+  it('uma pasta sem repositório se publica no GitLab, privada, no grupo escolhido', async () => {
+    seed(<ProjectsPage />, [info({ name: 'Minha Página', repo: undefined })], [], '/projetos', signed)
+    answers['POST casa projects'] = { gitlab: { servers: ['gitlab.com', 'git.exemplo.com'], items: [], groups: ['gitlab.com/time/web', 'git.exemplo.com/casa'] } }
+    await userEvent.click(screen.getByRole('button', { name: /^Ações de / }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar no GitLab' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    await waitFor(() => expect(dialog.getByRole('option', { name: 'time/web' })).toBeInTheDocument())
+    expect(dialog.queryByRole('option', { name: 'casa' })).toBeNull()
+    expect(dialog.getByRole('textbox', { name: /^Nome/ })).toHaveValue('minha-pagina')
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Onde' }), 'time/web')
+    const opened = vi.fn(); onOpenSheet(opened)
+    answers['POST casa projects'] = { task: { id: 't1' } }
+    await userEvent.click(dialog.getByRole('button', { name: 'Publicar' }))
+    await waitFor(() => expect(opened).toHaveBeenCalledWith('tarefa', 'casa/t1'))
+    expect(sent.at(-1)!.body).toEqual({ action: 'publish', project: 'p1', host: 'gitlab.com', name: 'minha-pagina', visibility: 'private', group: 'time/web' })
+  })
+  it('o projeto do GitLab abre no GitLab, e não se publica de novo', async () => {
+    seed(<ProjectsPage />, [info({ repo: 'gitlab.com/time/web/site' })], [], '/projetos', signed)
+    await userEvent.click(screen.getByRole('button', { name: /^Ações de / }))
+    expect(screen.getByRole('menuitem', { name: 'Abrir no GitLab' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Publicar no GitLab' })).toBeNull()
   })
   it('quem não administra projetos não vê como pôr nem tirar', async () => {
     seed(<ProjectsPage />, [info()], [], '/projetos', { can: ['published.view', 'machines.view'] })

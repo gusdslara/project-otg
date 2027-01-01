@@ -38,9 +38,11 @@ export const needsLogin = (tool: Tool) => tool.installed && Boolean(tool.login) 
 export const isShown = (tool: Tool) => tool.installed || tool.group === 'agents' || tool.usedBy.length > 0
 
 export const loginText = ({ state, account }: Pick<NonNullable<Tool['login']>, 'state' | 'account'>) => state === 'ok' ? account ?? tr('conectada') : state === 'expired' ? tr('a conta expirou') : tr('sem conta conectada')
-/** As contas do GitLab: uma em cada servidor. Uma só, no gitlab.com, aparece como a do GitHub. */
+/** Uma das contas do GitLab deixou de valer, mesmo com outra funcionando. */
+export const lapsed = (login: Tool['login']) => Boolean(login?.servers?.some(item => item.state !== 'ok'))
+/** As contas do GitLab: uma em cada servidor, com a que pede atenção na frente. Uma só, no gitlab.com, aparece como a do GitHub. */
 export const serversText = (login: NonNullable<Tool['login']>) => {
-  const servers = login.servers ?? []
+  const servers = [...login.servers ?? []].sort((a, b) => Number(a.state === 'ok') - Number(b.state === 'ok'))
   return servers.length > 1 || servers.some(({ host }) => host !== 'gitlab.com') ? servers.map(item => item.host + ': ' + loginText(item)).join(' · ') : loginText(login)
 }
 /** Da chave só se sabe quando foi guardada: ela não volta da máquina. */

@@ -4,7 +4,7 @@ export type Provider = 'github' | 'gitlab'
 export interface Place { provider: Provider; /** Com a porta, quando não é a 443. */ host: string; path: string; /** dono, ou grupo e subgrupos. */ owner: string; name: string }
 
 const HOST = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::[1-9]\\d{0,4})?'
-const GITHUB = /^[\w.-]+\/[\w.-]+$/, GITLAB = new RegExp('^(' + HOST + ')/(\\w[\\w.-]*(?:/\\w[\\w.-]*){1,20})$', 'i'), SERVER = new RegExp('^' + HOST + '$', 'i')
+const GITHUB = /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/, GITLAB = new RegExp('^(' + HOST + ')/(\\w[\\w.-]*(?:/\\w[\\w.-]*){1,20})$', 'i'), SERVER = new RegExp('^' + HOST + '$', 'i')
 
 /** Um servidor de verdade: nome com ponto e, se for o caso, a porta. Nunca um endereço com caminho, usuário ou protocolo. */
 export const isServer = (value: unknown): value is string => typeof value === 'string' && value.length <= 253 && SERVER.test(value) && Number(value.split(':')[1] ?? 1) <= 65_535
@@ -14,6 +14,8 @@ export function placeOf(repo: string | null | undefined): Place | undefined {
   if (!repo || repo.length > 600) return
   const found = GITHUB.test(repo) ? [repo, 'github.com', repo] : GITLAB.exec(repo)
   if (!found) return
+  // O endereço do GitHub por extenso não é o nome de um repositório de outro servidor.
+  if (/^(www\.)?github\.com$/i.test(found[1]!) && !GITHUB.test(repo)) return
   const path = found[2]!, cut = path.lastIndexOf('/')
   return { provider: GITHUB.test(repo) ? 'github' : 'gitlab', host: found[1]!, path, owner: path.slice(0, cut), name: path.slice(cut + 1) }
 }

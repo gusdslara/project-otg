@@ -16,7 +16,7 @@ export function infoOf(pc: Pc): MachineInfo {
   const locked = (name: string) => (pc.data.locks ?? []).includes(name) ? { ready: false, reason: 'Travado no host.json desta máquina.' } : ready
   return {
     id: pc.id, name: pc.data.machine.name, role: 'dev', os: { id: 'linux', name: 'Linux', arch: 'x86_64' }, otg: isOld(pc) ? { version: '0.3.1', protocol: 2, latest: '0.4.0' } : { version: '0.4.0', protocol: 3 }, limits: { load: [1, 2], ram: [80, 90], swap: [50, 80], disk: [80, 90] }, ...own,
-    features: { metrics: ready, docker: ready, services: ready, caddy: ready, updates: ready, ops: locked('ops'), inspect: ready, admin: own.role === 'deploy' ? ready : { ready: false, reason: 'Falta o ajudante com root nesta máquina.' }, terminal: locked('terminal'), desktop: locked('desktop'), devices: { ready: false, reason: 'Travado no host.json desta máquina.' }, dependencies: ready },
+    features: { metrics: ready, docker: ready, services: ready, caddy: ready, updates: ready, ops: locked('ops'), inspect: ready, admin: own.role === 'deploy' ? ready : { ready: false, reason: 'Falta o ajudante com root nesta máquina.' }, terminal: locked('terminal'), desktop: locked('desktop'), devices: { ready: false, reason: 'Travado no host.json desta máquina.' }, gitlab: own.role === 'deploy' ? { ready: false, reason: 'Esta máquina não tem conta do GitLab. Entre em Ajustes, Contas e Drive.' } : ready, dependencies: ready },
   }
 }
 /** O sobe e desce de cada medida: uma onda lenta, para a tela ter movimento e o teste ter um valor esperado. */

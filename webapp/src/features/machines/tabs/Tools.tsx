@@ -8,7 +8,7 @@ import { runOp } from '@/features/ops/run'
 import { sheetLink } from '@/features/shell/sheets'
 import { pickUpdates } from '@/features/tools/PickUpdates'
 import { Away, Reach } from '@/features/tools/Reach'
-import { canUpdate, forMe, fromText, GROUPS, isOld, isShown, keyText, needsLogin, plain, serversText, useElsewhere, type Elsewhere } from '@/features/tools/tools'
+import { canUpdate, forMe, fromText, GROUPS, isOld, isShown, keyText, lapsed, needsLogin, plain, serversText, useElsewhere, type Elsewhere } from '@/features/tools/tools'
 import type { Tool } from '@/lib/contract'
 import { tr, useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
@@ -79,7 +79,7 @@ function ToolRow({ tool, machine, others, lock }: { tool: Tool; machine: Machine
         ? <><span className="inline-flex flex-wrap items-center gap-x-1.5"><span className={cn('font-mono', news ? '' : 'text-ink')}>{tool.version ?? t('versão desconhecida')}</span>{news ? <><ArrowRight className="size-3" role="img" aria-label={t('a mais nova é')} /><span className="font-mono text-accent">{tool.latest}</span></> : null}</span>{tool.from ? ' · ' + fromText(tool.from) : ''}{(tool.versions?.length ?? 0) > 1 ? ' · ' + t('{{count}} versões', { count: tool.versions!.length }) : ''}</>
         : missing ? <span className="text-warn">{t('falta instalar')}</span> : t('não instalada')}</p>
       <p className={cn(cell, 'text-[0.8rem]', 'empty:hidden @min-[60rem]/page:empty:block')}>{tool.login && tool.installed
-        ? <span className="flex min-w-0 items-center gap-1.5">{sign ? <CircleAlert className="size-3.5 shrink-0 text-warn" aria-hidden /> : <CircleCheck className="size-3.5 shrink-0 text-accent" aria-hidden />}<span className="min-w-0 truncate">{[serversText(tool.login), keyText(tool.login)].filter(Boolean).join(' · ')}</span></span> : null}</p>
+        ? <span className="flex min-w-0 items-center gap-1.5">{sign || lapsed(tool.login) ? <CircleAlert className="size-3.5 shrink-0 text-warn" aria-hidden /> : <CircleCheck className="size-3.5 shrink-0 text-accent" aria-hidden />}<span className="min-w-0 truncate">{[serversText(tool.login), keyText(tool.login)].filter(Boolean).join(' · ')}</span></span> : null}</p>
       <p className={cn(cell, 'truncate text-[0.8rem] text-muted empty:hidden @min-[60rem]/page:empty:block')}>{tool.usedBy.length ? <><span className="@min-[60rem]/page:hidden">{t('Usada por')} </span>{tool.usedBy.join(', ')}</> : null}</p>
       <p className={cn(cell, 'hidden truncate text-[0.8rem] text-muted @min-[60rem]/page:block')}>{there.map(({ machine, tool }) => machine.name + ' ' + (tool.version ?? '')).join(', ')}</p>
       <div className="relative z-1 col-start-3 row-span-2 row-start-1 flex justify-end empty:hidden @min-[60rem]/page:col-start-7 @min-[60rem]/page:row-span-1">{action ?? (tool.locked && !tool.actions.length ? <Lock className="mr-2 size-3.5 text-muted" role="img" aria-label={tr(tool.locked)} /> : null)}</div>

@@ -80,7 +80,7 @@ it('se não deu para baixar, o motivo aparece e o texto volta para o campo', asy
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'O que você quer fazer?' })).toHaveValue('Corrija o som'))
 })
 it.each([
-  ['sem repositório', 'Rascunhos', able, 'O projeto não está aqui e não tem repositório no GitHub para baixar.'],
+  ['sem repositório', 'Rascunhos', able, 'O projeto não está aqui e não tem repositório no GitHub nem no GitLab para baixar.'],
   ['com o OTG antigo nela', 'batalha-naval', {} as Inventory['capabilities'], 'Atualize o OTG desta máquina para usar.'],
 ])('%s, a outra máquina aparece desligada, com o motivo', async (_why, project, capabilities, reason) => {
   mount(<StartComposer onStarted={vi.fn()} />, '/', seed(capabilities))

@@ -32,8 +32,8 @@ O que o OTG faz com o GitHub, e o equivalente para o GitLab: gitlab.com e instâ
 | Fase | O que entra | Estado |
 | --- | --- | --- |
 | A | Conta: instalar o `glab`, entrar por link ou token, sair, instância própria; git por essa conta | pronto, com teste contra servidor e `glab` falsos |
-| B | `origin` do GitLab, listar e clonar projetos, criar e publicar projeto | a fazer |
-| C | Issues do GitLab na tela de issues | a fazer |
+| B | `origin` do GitLab, listar e clonar projetos, criar e publicar projeto | pronto, com teste contra API falsa e git de verdade |
+| C | Issues do GitLab na tela de issues | pronto: listar, criar e renomear, como no GitHub |
 | D | Kanban automático: branch, MR, pipeline, comentário de revisão, merge com trava de SHA | a fazer |
 | E | Fork e MR para projeto de terceiros | só registrado |
 
