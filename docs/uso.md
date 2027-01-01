@@ -88,6 +88,19 @@ Na **Nova sessão**, **Projeto** e **Máquina** são escolhas separadas. Um proj
 
 A pasta que guarda outros projetos (por exemplo `~/dev`) pode ser um projeto da máquina, e na **Nova sessão** ela aparece marcada como **Raiz**, no fim da lista; em **Projetos**, fica em **Pastas**. Comece nela a conversa que mexe em vários projetos de uma vez, ou a que cria um projeto novo: quando a IA termina, o repositório Git que ela criou ali dentro entra sozinho na lista de projetos, sem reiniciar o OTG. Para a raiz aparecer, inclua a pasta nos projetos da máquina.
 
+### O que está em produção
+
+Em **Projetos**, o grupo **Em produção** junta o que uma máquina publica e o que o quadro diz ter endereço de produção. Cada projeto diz como está e quem disse:
+
+| Estado | De onde vem |
+| --- | --- |
+| **no ar**, **fora do ar**, **parado** | Da máquina que serve o projeto, agora. Ou, sem ela, da conferência que o OTG faz depois de publicar por um card. |
+| **sem conferência** | Há endereço de produção, mas nenhuma máquina conta os serviços dele e nenhuma publicação foi conferida. O OTG não visita o endereço por conta própria. |
+
+O endereço vem do arquivo de publicação do projeto (`vps-deploy.json`, na raiz ou em uma pasta de dentro), da página do repositório no GitHub, ou do campo **Endereço** nos ajustes do projeto no Kanban. O **Painel** mostra os mesmos projetos em resumo, com o que caiu primeiro.
+
+A máquina só conta os serviços de um projeto quando a pasta dele está nos projetos dela e o OTG pode ver os contêineres. Um OTG instalado em um usuário sem acesso ao Docker não vê o que outro usuário publicou.
+
 ### Fila de mensagens
 
 Uma mensagem enviada com a IA trabalhando entra na fila, e a próxima sai sozinha quando a IA responde.

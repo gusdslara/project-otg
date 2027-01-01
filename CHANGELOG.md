@@ -2,6 +2,23 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.18.0
+
+### Antes de atualizar
+
+- **Atualize o painel.** As telas são dele. Atualize também as máquinas de desenvolvimento se algum projeto guarda o arquivo de publicação (`vps-deploy.json`) em uma pasta de dentro, como `api/`: é a máquina que lê o endereço.
+- **Projeto publicado que ainda não aparece em "Em produção":** escreva o endereço dele em **Kanban → ajustes do projeto → Endereço**. O OTG só sabe que um projeto está publicado por três caminhos: a máquina que o serve enxerga os serviços dele, o projeto tem endereço de produção no quadro, ou uma publicação passou por um card.
+
+### Novo
+
+- **Projetos mostra o que está em produção.** O grupo "No ar" passa a se chamar **Em produção** e junta o que uma máquina publica com o que o quadro diz ter endereço de produção. Cada linha diz **no ar**, **fora do ar**, **parado** ou **sem conferência**, mostra o endereço e quem disse: a máquina, agora, ou a conferência feita depois da última publicação. Antes, um projeto publicado em uma máquina que não enxerga os contêineres ficava em "Parados", recolhido e sem endereço.
+- **O Painel resume os projetos.** A parte **Projetos** lista o que está em produção, com o que caiu primeiro, e o que roda em desenvolvimento, com o botão **Ver todos os projetos**. Em telas largas, uma faixa no topo dá os números do dia: o que espera você, o que está em andamento, o que está em produção, as máquinas conectadas e o que terminou hoje. Cada número leva à tela dele.
+- **O endereço de produção é achado também em uma pasta de dentro do projeto**, quando o arquivo de publicação fica em `api/` ou `server/` e não na raiz. Com dois endereços diferentes, o OTG não escolhe: escreva o certo nos ajustes do projeto.
+
+### Mudou
+
+- **As caixas de escolha abrem uma lista com a cara do console**, no claro e no escuro, em vez da janela do navegador. No teclado: setas, Home, End, letras, Enter e Esc. No celular, cada opção tem a altura de um toque.
+
 ## 0.17.4
 
 ### Antes de atualizar
