@@ -1,5 +1,7 @@
 # Instalar o Project OTG
 
+> **Só quer usar, num computador seu?** Não precisa de servidor, domínio nem Docker: [instale tudo em uma máquina](instalar-em-um-computador.md), com um arquivo para cada sistema. Esta página é para o painel com domínio, que junta várias máquinas e abre de qualquer lugar.
+
 Do servidor vazio à primeira sessão. Os exemplos usam `exemplo.com`, o IP `203.0.113.10` e máquinas chamadas `vps-dev`, `vps-deploy`, `notebook` e `celular`: troque pelos seus.
 
 1. [O que você precisa](#1-o-que-você-precisa)
@@ -170,7 +172,7 @@ bash ~/atualizar-pc.sh --voltar                       # usa a cópia ~/otg-antes
 bash ~/atualizar-pc.sh --voltar --version 0.3.1       # sem essa pasta (atualizou com git pull): usa a cópia que o próprio OTG fez do banco
 ```
 
-**O painel.** Baixe o instalador da versão nova e rode o mesmo comando do passo 2. O banco e a configuração são copiados para `~/otg-painel/backups/antes-<data>` antes, a sua conta e as máquinas continuam, e a página fica fora por alguns segundos. Sem a cópia, nada é trocado. Se uma máquina do OTG roda neste mesmo usuário, ela continua na versão dela: atualize-a depois, como as outras. Atualize o painel **antes** das máquinas.
+**O painel.** Quando sai uma versão, quem administra vê o aviso na Home, com o que mudou e o comando pronto; nada é trocado sem você pedir. Em **Ajustes**, **Sobre**, dá para procurar na hora. Para o painel não perguntar ao GitHub, ponha `"versions": false` em `relay.json`. Baixe o instalador da versão nova e rode o mesmo comando do passo 2. O banco e a configuração são copiados para `~/otg-painel/backups/antes-<data>` antes, a sua conta e as máquinas continuam, e a página fica fora por alguns segundos. Sem a cópia, nada é trocado; e se a versão nova não subir, a de antes volta sozinha, com o banco de antes. Se uma máquina do OTG roda neste mesmo usuário, ela continua na versão dela: atualize-a depois, como as outras. Atualize o painel **antes** das máquinas.
 
 Para voltar o painel à 0.3.1, siga [implantacao-v2.md](implantacao-v2.md#7-da-031-para-esta-versão-e-de-volta).
 
