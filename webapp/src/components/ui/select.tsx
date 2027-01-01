@@ -79,7 +79,7 @@ export function Select({ className, children, onMouseDown, onKeyDown, onChange, 
             className={cn('field w-full truncate', !plain && 'appearance-none pr-8')} onMouseDown={pressed} onKeyDown={keyed}
             // Mudou por outro caminho (o teclado com a lista fechada, um teste): a lista aberta já não diz a verdade.
             onChange={event => { close(); onChange?.(event) }}>{children}</select>
-          {plain ? null : <ChevronDown aria-hidden className={cn('pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted transition-transform', items && 'rotate-180', props.disabled && 'opacity-55')} />}
+          {plain ? null : <ChevronDown aria-hidden className={cn('pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted transition-transform', items && 'rotate-180')} />}
         </span>
       </Radix.Anchor>
       <Radix.Portal>
