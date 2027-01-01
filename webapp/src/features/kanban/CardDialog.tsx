@@ -1,4 +1,4 @@
-import { Archive, CircleAlert, CircleCheck, Circle, CircleStop, Ellipsis, ExternalLink, Eye, GitPullRequest, GitPullRequestArrow, Hand, MessageSquareReply, MoveRight, PackageCheck, Pause, Pencil, Play, Power, Rocket, RotateCcw, SquareTerminal, Undo2, type LucideIcon } from 'lucide-react'
+import { Archive, CircleAlert, CircleCheck, Circle, CircleStop, Ellipsis, ExternalLink, Eye, GitPullRequest, GitPullRequestArrow, Hand, MessageSquareReply, MoveRight, PackageCheck, Pause, Pencil, Play, Rocket, RotateCcw, SquareTerminal, Undo2, type LucideIcon } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Origin } from '@/components/Origin'
@@ -20,13 +20,14 @@ import { ago, when } from '@/lib/time'
 import type { AgentPick, Card, CardAction, CardEvent, KanbanProject } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
 import { useMachine } from '@/live/machines'
-import { needsForce, useCard, useKanban } from './api'
+import { needsForce, useBoard, useCard, useKanban } from './api'
 import { cardMachine } from './away'
 import { Conclusion, SessionBar, useConclude } from './CardActions'
 import { CardForm } from './CardForm'
 import { CardRequests, CardSummary } from './CardSummary'
 import { MoveMenu } from './CardTile'
 import { actionsFor, columnLabel, ownUrl, placeOf, priorityLabel, proofOf, type ActionId } from './model'
+import { Sequence, TurnOn } from './Sequence'
 import { Timeline } from './Timeline'
 
 export function CardDialog({ id, projects, onClose }: { id: string; projects: KanbanProject[]; onClose(): void }) {
@@ -78,6 +79,7 @@ const sent: Partial<Record<ActionId, CardAction>> = { approve: 'resume' }
 function CardBody({ card, project, events, onEdit, onClose }: { card: Card; project?: KanbanProject; events: CardEvent[]; onEdit(): void; onClose(): void }) {
   const t = useT()
   const actions = useKanban()
+  const board = useBoard()
   const navigate = useNavigate()
   const [busy, setBusy] = useState('')
   const comment = useRef<HTMLTextAreaElement>(null)
@@ -117,7 +119,8 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
       <CardSummary card={card} project={project} />
       <CardRequests card={card} />
       <CardAddress card={card} pc={machine} />
-      {project && !project.enabled && !follows && ['todo', 'coding', 'ready', 'review'].includes(card.column) ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm"><span className="min-w-0 flex-1">{project.pausedReason ? t('A automação de {{project}} está desligada. {{reason}}', { project: project.name, reason: heard(project.pausedReason) }) : t('A automação de {{project}} está desligada, então a IA não pega este card.', { project: project.name })}</span><Button size="sm" icon={Power} onClick={() => void attempt(async () => { await actions.project(project.id, { enabled: true }); toast(tr('Automação ligada em {{project}}.', { project: project.name })) })}>{t('Ligar automação')}</Button></div> : null}
+      {project && !project.enabled && !follows && ['todo', 'coding', 'ready', 'review'].includes(card.column) ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm"><span className="min-w-0 flex-1">{project.pausedReason ? t('A automação de {{project}} está desligada. {{reason}}', { project: project.name, reason: heard(project.pausedReason) }) : t('A automação de {{project}} está desligada, então a IA não pega este card.', { project: project.name })}</span><TurnOn project={project} /></div> : null}
+      <Sequence card={card} cards={board.data?.cards ?? []} />
       <div role="group" aria-label={t('Ações do card')} className="grid gap-3">
         {card.session ? <SessionBar card={card} roomy /> : null}
         {main.includes('conclude') || concluding || proofOf(card) === 'checking' ? <Conclusion card={card} conclude={conclude} busy={concluding} roomy /> : null}

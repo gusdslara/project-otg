@@ -3,7 +3,7 @@ import { ApiError, errorText, request, rootRequest } from '@/lib/api'
 import { msg, tr } from '@/lib/i18n'
 import type { Board, Card, CardAction, CardEvent, Column, CommentReply, Device, EvidenceImage, KanbanProject } from '@/lib/types'
 import { kanbanDevice, kanbanLive } from '@/features/auth/access'
-import { toast } from '@/features/shell/feedback'
+import { attempt, toast } from '@/features/shell/feedback'
 import { keys } from '@/live/live'
 import { newerCard } from '@/live/reduce'
 import { columnLabel, placeCard } from './model'
@@ -50,6 +50,10 @@ export function useKanban() {
     if (error instanceof ApiError && error.status === 409 && cardOf(error.body)) { store(error.body, true); return new Error(tr('O card mudou em outro lugar. Mostrando a versão atual.')) }
     return error
   }
+  const turn = async (id: string, body: Partial<KanbanProject>) => {
+    await kanban('projects/' + encodeURIComponent(id), body, 'PATCH', msg('Os comandos de teste e de publicação rodam na máquina, como o terminal.'))
+    await queries.invalidateQueries({ queryKey: keys.board })
+  }
   const move = useMutation({
     // null é o fim da coluna; sem o campo o relay entende que a ordem não mudou.
     mutationFn: ({ card, column, before }: { card: Card; column: Column; before?: string }) => kanban('cards/' + card.id + '/move', { column, before: before ?? null, version: card.version }),
@@ -59,7 +63,14 @@ export function useKanban() {
       queries.setQueryData<Board>(keys.board, board => board && { ...board, cards: placeCard(board.cards, card.id, column, before) })
       return { previous }
     },
-    onSuccess: (result, { card, column }) => { store(result, true); if (column !== card.column) toast(tr('#{{number}} foi para {{column}}.', { number: card.number, column: columnLabel(column) })) },
+    onSuccess: (result, { card, column }) => {
+      store(result, true)
+      if (column === card.column) return
+      const project = column === 'todo' ? queries.getQueryData<Board>(keys.board)?.projects.find(item => item.id === card.project.id) : undefined
+      // Mover libera, mas a automação desligada ainda segura: quem moveu pode ligar ali mesmo (é a mesma permissão).
+      if (project?.enabled === false) toast(tr('#{{number}} foi para {{column}} e espera: a automação de {{project}} está desligada.', { number: card.number, column: columnLabel(column), project: project.name }), 'warn', { label: tr('Ligar automação'), run: () => void attempt(async () => { await turn(project.id, { enabled: true }); toast(tr('Automação ligada em {{project}}.', { project: project.name })) }) })
+      else toast(tr('#{{number}} foi para {{column}}.', { number: card.number, column: columnLabel(column) }))
+    },
     onError: (error, { card }, context) => {
       const old = context?.previous?.cards.find(c => c.id === card.id)
       queries.setQueryData<Board>(keys.board, board => board && old ? { ...board, cards: board.cards.map(c => c.id === old.id ? old : c) } : board)
@@ -91,10 +102,7 @@ export function useKanban() {
       return image
     },
     /** Mudar o comando de testes ou de publicação pede a senha do site (403 com elevate): eles rodam na máquina, como o terminal. */
-    project: async (id: string, body: Partial<KanbanProject>) => {
-      await kanban('projects/' + encodeURIComponent(id), body, 'PATCH', msg('Os comandos de teste e de publicação rodam na máquina, como o terminal.'))
-      await queries.invalidateQueries({ queryKey: keys.board })
-    },
+    project: turn,
     /** Cria o endereço do projeto. Sem credencial no relay, quem cria é a máquina, com o token salvo em Servidores. */
     domain: async (id: string, body: object, device?: Device) => {
       const path = 'projects/' + encodeURIComponent(id)

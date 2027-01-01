@@ -181,7 +181,7 @@ export default function KanbanPage() {
         <DragOverlay dropAnimation={null}>{dragged ? <CardTile card={dragged} overlay onOpen={() => {}} onMove={() => {}} /> : null}</DragOverlay>
       </DndContext>
       {creating ? <Dialog wide title={t('Novo card')} onClose={() => setParam('novo', null)}>
-        {projects.length ? <CardForm projects={projects} project={project || undefined} submitLabel={t('Criar card')} onCancel={() => setParam('novo', null)} onSubmit={async body => { await actions.create(body); mobileColumn.set(body.column as Column); toast(tr('Card criado.')); setParam('novo', null) }} />
+        {projects.length ? <CardForm projects={projects} cards={all} project={project || undefined} submitLabel={t('Criar card')} onCancel={() => setParam('novo', null)} onSubmit={async body => { await actions.create(body); mobileColumn.set(body.column as Column); toast(tr('Card criado.')); setParam('novo', null) }} />
           : <Empty icon={SquareKanban} title={t('Nenhum projeto no Kanban')}>{t('Os projetos das suas máquinas aparecem aqui quando elas se conectam ao painel.')}</Empty>}
       </Dialog> : null}
       {openId ? <CardDialog id={openId} projects={projects} onClose={close} /> : null}

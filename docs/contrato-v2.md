@@ -122,7 +122,15 @@ Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e m
 `coding`, `ready` e `delivered` só recebem cards pelo motor.
 
 ### Detalhes do Kanban
-- Ação `start` libera um card em A fazer quando `autoStart` está desligado; `resume` e `retry` também liberam. Projeto descoberto começa com `enabled: false`.
+- `after` (fila de cards, `shared/sequence.ts`): o card que vem antes, `{id, number, title, column, situation, project: {id, name, host, path}}`, enquanto este está em Ideias ou A fazer;
+  depois, e sem ninguém antes, `null`. `title` e `project` são `null` para quem não alcança aquele projeto. Só `column: 'delivered'` solta. Os arquivados sem concluir já vêm pulados.
+- `release`, em A fazer: `turn` (começa sozinho na vez dele), `now` (a pessoa mandou começar já) ou `null` (espera liberar: os que estavam lá antes da fila).
+  Relay antigo não manda `after` nem `release`: a tela esconde a sequência.
+- `POST cards` e `PATCH cards/:id` aceitam `after: id | null`; sem o campo, nada muda. 404 para card que a pessoa não alcança; 409, com o motivo, para o próprio card, a volta (direta ou
+  não), um arquivado, um card de conversa ou um que já começou. Na rota da máquina, `POST /host/:pc/kanban/card` aceita `after` só de um card dos projetos dela, e a resposta repete `after`
+  quando a ordem foi guardada (sem ele, o relay é antigo).
+- Mover de Ideias para A fazer, ou criar lá, libera o card: ele começa na vez dele, com `enabled` ligado. Quem fica antes segura também `start` e `resume`.
+- Ação `start` libera um card que já estava em A fazer sem liberar, e dispensa esperar o limite de uso; `resume` e `retry` também liberam. Projeto descoberto começa com `enabled: false`.
 - O quadro e os eventos trazem `excerpt` no lugar de `spec`; o texto completo só vem em `GET /cards/:id`.
 - card também tem `hold`, `edited`, `inherits: {coder, reviewer, review, publish}` e `worktree`. `null` em `coder`, `reviewer` ou `automation.*` volta a herdar do projeto.
 - projeto: `{id, name, repo, host, path, available, enabled, pausedReason, targetBranch, testCommand, detectedTestCommand, deployCommand, url, urlDetected, autoStart, autoReview, autoPublish, coder, reviewer, maxAttempts, maxMinutes, budgetUsd, failures}`.

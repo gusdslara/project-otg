@@ -1,9 +1,9 @@
 import { tr } from '@/lib/i18n'
 import type { Card } from '@/lib/types'
 
-/** O card que completa a documentação do projeto inteiro: um card comum, que a pessoa edita, libera e revisa como os outros. */
+/** O card que completa a documentação do projeto inteiro: um card comum, que a pessoa edita, põe em A fazer e revisa como os outros. */
 export const docsCard = (project: string) => ({
-  title: tr('Completar a documentação do projeto'), project, column: 'todo', priority: 'normal',
+  title: tr('Completar a documentação do projeto'), project, column: 'ideas', priority: 'normal',
   spec: tr('Leia o código e compare com a documentação que existe. Escreva o que falta e corrija o que não vale mais, só com o que o código confirma. Siga a organização que o projeto já usa; onde não houver, README e docs/ para pessoas, docs/ia/ para IA e docs/README.md como índice.') + '\n\n'
     + tr('Só documentação: não mude código, configuração nem testes. AGENTS.md, CLAUDE.md e .claude/ são protegidos: se falta uma linha que aponte para docs/ia/, sugira o texto dela no resumo.') + '\n\n'
     + tr('Nunca escreva senha, token, chave, dado pessoal, endereço IP nem conteúdo de .env.'),

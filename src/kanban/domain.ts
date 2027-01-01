@@ -659,8 +659,8 @@ export function message(before: Card, project: Project, context: Context): { car
 /** What a machine may reserve now. The SQL that lists candidates mirrors this rule, and each one is checked again here. */
 export function claimable(card: Card, project: Project, now: number, held = false, before: Before | null = null): boolean {
   if (card.origin !== 'board' || card.archivedAt || !project.enabled || !project.available || (live(card, now) && !held)) return false
-  // A request dies with the run that made it, and a usage limit ends by itself; everything else waits for a person.
   if (card.column === 'todo' && holdsNext(before)) return false
+  // A request dies with the run that made it, and a usage limit ends by itself; everything else waits for a person.
   if (card.flag) return card.hold === 'pending' || (card.hold === 'quota' && card.retryAt !== null && card.retryAt <= now)
   if (card.column === 'todo') return allowed(card, project)
   if (card.column === 'coding') return true

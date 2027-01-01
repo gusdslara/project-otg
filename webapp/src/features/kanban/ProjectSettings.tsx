@@ -78,7 +78,7 @@ function SettingsForm({ project }: { project: KanbanProject }) {
         <Field label={t('Comando de publicação')}><Input className="font-mono" value={form.deployCommand ?? ''} placeholder={SAMPLES.command} onChange={event => set({ deployCommand: event.target.value })} /></Field>
       </div>
       <div className="grid gap-1">
-        <Toggle label={t('Pegar cards sozinha')} hint={t('Começa a programar o que estiver em A fazer.')} checked={form.autoStart ?? false} onChange={autoStart => set({ autoStart })} />
+        <Toggle label={t('Pegar cards sozinha')} hint={t('Um card movido para A fazer já começa sozinho na vez dele. Ligado, a IA pega também os que já estavam lá sem ninguém ter liberado.')} checked={form.autoStart ?? false} onChange={autoStart => set({ autoStart })} />
         <Toggle label={t('Revisar sozinha')} hint={t('A revisora pega os cards em Pronto e faz o merge se aprovar.')} checked={form.autoReview ?? false} onChange={autoReview => set({ autoReview })} />
         <Toggle label={t('Publicar sozinha')} hint={t('Publica depois do merge. Desligado, espera o botão Publicar.')} checked={form.autoPublish ?? false} onChange={autoPublish => set({ autoPublish })} />
       </div>
@@ -111,7 +111,7 @@ function SettingsForm({ project }: { project: KanbanProject }) {
   )
 }
 
-/** Um card comum, que documenta o projeto inteiro. Nada começa por causa do botão: quem libera é a pessoa ou o ajuste que o projeto já tem. */
+/** Um card comum, que documenta o projeto inteiro. Nasce em Ideias: nada começa por causa do botão, e sim quando a pessoa o põe em A fazer. */
 function WholeDocs({ project }: { project: KanbanProject }) {
   const t = useT()
   const { create } = useKanban()
@@ -125,7 +125,7 @@ function WholeDocs({ project }: { project: KanbanProject }) {
   })
   return (
     <section aria-label={t('Documentação do projeto inteiro')} className="grid gap-3 border-t pt-5">
-      <div><h3>{t('Documentação do projeto inteiro')}</h3><Hint>{t('Cria um card em A fazer para a IA ler o projeto e escrever o que falta. Ele passa por testes e review como qualquer outro.')}</Hint></div>
+      <div><h3>{t('Documentação do projeto inteiro')}</h3><Hint>{t('Cria um card em Ideias para a IA ler o projeto e escrever o que falta. Ele começa quando você o mover para A fazer, e passa por testes e review como qualquer outro.')}</Hint></div>
       <Button size="sm" icon={BookOpenText} busy={busy} className="justify-self-start" onClick={() => void ask()}>{t('Completar a documentação do projeto')}</Button>
     </section>
   )

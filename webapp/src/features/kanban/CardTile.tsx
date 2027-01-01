@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpToLine, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, FileWarning, GitPullRequest, GripVertical, MessagesSquare } from 'lucide-react'
+import { ArrowDown, ArrowRightLeft, ArrowUp, ArrowUpToLine, Bot, ChevronsDown, ChevronsUp, ExternalLink, Eye, FileWarning, GitPullRequest, GripVertical, ListOrdered, MessagesSquare } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Origin } from '@/components/Origin'
 import { WorkLine } from '@/components/Progress'
@@ -14,7 +14,7 @@ import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
 import { cardMachine, useCardState } from './away'
 import { TileActions } from './CardActions'
-import { columnLabel, moveHint, moveTargets, orderMoves, ownUrl, placeOf, priorityLabel, proofOf } from './model'
+import { columnLabel, holding, moveHint, moveTargets, orderMoves, ownUrl, placeOf, priorityLabel, proofOf, waitLine } from './model'
 
 const orderIcon = { top: ArrowUpToLine, up: ArrowUp, down: ArrowDown }
 /** lane: a coluna inteira, quando a tela não deixa arrastar; o menu passa a mudar também a ordem. */
@@ -45,8 +45,10 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const working = situation === 'working'
   const url = safeUrl(ownUrl(card))
   const pr = safeUrl(card.pr?.url)
+  // Por qual card espera: na fila, a frase do relay diz o mesmo, e a de cá traz também o nome dele.
+  const before = holding(card)
   // Com a IA trabalhando, a linha é a tarefa atual, ao vivo; parado, é o motivo que o relay deu.
-  const line = working ? heard(card.now || card.progress?.label || '') : situation === 'idle' || situation === 'delivered' ? '' : text
+  const line = working ? heard(card.now || card.progress?.label || '') : situation === 'idle' || situation === 'delivered' || (before && situation === 'queued') ? '' : text
   // Com a IA parada, a lista do que falta e a barra de ações dizem mais que a frase e o percentual.
   const proof = proofOf(card), listed = proof === 'pending' || proof === 'unsure'
   const started = card.column !== 'ideas' && card.column !== 'todo'
@@ -65,6 +67,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
       </div>
       <button type="button" onClick={onOpen} className="min-w-0 rounded text-left font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl pointer-coarse:min-h-11">{card.title}</button>
       {!listed && line && line !== t(info.label) ? <p data-line className={cn('line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]', info.needsYou || situation === 'error' ? 'text-ink' : 'text-muted')}>{line}</p> : null}
+      {before ? <p data-after={before.number} className="flex min-w-0 items-start gap-1.5 text-xs leading-5 text-muted"><ListOrdered className="mt-0.5 size-3.5 shrink-0" aria-hidden /><span className="grid min-w-0"><span className="[overflow-wrap:anywhere]">{waitLine(before)}</span>{before.title ? <span className="truncate">{before.title}</span> : null}</span></p> : null}
       {started && !(proof && proof !== 'checking') && (percent !== null || working) ? (
         <WorkLine working={working} progress={card.progress} tone={info.tone} label={t('Progresso do card {{number}}', { number: card.number })} />
       ) : null}

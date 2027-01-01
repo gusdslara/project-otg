@@ -1,5 +1,6 @@
 // Dados de exemplo do servidor simulado, no formato do contrato (docs/contrato-v2.md e shared/contract.ts). Nada daqui entra no build.
 // mock/contract.test.ts compara estes campos com os que o servidor de src/ devolve de verdade.
+import { holdsNext, waitText, type CardBefore, type CardRelease } from '../../shared/sequence'
 import table from '../../shared/situations.json'
 import { machineFacts } from './machines'
 import { screenshot, type Rgb } from './png'
@@ -205,11 +206,13 @@ export function machineData(id: string, now = Date.now()): Row {
 }
 
 const DOING: Record<string, string> = { preparing: 'Preparando a pasta', coding: 'Em andamento', testing: 'Rodando os testes', opening_pr: 'Abrindo o PR', reviewing: 'Revisando a mudança', merging: 'Fazendo o merge', publishing: 'Publicando', checking: 'Conferindo o endereço' }
+/** Como um card em A fazer começa: agora, na vez dele, ou só quando alguém liberar. */
+export const releaseOf = (card: Row, project: Row): CardRelease => card.column !== 'todo' ? null : card.released || card.stage === 'queued' ? 'now' : card.queued || project.autoStart ? 'turn' : null
 /**
  * O estado de um card a partir dos fatos dele, com as mesmas regras do relay (situationOf em src/kanban/domain.ts).
- * Fatos que só o simulador guarda: signal (o que a conversa de um card de sessão disse), lease ('live' com IA trabalhando, 'lost' quando a máquina sumiu) e released.
+ * Fatos que só o simulador guarda: signal (o que a conversa de um card de sessão disse), lease ('live' com IA trabalhando, 'lost' quando a máquina sumiu), released e queued. before é o card que vem antes, como a tela o recebe.
  */
-export function situationOf(card: Row, project: Row, context: { paused: boolean; reason?: string | null; seen(host: string): boolean }): { situation: Situation; text: string } {
+export function situationOf(card: Row, project: Row, context: { paused: boolean; reason?: string | null; seen(host: string): boolean }, before: Row | null = null): { situation: Situation; text: string } {
   const is = (situation: Situation, text?: string | null) => ({ situation, text: text || labelOf(situation) })
   const away = 'A máquina não responde agora.'
   if (card.column === 'delivered') return is('delivered', card.deployment?.healthy ? 'No ar e respondendo.' : null)
@@ -224,9 +227,13 @@ export function situationOf(card: Row, project: Row, context: { paused: boolean;
   if (card.flag && card.lease === 'lost') return is('offline', away)
   if (card.flag) return is(card.hold === 'question' ? 'question' : card.hold === 'pending' ? 'permission' : 'blocked', card.flagReason)
   if (card.column === 'ideas') return is('idle', 'Ainda é uma ideia.')
-  const stopped = context.paused ? 'Parada geral' + (context.reason ? ': ' + context.reason : '.') : !project.enabled ? project.pausedReason ?? 'O projeto está desativado.' : null
+  const stopped = context.paused ? 'Parada geral' + (context.reason ? ': ' + context.reason : '.') : !project.enabled ? project.pausedReason ?? 'A automação deste projeto está desligada.' : null
   const queued = (text: string) => stopped ? is('paused', stopped) : is('queued', context.seen(project.host) ? text : 'Na fila. ' + away)
-  if (card.column === 'todo') return card.released || card.stage === 'queued' || (project.autoStart && project.enabled) ? queued('Na fila para programar.') : is('idle', 'Espera você liberar.')
+  if (card.column === 'todo') {
+    if (!releaseOf(card, project)) return is('idle', 'Espera você liberar.')
+    const ahead = before as CardBefore | null
+    return holdsNext(ahead) && !stopped ? is('queued', waitText(ahead!).replace('{{number}}', String(ahead!.number))) : queued('Na fila para programar.')
+  }
   if (card.stage === 'waiting_review') return card.automation.review || card.column === 'review' ? queued('Na fila para a review.') : is('review', 'Pronto para sua review.')
   if (card.stage === 'waiting_publish') return card.automation.publish ? queued('Na fila para publicar.') : is('publish', 'Mesclado. Falta publicar.')
   if (card.lease === 'live') return is('working', (['coding', 'reviewing'].includes(card.stage) && card.doing) || DOING[card.stage])

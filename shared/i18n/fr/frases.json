@@ -975,5 +975,6 @@
   "O card #{{number}} está arquivado.": "La carte #{{number}} est archivée.",
   "O card #{{number}} já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.": "La carte #{{number}} vient déjà après celle-ci. La séquence tournerait en rond et aucune des deux ne commencerait.",
   "Vem depois do card #{{number}}.": "Vient après la carte #{{number}}.",
-  "Saiu da sequência.": "Sortie de la séquence."
+  "Saiu da sequência.": "Sortie de la séquence.",
+  "Card anterior": "Carte précédente"
 }

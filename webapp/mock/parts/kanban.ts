@@ -1,6 +1,6 @@
 // Kanban: o quadro do relay.
 import { Fail, Hub, type Part, type Pc, world } from '../core'
-import { type Row, boardData, cardRow, situationOf } from '../data'
+import { type Row, boardData, cardRow, releaseOf, situationOf } from '../data'
 import { history, run } from './conversa'
 import { addressByAi } from './dev'
 import { onPower } from './maquina'
@@ -10,13 +10,38 @@ import { pictureSize } from '../png'
 export const inherit = (value: Row | undefined, owner: Row) => ({ automation: { review: value?.review ?? owner.autoReview, publish: value?.publish ?? owner.autoPublish }, review: value?.review == null, publish: value?.publish == null })
 export const seen = (host: string) => world.pcs.get(host)?.online === true
 export const owner = (card: Row): Row => world.board.projects.find((p: Row) => p.id === card.project.id) ?? card.project
-export const facts = ({ signal: _signal, lease: _lease, released: _released, doing: _doing, ...rest }: Row): Row => rest
-/** O card como o relay manda. O estado sai dos fatos do card a cada leitura; signal, lease, released e doing ficam só aqui. */
+export const facts = ({ signal: _signal, lease: _lease, released: _released, queued: _queued, afterId: _after, doing: _doing, ...rest }: Row): Row => rest
+const context = () => ({ paused: world.board.controls.paused, reason: world.board.controls.reason, seen })
+// O arquivado sai do quadro do simulador, mas continua contando para a ordem: fica aqui, com o que vinha antes dele.
+const put = (id: string): Row | undefined => world.board.cards.find((c: Row) => c.id === id) ?? world.board.away?.get(id)
+/** O card que vem antes, como o relay o escolhe: os arquivados sem concluir são pulados, e quem já começou não tem ninguém antes. */
+export function beforeOf(card: Row): Row | null {
+  if (!['ideas', 'todo'].includes(card.column)) return null
+  let found = card.afterId ? put(card.afterId) : undefined
+  while (found?.archivedAt && found.column !== 'delivered') found = found.afterId ? put(found.afterId) : undefined
+  if (!found) return null
+  const { id, name, host, path } = owner(found)
+  return { id: found.id, number: found.number, title: found.title, column: found.column, situation: situationOf(found, owner(found), context(), beforeOf(found)).situation, project: { id, name, host, path } }
+}
+/** Recusa a ordem que o relay recusa (order em src/kanban/domain.ts) e escreve no histórico a que ele aceita. */
+function order(card: Row, after: string | null) {
+  if (card.origin === 'session') throw new Fail(409, FOLLOWS)
+  if ((card.afterId ?? null) === after) return
+  if (!['ideas', 'todo'].includes(card.column)) throw new Fail(409, 'A ordem só muda antes de a IA começar o card.')
+  if (after === null) return note(card, 'user', 'state', 'Saiu da sequência.')
+  const target = put(after)
+  if (!target) throw new Fail(404, 'Card não encontrado.')
+  if (target === card) throw new Fail(409, 'Um card não pode vir depois dele mesmo.')
+  if (target.archivedAt) throw new Fail(409, 'O card #' + target.number + ' está arquivado.')
+  for (let item: Row | undefined = target; item; item = item.afterId ? put(item.afterId) : undefined) if (item === card) throw new Fail(409, 'O card #' + target.number + ' já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.')
+  note(card, 'user', 'state', 'Vem depois do card #' + target.number + '.')
+}
+/** O card como o relay manda. O estado sai dos fatos do card a cada leitura; signal, lease, released, queued, afterId e doing ficam só aqui. */
 export function view(card: Row, full = false): Row {
   const { spec, ...rest } = facts(card)
-  const state = situationOf(card, owner(card), { paused: world.board.controls.paused, reason: world.board.controls.reason, seen })
+  const before = beforeOf(card), state = situationOf(card, owner(card), context(), before)
   const running = state.situation === 'working'
-  return { ...rest, ...(full ? { spec: spec ?? '' } : { excerpt: String(spec ?? '').slice(0, 280) }), situation: state.situation, situationText: state.text, stoppedBy: state.situation === 'interrupted' ? card.stoppedBy ?? 'other' : null,
+  return { ...rest, ...(full ? { spec: spec ?? '' } : { excerpt: String(spec ?? '').slice(0, 280) }), after: before, release: releaseOf(card, owner(card)), situation: state.situation, situationText: state.text, stoppedBy: state.situation === 'interrupted' ? card.stoppedBy ?? 'other' : null,
     now: running ? state.text : null, tests: card.tests?.state === 'running' && !running ? null : card.tests }
 }
 export let eventSeq = 100_000
@@ -30,6 +55,8 @@ export function save(card: Row, change: Row) {
   Object.assign(card, change, { version: card.version + 1, updatedAt: Date.now() })
   if (view(card).situation !== before) card.situationAt = Date.now()
   world.boardHub.publish('card', { card: view(card) })
+  // Quem vem depois mostra por quem espera: o relay conta de novo esses cards, sem contar como mudança neles.
+  for (const next of world.board.cards) if (next !== card && next.afterId && beforeOf(next)?.id === card.id) world.boardHub.publish('card', { card: view(next) })
   return { card: view(card, true) }
 }
 /** O valor do instante de um card com IA trabalhando; change sobrepõe o que o card tem, sem gravar nada. */
@@ -149,16 +176,18 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
   if (path === 'cards' && method === 'POST') {
     const project = world.board.projects.find((p: Row) => p.id === body.project)
     if (!body.title || !project) throw new Fail(400, 'Informe título e projeto.')
-    const { automation, ...fields } = body
+    const { automation, after = null, ...fields } = body
     delete fields.project
     const column = body.column ?? 'ideas'
-    const card = cardRow(project, nextNumber(), Date.now(), { ...fields, id: crypto.randomUUID(), version: 0, column, position: place(column), coder: body.coder ?? project.coder, reviewer: body.reviewer ?? project.reviewer,
+    if (after && !put(after)) throw new Fail(404, 'Card não encontrado.')
+    const card = cardRow(project, nextNumber(), Date.now(), { ...fields, queued: column === 'todo', id: crypto.randomUUID(), version: 0, column, position: place(column), coder: body.coder ?? project.coder, reviewer: body.reviewer ?? project.reviewer,
       automation: inherit(automation, project).automation, inherits: { coder: !body.coder, reviewer: !body.reviewer, review: inherit(automation, project).review, publish: inherit(automation, project).publish },
       // Com ambiente de dev ligado no projeto, o card nasce nele.
       environment: project.dev?.enabled ? 'dev' : 'main' })
     world.board.cards.push(card); world.board.events[card.id] = []
     note(card, 'user', 'state', 'Card criado.')
-    return { status: 201, body: save(card, {}) }
+    if (after) order(card, after)
+    return { status: 201, body: save(card, { afterId: after }) }
   }
   const one = /^cards\/([^/]+)(?:\/(move|comment|action|evidence))?$/.exec(path)
   const card = one && world.board.cards.find((c: Row) => c.id === one[1])
@@ -166,9 +195,10 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
   if (method === 'GET') return { body: { card: view(card, true), events: world.board.events[card.id] ?? [] } }
   if ((method === 'PATCH' || one[2] === 'move') && body.version !== card.version) throw new Fail(409, 'O card mudou enquanto você editava.', { card: view(card, true) })
   if (method === 'PATCH') {
-    const { project: moved, ...change } = body
+    const { project: moved, after, ...change } = body
     delete change.version
     if (card.origin === 'session' && (moved || ['coder', 'reviewer', 'automation'].some(key => change[key] !== undefined))) throw new Fail(409, FOLLOWS)
+    if (after !== undefined) { order(card, after); change.afterId = after }
     const target = moved && world.board.projects.find((p: Row) => p.id === moved)
     return { body: save(card, { ...change, ...(target ? { project: { id: target.id, name: target.name, repo: target.repo, host: target.host, path: target.path } } : {}), coder: change.coder ?? card.coder, reviewer: change.reviewer ?? card.reviewer,
       automation: change.automation ? inherit(change.automation, owner(card)).automation : card.automation, ...(change.title && change.title !== card.title ? { titleBy: 'user' } : {}) }) }
@@ -198,7 +228,7 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
     const ok = from === to || (from === 'ideas' && to === 'todo') || (to === 'ideas' && (from !== 'coding' || card.flag)) || (from === 'ready' && to === 'review' && !card.flag) || (['ready', 'review'].includes(from) && to === 'todo' && card.pr?.state !== 'merged')
     if (!ok) throw new Fail(409, 'Movimento não permitido.')
     if (from !== to) note(card, 'user', to === 'review' ? 'decision' : 'state', to === 'review' ? 'Review e merge autorizados.' : 'Card movido.')
-    return { body: save(card, { column: to, position: from === to && body.before === undefined ? card.position : place(to, body.before, card.id), ...(from === to ? {} : { stage: to === 'review' ? 'waiting_review' : 'idle', ...unflagged, lease: null }) }) }
+    return { body: save(card, { column: to, position: from === to && body.before === undefined ? card.position : place(to, body.before, card.id), ...(from === to ? {} : { stage: to === 'review' ? 'waiting_review' : 'idle', queued: to === 'todo' && from === 'ideas', released: to === 'todo' && from !== 'ideas', ...unflagged, lease: null }) }) }
   }
   if (body.action === 'conclude' || body.action === 'reopen') {
     if (card.origin !== 'session') throw new Fail(409, 'Só cards de conversa são concluídos ou reabertos à mão.')
@@ -221,9 +251,9 @@ export function kanban(method: string, path: string, body: Row, url: URL, token:
     case 'resume': note(card, 'user', 'state', 'Card retomado.'); return { body: save(card, { ...unflagged, lease: 'live' }) }
     case 'retry': note(card, 'user', 'state', 'Nova tentativa pedida.'); return { body: save(card, { ...unflagged, lease: 'live' }) }
     case 'take_over': note(card, 'user', 'state', 'Você assumiu o card.', true); return { body: save(card, { flag: 'paused', flagReason: 'Assumido por você.', hold: 'taken_over', lease: null }) }
-    case 'cancel': note(card, 'user', 'state', 'Execução cancelada.', true); return { body: save(card, { ...unflagged, lease: null, column: 'ideas', stage: 'idle' }) }
+    case 'cancel': note(card, 'user', 'state', 'Execução cancelada.', true); return { body: save(card, { ...unflagged, lease: null, column: 'ideas', stage: 'idle', queued: false, released: false }) }
     case 'publish': if (card.stage !== 'waiting_publish') throw new Fail(409, 'O card não está esperando publicação.'); note(card, 'system', 'publish', 'Publicação iniciada.', true); return { body: save(card, { stage: 'publishing', lease: 'live', progress: { ...card.progress, percent: 96, label: 'Publicando' } }) }
-    case 'archive': { const result = save(card, { archivedAt: Date.now() }); world.board.cards = world.board.cards.filter((c: Row) => c !== card); return { body: result } }
+    case 'archive': { const result = save(card, { archivedAt: Date.now() }); world.board.cards = world.board.cards.filter((c: Row) => c !== card); (world.board.away ??= new Map()).set(card.id, card); for (const next of world.board.cards) if (next.afterId) world.boardHub.publish('card', { card: view(next) }); return { body: result } }
     default: throw new Fail(400, 'Ação inválida.')
   }
 }

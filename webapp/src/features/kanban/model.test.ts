@@ -101,6 +101,9 @@ describe('ações de cada situação', () => {
   })
   it('em A fazer libera para a IA, menos com o projeto desligado ou já na fila', () => {
     expect(main({ column: 'todo' })).toEqual(['start'])
+    // Esperando outro card, liberar só serve a quem ainda não foi liberado: começar antes não dá.
+    const after = { id: 'c1', number: 1, title: 'Login', column: 'coding' as const, situation: 'working' as const, project: null }
+    expect([main({ column: 'todo', after, release: 'turn' }), main({ column: 'todo', after, release: null }), main({ column: 'todo', after: { ...after, column: 'delivered' }, release: 'turn' })]).toEqual([[], ['start'], ['start']])
     expect(main({ column: 'todo' }, { enabled: false })).toEqual([])
     expect(main({ column: 'todo', stage: 'queued' })).toEqual(['pause'])
   })

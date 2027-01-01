@@ -5,12 +5,12 @@ import { cardSituation } from '@/lib/situations'
 import { clock } from '@/lib/time'
 import type { Board, Card, KanbanProject, Situation } from '@/lib/types'
 import type { MachineView } from '@/live/machines'
-import { sortCards } from './model'
+import { holding, sortCards, waitLine } from './model'
 
 /** moving: a IA trabalha; line: segue sozinho; you: espera uma pessoa; stopped: algo o segura; over: não há card para pegar. */
 export type Pace = 'moving' | 'line' | 'you' | 'stopped' | 'over'
 /** O retrato de um projeto em uma linha: se anda e, quando não, por quê e onde se resolve. */
-export interface Standing { pace: Pace; text: string; go?: { label: string; to: string } }
+export interface Standing { pace: Pace; text: string; go?: { label: string; to: string }; /** Parado pela automação desligada: dá para ligar ali mesmo. */ off?: true }
 export const paces: Record<Pace, string> = { moving: msg('Andando'), line: msg('Na fila'), you: msg('Espera você'), stopped: msg('Parado'), over: msg('Fila vazia') }
 /** Primeiro o que depende de alguém. */
 const order: Pace[] = ['stopped', 'you', 'moving', 'line', 'over']
@@ -24,7 +24,8 @@ export const boardOf = (id: string, open?: 'ajustes' | 'novo') => '/kanban?proje
 function limitOf(project: KanbanProject, queued: Card[], all: Card[], now: number): number | undefined {
   const limits = all.flatMap(card => card.hold === 'quota' && (card.retryAt ?? 0) > now && !card.archivedAt && card.project.host === project.host ? [{ who: card.column === 'review' ? card.reviewer : card.coder, at: card.retryAt! }] : [])
   const ends = queued.map(card => {
-    const needs = card.column === 'todo' && project.autoStart ? card.coder : card.column === 'ready' ? card.reviewer : undefined
+    // Um relay antigo não diz se alguém mandou começar já: lá, só o ajuste do projeto fazia um card esperar a vez.
+    const needs = card.column === 'todo' && (card.release === undefined ? project.autoStart : card.release === 'turn') ? card.coder : card.column === 'ready' ? card.reviewer : undefined
     return Math.max(0, ...limits.filter(({ who }) => who && needs && who.agent === needs.agent && (who.model ?? null) === (needs.model ?? null)).map(limit => limit.at))
   })
   return Math.min(...ends) || undefined
@@ -44,18 +45,24 @@ export function standingOf(project: KanbanProject, cards: Card[], controls: Boar
   const working = are(mine, 'working')
   const off = project.enabled ? '' : project.pausedReason ? heard(project.pausedReason) : tr('A automação deste projeto está desligada: a IA não pega cards dele.')
   // Uma conversa anda mesmo com a automação desligada: as duas coisas são ditas.
-  if (working.length) return { pace: 'moving', text: [tr('A IA trabalha em {{count}} cards.', { count: working.length }), off].filter(Boolean).join(' '), ...(off ? { go: settings } : {}) }
+  if (working.length) return { pace: 'moving', text: [tr('A IA trabalha em {{count}} cards.', { count: working.length }), off].filter(Boolean).join(' '), ...(off ? { go: settings, off: true } : {}) }
   if (board.length && machine && (machine.state === 'offline' || isAsleep(machine))) return { pace: 'stopped', text: isAsleep(machine) ? tr('{{machine}} não está ligada agora.', { machine: machine.name }) : tr('{{machine}} está sem conexão.', { machine: machine.name }), ...(project.host ? { go: { label: tr('Ver a máquina'), to: '/maquinas/' + encodeURIComponent(project.host) } } : {}) }
-  if (off) return { pace: 'stopped', text: off, go: settings }
+  if (off) return { pace: 'stopped', text: off, go: settings, off: true }
   if (project.available === false && board.length) return { pace: 'stopped', text: tr('A pasta deste projeto não pode ser lida nesta máquina.') }
   // Com um pedido aberto a conversa continua com a vez dela na pasta: nada mais começa até a resposta.
-  const answers = are(mine, 'permission', 'question'), holding = answers.filter(card => card.hold === 'pending' && card.origin !== 'session')
+  const answers = are(mine, 'permission', 'question'), asking = answers.filter(card => card.hold === 'pending' && card.origin !== 'session')
   const answer = (list: Card[]): Standing => ({ pace: 'you', text: list.length > 1 ? tr('{{count}} cards esperam a sua resposta.', { count: list.length }) : tr('O card #{{number}} espera a sua resposta.', { number: list[0]!.number }), go: at(list[0]!, tr('Responder')) })
-  if (holding.length) return answer(holding)
+  if (asking.length) return answer(asking)
   const limit = board.filter(card => card.hold === 'quota' && (card.retryAt ?? 0) > now).sort((a, b) => a.retryAt! - b.retryAt!)[0]
-  const queued = are(board, 'queued'), until = limit?.retryAt ?? (queued.length ? limitOf(project, queued, cards, now) : undefined)
+  const line = are(board, 'queued'), queued = line.filter(card => !holding(card)), until = limit?.retryAt ?? (queued.length ? limitOf(project, queued, cards, now) : undefined)
   if (until) return { pace: 'line', text: tr('A IA chegou ao limite de uso. A fila continua sozinha às {{time}}.', { time: clock(until) }) }
-  if (queued.length) return { pace: 'line', text: tr('{{count}} cards na fila: a IA pega o próximo sozinha.', { count: queued.length }) }
+  if (queued.length) return { pace: 'line', text: tr('{{count}} cards na fila: a IA pega o próximo sozinha.', { count: line.length }) }
+  // Só sobrou quem espera outro card: o que segura todos é o que não está, ele mesmo, esperando a vez.
+  const stuck = line.find(card => !line.some(other => other.id === holding(card)!.id)), before = stuck && holding(stuck)
+  if (before) {
+    const text = tr('{{count}} cards esperam a vez.', { count: line.length }) + ' ' + waitLine(before), moving = before.situation === 'working' || before.situation === 'queued'
+    return { pace: moving ? 'line' : before.situation === 'paused' || before.situation === 'offline' ? 'stopped' : 'you', text, ...(before.title === null ? {} : { go: { label: tr('Abrir o card'), to: '/kanban/' + encodeURIComponent(before.id) } }) }
+  }
   if (answers.length) return answer(answers)
   const one = (situations: Situation[], pace: Pace, say: (number: number) => string): Standing | undefined => { const [card] = are(board, ...situations); return card && { pace, text: say(card.number), go: at(card) } }
   const held = one(['blocked', 'error', 'interrupted', 'offline'], 'you', number => tr('O card #{{number}} parou e precisa de uma decisão sua.', { number }))

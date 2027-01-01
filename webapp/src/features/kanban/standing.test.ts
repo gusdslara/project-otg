@@ -69,3 +69,17 @@ it('a lista só tem projeto ligado ou com card do quadro em aberto, e começa pe
     cards: [on('anda', { column: 'coding', situation: 'working' }), on('desligado', { column: 'todo', situation: 'paused' }), on('espera', { column: 'ready', situation: 'review' }), on('nunca', { column: 'ready', situation: 'done', origin: 'session' })] }
   expect(standings(board, [casa]).map(item => [item.project.id, item.standing.pace])).toEqual([['desligado', 'stopped'], ['espera', 'you'], ['anda', 'moving'], ['vazio', 'over']])
 })
+it('fila que só espera outro card diz qual e por quê, e leva a ele; com um livre no meio, ela anda', () => {
+  const after = (number: number, change: object = {}) => ({ id: 'c' + number, number, title: 'Login', column: 'coding', situation: 'error', project: null, ...change }) as NonNullable<Card['after']>
+  const failed = { ...asks, flag: 'failed', situation: 'error' } as Partial<Card>, chain = [failed, { ...queued, after: after(1) }, { ...queued, after: after(2, { column: 'todo', situation: 'queued' }) }]
+  expect(say(chain)).toEqual(['you', '2 cards esperam a vez. Espera o card #1, que falhou.', '/kanban/c1'])
+  expect(say([...chain, queued])).toEqual(['line', '4 cards na fila: a IA pega o próximo sozinha.'.replace('4', '3'), undefined])
+  expect(say([{ ...queued, after: after(90, { situation: 'paused' }) }])).toEqual(['stopped', '1 card espera a vez. Espera o card #90, que está parado.', '/kanban/c90'])
+  // De um projeto que a pessoa não alcança só vem o número: não há aonde levar.
+  expect(say([{ ...queued, after: after(90, { situation: 'working', title: null }) }])).toEqual(['line', '1 card espera a vez. Espera o card #90, que está em andamento.', undefined])
+})
+it('o limite de uso segura quem espera a vez, e não quem a pessoa mandou começar já', () => {
+  const limit = { ...asks, hold: 'quota', situation: 'blocked', retryAt: now + 90 * 60_000, project: { id: 'p2', name: 'Site', host: 'casa' }, coder: { agent: 'claude' } } as Partial<Card>, mine = { ...queued, project: { id: 'p1', name: 'Loja', host: 'casa' }, coder: { agent: 'claude' } } as Partial<Card>
+  expect(say([{ ...mine, release: 'turn' }, limit], { autoStart: false })[1]).toContain('limite de uso')
+  expect(say([{ ...mine, release: 'now' }, limit], { autoStart: true })[1]).toBe('1 card na fila: a IA pega sozinha.')
+})

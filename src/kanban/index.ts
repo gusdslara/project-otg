@@ -1,6 +1,6 @@
 import { digest, HttpError, id, object, reply, string, type Data, type Reply, type Request } from '../common.ts'
 import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, limited, live, message, move, observe, observedInput, order,
-  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Before, type Card, type Change, type Context, type Entry, type Image } from './domain.ts'
+  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image } from './domain.ts'
 import { decodePicture, MAX_THUMB, thumbnail, type Picture } from './evidence.ts'
 import { APP_ROLE, bypasses, migrateBoard } from './migrate.ts'
 import type { AddressByAi } from '../../shared/dev.ts'

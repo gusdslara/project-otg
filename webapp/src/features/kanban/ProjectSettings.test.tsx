@@ -68,13 +68,13 @@ it('documentação: vem ligada, muda por projeto, e um relay antigo, que não ma
   expect(request.mock.calls[0]![2]).not.toHaveProperty('docs')
 })
 it('completar a documentação cria um card comum em A fazer; com um igual em aberto, não cria outro', async () => {
-  const request = vi.spyOn(api, 'rootRequest').mockResolvedValue({ card: { id: 'c9', number: 9, column: 'todo' } } as never)
+  const request = vi.spyOn(api, 'rootRequest').mockResolvedValue({ card: { id: 'c9', number: 9, column: 'ideas' } } as never)
   const { queries } = mount(<ProjectSettings projects={[project]} initial="k1" onClose={() => {}} />)
   const button = screen.getByRole('button', { name: 'Completar a documentação do projeto' })
   await userEvent.click(button)
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1))
   const [, path, body] = request.mock.calls[0]!
-  expect([path, body]).toEqual(['kanban/cards', expect.objectContaining({ title: 'Completar a documentação do projeto', project: 'k1', column: 'todo' })])
+  expect([path, body]).toEqual(['kanban/cards', expect.objectContaining({ title: 'Completar a documentação do projeto', project: 'k1', column: 'ideas' })])
   expect((body as { spec: string }).spec).toMatch(/não mude código[\s\S]*Nunca escreva senha/)
   queries.setQueryData(['kanban', 'board'], { projects: [project], controls: { paused: false }, cards: [{ ...(body as object), id: 'c9', number: 9, project: { id: 'k1', name: 'Loja' } }] })
   await userEvent.click(button)
