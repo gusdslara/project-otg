@@ -27,9 +27,14 @@ class IdentityTest {
     }
 
     @Test
-    fun `sem a variável do build o campo do servidor nasce vazio e o app não procura atualização`() {
-        // O computador que publica define as duas; quem só compila o código, não.
-        if (System.getenv("OTG_DEFAULT_SERVER") == null) assertEquals("", BuildConfig.DEFAULT_SERVER)
+    fun `o build não tem como pôr um servidor no app, que é público`() {
+        assertEquals(listOf("BUILD_TYPE", "FLAVOR", "VERSION_NAME", "APPLICATION_ID", "DEBUG", "VERSION_CODE", "UPDATES").sorted(),
+            BuildConfig::class.java.fields.map { it.name }.filter { it != "INSTANCE" }.sorted())
+    }
+
+    @Test
+    fun `sem a variável do build o app não procura atualização`() {
+        // O computador que publica a define; quem só compila o código, não.
         if (System.getenv("OTG_UPDATES_URL") == null) assertFalse(BuildConfig.UPDATES)
     }
 

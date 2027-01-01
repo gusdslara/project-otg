@@ -19,9 +19,9 @@ val signingFile = file(
 val signing = Properties().apply { if (signingFile.isFile) signingFile.inputStream().use { load(it) } }
 val signed = signing.getProperty("storeFile") != null
 
-// Endereços de quem publica, sempre por fora do código: variável de ambiente ou a mesma chave no arquivo da assinatura.
-// Sem o servidor, o formulário de entrada abre em branco. Sem o de atualizações, o app não procura versão nova sozinho.
-val defaultServer: String = System.getenv("OTG_DEFAULT_SERVER") ?: signing.getProperty("defaultServer") ?: ""
+// O servidor nunca vai no app: o APK é público, e quem o baixa digita o endereço do próprio painel ou pareia por um link.
+// O endereço de atualizações vem de quem publica, por fora do código: variável de ambiente ou a mesma chave no arquivo da
+// assinatura. Sem ele, o app não procura versão nova sozinho.
 val updatesAddress: String = System.getenv("OTG_UPDATES_URL") ?: signing.getProperty("updatesUrl") ?: ""
 val updates = updatesAddress.takeIf { it != "none" }.orEmpty()
 
@@ -186,11 +186,9 @@ android {
         applicationId = "otg.project"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2200
-        versionName = "0.22.0"
+        versionCode = 2201
+        versionName = "0.22.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        buildConfigField("String", "DEFAULT_SERVER", quoted(defaultServer))
         buildConfigField("boolean", "UPDATES", updates.isNotEmpty().toString())
         manifestPlaceholders["updates"] = updates
     }

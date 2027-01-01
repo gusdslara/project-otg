@@ -2,7 +2,6 @@ package otg
 
 import android.content.Context
 import org.junit.Assert.assertEquals
-import otg.project.BuildConfig
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -78,11 +77,11 @@ class VaultTest {
     }
 
     @Test
-    fun `o servidor digitado fica, e o de fábrica só aparece enquanto não há outro`() {
-        assertEquals(BuildConfig.DEFAULT_SERVER, vault.server)
+    fun `o app não traz servidor nenhum, e o que o dono usou fica`() {
+        assertEquals("", vault.server)
         vault.save(casa)
         assertEquals(casa.remote, vault.server)
-        // Tirar o último PC não traz o endereço de fábrica de volta.
+        // Tirar o último PC não apaga o endereço que o dono usa.
         vault.forget("casa")
         assertEquals(casa.remote, vault().server)
         vault.server = " https://meu.test "

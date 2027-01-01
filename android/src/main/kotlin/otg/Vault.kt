@@ -167,7 +167,7 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
     }
 
     fun forget(id: String) {
-        // Sem máquina nenhuma, o formulário voltaria sozinho ao endereço de fábrica.
+        // Sem máquina nenhuma, o formulário perderia o endereço que o dono usa.
         machine(id)?.remote?.let(::suggest)
         saved.edit().remove(id).commit()
         account()?.let { session -> if (id in session.pcs) saveAccount(session.copy(pcs = session.pcs - id)) }
@@ -201,11 +201,11 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
     }
 
     /**
-     * O servidor do formulário: o último que o dono digitou ou usou, mesmo que o login não tenha dado certo. O endereço de
-     * fábrica, vazio em quem compila sem dizer um, só aparece enquanto não houver nenhum outro.
+     * O servidor do formulário: o último que o dono digitou ou usou, mesmo que o login não tenha dado certo. Antes do primeiro,
+     * é vazio: o app não traz o endereço de ninguém.
      */
     var server: String
-        get() = login.getString("server", null) ?: machines().firstOrNull { it.remote.isNotEmpty() }?.remote ?: BuildConfig.DEFAULT_SERVER
+        get() = login.getString("server", null) ?: machines().firstOrNull { it.remote.isNotEmpty() }?.remote.orEmpty()
         set(value) = login.edit().putString("server", value.trim()).apply()
 
     /** Guarda o servidor só se o dono ainda não usou nenhum. */
