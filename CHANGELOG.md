@@ -7,7 +7,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 ### Antes de atualizar
 
 - **Atualize o painel.** As telas são dele. Atualize também as máquinas de desenvolvimento se algum projeto guarda o arquivo de publicação (`vps-deploy.json`) em uma pasta de dentro, como `api/`: é a máquina que lê o endereço.
-- **Projeto publicado que ainda não aparece em "Em produção":** escreva o endereço dele em **Kanban → ajustes do projeto → Endereço**. O OTG só sabe que um projeto está publicado por três caminhos: a máquina que o serve enxerga os serviços dele, o projeto tem endereço de produção no quadro, ou uma publicação passou por um card.
+- **Projeto publicado que ainda não aparece em "Em produção":** escreva o endereço dele em **Kanban → ajustes do projeto → Endereço publicado**. O OTG só sabe que um projeto está publicado por três caminhos: a máquina que o serve enxerga os serviços dele, o projeto tem endereço de produção no quadro, ou uma publicação passou por um card.
 
 ### Novo
 

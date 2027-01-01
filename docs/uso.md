@@ -97,7 +97,7 @@ Em **Projetos**, o grupo **Em produção** junta o que uma máquina publica e o 
 | **no ar**, **fora do ar**, **parado** | Da máquina que serve o projeto, agora. Ou, sem ela, da conferência que o OTG faz depois de publicar por um card. |
 | **sem conferência** | Há endereço de produção, mas nenhuma máquina conta os serviços dele e nenhuma publicação foi conferida. O OTG não visita o endereço por conta própria. |
 
-O endereço vem do arquivo de publicação do projeto (`vps-deploy.json`, na raiz ou em uma pasta de dentro), da página do repositório no GitHub, ou do campo **Endereço** nos ajustes do projeto no Kanban. O **Painel** mostra os mesmos projetos em resumo, com o que caiu primeiro.
+O endereço vem do arquivo de publicação do projeto (`vps-deploy.json`, na raiz ou em uma pasta de dentro), da página do repositório no GitHub, ou do campo **Endereço publicado** nos ajustes do projeto no Kanban. O **Painel** mostra os mesmos projetos em resumo, com o que caiu primeiro.
 
 A máquina só conta os serviços de um projeto quando a pasta dele está nos projetos dela e o OTG pode ver os contêineres. Um OTG instalado em um usuário sem acesso ao Docker não vê o que outro usuário publicou.
 
