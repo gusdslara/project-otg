@@ -16,6 +16,7 @@ import { drafts } from '@/lib/store'
 import type { Attachment, Device } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useVoicePc } from '@/live/hooks'
+import { useAwake } from '@/lib/awake'
 import { startRecording, type Recording } from './recorder'
 import { describe, type Slash } from './slash'
 import { Uploads } from './Uploads'
@@ -81,6 +82,7 @@ export function Composer(props: ComposerProps) {
   const [trigger, setTrigger] = useState<Trigger | null>(null)
   const [active, setActive] = useState(0)
   const [recording, setRecording] = useState<Recording | null>(null)
+  useAwake(Boolean(recording))
   const [over, setOver] = useState(false)
   const [uploads] = useState(() => uploadsFor(draftKey))
   const items = useSyncExternalStore(uploads.subscribe, uploads.snapshot)
@@ -229,7 +231,17 @@ export function Composer(props: ComposerProps) {
       if (fine() && !document.querySelector('[data-radix-popper-content-wrapper], [role=dialog]')) area.current?.focus()
     }
   }
-  const record = async () => { try { setRecording(await startRecording()) } catch (failure) { toast(errorText(failure), 'error') } }
+  const record = async () => {
+    try {
+      const rec: Recording = await startRecording({ onLost: () => {
+        if (live.current !== rec) return
+        toast(tr('O aparelho cortou o microfone. O que foi gravado até aqui foi anexado.'), 'warn')
+        setRecording(null)
+        rec.stop().then(file => take([file]), failure => toast(errorText(failure), 'error'))
+      } })
+      setRecording(rec)
+    } catch (failure) { toast(errorText(failure), 'error') }
+  }
   /** Imagem ou texto da área de transferência, para quem não tem Ctrl+V. O que o navegador não deixar ler, ele explica. */
   const paste = async () => {
     try {

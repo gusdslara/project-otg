@@ -1,7 +1,7 @@
 import type { Device } from '@/lib/types'
 import { request } from '@/lib/api'
+import { openEar } from '@/lib/ear'
 import { language, tr } from '@/lib/i18n'
-import capture from './capture.worklet.js?url&no-inline'
 import { createResampler, encode } from './detect'
 import type { Playable, SpokenIo } from './spoken'
 
@@ -17,22 +17,31 @@ export function openSound(): AudioContext | null {
   return context
 }
 
-async function listen(onSound: (samples: Float32Array) => void) {
-  if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') throw new Error(tr('Este navegador não grava áudio.'))
+const openMicrophone = async (onSound: (samples: Float32Array) => void, onLost: () => void) => {
   let stream: MediaStream
   // Sem o cancelamento de eco o microfone ouviria a própria IA falando.
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }) }
   catch { throw new Error(tr('Microfone bloqueado. Libere o acesso nas permissões do navegador.')) }
-  const context = new AudioContext()
-  const stop = () => { for (const track of stream.getTracks()) track.stop(); void context.close().catch(() => {}) }
+  let resample: ReturnType<typeof createResampler> | undefined
+  const release = () => { for (const track of stream.getTracks()) track.stop() }
   try {
-    await context.audioWorklet.addModule(capture)
-    const node = new AudioWorkletNode(context, 'otg-capture', { numberOfOutputs: 0 }), resample = createResampler(context.sampleRate)
-    node.port.onmessage = event => onSound(resample(event.data as Float32Array))
-    context.createMediaStreamSource(stream).connect(node)
-    await context.resume()
-  } catch (error) { stop(); throw error }
-  return { stop }
+    const ear = await openEar(stream, (samples, rate) => onSound((resample ??= createResampler(rate))(samples)))
+    for (const track of stream.getTracks()) track.addEventListener('ended', onLost)
+    return { stop() { ear.stop(); release() } }
+  } catch (error) { release(); throw error }
+}
+
+/** O microfone da conversa fica aberto até ela acabar: se o aparelho o cortar (fone desligado, ligação), ele é aberto de novo. */
+export async function listen(onSound: (samples: Float32Array) => void) {
+  if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') throw new Error(tr('Este navegador não grava áudio.'))
+  let closed = false, timer: ReturnType<typeof setTimeout> | undefined
+  const again = (wait: number) => {
+    if (closed) return
+    timer = setTimeout(() => void openMicrophone(onSound, lost).then(opened => { if (closed) opened.stop(); else microphone = opened }, () => again(Math.min(wait * 2, 10_000))), wait)
+  }
+  const lost = () => { microphone.stop(); again(300) }
+  let microphone = await openMicrophone(onSound, lost)
+  return { stop() { closed = true; clearTimeout(timer); microphone.stop() } }
 }
 
 /** A voz da máquina. Pausar e seguir é do som inteiro: só uma fala toca por vez. */

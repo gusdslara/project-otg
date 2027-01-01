@@ -15,7 +15,18 @@ export interface OtgNative {
   settings?(): void
 }
 /** unavailable: o reconhecedor do aparelho falta, não responde ou não tem português, e nada foi ouvido. */
-export interface DictationEvent { id: string; state: 'listening' | 'partial' | 'final' | 'error' | 'unavailable'; text?: string }
+export interface DictationEvent {
+  id: string; state: 'listening' | 'partial' | 'final' | 'error' | 'unavailable'
+  /** O que foi ouvido; com listening, um aviso para a tela; com error e unavailable, o motivo. */
+  text?: string
+  /** Este app religa o reconhecedor sozinho e só para no silêncio longo. Falta nos que encerram na primeira pausa. */
+  steady?: boolean
+  /** Quantas letras do começo do texto não mudam mais. */
+  settled?: number
+  /** Por que um final veio sem ninguém pedir: silêncio longo, app fora da frente ou o reconhecedor que não voltou (why diz o motivo). */
+  ended?: 'silence' | 'away' | 'failed'
+  why?: string
+}
 declare global {
   interface Window {
     OtgNative?: OtgNative
