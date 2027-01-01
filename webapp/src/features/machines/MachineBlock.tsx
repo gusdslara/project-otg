@@ -63,7 +63,7 @@ export function MachineHead({ machine, title, menu = true }: { machine: MachineV
       <div className="grid min-w-0 flex-1 gap-y-0.5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">{title ?? <h2 className="min-w-0"><Link to={machinePath(machine.id)} className="hit hover:underline">{machine.name}</Link></h2>}<span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8rem] text-muted"><MachineGlyph machine={machine} className="size-3.5" aria-hidden />{t(role.label)}</span></div>
         {system ? <p className="text-[0.8rem] text-muted">{system}</p> : null}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 text-[0.8rem] text-muted"><span className="flex min-h-6 min-w-0 max-w-full items-center empty:hidden pointer-coarse:min-h-11"><Address machine={machine} /></span><MachineCost pc={machine.id} className="min-h-6" /></div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 text-[0.8rem] text-muted"><span className="flex min-h-6 min-w-0 max-w-full items-center empty:hidden pointer-coarse:min-h-11"><Address machine={machine} /></span><MachineCost pc={machine.id} className="pointer-fine:min-h-6" /></div>
       </div>
       {machine.state === 'online' ? <div className="empty:hidden @max-[58rem]/page:order-last @max-[58rem]/page:basis-full"><MachineActions machine={machine} /></div> : null}
       {menu ? <MachineMenu machine={machine} /> : null}
