@@ -192,8 +192,8 @@ test('servidor de dev aberto há pouco segura; esquecido, não. Cópia que só e
 })
 
 test('aba aberta não é pessoa: só o que alguém pede conta como ação', () => {
-  for (const [route, body] of [['GET inventory'], ['POST github', { action: 'issues' }], ['POST files', { action: 'read' }], ['POST terminal', { action: 'list' }], ['POST machine', { action: 'prepare-stop' }], ['POST runtime', { action: 'logs' }]] as const) assert.equal(acts(route, body), false, route)
-  for (const [route, body] of [['POST message'], ['POST files', { action: 'write' }], ['POST terminal', { action: 'input' }], ['POST machine', { action: 'configure' }], ['POST runtime', { action: 'start-dev' }]] as const) assert.equal(acts(route, body), true, route)
+  for (const [route, body] of [['GET inventory'], ['POST github', { action: 'issues' }], ['POST files', { action: 'read' }], ['POST terminal', { action: 'list' }], ['POST machine', { action: 'prepare-stop' }], ['POST runtime', { action: 'logs' }], ['POST devices/adb', { action: 'resume' }]] as const) assert.equal(acts(route, body), false, route)
+  for (const [route, body] of [['POST message'], ['POST files', { action: 'write' }], ['POST terminal', { action: 'input' }], ['POST machine', { action: 'configure' }], ['POST runtime', { action: 'start-dev' }], ['POST devices/adb', { action: 'open' }]] as const) assert.equal(acts(route, body), true, route)
 })
 
 test('por falta de uso, o que uma pessoa pede durante o preparo é atendido e cancela a parada, até a última conferência', async () => {

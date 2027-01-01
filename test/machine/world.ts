@@ -105,7 +105,7 @@ export async function world({ docker = true, caddy = true, systemd = true, proc 
   const context: HostContext = {
     config: { caddyAdmin: 'unix/' + join(root, 'caddy.sock'), ...config }, stateDir: root, db: store.db,
     machine: () => ({ id: 'casa', name: 'Casa', role: 'dev', user: 'dev', os: { id: 'linux', name: 'Linux', arch: 'x64' }, otg: { version: '0', protocol: PROTOCOL }, limits: ALERT_LIMITS, features: module.features!(), ...module.info!() }) as MachineInfo,
-    projects: () => projects, addProject: () => { throw new Error('Fora deste teste.') }, removeProject() {}, locks: () => ({ ops, terminal: true, desktop: true }), folder: () => work,
+    projects: () => projects, addProject: () => { throw new Error('Fora deste teste.') }, removeProject() {}, locks: () => ({ ops, terminal: true, desktop: true, devices: true }), relayChannels: () => undefined, folder: () => work,
     publish: (type, data, scope) => { told.push({ type, ...data, ...(scope ? { scope } : {}) }) }, live: event => { lives.push(event) }, watched: () => flags.watched, sessions: () => [], activity: () => ({ talks: [], servers: [], tunnels: [] }), save() {},
     services: { ...(helper ? { helper: service } : {}) },
   }
