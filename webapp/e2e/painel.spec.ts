@@ -221,7 +221,9 @@ test('na página da máquina as ações ficam numa linha só, com o nome escrito
       expect(new Set(boxes.map(item => item.y)).size, at).toBe(1)
       expect(boxes.filter(item => item.out), at).toEqual([])
       const row = (await actions.boundingBox())!, copy = (await page.locator('main header [data-copy]').first().boundingBox())!
-      if (width < 700) expect(row.y, at).toBeGreaterThanOrEqual(copy.y + copy.height - 1)
+      // As ações nunca espremem o endereço.
+      expect(await page.locator('main header [data-copy] span').evaluateAll(list => list.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent)), at).toEqual([])
+      if (isMobile) expect(row.y, at).toBeGreaterThanOrEqual(copy.y + copy.height - 1)
       else expect(row.y + row.height, at).toBeLessThanOrEqual(copy.y + 1)
       expect(await sideways(page), at).toEqual([])
     }

@@ -65,7 +65,7 @@ export function MachineHead({ machine, title, menu = true }: { machine: MachineV
         {system ? <p className="text-[0.8rem] text-muted">{system}</p> : null}
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 text-[0.8rem] text-muted"><span className="flex min-h-6 min-w-0 max-w-full items-center empty:hidden pointer-coarse:min-h-11"><Address machine={machine} /></span><MachineCost pc={machine.id} className="min-h-6" /></div>
       </div>
-      {machine.state === 'online' ? <div className="empty:hidden @max-[48rem]/page:order-last @max-[48rem]/page:basis-full"><MachineActions machine={machine} /></div> : null}
+      {machine.state === 'online' ? <div className="empty:hidden @max-[58rem]/page:order-last @max-[58rem]/page:basis-full"><MachineActions machine={machine} /></div> : null}
       {menu ? <MachineMenu machine={machine} /> : null}
     </header>
   )
@@ -92,7 +92,7 @@ export function MachineActions({ machine, compact }: { machine: MachineView; com
     return href ? <LinkButton key={id} size="icon" variant="ghost" icon={icon} aria-label={label} title={tip} href={href} className={look} />
       : <IconButton key={id} variant={id === 'session' ? 'tonal' : 'ghost'} icon={icon} label={label} title={tip} onClick={run} className={look} />
   })}</>
-  return <div data-actions className="flex gap-2 @max-[48rem]/page:grid @max-[48rem]/page:auto-cols-fr @max-[48rem]/page:grid-flow-col">{all.map(({ id, icon, label, tip, run, href }) => {
+  return <div data-actions className="flex gap-2 @max-[58rem]/page:grid @max-[58rem]/page:auto-cols-fr @max-[58rem]/page:grid-flow-col">{all.map(({ id, icon, label, tip, run, href }) => {
     const look = '@max-[30rem]/page:min-w-0 @max-[30rem]/page:shrink @max-[30rem]/page:flex-col @max-[30rem]/page:gap-1 @max-[30rem]/page:px-1 @max-[30rem]/page:py-2 @max-[30rem]/page:text-center @max-[30rem]/page:text-xs'
     return href ? <LinkButton key={id} size="sm" icon={icon} title={tip} href={href} className={look}>{label}</LinkButton>
       : <Button key={id} size="sm" variant={id === 'session' ? 'tonal' : 'outline'} icon={icon} title={tip} onClick={run} className={look}>{label}</Button>
