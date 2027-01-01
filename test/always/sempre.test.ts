@@ -489,6 +489,10 @@ test('o login que só o cofre da área de trabalho guarda é avisado, com o nome
   // The Antigravity of the test says that it is signed in, and there is no file with its login.
   const shut = (await a.checks()).agents
   assert.deepEqual([shut.state, shut.what.params, shut.fix], ['warn', { names: 'Antigravity' }, undefined])
-  a.write(join(a.home, '.gemini/antigravity-cli/antigravity-oauth-token'), '{}')
-  assert.equal((await a.checks()).agents.state, 'ok')
+  for (const name of ['antigravity-oauth-token', 'antigravity-oauth-token-unified']) {
+    const file = join(a.home, '.gemini/antigravity-cli', name)
+    a.write(file, '{}')
+    assert.equal((await a.checks()).agents.state, 'ok', name)
+    rmSync(file)
+  }
 })
