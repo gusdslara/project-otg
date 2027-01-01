@@ -12,20 +12,20 @@ import { attempt } from '@/features/shell/feedback'
 import { chatPath } from '@/features/shell/nav'
 import { Sheet } from '@/features/shell/Sheet'
 import type { SheetProps } from '@/features/shell/sheets'
-import { bytes } from '@/lib/format'
+import { bytes, percent } from '@/lib/format'
 import { useParentTitle } from '@/live/hooks'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { useMachine } from '@/live/machines'
-import type { WorkItem } from '../../../../shared/resources'
-import { gauges, holdNames, pause, prefer, proceed, useResources } from './data'
+import type { Readings, WorkItem } from '../../../../shared/resources'
+import { cpuShare, gauges, holdNames, inTurn, pause, prefer, proceed, useResources } from './data'
 import { PriorityButton } from './Priority'
 import { RulesForm } from './RulesForm'
 
 const TONE = { ok: 'muted', tight: 'warn', critical: 'danger' } as const
 
-function Line({ pc, item, project, write }: { pc: string; item: WorkItem; project?: string; write: boolean }) {
-  const t = useT(), parent = useParentTitle(pc, item.parent)
+function Line({ pc, item, project, write, readings }: { pc: string; item: WorkItem; project?: string; write: boolean; readings: Readings }) {
+  const t = useT(), cpu = cpuShare(item.cpu, readings), parent = useParentTitle(pc, item.parent)
   const what = item.hold ? (item.hold.started && item.hold.why !== 'person' ? t('Pausada') + ' · ' : '') + t(holdNames[item.hold.why]) : item.pausing ? t('Pausa no fim deste passo') : item.state === 'asking' ? t('Espera a sua resposta') : t('Em andamento')
   return (
     <li className={cn('grid gap-1.5 rounded-xl border bg-surface p-3', item.hold && 'border-dashed')}>
@@ -34,7 +34,7 @@ function Line({ pc, item, project, write }: { pc: string; item: WorkItem; projec
           <p className="flex flex-wrap gap-x-1.5 text-[0.8rem] text-muted"><span className="font-medium text-ink">{project ?? t('Conversa geral')}</span><span aria-hidden>·</span><span>{what}</span>{item.state === 'working' ? <Elapsed since={item.since} /> : null}</p>{item.parent ? <p className="truncate text-xs text-muted">{parent ? t('Subagente de {{title}}', { title: parent }) : t('Subagente')}</p> : null}</div></div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
         {item.progress === null ? null : <span className="tabular-nums">{t('{{percent}}% feito', { percent: item.progress })}</span>}
-        {item.ram ? <span className="tabular-nums">{bytes(item.ram)}</span> : null}{item.cpu && item.cpu >= 1 ? <span className="tabular-nums">CPU {Math.round(item.cpu)}%</span> : null}
+        {item.ram ? <span className="tabular-nums">{bytes(item.ram)}</span> : null}{cpu && cpu >= 0.5 ? <span className="tabular-nums">{t('CPU {{value}}', { value: percent(cpu) })}</span> : null}
         {item.card ? <span>{t('de um card')}</span> : null}
         {write ? <span className="-my-1 ml-auto flex items-center gap-1">
           <PriorityButton label={t('Prioridade de {{title}}', { title: item.title })} value={item.priority} own={item.project ? item.own : undefined} follow={Boolean(item.project)} onPick={value => void attempt(() => prefer(pc, value, { sessions: [item.id] }))} />
@@ -61,7 +61,7 @@ export default function ResourcesSheet({ pc }: SheetProps) {
         </section>
         <section aria-label={t('A vez')} className="grid gap-2">
           <div className="flex flex-wrap items-center gap-2"><h3 className="flex-1">{t('A vez')}</h3>{write && working ? <Button size="sm" icon={ChevronsUp} onClick={() => void attempt(() => prefer(pc, 'now', { working: true }))}>{t('Priorizar quem trabalha')}</Button> : null}</div>
-          {data.items.length ? <ol className="grid gap-2">{data.items.map(item => <Line key={item.id} pc={pc} item={item} project={item.project ? names.get(item.project) ?? item.project : undefined} write={write} />)}</ol> : <Quiet>{t('Ninguém trabalha nem espera nesta máquina.')}</Quiet>}
+          {data.items.length ? <ol className="grid gap-2">{inTurn(data.items).map(item => <Line key={item.id} pc={pc} readings={data.readings} item={item} project={item.project ? names.get(item.project) ?? item.project : undefined} write={write} />)}</ol> : <Quiet>{t('Ninguém trabalha nem espera nesta máquina.')}</Quiet>}
           {data.others ? <p className="text-xs text-muted">{t('Mais {{count}} conversas de outras pessoas.', { count: data.others })}</p> : null}
         </section>
         {data.projects.length ? <section aria-label={t('Prioridade dos projetos')} className="grid gap-1"><div className="flex items-center gap-2"><h3 className="flex-1">{t('Prioridade dos projetos')}</h3>{write ? <Button size="sm" variant="ghost" aria-expanded={all} onClick={() => setAll(!all)}>{all ? t('Mostrar menos') : t('Mudar')}</Button> : null}</div>

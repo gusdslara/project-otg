@@ -289,7 +289,7 @@ test('o Painel resume os projetos: o que está no ar e o que não está, cada um
   await expect(rows.first()).toContainText(/precos.*fora do ar.*precos\.exemplo\.com/)
   await expect(rows.filter({ hasText: 'project-otg' })).toContainText(/no ar.*otg\.exemplo\.com\.br.*conferido/)
   await expect(rows.filter({ hasText: 'project-otg' }).getByRole('link', { name: /Abrir project-otg$/ })).toHaveAttribute('href', 'https://otg.exemplo.com.br/')
-  const strip = page.getByRole('navigation', { name: 'Resumo do Painel' })
+  const strip = page.getByRole('navigation', { name: 'Resumo da Home' })
   if (isMobile) await expect(strip).toBeHidden()
   else await expect(strip.getByRole('link', { name: /Em produção/ })).toContainText('1 fora do ar')
   await summary.getByRole('link', { name: 'Ver todos os projetos' }).click()

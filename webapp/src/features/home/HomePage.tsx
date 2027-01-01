@@ -70,7 +70,7 @@ export function HomePage() {
   return (
     <Page width="max-w-[104rem]" className="gap-4 max-sm:gap-3">
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <Heading title={t('Painel')} subtitle={waitingFirst ? t('Carregando…') : subtitle} />
+        <Heading title={t('Home')} subtitle={waitingFirst ? t('Carregando…') : subtitle} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-lg:basis-full lg:justify-end">
           {waitingFirst || (!shown.length && !chosen) ? null : <Elsewhere off={off} chosen={Boolean(chosen)} />}
           {ask ? <Button icon={Sparkles} aria-label={t('Pedir algo: instalar, verificar, configurar…')} className="max-w-xl flex-1 justify-start max-sm:min-w-max max-sm:basis-auto sm:min-w-0 sm:basis-48 font-normal text-muted" onClick={() => newSession({ general: true, pc: chosen || undefined })}><span className="truncate sm:hidden">{t('Pedir algo')}</span><span className="truncate max-sm:hidden">{t('Pedir algo: instalar, verificar, configurar…')}</span></Button> : null}

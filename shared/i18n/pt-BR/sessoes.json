@@ -32,5 +32,7 @@
   "Subagentes de {{title}}: {{count}}_one": "Subagentes de {{title}}: {{count}}",
   "Subagentes de {{title}}: {{count}}_other": "Subagentes de {{title}}: {{count}}",
   "{{count}} subagentes na conversa_one": "{{count}} subagente na conversa",
-  "{{count}} subagentes na conversa_other": "{{count}} subagentes na conversa"
+  "{{count}} subagentes na conversa_other": "{{count}} subagentes na conversa",
+  "{{count}} na fila_one": "{{count}} na fila",
+  "{{count}} na fila_other": "{{count}} na fila"
 }

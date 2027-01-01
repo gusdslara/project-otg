@@ -24,7 +24,7 @@ test('login recusa a senha errada, aceita a certa e não guarda o token', async 
   await expect(page.getByRole('alert')).toContainText('Senha inválida')
   await page.getByLabel('Senha de acesso').fill(PASSWORD)
   await page.getByRole('button', { name: 'Entrar' }).click()
-  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
 })
 

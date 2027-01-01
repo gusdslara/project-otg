@@ -9,7 +9,7 @@ import { namesKey, onBoard, useNames, type AddressByAi as Choice } from './data'
 
 const choices: Record<Choice, { label: string; hint: string }> = {
   never: { label: msg('Nunca'), hint: msg('A IA segue sem endereço.') },
-  ask: { label: msg('Pedir'), hint: msg('Ela pede, e um administrador aprova no Painel, com a senha.') },
+  ask: { label: msg('Pedir'), hint: msg('Ela pede, e um administrador aprova na Home, com a senha.') },
   auto: { label: msg('Automático'), hint: msg('Ela cria sozinha, só nome novo e livre, só para a máquina do projeto: até 3 por card e 10 por dia.') },
 }
 /** "Endereço pela IA": o que acontece quando a IA de um card pede um endereço. Só um administrador vê e muda. */
