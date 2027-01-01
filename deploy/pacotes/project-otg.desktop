@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Project OTG
+Comment=Suas máquinas, sessões e projetos com agentes de IA
+Comment[en]=Your machines, sessions and projects with AI agents
+Comment[es]=Tus máquinas, sesiones y proyectos con agentes de IA
+Comment[fr]=Vos machines, sessions et projets avec des agents IA
+Exec=otg
+Icon=project-otg
+Terminal=true
+Categories=Development;
+Keywords=IA;AI;Claude;Codex;Antigravity;

@@ -183,6 +183,8 @@ export function buildHostConfig(params: {
   hasClaude: boolean
   projects: ProjectEntry[]
   existing?: Data
+  /** The folder of a panel that runs here too, opened by the service of this machine. */
+  panel?: string
 }): Data {
   const validId = id(params.hostId, 'Máquina')
   const validRelay = publicUrl(params.relayUrl)
@@ -203,6 +205,7 @@ export function buildHostConfig(params: {
     },
     claudeHooks: params.hasClaude ? (base.claudeHooks ?? true) : false,
     projects: params.projects,
+    ...(params.panel ? { painel: params.panel } : {}),
   }
 }
 
@@ -650,6 +653,7 @@ export function refreshService(place: Place): { changed: boolean; notes: string[
 
 function printHelp() {
   console.log(`Uso: otg setup [opções]             configura esta máquina
+     otg setup local --help       põe tudo nesta máquina: painel, banco e máquina
      otg setup relay --help       instala o painel neste servidor
      otg setup admin --help       ativa a conta do administrador do painel
      otg setup hostinger --help   conecta a conta da Hostinger ao painel
@@ -752,7 +756,8 @@ export async function redeemEnrollmentCode(
   }
 }
 
-export async function runSetup(argv: string[]) {
+/** own: what the setup of a panel in this same machine already knows, and never goes by the command line. */
+export async function runSetup(argv: string[], own?: { token: string; panel: string }) {
   const options = parseSetupArgs(argv)
   if (options.help) {
     printHelp()
@@ -763,7 +768,7 @@ export async function runSetup(argv: string[]) {
   const given = options.stdin ? readFileSync(0, 'utf8').split('\n')[0].trim() : ''
   if (options.stdin && !given) throw new Error('Faltou o código na entrada.')
   const enrollCode = options.stdin === 'enroll' ? given : process.env.OTG_ENROLL_CODE?.trim()
-  const explicitToken = options.stdin === 'token' ? given : undefined
+  const explicitToken = own?.token ?? (options.stdin === 'token' ? given : undefined)
   delete process.env.OTG_ENROLL_CODE
 
   const home = homedir()
@@ -830,6 +835,7 @@ export async function runSetup(argv: string[]) {
     hasClaude,
     projects,
     existing,
+    panel: own?.panel,
   })
 
   mkdirSync(dirname(databasePath), { recursive: true, mode: 0o700 })
