@@ -116,7 +116,7 @@ test('a primeira conta: o código do link, a organização, a senha, o segundo f
   await expect(page.getByRole('list', { name: 'Códigos de reserva' }).getByRole('listitem')).toHaveCount(10)
   await shot(page, 'reserva')
   await page.getByRole('button', { name: 'Já guardei' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Painel' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
   expect(page.url()).not.toContain('AAAAA')
 })
 
@@ -138,7 +138,7 @@ test('entrar com e-mail: o código do segundo fator só aparece depois da senha 
   await expect(page.getByRole('alert')).toContainText('O código não confere')
   await code.fill('123456')
   await page.getByRole('button', { name: 'Entrar' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Painel' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
 })
 
 test('minha conta: nome, senha, desligar o segundo fator e encerrar outro acesso', async ({ page }) => {
@@ -234,7 +234,7 @@ test('quem entra depois de outra pessoa não encontra o que ela escrevia, nem sa
   await mock(page, 'me', { user: 'u-ana' })
   await open('#/ajustes/conta')
   await enter()
-  await expect(page.getByRole('heading', { level: 1, name: 'Painel' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
   expect(await reads()).toEqual(['', ''])
 })
 

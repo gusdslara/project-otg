@@ -500,12 +500,14 @@ export interface AdbDevice {
   /** Quem ligou. Só essa pessoa e quem administra desligam. */
   by: { id: string; name: string }
   since: number
-  /** Quando acaba; null: até alguém desligar. */
+  /** Quando acaba; null: até alguém desligar. Em pairing, até quando a máquina espera o pareamento. */
   until: number | null
   /** Por que não conectou, na última tentativa. */
   error?: Text
 }
 export type AdbKind = 'phone' | 'watch' | 'tv'
+/** Um prazo que acabou sem alguém desligar: no fim dele, quem ligou perdeu o acesso, ou a trava foi fechada. O relay escreve no registro; o que alguém desliga já está lá pelo pedido. */
+export interface AdbEnd { device: string; name: string; by: { id: string; name: string }; at: number; why: 'time' | 'access' | 'lock' }
 /** O que o aplicativo diz do aparelho. Nunca um endereço para a máquina alcançar: quem escolhe o destino é o aplicativo. */
 export interface AdbFacts { device: string; name: string; model?: string; kind?: AdbKind }
 /**
@@ -887,7 +889,7 @@ export type HostEventV3 =
   | { type: 'terminal.layout'; version: number }
   | { type: 'desktop'; desktop: DesktopState }
   /** A lista inteira dos aparelhos por adb, a cada mudança. */
-  | { type: 'devices'; devices: AdbDevice[] }
+  | { type: 'devices'; devices: AdbDevice[]; /** O que saiu da lista sem ninguém desligar. */ ended?: AdbEnd }
   /** Um servidor de dev, ou o que faz a máquina voltar sozinha, mudou: a tela lê de novo. */
   | { type: 'dev' } | { type: 'always' }
   /** A folga da máquina mudou, ou a prioridade de alguém: quem mostra a ordem lê GET resources de novo. */

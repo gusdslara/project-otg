@@ -41,7 +41,7 @@ afterEach(async () => { leave(); vi.unstubAllGlobals(); vi.restoreAllMocks(); se
 describe('endereços', () => {
   /** O que foi aberto, onde a tela para e o que prova que é ela. */
   it.each<[string, string, string | RegExp]>([
-    ['/', '/', 'Painel'],
+    ['/', '/', 'Home'],
     ['/sessoes', '/sessoes', 'Sessões'],
     ['/sessoes?situacao=working&maquina=casa&agente=claude&tipo=geral', '/sessoes?situacao=working&maquina=casa&agente=claude&tipo=geral', 'Sessões'],
     ['/kanban', '/kanban', 'Kanban'],
@@ -60,7 +60,7 @@ describe('endereços', () => {
     ['/pcs/casa', '/maquinas/casa?lado=conectar%3Acasa', /Notebook de casa/],
     ['/servidores', '/maquinas', 'Máquinas'],
     ['/mais', '/ajustes', 'Ajustes'],
-    ['/inexistente', '/', 'Painel'],
+    ['/inexistente', '/', 'Home'],
   ])('#%s abre %s', async (path, end, title) => {
     const { at } = open(path)
     await waitFor(() => expect(at()).toBe(end))
@@ -103,7 +103,7 @@ describe('endereços', () => {
     expect(await within(place).findByRole('button', { name: action }, { timeout: 5000 })).toBeVisible()
     expect(place).not.toHaveTextContent('Falha inesperada')
   })
-  it('#/nova abre o diálogo Nova sobre o Painel, com a máquina e o projeto do endereço', async () => {
+  it('#/nova abre o diálogo Nova sobre a Home, com a máquina e o projeto do endereço', async () => {
     const { at } = open('/nova?pc=casa&projeto=p1')
     const dialog = await screen.findByRole('dialog', { name: 'Nova sessão' })
     expect(at()).toBe('/')
@@ -155,14 +155,15 @@ const names = (nav: HTMLElement) => [...nav.children].map(item => item.textConte
 describe('menu', () => {
   it('no computador são seis itens, na ordem do desenho, com Agentes depois do Kanban', () => {
     open('/')
-    expect(names(side())).toEqual(['Painel', 'Sessões', 'Kanban', 'Agentes', 'Projetos', 'Máquinas'])
-    expect(within(side()).getByRole('link', { name: /^Painel/ })).toHaveAttribute('aria-current', 'page')
+    expect(names(side())).toEqual(['Home', 'Sessões', 'Kanban', 'Agentes', 'Projetos', 'Máquinas'])
+    expect(within(side()).getByRole('link', { name: /^Home/ })).toHaveAttribute('aria-current', 'page')
   })
-  it('no celular a barra tem só Sessões, Kanban e Agentes; o Painel fica no topo, e o resto nos três pontinhos ao lado de Nova', async () => {
+  it('no celular a barra tem Home, Sessões, Kanban e Agentes, o topo não tem a Home, e o resto fica nos três pontinhos ao lado de Nova', async () => {
     const { at } = open('/', { wide: false })
-    expect(names(bar())).toEqual(['Sessões', 'Kanban', 'Agentes'])
-    expect(within(bar()).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/sessoes', '/kanban', '/escritorio'])
-    expect(within(top()).getByRole('link', { name: /^Painel/ })).toHaveAttribute('aria-current', 'page')
+    expect(names(bar())).toEqual(['Home', 'Sessões', 'Kanban', 'Agentes'])
+    expect(within(bar()).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/', '/sessoes', '/kanban', '/escritorio'])
+    expect(within(bar()).getByRole('link', { name: /^Home/ })).toHaveAttribute('aria-current', 'page')
+    expect(within(top()).queryByRole('link')).toBeNull()
     expect([...top().querySelectorAll('button')].slice(-2).map(button => button.textContent || button.ariaLabel || button.getAttribute('aria-label'))).toEqual([expect.stringMatching(/^Mais opções/), 'Nova'])
     await userEvent.click(more())
     expect((await screen.findAllByRole('menuitem')).map(item => item.firstElementChild!.nextElementSibling!.firstElementChild?.textContent ?? item.textContent).slice(0, 3)).toEqual(['Todas as máquinas', 'Projetos', 'Buscar'])
@@ -170,12 +171,12 @@ describe('menu', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: /^Todas as máquinas/ }))
     await waitFor(() => expect(at()).toMatch(/^\/maquinas/))
     await waitFor(() => expect(more()).toHaveAttribute('aria-current', 'page'))
-    expect(within(top()).getByRole('link', { name: /^Painel/ })).not.toHaveAttribute('aria-current')
+    expect(within(bar()).getByRole('link', { name: /^Home/ })).not.toHaveAttribute('aria-current')
   })
   it('Vendas não vê o que nunca vai ter: nem Sessões, nem Projetos, nem Máquinas, nem Nova', async () => {
     open('/', { role: 'sales', wide: false })
-    expect(names(bar())).toEqual(['Kanban'])
-    expect(names(side())).toEqual(['Painel', 'Kanban'])
+    expect(names(bar())).toEqual(['Home', 'Kanban'])
+    expect(names(side())).toEqual(['Home', 'Kanban'])
     await userEvent.click(more())
     expect(await screen.findByRole('menuitem', { name: 'Ajustes' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /máquinas|Projetos/ })).toBeNull()
@@ -183,7 +184,7 @@ describe('menu', () => {
   })
   it.each(LANGUAGES.map(item => item.id))('trocar para %s muda o menu na hora, sem recarregar', async id => {
     open('/')
-    const wanted = { 'pt-BR': ['Painel', 'Sessões', 'Kanban', 'Agentes', 'Projetos', 'Máquinas'], es: ['Panel', 'Sesiones', 'Kanban', 'Agentes', 'Proyectos', 'Máquinas'], en: ['Dashboard', 'Sessions', 'Kanban', 'Agents', 'Projects', 'Machines'], fr: ['Tableau', 'Sessions', 'Kanban', 'Agents', 'Projets', 'Machines'] }[id]
+    const wanted = { 'pt-BR': ['Home', 'Sessões', 'Kanban', 'Agentes', 'Projetos', 'Máquinas'], es: ['Inicio', 'Sesiones', 'Kanban', 'Agentes', 'Proyectos', 'Máquinas'], en: ['Home', 'Sessions', 'Kanban', 'Agents', 'Projects', 'Machines'], fr: ['Accueil', 'Sessions', 'Kanban', 'Agents', 'Projets', 'Machines'] }[id]
     const nav = side()
     await act(() => setLanguage(id, false))
     expect(names(nav)).toEqual(wanted)
@@ -220,7 +221,7 @@ describe('topo do celular', () => {
   })
   it('quem não abre sessão não vê Nova', async () => {
     open('/', { role: 'sales', wide: false })
-    await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Painel'))
+    await waitFor(() => expect(within(top()).getByRole('heading', { level: 1 })).toHaveTextContent('Home'))
     expect(within(top()).queryByRole('button', { name: 'Nova' })).toBeNull()
   })
   it('no computador o título segue na página', async () => {
@@ -240,7 +241,7 @@ describe('em outro idioma', () => {
   })
   it('na busca, a coluna do card e o nome da lista também', async () => {
     open('/', { language: 'en' })
-    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
+    await screen.findByRole('heading', { level: 1, name: 'Home' })
     await userEvent.keyboard('{Control>}k{/Control}')
     const list = await screen.findByRole('listbox', { name: 'Results' })
     expect(within(list).getByRole('option', { name: /Tema escuro/ })).toHaveTextContent(columnLabels[card({}).column])

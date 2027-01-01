@@ -98,7 +98,7 @@ it('o Painel não repete os atalhos Lista, Kanban e Escritório, e segue funcion
   for (const role of ['admin', 'sales'] as const) {
     const can = ROLES[role].can.slice(), items = machines.map(item => ({ ...item, can }))
     const { unmount } = mount(<HomePage />, '/', queries => { listMachines(queries, items); for (const item of items) queries.setQueryData(keys.inventory(item.id), inventory({ protocol: 3 }, item)); queries.setQueryData(['me', 'casa'], { user: { id: 'u1', name: 'Ana', role, language: 'pt-BR' }, machines: [], can }) })
-    expect(screen.getByRole('heading', { name: 'Painel' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeTruthy()
     expect(cards()).toEqual(['casa', 'vps'])
     expect(screen.queryByRole('navigation', { name: 'Ver sessões em' })).toBeNull()
     unmount()
@@ -121,7 +121,7 @@ it('o Painel conta o que está em produção e o que roda: fora do ar primeiro, 
   expect(rows('work')).toEqual([expect.stringMatching(/^lojarodando/)])
   expect(within(summary).getByRole('link', { name: /Abrir velho$/ })).toHaveAttribute('href', 'https://velho.exemplo.com/')
   expect(within(summary).getByRole('link', { name: 'Ver todos os projetos' })).toHaveAttribute('href', '#/projetos')
-  const tile = within(screen.getByRole('navigation', { name: 'Resumo do Painel' })).getByRole('link', { name: /Em produção/ })
+  const tile = within(screen.getByRole('navigation', { name: 'Resumo da Home' })).getByRole('link', { name: /Em produção/ })
   expect(tile).toHaveAttribute('href', '/projetos')
   expect(tile.textContent).toBe('31 fora do arEm produção')
   expect(screen.getByText(/1 fora do ar$/, { selector: 'p' })).toBeTruthy()

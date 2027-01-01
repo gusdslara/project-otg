@@ -167,7 +167,7 @@ test('no celular o topo não sai do lugar: Nova sessão no canto, e à esquerda 
   await login(page, '#/sessoes')
   const top = page.locator('main > header'), start = page.getByRole('button', { name: 'Nova', exact: true })
   const heights = new Set<number>()
-  for (const [hash, title, said] of [['#/sessoes', 'Sessões', /conversas/], ['#/kanban', 'Kanban', /precisam de você/], ['#/escritorio', 'Agentes', /esperam você/], ['#/projetos', 'Projetos', /projetos em/], ['#/maquinas/vps', 'VPS de produção', /conectada/], ['#/', 'Painel', /3 de 4 conectadas/]] as const) {
+  for (const [hash, title, said] of [['#/sessoes', 'Sessões', /conversas/], ['#/kanban', 'Kanban', /precisam de você/], ['#/escritorio', 'Agentes', /esperam você/], ['#/projetos', 'Projetos', /projetos em/], ['#/maquinas/vps', 'VPS de produção', /conectada/], ['#/', 'Home', /3 de 4 conectadas/]] as const) {
     await page.evaluate(to => { location.hash = to }, hash)
     await expect(top.getByRole('heading', { level: 1 }), hash).toContainText(title)
     await expect(top, hash).toContainText(said)

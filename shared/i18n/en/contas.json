@@ -568,5 +568,9 @@
   "Copiar o endereço de {{name}}": "Copy the address of {{name}}",
   "Pasta vazia. O que você puser nela aparece em todas as máquinas.": "Empty folder. What you put in it shows up on every machine.",
   "Aqui estão os primeiros 200. Abra no Drive para ver todos.": "These are the first 200. Open in Drive to see them all.",
-  "Contas e Drive": "Accounts and Drive"
+  "Contas e Drive": "Accounts and Drive",
+  "Acabou o acesso de um aparelho por adb": "A device's adb access ended",
+  "Acabou o prazo.": "The time ran out.",
+  "Quem ligou perdeu o acesso.": "Whoever connected it lost access.",
+  "A trava da máquina foi fechada.": "The machine's lock was closed."
 }

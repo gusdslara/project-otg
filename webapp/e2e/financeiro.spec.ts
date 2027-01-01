@@ -10,7 +10,7 @@ test('no computador o Financeiro tem lugar na barra; no celular, nos três ponti
   await login(page)
   const bar = page.getByRole('navigation', { name: 'Seções' }).filter({ visible: true })
   if (isMobile) {
-    await expect(bar.getByRole('link')).toHaveText(['Sessões', 'Kanban', 'Agentes'])
+    await expect(bar.getByRole('link')).toHaveText([/^Home/, 'Sessões', 'Kanban', 'Agentes'])
     await page.getByRole('button', { name: /^Mais opções/ }).click()
     await page.getByRole('menuitem', { name: 'Financeiro' }).click()
   } else await bar.getByRole('link', { name: 'Financeiro' }).click()
