@@ -1,6 +1,6 @@
 # Aparelhos por adb: especificação e plano
 
-**Situação: planejado. Nada disto existe ainda no código.**
+**Situação: etapa 1 pronta (canal e contrato). Ainda não liga nenhum aparelho.** A máquina recusa o pedido com o motivo até a etapa 2.
 
 O app do OTG instalado em um Android deixa uma máquina do painel (a VPS, por exemplo) acessar aquele aparelho por `adb`, para instalar, abrir e testar apps. Sem Termux, sem VPN e sem porta aberta na internet.
 
@@ -82,8 +82,8 @@ agente → adb (máquina) → 127.0.0.1:porta → host → relay → app → adb
 | Onde | O que entra |
 | --- | --- |
 | `shared/contract.ts` | permissão, rotas, trava, evento e recurso da [seção 5](#5-contrato) |
-| `src/channel/index.ts` | um segundo uso do canal. Hoje a permissão `desktop.open`, a exigência de `Origin` e os limites estão fixos para a área de trabalho: passam a vir de cada uso |
-| `src/devices/` (novo) | módulo do host: portas, `adb`, estado, prazo e limpeza |
+| `src/channel/index.ts` | o uso `devices` do canal: permissão, quem abre e limites vêm de cada uso (feito) |
+| `src/devices/` | módulo do host. Hoje só recusa com o motivo; faltam portas, `adb`, estado, prazo e limpeza |
 | `android/src/phone/kotlin/otg/` | `AdbFinder.kt` (mDNS), `AdbBridge.kt` (cópia entre o WebSocket do OkHttp e o socket), `AdbService.kt` (serviço em primeiro plano, notificação e código) e a tela |
 | `webapp/src/features/machines/` | a lista **Aparelhos** e a chave da máquina |
 | `src/otg-tools.ts` | as ferramentas dos agentes, na etapa 4 |
@@ -98,20 +98,64 @@ O serviço do adb é separado do `LiveService`: um pode ser desligado sem o outr
 
 ## 5. Contrato
 
-Os nomes podem mudar na etapa 1; o que cada um faz, não.
+Definido na etapa 1, em `shared/contract.ts`. `GET devices` e `POST devices` já existiam e são os acessos ao painel, então os aparelhos por adb ficam em `devices/adb`.
 
 | Item | O que é |
 | --- | --- |
-| permissão `devices.connect` | Ligar um aparelho a uma máquina. De fábrica, só Administrador; pode ser dada a outro papel |
-| trava `devices` em `remote` do `host.json` | Diferente das outras: **ausente quer dizer fechada** |
-| recurso `devices` | Diz se a máquina aceita, e o motivo quando não: trava fechada, `adb` ausente, versão antiga |
-| `GET devices` | Lista: id, nome, modelo, tipo, endereço local, estado, quem ligou, até quando |
-| `POST devices` `pair` | Abre o canal de pareamento e leva o código. Pede confirmação recente e entra no registro |
-| `POST devices` `open` | Abre o canal da conexão, com a duração. Pede confirmação recente na primeira vez de cada prazo |
-| `POST devices` `close` | Desliga. Vale para quem ligou e para o administrador |
-| evento `devices` | Mudança de estado, para quem tem a permissão naquela máquina |
+| permissão `devices.connect` | Ligar um aparelho a uma máquina. De fábrica, só Administrador; pode ser somada a um Desenvolvedor |
+| trava `devices` em `remote` do `host.json` | Diferente das outras: **ausente quer dizer fechada**. Só `"remote": { "devices": true }` abre; `"remote": true` não basta |
+| recurso `devices` em `features` | `ready`, e o motivo em `reason` quando não |
+| `GET devices/adb` | `{items: AdbDevice[]}` |
+| `POST devices/adb` `pair` | `{device, name, model?, kind?, code}`. Abre o canal de pareamento. Pede senha de até 5 min e entra no registro |
+| `POST devices/adb` `open` | `{device, name, model?, kind?, hours: 1, 8 ou null}`. Começa um prazo e abre o canal da conexão. Pede senha de até 5 min e entra no registro |
+| `POST devices/adb` `resume` | `{device}`. Outro canal dentro do prazo que já corre, sem senha, sem mudar o prazo e sem linha no registro |
+| `POST devices/adb` `close` | `{device}`. Desliga. Vale para quem ligou e para o administrador, também com a trava fechada |
+| evento `devices` | `{type: 'devices', devices: AdbDevice[]}`, a lista inteira, para quem tem a permissão naquela máquina |
 
-O lado do aparelho prova quem é com a credencial do app, e não com a origem do navegador. Painel novo com máquina antiga, ou o contrário, mostra "Atualize o OTG desta máquina".
+`AdbDevice`: `id`, `name`, `model?`, `kind` (`phone`, `watch`, `tv`), `address` (`127.0.0.1:25500`, ou `null` enquanto só pareia), `state`, `by` (`id`, `name`), `since`, `until` (`null`: até alguém desligar) e `error?`. Os estados são `pairing`, `connecting`, `connected` e `away` (sem canal, à espera de o aparelho voltar). Acabado o prazo, o aparelho sai da lista.
+
+**Por que `resume` é separado.** O canal cai e volta muitas vezes em um prazo, e a senha só se pede no começo. A permissão é conferida sempre. Quem guarda o prazo é a máquina: sem prazo correndo para aquele aparelho **e** aquela pessoa, ela responde 403 com `elevate` e `fresh`, e o app faz `open`.
+
+**O canal.** `pair`, `open` e `resume` respondem um `ChannelTicket`. O app abre `wss` em `/v1/channel/devices` com os subprotocolos `otg.v3`, `ticket.<bilhete>` e `proof.<prova>`, em que a prova é o HMAC-SHA256 do bilhete com a credencial do app, em base64url.
+
+| | Área de trabalho | Aparelhos |
+| --- | --- | --- |
+| Endereço | `/v1/channel` | `/v1/channel/devices` |
+| Permissão, conferida também com o canal aberto | `desktop.open` | `devices.connect` |
+| Quem abre | uma página, da mesma origem | a credencial do app; um pedido com `Origin` é recusado |
+| Ao mesmo tempo, por pessoa e no total | 4 e 200 | 12 e 200 |
+| Conta como alguém usando a máquina | sim | não |
+
+O bilhete de um não abre o do outro. Cada uso é uma linha de `CHANNEL_USES`, em `src/channel/index.ts`, e um endereço em `CHANNEL_PATHS`. Do lado da máquina, `dialRelay(uso, …)` em `src/channel/dial.ts` liga para o relay, **antes** de a rota responder.
+
+**Como o canal acaba**, para a máquina dizer e o app entender:
+
+| Código | O que quer dizer no canal de aparelhos |
+| --- | --- |
+| 1000 | Em `pair`: pareado |
+| 4003 | Acabou o prazo ou alguém desligou: a chave do aparelho volta para desligada |
+| 4005 | O `adb` não conseguiu; o motivo vem junto, em até 120 bytes |
+| 4008 | Oito horas do canal: o app faz `resume` |
+| 4403 | Perdeu a permissão ou a credencial |
+| 1011 e os outros | A conexão caiu: o app faz `resume` |
+
+**Recusas**
+
+| Resposta | Quando |
+| --- | --- |
+| 403 `capability: devices.connect` | Sem a permissão |
+| 403 `elevate`, `fresh` | Falta a senha de agora |
+| 403 `lock: devices` | Trava fechada ou ausente |
+| 501 `outdated` | A máquina é de antes disto: "Atualize o OTG dela" |
+| 404 "Operação desconhecida." | O painel é de antes disto. `features.devices.reason` da máquina também pede para atualizar o painel |
+| 409 | Não foi o app, ou a máquina não está ligada ao painel |
+| 429 | Canais demais ao mesmo tempo |
+| 502 | A máquina aceitou e não abriu o canal |
+| 501 sem `outdated` | Só até a etapa 2: a máquina ainda não liga aparelhos |
+
+Com uma máquina antiga, o relay completa `features.devices` com "Atualize o OTG desta máquina.". Um relay novo diz em cada resposta à máquina os usos do canal que conhece (`PollReply.channels`), e por isso a máquina nova sabe quando o antigo é o painel.
+
+**Em aberto para a etapa 3.** A [seção 3](#3-como-a-pessoa-usa) põe a chave da máquina em Ajustes, mas uma trava do `host.json` só se abre no terminal dela: nenhum botão do painel abre uma trava. Ou a tela mostra a linha para copiar, ou a chave do painel é outra, e as duas precisam estar abertas.
 
 ## 6. Proteção
 
@@ -142,7 +186,7 @@ Cada uma é um PR com testes, e as duas primeiras não mudam nada para quem já 
 
 | # | Etapa | Entrega | Depende de |
 | --- | --- | --- | --- |
-| 1 | Canal e contrato | O canal atende a mais de um uso; permissão, trava, rotas e evento | nada |
+| 1 (feita) | Canal e contrato | O canal atende a mais de um uso; permissão, trava, rotas e evento | nada |
 | 2 | Máquina | Módulo `src/devices`, com porta, parear, conectar, prazo e limpeza | 1 |
 | 3 | App: o próprio aparelho | Tela, serviço, código pela notificação; no console, a lista e a chave. **É a primeira versão que se usa** | 2 |
 | 4 | Ferramentas dos agentes | `devices_list`, `device_install`, `device_open` e `device_screen`, com as recusas | 3 |

@@ -54,6 +54,8 @@ export const BOARD_NEEDS_ALL = 'Os quadros são da conta do GitHub desta máquin
 
 /** The reason a machine gives for what its host.json closes. The relay reads it, to refuse what would only fail there. */
 export const LOCKED_HERE = 'Travado no host.json desta máquina.'
+/** What the relay says of a feature that a machine does not know yet. By it, its routes answer that the machine is outdated. */
+export const OLDER_HERE = 'Atualize o OTG desta máquina.'
 
 export const HOUR_MS = 3_600_000
 /** The confirmation of an hour slides while in use, up to this limit. */

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
-  ALERT_LIMITS, CAPABILITIES, LOCAL_OWNER, OTHERS, PROTOCOL, reaches, type Capability, type Feature, type Lock, type Machine, type MachineInfo, type Me, type Metrics, type Place, type PollInfo,
+  ALERT_LIMITS, CAPABILITIES, LOCAL_OWNER, OTHERS, PROTOCOL, reaches, type Capability, type ChannelUse, type Feature, type Lock, type Machine, type MachineInfo, type Me, type Metrics, type Place, type PollInfo,
   type PollReply, type Principal, type QueueRun, type Ready, type TerminalTarget,
 } from '../shared/contract.ts'
 import { addTokens, type AgentUsage, type SessionContext, type SessionUsage, type SessionUsageDetail, type UsageReport, type UsageRow } from '../shared/usage.ts'
@@ -184,10 +184,13 @@ function sessionState(status: string, isRunning: boolean): string {
   return 'idle'
 }
 
-/** A lock is open when it is not written. Anything else than true closes it, so a typing mistake never opens the machine. */
+/**
+ * A lock is open when it is not written. Anything else than true closes it, so a typing mistake never opens the machine. The one of the
+ * devices is the other way around: nobody asked for it before it existed, so it only opens with its name written.
+ */
 export function locksOf(remote: unknown): Record<Lock, boolean> {
   const open = (name: Lock) => remote === undefined || remote === true || (typeof remote === 'object' && remote !== null && [undefined, true].includes((remote as Data)[name]))
-  return { ops: open('ops'), terminal: open('terminal'), desktop: open('desktop') }
+  return { ops: open('ops'), terminal: open('terminal'), desktop: open('desktop'), devices: typeof remote === 'object' && remote !== null && (remote as Data).devices === true }
 }
 
 const VERSION: string = (() => { try { return String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version) } catch { return '0' } })()
@@ -2965,9 +2968,10 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     projectsChanged()
   }
 
+  let relayChannels: ChannelUse[] | undefined
   const newest = createOtgLatest(stateDir, () => hub.publish('machine', { machine: machineInfo() }), config.versions !== false)
   const context: HostContext = {
-    config, stateDir, db: store.db, machine: () => machineInfo(), projects: refsOf, addProject: item => addProject(item), removeProject, locks,
+    config, stateDir, db: store.db, machine: () => machineInfo(), projects: refsOf, addProject: item => addProject(item), removeProject, locks, relayChannels: () => relayChannels,
     folder(target: TerminalTarget, who: Principal) {
       const { machine: whole, ssh } = object(target)
       if (ssh !== undefined) throw new HttpError(400, 'Este destino não é uma pasta desta máquina.')
@@ -3005,7 +3009,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
 
   const FEATURES: Record<Feature, string> = {
     metrics: 'medidas', docker: 'contêineres', services: 'serviços', caddy: 'sites', updates: 'atualizações', ops: 'operações', inspect: 'a leitura com root',
-    admin: 'as mudanças com root', terminal: 'terminal', desktop: 'área de trabalho', dependencies: 'dependências',
+    admin: 'as mudanças com root', terminal: 'terminal', desktop: 'área de trabalho', devices: 'aparelhos por adb', dependencies: 'dependências',
   }
   /** Who this machine is and what can be done on it. The modules fill what they measure; a closed lock stands over all of them. */
   function machineInfo(): MachineInfo {
@@ -3068,7 +3072,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     }
   }
   /** The last answer of the relay stands until another one comes, also after a restart and on the local network. */
-  function relayAnswered({ protocol, approvePairing }: Partial<PollReply>) {
+  function relayAnswered({ protocol, approvePairing, channels }: Partial<PollReply>) {
+    const before = relayChannels?.includes('devices') ?? true
+    relayChannels = Array.isArray(channels) ? channels : []
+    // What this machine offers depends on it, and the next whole reading may be half a minute away.
+    if (relayChannels.includes('devices') !== before) hub.publish('machine', { machine: machineInfo() })
     const approve = Number(protocol) >= 3 && approvePairing === true
     if (approve !== (store.setting('approvePairing') === '1')) store.configure('approvePairing', approve ? '1' : '')
   }

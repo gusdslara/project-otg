@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  ALERT_LIMITS, CAPABILITIES, EVENT_RULES, HISTORY, HOST_ROUTES, KANBAN_ROUTES, LOCAL_OWNER, OPERATIONS, RELAY_ROUTES, ROLES, reaches,
+  ALERT_LIMITS, CAPABILITIES, CHANNEL_PATHS, EVENT_RULES, HISTORY, HOST_ROUTES, KANBAN_ROUTES, LOCAL_OWNER, OPERATIONS, RELAY_ROUTES, ROLES, reaches,
   type OpsInput, type Principal, type Rule,
 } from '../shared/contract.ts'
 
@@ -67,6 +67,19 @@ test('ligar, parar e reiniciar: do administrador, e do Desenvolvedor só quando 
     assert.deepEqual([elevate(key), RELAY_ROUTES[key].audit], ['fresh', true], key)
   }
   assert.deepEqual([elevate('POST machines/:id/power/start'), elevate('POST machines/:id/power/plan')], ['hour', undefined])
+})
+
+test('aparelhos por adb: de fábrica só o administrador, o Desenvolvedor por concessão, e com senha de agora para parear e para começar um prazo', () => {
+  const holds = (role: keyof typeof ROLES) => [ROLES[role].can.includes('devices.connect'), ROLES[role].grantable.includes('devices.connect')]
+  assert.deepEqual([holds('admin')[0], holds('dev'), holds('qa'), holds('support'), holds('sales')], [true, [false, true], [false, false], [false, false], [false, false]])
+  const mine = Object.fromEntries(rules(HOST_ROUTES).filter(([name]) => name.includes(' devices/adb')).map(([name, { can, elevate, lock, audit, feature }]) => [name, [can, elevate, lock, audit, feature]]))
+  assert.deepEqual(mine, {
+    'GET devices/adb': ['devices.connect', undefined, undefined, undefined, 'devices'],
+    'POST devices/adb pair': ['devices.connect', 'fresh', 'devices', true, 'devices'], 'POST devices/adb open': ['devices.connect', 'fresh', 'devices', true, 'devices'],
+    'POST devices/adb resume': ['devices.connect', undefined, 'devices', undefined, 'devices'], 'POST devices/adb close': ['devices.connect', undefined, undefined, true, 'devices'],
+  })
+  assert.deepEqual(EVENT_RULES.devices, { can: 'devices.connect', by: 'machine', since: 3 })
+  assert.equal(new Set(Object.values(CHANNEL_PATHS)).size, Object.keys(CHANNEL_PATHS).length)
 })
 
 test('toda permissão citada existe e todo papel só soma o que não tem', () => {

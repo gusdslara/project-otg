@@ -363,10 +363,10 @@ test('terminal: o shell que só espera não conta; com script, programa na frent
   } finally { a.end() }
 })
 
-test('parando, a máquina recusa também envio, terminal, servidor e área de trabalho novos', async () => {
-  const a = quietHost()
+test('parando, a máquina recusa também envio, terminal, servidor e área de trabalho novos, e aparelho por adb', async () => {
+  const a = quietHost({ config: { remote: { devices: true } } })
   try {
-    const tries = [['uploads', { name: 'x.txt', size: 1 }], ['terminal', { action: 'open', target: { project: 'otg' } }], ['runtime', { action: 'start-dev', project: 'otg' }], ['runtime', { action: 'tunnel-open', localPort: 3000 }], ['desktop', { action: 'open' }]] as const
+    const tries = [['uploads', { name: 'x.txt', size: 1 }], ['terminal', { action: 'open', target: { project: 'otg' } }], ['runtime', { action: 'start-dev', project: 'otg' }], ['runtime', { action: 'tunnel-open', localPort: 3000 }], ['desktop', { action: 'open' }], ['devices/adb', { action: 'resume', device: 'a' }]] as const
     const ask = async (route: string, body: object) => { const { status, body: said } = await a.call('POST', route, body, { elevated: true }); return [route, status, said.error === STOPPING] }
     for (const [route, body] of tries) assert.equal((await ask(route, body))[2], false, route)
     await a.ask('prepare-stop')

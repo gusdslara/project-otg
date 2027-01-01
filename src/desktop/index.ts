@@ -1,9 +1,10 @@
 import { connect, type Socket } from 'node:net'
 import type { WebSocket } from 'ws'
 import type { DesktopState } from '../../shared/contract.ts'
-import { CLOSED, PROTOCOL_NAME, short, TICKET } from '../channel/codes.ts'
-import { MESSAGE, pump } from '../channel/pump.ts'
-import { HttpError, object, publicUrl, reply, type Reply } from '../common.ts'
+import { CLOSED, short } from '../channel/codes.ts'
+import { dialRelay, relayOf } from '../channel/dial.ts'
+import { pump } from '../channel/pump.ts'
+import { HttpError, object, reply, type Reply } from '../common.ts'
 import type { Call, HostContext, ModuleFactory } from '../modules.ts'
 import { costOf, installable } from './cost.ts'
 import { look } from './look.ts'
@@ -33,7 +34,6 @@ export const desktopModule: ModuleFactory = context => {
   // Opening and turning off never cross each other.
   let turn: Promise<unknown> = Promise.resolve()
   const alone = <T>(work: () => Promise<T>): Promise<T> => { const next = turn.then(work, work); turn = next.catch(() => {}); return next }
-  const relayUrl = () => { const relay = context.config.relay; return relay && typeof relay.url === 'string' && typeof relay.token === 'string' ? { url: publicUrl(relay.url), token: relay.token as string } : undefined }
 
   const live = () => ({ viewer: viewer ? { id: viewer.id, name: viewer.name } : null, idleStopMs: desktopTiming.idleMs, clipboard: viewer?.clipboard ?? false })
   function state(): DesktopState {
@@ -79,17 +79,6 @@ export const desktopModule: ModuleFactory = context => {
     } finally { starting = false; tell() }
   }
 
-  /** The machine calls the relay with its own credential and the ticket that came with the request. */
-  async function dial({ url, token }: { url: string; token: string }, ticket: string): Promise<WebSocket> {
-    const { WebSocket } = await import('ws').catch(() => { throw new HttpError(409, 'Falta uma peça do OTG nesta máquina (ws). Instale de novo.') })
-    return new Promise((done, fail) => {
-      const ws = new WebSocket(url.replace(/^http/, 'ws') + '/v1/channel', [PROTOCOL_NAME, TICKET + ticket], { headers: { Authorization: 'Bearer ' + token }, perMessageDeflate: false, maxPayload: MESSAGE, handshakeTimeout: desktopTiming.dialMs })
-      ws.once('open', () => done(ws))
-      // Nothing of the request goes to the message or to the log.
-      ws.on('error', () => fail(new HttpError(502, 'A máquina não conseguiu abrir o canal até o painel.')))
-    })
-  }
-
   function attach(ws: WebSocket, screen: Screen, { id, name }: { id: string; name: string }, clipboard: boolean) {
     const line = connect(screen.socket), who: Viewer = { id, name, ws, line, clipboard }, saw = watchInput()
     const near = { pause: () => { line.pause() }, resume: () => { line.resume() }, send: (data: Buffer, done: () => void) => { line.write(data, () => done()) }, queued: () => line.writableLength }
@@ -106,7 +95,7 @@ export const desktopModule: ModuleFactory = context => {
   }
 
   async function open({ body, principal, channel }: Call): Promise<Reply> {
-    const { take, clipboard } = object(body), cut = clipboard === true, relay = relayUrl(), found = look()
+    const { take, clipboard } = object(body), cut = clipboard === true, relay = relayOf(context.config), found = look()
     if (!found.ready.ready) throw new HttpError(409, found.ready.reason ?? 'A área de trabalho não está instalada nesta máquina.')
     if (!relay || !channel || !/^[\w-]{20,100}$/.test(channel.ticket)) throw new HttpError(409, 'A área de trabalho só abre pelo painel, com a máquina ligada a ele.')
     return alone(async () => {
@@ -114,7 +103,7 @@ export const desktopModule: ModuleFactory = context => {
       const other = viewer
       // The same person in another tab, or back after losing the connection, does not ask to take over from themselves.
       if (other && other.id !== principal.id && take !== true) throw new HttpError(409, other.name + ' está usando agora.', { viewer: { id: other.id, name: other.name }, template: '{{name}} está usando agora.', params: { name: other.name } })
-      const on = await turnOn(cut), ws = await dial(relay, channel.ticket)
+      const on = await turnOn(cut), ws = await dialRelay('desktop', relay, channel.ticket, desktopTiming.dialMs)
       // Only from here on: a try that fails before this changes nothing for whoever is there, and whoever is there never has the clipboard another person asked for.
       if (viewer) leave(viewer, CLOSED.taken, principal.name)
       try {
@@ -150,7 +139,7 @@ export const desktopModule: ModuleFactory = context => {
     },
     features() {
       const { ready } = look()
-      return { desktop: ready.ready && !relayUrl() ? { ready: false, reason: 'A área de trabalho só abre pelo painel, e esta máquina não está ligada a um.' } : ready }
+      return { desktop: ready.ready && !relayOf(context.config) ? { ready: false, reason: 'A área de trabalho só abre pelo painel, e esta máquina não está ligada a um.' } : ready }
     },
     async close() {
       closed = true

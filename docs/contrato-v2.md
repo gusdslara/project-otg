@@ -80,6 +80,7 @@ Limite: 200 MB por arquivo, 10 por mensagem.
 - `POST /v1/files {target, action: list|read|write, path, content?, hash?}`; read → `{text, hash, truncated, binary}`, write exige o hash lido (409 se mudou)
 - `POST /v1/terminal {action: open|input|resize|close|list|snapshot, id?, target?, data?, cols?, rows?}`. Exige aparelho liberado ou `POST /v1/elevate {password}` no web (sem máquina no caminho; vale 1 h e renova com o uso). 403 pede a senha de novo.
 - `GET /v1/devices` e `POST /v1/devices {action: terminal|revoke, device, allowed?}` também exigem `elevate`.
+- `GET /v1/devices/adb` e `POST /v1/devices/adb {action: pair|open|resume|close, device, …}` são outra coisa: aparelhos Android ligados à máquina por adb. Ver [Aparelhos por adb](aparelhos-adb.md#5-contrato).
 
 ## Avisos no navegador
 - `GET /v1/push` → `{publicKey}` (VAPID, base64url); 503 sem armazenamento no relay.

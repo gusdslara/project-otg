@@ -83,7 +83,7 @@ export interface RelayContext {
   onPoll(listener: (machine: string, fresh: boolean) => void): () => void
   /** Of the board: held by this machine, or that it may take. It also answers with the machine off, and throws while the board is out, which is not the same as having none. */
   cards(machine: string): Promise<MachineCard[]>
-  /** Who has this machine open now: the stream of events, a terminal or the desktop. */
+  /** Who has this machine open now: the stream of events, a terminal or the desktop. A device connected by adb is not somebody looking. */
   present(machine: string): { id: string; name: string }[]
   /** Inside it present() is empty: a page, a terminal or a desktop left open is nobody, and would hold a machine that turns itself off forever. Whoever does something in them is told by the machine, in work. */
   unattended<T>(work: () => T): T
