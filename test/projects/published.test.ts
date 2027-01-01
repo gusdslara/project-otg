@@ -141,7 +141,7 @@ test('um endereço só citado no texto precisa ter o nome do projeto e estar na 
   })
   assert.deepEqual((await a.of('loja-web')).places.map(item => item.name), ['loja.exemplo.com'])
   assert.deepEqual((await a.of('longe')).places, [], 'tem o nome, mas mora na casa de outra pessoa')
-  assert.ok(sameName('loja.exemplo.com', 'loja-web') && sameName('www.minhaloja.com', 'MinhaLoja') && !sameName('api.exemplo.com', 'api') && !sameName('painel.exemplo.com', 'loja'))
+  assert.ok(sameName('loja.exemplo.com', 'loja-web') && sameName('www.exemplo.com', 'MeuExemplo') && !sameName('api.exemplo.com', 'api') && !sameName('painel.exemplo.com', 'loja'))
 })
 
 const MINE = { 'vps-deploy.json': '{"domain":"loja.exemplo.com"}' }, UP = { 'loja.exemplo.com': 200 }
@@ -181,6 +181,6 @@ test('as pistas saem dos arquivos: computador, biblioteca, jogo, e nada de dentr
   const around = clues({ 'README.md': 'vários', '.git/config': '', 'dentro/.git/config': '', 'dentro/src/main/AndroidManifest.xml': '<category android:name="android.intent.category.LAUNCHER" />' })
   assert.deepEqual([around.kinds, around.apps], [[], []])
   // The name a copy brought with it is only a mention, which still has to be proved.
-  const copied = clues({ 'public/CNAME': 'www.exemplo.org\n', 'index.html': '' })
-  assert.deepEqual([copied.domains, copied.links], [[], [{ host: 'www.exemplo.org', strong: true }]])
+  const copied = clues({ 'public/CNAME': 'www.exemplo.com.br\n', 'index.html': '' })
+  assert.deepEqual([copied.domains, copied.links], [[], [{ host: 'www.exemplo.com.br', strong: true }]])
 })

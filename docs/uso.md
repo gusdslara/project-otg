@@ -90,16 +90,36 @@ A pasta que guarda outros projetos (por exemplo `~/dev`) pode ser um projeto da 
 
 ### O que está em produção
 
-Em **Projetos**, o grupo **Em produção** junta o que uma máquina publica e o que o quadro diz ter endereço de produção. Cada projeto diz como está e quem disse:
+Em **Projetos**, o grupo **Em produção** junta o que tem endereço na web, tenha sido publicado pelo Kanban ou não. Cada projeto diz como está, quem disse e quando:
 
 | Estado | De onde vem |
 | --- | --- |
-| **no ar**, **fora do ar**, **parado** | Da máquina que serve o projeto, agora. Ou, sem ela, da conferência que o OTG faz depois de publicar por um card. |
-| **sem conferência** | Há endereço de produção, mas nenhuma máquina conta os serviços dele e nenhuma publicação foi conferida. O OTG não visita o endereço por conta própria. |
+| **no ar** | O endereço respondeu. Página, pedido de senha (401), recusa (403) e desvio contam: o servidor está de pé. |
+| **fora do ar** | O endereço não respondeu, e a tela diz por quê: erro 5xx, certificado, domínio que não existe no DNS, conexão recusada ou demora. Uma falha só é conferida de novo antes de virar "fora do ar". |
+| **parado** | A máquina que serve o projeto diz que ele está parado, e o endereço ainda não foi conferido. |
+| **sem conferência** | Há endereço, mas ainda ninguém conseguiu conferir. |
 
-O endereço vem do arquivo de publicação do projeto (`vps-deploy.json`, na raiz ou em uma pasta de dentro), da página do repositório no GitHub, ou do campo **Endereço publicado** nos ajustes do projeto no Kanban. A **Home** mostra os mesmos projetos em resumo, com o que caiu primeiro.
+Cada máquina confere os endereços dos projetos dela, e o painel confere os que estão no quadro: a cada 5 minutos o que responde, a cada minuto o que não responde. **Conferir agora**, no painel do projeto, não espera. O pedido vai só a endereços públicos de `http` e `https`, nas portas de sempre, não segue desvio e não baixa a página. Um domínio que leva à rede interna não é alcançado.
 
-A máquina só conta os serviços de um projeto quando a pasta dele está nos projetos dela e o OTG pode ver os contêineres. Um OTG instalado em um usuário sem acesso ao Docker não vê o que outro usuário publicou.
+O endereço vem do arquivo de publicação do projeto (`vps-deploy.json`, na raiz ou em uma pasta de dentro), do `compose`, da página do repositório no GitHub, do que a máquina serve, ou do campo **Endereço publicado** nos ajustes do projeto no Kanban. Um endereço só citado no texto precisa ter o nome do projeto e levar a um servidor que já é seu.
+
+A máquina só conta os serviços de um projeto quando a pasta dele está nos projetos dela e o OTG pode ver os contêineres. Um OTG instalado em um usuário sem acesso ao Docker não vê o que outro usuário publicou, mas confere se o endereço responde.
+
+### Celular, relógio, computador, jogos e o que é de terceiros
+
+As abas de **Projetos** separam por tipo: **Web**, **Celular**, **Relógio**, **TV**, **Computador**, **Jogo** e **Biblioteca**. Um projeto pode estar em mais de uma. O OTG descobre o tipo pelos arquivos dele e pelo que ele publica.
+
+No painel do projeto, **Onde está publicado** lista todos os lugares: domínios, GitHub Pages, GitHub Releases, centrais de aplicativos e lojas citadas na apresentação do projeto. Cada um diz a versão, a data, para que aparelho é, e se ficou **atrasado** em relação ao código. O que só baixa com senha aparece com o cadeado, e quem não tem permissão para ver a máquina não fica sabendo dele. O que só se baixa fica em **Publicados para baixar**.
+
+**De terceiros** é o repositório em que a conta do GitHub desta máquina não pode escrever. Ele continua na lista, mas não conta como seu em produção, a menos que uma máquina sua o sirva ou que você escreva o endereço dele no Kanban. Uma cópia sua (fork) só conta o que você mesmo publicou: o site do original não vale. Sem conta do GitHub na máquina, ninguém é dado como terceiro.
+
+Uma central de aplicativos é um site com `/v1/index.json` e `/v1/<app>/<canal>.json`, de onde os próprios aplicativos se atualizam. No `host.json` dá para completar o que o OTG descobre, ou desligar tudo o que sai à rede por causa disto:
+
+```json
+{ "published": { "domains": ["exemplo.com"], "owners": ["time-exemplo"], "hubs": ["https://apps.exemplo.com"] } }
+```
+
+`"published": false` desliga a busca e a conferência feitas pela máquina. `"watchSites": false`, na configuração do relay, desliga a conferência feita pelo painel.
 
 ### Fila de mensagens
 

@@ -15,12 +15,12 @@ test('qualquer resposta de um servidor que funciona é estar no ar: página, sen
 })
 
 test('fora do ar diz por quê: erro do servidor, nome que não existe, certificado, conexão cortada e demora', async t => {
-  const { sites, asked } = await internet(t, { 'quebrado.exemplo.com': 502, 'cortado.exemplo.com': 'cut', 'mudo.exemplo.com': 'silent', 'loja.exemplo.org': 200 })
+  const { sites, asked } = await internet(t, { 'quebrado.exemplo.com': 502, 'cortado.exemplo.com': 'cut', 'mudo.exemplo.com': 'silent', 'loja.exemplo.com.br': 200 })
   const why = async (url: string) => { const { ok, why } = await checkSite(url); assert.equal(ok, false, url); return why?.text }
   assert.equal(await why('https://quebrado.exemplo.com/'), 'O servidor respondeu com o erro {{status}}.')
   assert.equal(asked.length, 2, 'um tropeço é conferido de novo antes de dizer que caiu')
   assert.equal(await why('https://sumiu.exemplo.com/'), 'O domínio não existe no DNS.')
-  assert.equal(await why('https://loja.exemplo.org/'), 'O certificado HTTPS não é válido.')
+  assert.equal(await why('https://loja.exemplo.com.br/'), 'O certificado HTTPS não é válido.')
   assert.equal(await why('https://cortado.exemplo.com/'), 'O servidor cortou a conexão sem responder.')
   answering.ms = 80
   assert.equal(await why('https://mudo.exemplo.com/'), 'O servidor demorou demais para responder.')

@@ -1,5 +1,5 @@
 import { CircleAlert, ExternalLink, FlaskConical, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { BrandName, Plate } from '@/components/Brand'
 import { Copy } from '@/components/Copy'
 import { MachineName } from '@/components/Origin'
@@ -31,7 +31,9 @@ import { webOf } from '../../../../shared/forge'
 import { post, ProjectMenu, runTests, useProjectDetail } from './actions'
 import { Dependencies } from './Dependencies'
 import { ProjectState, Usage4, useRunsAs, type ProjectView } from './ProjectRow'
-import { useMachineProjects } from './useProjects'
+import { useProductions } from './ProductionMark'
+import { PublishedSection } from './PublishedAt'
+import { placeKey, useEveryProject, useMachineProjects } from './useProjects'
 
 type Tab = 'resumo' | 'dependencias' | 'servicos' | 'sessoes' | 'historico'
 type Usage = Partial<ProjectInfo['usage']>
@@ -72,7 +74,7 @@ function Body({ project, fleet }: { project: ProjectView; fleet: Fleet }) {
       <GateVisit pc={pc} />
       <Tabs<Tab> label={t('Partes do projeto')} value={now} onChange={setTab} items={items} className="min-h-9 pointer-coarse:min-h-12" />
       <div role="tabpanel" aria-label={items.find(item => item.id === now)!.label} className="grid gap-5">
-        {now === 'resumo' ? <Summary project={project} usage={usage} go={(next, of) => { if (of) setKind(of); setTab(next) }} />
+        {now === 'resumo' ? <Summary project={project} fleet={fleet} usage={usage} go={(next, of) => { if (of) setKind(of); setTab(next) }} />
           : now === 'dependencias' ? <Dependencies project={project} />
           : now === 'servicos' ? <><Services project={project} /><DevSection project={project} /></>
           : now === 'sessoes' ? sessions.length ? <div className="grid gap-2">{sessions.slice(0, 30).map(row => <SessionCard key={row.id} row={row} offline={fleet.offline.has(pc)} />)}</div> : <Hint>{t('Nenhuma sessão ainda')}</Hint>
@@ -82,7 +84,15 @@ function Body({ project, fleet }: { project: ProjectView; fleet: Fleet }) {
   )
 }
 
-function Summary({ project, usage, go }: { project: ProjectView; usage: Usage; go(tab: Tab, kind?: PastKind): void }) {
+/** Onde o projeto está publicado é do projeto inteiro, e não só do que esta máquina conta. */
+function Places({ project, fleet }: { project: ProjectView; fleet: Fleet }) {
+  const { machines } = useMachines()
+  const { entries } = useEveryProject(machines, fleet), entry = entries.find(item => item.places.some(place => placeKey(place) === placeKey(project)))
+  const list = useMemo(() => entry && !entry.root ? [entry] : [], [entry]), found = useProductions(list, machines).get(entry?.key ?? '')
+  return entry && found ? <PublishedSection entry={entry} publication={found.publication} /> : null
+}
+
+function Summary({ project, fleet, usage, go }: { project: ProjectView; fleet: Fleet; usage: Usage; go(tab: Tab, kind?: PastKind): void }) {
   const t = useT()
   const runsAs = useRunsAs()
   const pc = project.machine
@@ -108,6 +118,7 @@ function Summary({ project, usage, go }: { project: ProjectView; usage: Usage; g
       <div className="flex items-start gap-3"><Plate id={project.stack?.[0]?.id ?? 'folder'} name={project.stack?.[0]?.name ?? t('Projeto')} /><div className="grid min-w-0 gap-1 self-center">{v3 ? online ? <ProjectState state={project.state!} /> : <Hint>{t('A máquina está sem conexão. Isto é o que ela contou por último.')}</Hint> : <Hint>{t('Esta máquina ainda não informa o estado dos projetos.')}</Hint>}
         {urls.map(url => <span key={url} className="flex min-w-0 items-center gap-1"><Copy value={url} className="font-mono text-[0.78rem]"><span className="min-w-0 truncate">{url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span></Copy><LinkButton size="sm" variant="ghost" icon={ExternalLink} href={url} target="_blank" rel="noopener noreferrer">{t('Abrir')}</LinkButton></span>)}</div></div>
       {project.available === false ? <p className="text-sm text-danger">{heard(project.reason ?? '') || t('A pasta deste projeto não pode ser lida nesta máquina.')}</p> : null}
+      <Places project={project} fleet={fleet} />
       {project.stack ? <section aria-label={t('Feito com')} className="grid gap-2"><h3>{t('Feito com')}</h3>
         {project.stack.length ? <p className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">{project.stack.map(tech => <BrandName key={tech.id} id={tech.id} name={[tech.name, tech.version].filter(Boolean).join(' ')} />)}</p> : <Hint>{t('Linguagem não reconhecida')}</Hint>}
         {languages.length ? <p className="flex flex-wrap gap-x-4 gap-y-1 text-[0.8rem] text-muted">{languages.map(item => <BrandName key={item.id} id={item.id} name={WRITTEN[item.id]} version={percent(item.percent)} />)}</p> : null}</section> : null}

@@ -134,7 +134,7 @@ Movimento permitido a pessoas: ideas↔todo; ready→review (autoriza review e m
 - Ação `start` libera um card que já estava em A fazer sem liberar, e dispensa esperar o limite de uso; `resume` e `retry` também liberam. Projeto descoberto começa com `enabled: false`.
 - O quadro e os eventos trazem `excerpt` no lugar de `spec`; o texto completo só vem em `GET /cards/:id`.
 - card também tem `hold`, `edited`, `inherits: {coder, reviewer, review, publish}` e `worktree`. `null` em `coder`, `reviewer` ou `automation.*` volta a herdar do projeto.
-- projeto: `{id, name, repo, host, path, available, enabled, pausedReason, targetBranch, testCommand, detectedTestCommand, deployCommand, url, urlDetected, autoStart, autoReview, autoPublish, coder, reviewer, maxAttempts, maxMinutes, budgetUsd, failures}`.
+- projeto: `{id, name, repo, host, path, available, enabled, pausedReason, targetBranch, testCommand, detectedTestCommand, deployCommand, url, urlDetected, check?: {ok, at, status?, why?}, autoStart, autoReview, autoPublish, coder, reviewer, maxAttempts, maxMinutes, budgetUsd, failures}`. `check` é a última conferência de `url` feita pelo painel; chega também em um evento `project` sem `id`, que não fica guardado.
 - Em `needs_you`, `resume` aprova exatamente o que `flagReason` descreve; a tela mostra "Aprovar" quando `hold` não é pergunta.
 - Eventos do fluxo: `card {card}`, `card.event {card, event}`, `project {project}`, `controls {controls}`, além de `hello` e `reset`.
 - `version` só muda com edição, coluna, selo ou ação do dono.

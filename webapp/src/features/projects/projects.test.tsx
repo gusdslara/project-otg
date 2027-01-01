@@ -6,6 +6,7 @@ import { Dialogs } from '@/features/shell/feedback'
 import { onOpenSheet } from '@/features/shell/sheets'
 import * as sessions from '@/features/sessions/NewSession'
 import type { Machine, ProjectDetail, ProjectInfo } from '@/lib/contract'
+import type { PublishedPlace } from '../../../../shared/published'
 import { createStore } from '@/lib/store'
 import type { Inventory } from '@/lib/types'
 import { keys } from '@/live/live'
@@ -130,6 +131,50 @@ describe('telas', () => {
     expect(within(blog!).getByText('ninguém conferiu se responde')).toBeTruthy()
     // O que só roda em desenvolvimento continua fora dali.
     expect(within(group).queryByRole('link', { name: 'loja' })).toBeNull()
+  })
+  const SITE = (name: string, ok: boolean): PublishedPlace => ({ kind: 'site', name, url: 'https://' + name + '/', check: { ok, at: Date.now() - 60_000, ...(ok ? { status: 401 } : { why: { text: 'O certificado HTTPS venceu.' } }) } })
+  const mixed = () => [
+    info({ published: { owner: 'own', kinds: ['web'], places: [SITE('loja.exemplo.com', true)] } }),
+    info({ id: 'p2', name: 'Toca', repo: 'exemplo/toca', state: 'stopped', published: { owner: 'own', kinds: ['phone', 'watch', 'game'], version: '2.1.0', places: [{ kind: 'release', name: 'exemplo/toca', url: 'https://github.com/exemplo/toca/releases/tag/v2.0.0', for: ['phone', 'watch'], version: '2.0.0', behind: '2.1.0', at: Date.now() - 86_400_000 }, { kind: 'hub', name: 'apps.exemplo.com', url: 'https://apps.exemplo.com/#toca', for: ['phone'], version: '2.1.0', locked: true, unlisted: true }, { kind: 'store', name: 'Google Play', url: 'https://play.google.com/store/apps/details?id=com.exemplo.toca' }] } }),
+    info({ id: 'p3', name: 'Emulador', repo: 'outro/emulador', state: 'stopped', published: { owner: 'third', of: 'outro/emulador', kinds: ['desktop'], places: [] } }),
+    info({ id: 'p4', name: 'Painel', repo: 'exemplo/painel', state: 'stopped', published: { owner: 'own', kinds: ['web'], places: [SITE('painel.exemplo.com', false)] } }),
+  ]
+  it('separa o que está na web, o que só se baixa e o que é de terceiros, e a aba do tipo mostra só os dele', async () => {
+    seed(<ProjectsPage />, mixed(), [])
+    const inside = (group: string) => [...document.querySelectorAll(`[data-group=${group}] [data-project]`)].map(row => within(row as HTMLElement).getAllByRole('link')[0]!.textContent)
+    expect([inside('air').sort(), inside('out'), inside('third')]).toEqual([['loja', 'painel'], ['toca'], []])
+    expect(document.querySelector('[data-summary]')!.textContent).toBe('1 fora do ar1 no ar')
+    expect(screen.getByText(/^O certificado HTTPS venceu\. Conferido /)).toBeTruthy()
+    const toca = within(document.querySelector<HTMLElement>('[data-group=out] [data-project]')!)
+    expect(toca.getByRole('img', { name: 'Celular, Relógio, Jogo' })).toBeTruthy()
+    for (const text of ['GitHub Releases', '2.0.0', 'atrasado', 'com senha', 'Google Play']) expect(toca.getByText(text), text).toBeTruthy()
+    // O de outra pessoa fica recolhido, com a conta à vista, e não entra em produção.
+    await userEvent.click(screen.getByRole('button', { name: /^De terceiros ?1$/ }))
+    expect(inside('third')).toEqual(['emulador'])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Todos4', 'Web2', 'Celular1', 'Relógio1', 'Computador1', 'Jogo1'])
+    await userEvent.click(screen.getByRole('tab', { name: /^Relógio/ }))
+    expect(names()).toEqual(['toca'])
+    await userEvent.click(screen.getByRole('tab', { name: /^Computador/ }))
+    expect(names()).toEqual(['emulador'])
+  })
+  it('sem nenhuma máquina que conte o tipo, não há abas', () => {
+    seed(<ProjectsPage />, [info()], [])
+    expect(screen.queryByRole('tablist', { name: 'Tipo de projeto' })).toBeNull()
+  })
+  it('o painel do projeto lista todos os lugares, com versão, atraso, senha e a conferência, e confere de novo a pedido', async () => {
+    seed(<ProjectSheet pc="casa" item="p2" onClose={() => {}} />, mixed(), [])
+    const list = within(await screen.findByRole('region', { name: 'Onde está publicado' }))
+    expect(list.getAllByRole('listitem')).toHaveLength(3)
+    for (const text of ['código na versão 2.1.0', 'Atrasado: o código está na 2.1.0', 'Só com senha ou conta', 'Fora da lista pública', 'Google Play']) expect(list.getByText(text), text).toBeTruthy()
+    expect(list.getByRole('link', { name: 'Abrir exemplo/toca' })).toHaveAttribute('href', 'https://github.com/exemplo/toca/releases/tag/v2.0.0')
+    await userEvent.click(list.getByRole('button', { name: 'Conferir agora' }))
+    await waitFor(() => expect(sent).toEqual([{ path: 'casa projects', body: { action: 'refresh', project: 'p2', what: 'published' } }]))
+  })
+  it('no painel, o de outra pessoa diz de quem é', async () => {
+    seed(<ProjectSheet pc="casa" item="p3" onClose={() => {}} />, mixed(), [])
+    const part = within(await screen.findByRole('region', { name: 'Onde está publicado' }))
+    expect(part.getByText(/^É de outra pessoa/)).toBeTruthy()
+    expect(part.getByRole('link', { name: 'outro/emulador' })).toHaveAttribute('href', 'https://github.com/outro/emulador')
   })
   it('filtra pelo que tem aviso e pela linguagem, e o que o filtro acha nunca fica escondido', async () => {
     seed(<ProjectsPage />, [info(), info({ id: 'p2', name: 'API', repo: 'exemplo/api', state: 'stopped', stack: [{ id: 'go', name: 'Go' }], deps: { value: { vulnerable: 1, worst: 'low', outdated: 0 }, at } })], [])
