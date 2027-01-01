@@ -204,15 +204,15 @@ test('issues, quadro do GitHub e projetos continuam disponíveis', async ({ page
   await expect(page.getByText('Terminal some ao girar o celular')).toBeVisible()
   await page.goto('/#/quadro')
   await page.getByRole('button', { name: 'Mover Publicar no hub de apps' }).click()
-  await page.getByRole('menuitem', { name: 'Feito' }).click()
-  await expect(page.getByRole('region', { name: 'Feito' })).toContainText('Publicar no hub de apps')
+  await page.getByRole('menuitem', { name: 'Done' }).click()
+  await expect(page.getByRole('region', { name: 'Done' })).toContainText('Publicar no hub de apps')
 })
 
 test('todas as telas cabem em 360 px e em 1920 px', async ({ page }) => {
   await login(page)
   for (const width of [360, 1920]) {
     await page.setViewportSize({ width, height: 800 })
-    for (const hash of ['#/', '#/sessoes', '#/sessoes?situacao=voce', '#/kanban', '#/projetos', '#/maquinas/vps', '#/maquinas/vps?aba=ferramentas', '#/maquinas/vps?aba=seguranca', '#/maquinas/casa?aba=rede', '#/maquinas/vps?aba=ajustes', '#/maquinas/termux', '#/maquinas/vps/tela', '#/terminal/casa', '#/ajustes', '#/ajustes/maquinas', '#/ajustes/usuarios', '#/s/casa/s-relay', '#/quadro']) {
+    for (const hash of ['#/', '#/sessoes', '#/sessoes?situacao=voce', '#/kanban', '#/projetos', '#/maquinas/vps', '#/maquinas/vps?aba=ferramentas', '#/maquinas/vps?aba=seguranca', '#/maquinas/casa?aba=rede', '#/maquinas/vps?aba=ajustes', '#/maquinas/termux', '#/maquinas/vps/tela', '#/terminal/casa', '#/ajustes', '#/ajustes/maquinas', '#/ajustes/usuarios', '#/s/casa/s-relay', '#/quadro', '#/entrada']) {
       await page.goto('/' + hash)
       await expect(page.locator('main h1, main h2').first()).toBeVisible()
       expect(await sideways(page), hash + ' em ' + width).toEqual([])

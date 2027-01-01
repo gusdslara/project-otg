@@ -7,7 +7,7 @@ import { ROLES } from './contract'
 import { detectLanguage, language, LANGUAGES, setLanguage, tr } from './i18n'
 
 const root = join(import.meta.dirname, '..'), folder = join(root, '../../shared/i18n')
-const AREAS = ['casca', 'painel', 'sessoes', 'conversa', 'kanban', 'projetos', 'maquina', 'ferramentas', 'terminal', 'tela', 'contas', 'instalar', 'uso', 'financeiro', 'nuvem', 'energia', 'dev', 'sempre', 'servidor', 'frases']
+const AREAS = ['casca', 'painel', 'sessoes', 'conversa', 'kanban', 'projetos', 'maquina', 'ferramentas', 'terminal', 'tela', 'contas', 'instalar', 'uso', 'financeiro', 'nuvem', 'energia', 'dev', 'sempre', 'servidor', 'github', 'frases']
 const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(name => /\.tsx?$/.test(name) && !/\.test\.|^test[\\/]/.test(name)
   // As cores do build: um erro ali é de quem compila, não da tela.
   && !name.endsWith('tones.ts')).sort()

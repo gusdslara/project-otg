@@ -73,6 +73,8 @@ export const githubModule = ({ kanban: find, token, send, now = Date.now, every 
   const boardOf = (call: RelayCall) => ({ owner: call.query?.owner, number: Number(call.query?.number), via: call.query?.via })
 
   async function home(call: RelayCall): Promise<GithubHome> {
+    // Without the database the console shows the boards the old way, asked straight to the machine.
+    kanban()
     const machines = machinesOf(call), problems: GithubHome['problems'] = []
     if (!machines.length) throw new HttpError(404, NEEDS_ALL)
     const ask = asking(machine => principal(call, machine))

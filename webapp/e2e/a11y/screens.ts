@@ -188,6 +188,11 @@ export const screens: Screen[] = [
   // O resto do console.
   { name: 'projetos', hash: '#/projetos', open: async page => { await heading('Projetos')(page); await page.getByRole('button', { name: 'Ações de project-otg' }).waitFor() } },
   { name: 'issues', hash: '#/projetos', open: async page => { await page.getByRole('button', { name: 'Ações de project-otg' }).click(); await page.getByRole('menuitem', { name: 'Issues' }).click(); await page.getByText('Terminal some ao girar o celular').waitFor() } },
+  { name: 'colunas do quadro do GitHub', hash: '#/quadro', open: async page => { await page.getByRole('button', { name: 'Ligar as colunas' }).click(); await page.getByLabel('Todo no Kanban').waitFor() }, layer: dialog('Colunas do quadro') },
+  { name: 'quadro do GitHub sem permissão', hash: '#/quadro', open: async page => { await mock(page, 'github', { problem: 'scope' }); await page.reload(); await heading('Falta autorizar os quadros do GitHub')(page) }, dirty: true },
+  { name: 'entrada de issues', hash: '#/entrada', open: async page => { await page.getByRole('button', { name: 'Ignorar Publicar no hub de apps' }).waitFor() } },
+  sheetScreen('item do GitHub', '#/quadro?lado=github:exemplo/1/PVTI_12', 'Aconteceu no'),
+  sheetScreen('issue', '#/entrada?lado=issue:' + uid(901) + '/I_12', 'Aconteceu no'),
   { name: 'quadro do GitHub', hash: '#/quadro', open: async page => { await page.getByRole('button', { name: 'Mover Publicar no hub de apps' }).waitFor() } },
   // Máquinas, aba por aba, e o que ocupa a tela toda.
   { name: 'máquina: visão geral', hash: '#/maquinas/vps', open: async page => { await page.getByRole('region', { name: 'No ar e rodando' }).getByRole('listitem').first().waitFor() } },

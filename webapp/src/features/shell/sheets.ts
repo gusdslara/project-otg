@@ -37,6 +37,8 @@ export const sheetKinds = {
   aparelho: kind(() => import('@/features/finance/DeviceSheet'), 'id'),
   custos: kind(() => import('@/features/finance/MachineCostsSheet')),
   energia: kind(() => import('@/features/finance/EnergySheet')),
+  github: kind(() => import('@/features/github/BoardSheet'), 'id'),
+  issue: kind(() => import('@/features/github/IssueSheet'), 'id'),
   nuvem: kind(() => import('@/features/cloud/CloudSheet')),
 } as const
 export type SheetKind = keyof typeof sheetKinds

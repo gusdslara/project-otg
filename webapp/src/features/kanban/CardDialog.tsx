@@ -10,6 +10,7 @@ import { Markdown } from '@/features/chat/Markdown'
 import { CardAddress } from '@/features/dev/DevAddress'
 import { mayCommand } from '@/features/commands/commands'
 import { CommandsBody } from '@/features/commands/CommandsSheet'
+import { SourceLink } from '@/features/github/parts'
 import { attempt, confirmDialog, infoDialog, toast } from '@/features/shell/feedback'
 import { chatPath } from '@/features/shell/nav'
 import { agentFullNames, effortLabel, modelLabel } from '@/lib/agents'
@@ -148,7 +149,7 @@ function CardBody({ card, project, events, onEdit, onClose }: { card: Card; proj
           <Row label={t('Coluna')}><Badge>{columnLabel(placeOf(card))}</Badge></Row>
           {machine ? <Row label={t('Máquina')}><Origin pc={machine} /></Row> : null}
           <Row label={t('Projeto')}>{card.project.name}{card.project.repo ? <Mono className="block break-all text-xs">{card.project.repo}</Mono> : null}</Row>
-          <Row label={t('Origem')}>{!follows ? t('Criado no Kanban') : card.titleBy === 'ai' ? t('Criado de uma conversa, com nome dado pela IA') : t('Criado de uma conversa')}</Row>
+          <Row label={t('Origem')}>{card.source ? <span className="grid justify-items-start gap-0.5"><SourceLink source={card.source} full className="max-w-full text-accent" />{card.source.board ? <span className="text-xs text-muted">{t('Quadro {{title}}', { title: card.source.board.title })}</span> : null}</span> : !follows ? t('Criado no Kanban') : card.titleBy === 'ai' ? t('Criado de uma conversa, com nome dado pela IA') : t('Criado de uma conversa')}</Row>
           <Row label={t('Ambiente')}>{card.environment === 'dev' ? 'dev' + (project?.dev?.branch ? ' (branch ' + project.dev.branch + ')' : '') : 'main'}</Row>
           {url ? <Row label={t('Publicado em')}><Out href={url} icon={ExternalLink}>{bare(url)}</Out></Row> : projectUrl ? <Row label={t('Endereço do projeto')}><Out href={projectUrl} icon={ExternalLink}>{bare(projectUrl)}</Out></Row> : null}
           {card.deployment ? <Row label={t('Publicação')}><span className={cn(card.deployment.healthy === false && 'text-danger')}>{t(deployState[card.deployment.state] ?? card.deployment.state)}{card.deployment.healthy === true ? ', ' + t('respondendo') : card.deployment.healthy === false ? ', ' + t('sem resposta') : ''}</span>{card.deployment.sha ? <Mono className="ml-2 text-xs">{card.deployment.sha.slice(0, 7)}</Mono> : null}{card.deployment.checkedAt ? <span className="block text-xs text-muted">{t('conferido {{when}}', { when: ago(card.deployment.checkedAt) })}</span> : null}</Row> : null}

@@ -248,7 +248,7 @@ export function cardRow(project: Row, number: number, now: number, change: Row):
   const row: Row = { id: uid(number), number, version: 1, title: '', spec: '', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, hold: null, position: number,
     project: { id: project.id, name: project.name, repo: project.repo, host: project.host, path: project.path }, coder: project.coder, reviewer: project.reviewer, automation: { review: project.autoReview, publish: project.autoPublish },
     inherits: { coder: true, reviewer: true, review: true, publish: true }, attempt: 0, maxAttempts: project.maxAttempts, session: null, reviewSession: null, origin: 'board', titleBy: 'user', environment: 'main', situationAt: now, stoppedBy: null,
-    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
+    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, source: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
   const percent = row.column === 'delivered' ? 100 : ['ideas', 'todo'].includes(row.column) ? 0 : STAGE_PERCENT[row.stage] ?? 0
   row.progress ??= { percent, done: row.acceptance.filter((item: Row) => item.done).length, total: row.acceptance.length, label: row.column === 'delivered' ? 'Concluído' : STAGE_LABEL[row.stage] ?? '' }
   return row

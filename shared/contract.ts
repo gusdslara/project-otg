@@ -332,7 +332,7 @@ export interface OpParams {
   'tool.remove': { tool: string; version?: string }
   'tool.default': { tool: string; version: string }
   /** key só existe com method "key" e é gravada no host. */
-  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string }
+  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string; /** Só no GitHub, entrando com a conta: pede também a permissão dos quadros do GitHub Projects. */ projects?: boolean }
   'agent.disconnect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; host?: string }
   'swap.create': { sizeMb: number }
   'swap.remove': Record<string, never>

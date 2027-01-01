@@ -181,6 +181,6 @@ export interface GithubInput {
     | { action: 'import'; items: { id: string; project?: string }[] } | { action: 'move'; item: string; option: string }
     | { action: 'refresh'; item: string } | { action: 'draft'; title: string } | { action: 'sync' })
   'POST github/issues': { project: string; issue: string } & (
-    | { action: 'card' | 'ignore' | 'restore' | 'analyze' | 'refresh' } | { action: 'reply'; text: string } | { action: 'close'; reason: 'completed' | 'not_planned' })
+    | { action: 'card' | 'ignore' | 'analyze' | 'refresh' } | { action: 'restore'; /** Closed from here by mistake: opens it there again too. */ reopen?: boolean } | { action: 'reply'; text: string } | { action: 'close'; reason: 'completed' | 'not_planned' })
   'PATCH github/projects/:id': { analyze?: boolean; agent?: { agent: string; model: string | null; effort: string | null } | null }
 }

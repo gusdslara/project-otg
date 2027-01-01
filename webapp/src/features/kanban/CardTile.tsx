@@ -7,6 +7,7 @@ import { TestsChip } from '@/components/TestsChip'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { agentNames } from '@/lib/agents'
+import { SourceLink } from '@/features/github/parts'
 import { heard } from '@/lib/heard'
 import { useT } from '@/lib/i18n'
 import { percentOf } from '@/lib/situations'
@@ -83,6 +84,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
           {card.docs?.state === 'missing' ? <span data-tone="warn" className={cn(mark, 'shrink-0 whitespace-nowrap font-medium text-tone-ink')}><FileWarning aria-hidden />{t('Sem documentação')}</span> : null}
           {card.environment === 'dev' ? <span className="rounded border px-1 font-mono text-[0.7rem]" title={t('Ambiente de dev')}>{card.environment}</span> : null}
           {card.priority !== 'normal' ? <span className={cn(mark, card.priority === 'high' && 'font-medium text-ink')}><Priority aria-hidden /><span className="sr-only">{t('Prioridade')}: </span>{t(priorityLabel[card.priority])}</span> : null}
+          {card.source ? <SourceLink source={card.source} className="shrink-0" /> : null}
           {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />{changeOf(card.pr).label}</a> : null}
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(out, 'text-accent')}><ExternalLink aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
         </div>
