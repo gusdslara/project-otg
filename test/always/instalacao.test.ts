@@ -193,6 +193,13 @@ test('otg-host: quem foi ligado pela partida da máquina leva a marca, e quem fo
   assert.deepEqual(a.rows().map(([, mark]) => mark ?? ''), ['', '1'])
 })
 
+test('otg-host: fechar o terminal em que ele foi ligado não derruba o OTG', async t => {
+  const a = loose(t), group = (pid: number | 'self') => readFileSync('/proc/' + pid + '/stat', 'utf8').replace(/^.*\) /, '').split(' ')[2]
+  a.otg('start'); await until(() => a.rows().length === 1)
+  // A terminal that closes sends SIGHUP to the whole group of what runs in front, which is the one of this test.
+  for (const pid of [a.loop(), a.living()[0]!]) assert.notEqual(group(pid), group('self'))
+})
+
 test('systemctl sem systemd rodando não engana o setup: o otg-host liga o OTG', async () => {
   const { host, out } = await installed({ systemd: false }, host => { withCrontab(host); host.tool('systemctl', 'case "$*" in *--version*) echo "systemd 257 (x)" ;; *) echo "Failed to connect to bus: No medium found" >&2; exit 1 ;; esac') })
   try { assert.match(out, /Iniciado via/); assert.match(readFileSync(join(host.state, 'crontab'), 'utf8'), /@reboot/) } finally { await host.run('/bin/bash', [join(host.home, '.local/bin/otg-host'), 'stop']); host.close() }

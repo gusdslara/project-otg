@@ -420,8 +420,11 @@ start_host() {
     return 0
   fi
   host="$(first "$(hosts)")"
-${wakeLock}  nohup bash "$SELF" laco "$CONFIG_PATH" >/dev/null 2>&1 </dev/null &
+${wakeLock}  # Num grupo só dele: ao fechar o terminal o sistema avisa o grupo inteiro, e o Node, que não herda o nohup, sairia no meio do trabalho.
+  set -m
+  nohup bash "$SELF" laco "$CONFIG_PATH" >/dev/null 2>&1 </dev/null &
   loop=$!
+  set +m
   echo "$loop" > "$PID_FILE"
   for _ in 1 2 3 4 5 6 7 8 9 10; do if [ -n "$(loops)" ]; then break; fi; sleep 0.1; done
   sleep 0.3

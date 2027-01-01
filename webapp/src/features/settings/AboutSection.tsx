@@ -12,7 +12,7 @@ export function AboutSection() {
   const organization = organizationOf(usePerson().me)
   return (
     <Section title={t('Sobre')} icon={Info}>
-      <Facts items={[[t('Organização'), organization], [t('Licença'), 'AGPL-3.0'], [t('Código'), <a key="source" className="hit underline" href={SOURCE} target="_blank" rel="noreferrer">github.com/gusdslara/project-otg</a>], ...machines.map((machine): [string, string] => [machine.name, machine.otg?.version ? 'OTG ' + machine.otg.version : ''])]} />
+      <Facts items={[[t('Organização'), organization], [t('Licença'), 'AGPL-3.0'], [t('Código'), <a key="source" className="hit underline" href={SOURCE} target="_blank" rel="noreferrer">{SOURCE.replace('https://', '')}</a>], ...machines.map((machine): [string, string] => [machine.name, machine.otg?.version ? 'OTG ' + machine.otg.version : ''])]} />
       <PanelVersion />
       <Hint>{t('Os logos dos agentes vêm do lobe-icons (MIT) e os de tecnologias do simple-icons (CC0). As marcas são dos donos delas e aparecem só para dizer qual produto é.')}</Hint>
       <Hint>{t('A lista de senhas fáceis vem do SecLists (MIT).')}</Hint>

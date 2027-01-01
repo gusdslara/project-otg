@@ -34,7 +34,7 @@ const SERVICES = [
   'portainer.io', 'ubuntu.com', 'readthedocs.io', 'google.github.io', 'jdx.dev', 'i18next.com', 'lingui.dev', 'about.google',
 ]
 /** Where this project lives is the only address of the author, and only where somebody has to download or read it. */
-const HOME = ['scripts/instalar.sh', 'README.md', 'SECURITY.md', 'docs/instalacao.md', 'webapp/src/features/settings/AboutSection.tsx']
+const HOME = ['scripts/instalar.sh', 'README.md', 'SECURITY.md', 'docs/instalacao.md', 'docs/instalar-em-um-computador.md', 'webapp/src/features/guide/UpdateNotice.tsx']
 /** android/ has its own list, checked by its build. The rest is binary, generated or a list of passwords. */
 const SKIP = /^android\/|(^|\/)bun\.lock$|common-passwords|\.(png|svg|ico|jpe?g|webp|woff2?|jar|gz|wav|onnx)$/
 
