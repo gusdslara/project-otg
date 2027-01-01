@@ -141,7 +141,7 @@ test('atualizado com git pull, sem roteiro: volta para a versão dita, com a có
   live.prepare('VACUUM INTO ?').run(later)
   live.close()
   const kept = new DatabaseSync(later)
-  kept.exec("ALTER TABLE queue DROP COLUMN how; DROP INDEX sessions_by_parent; ALTER TABLE sessions DROP COLUMN parent; DROP TABLE asides; DROP TABLE dev_servers; DROP TABLE tunnels; DROP TABLE always_units; DROP TABLE boots; DROP TABLE open_asks; DROP TABLE turn_retries; ALTER TABLE devices DROP COLUMN alias; ALTER TABLE sessions DROP COLUMN compactAt; INSERT INTO settings (name, value) VALUES ('teste:passo-6', '1'); PRAGMA user_version = 6")
+  kept.exec("DROP TABLE fronts; DROP TABLE teams; DROP INDEX sessions_by_run; ALTER TABLE sessions DROP COLUMN run; ALTER TABLE sessions DROP COLUMN front; ALTER TABLE sessions DROP COLUMN report; ALTER TABLE queue DROP COLUMN how; DROP INDEX sessions_by_parent; ALTER TABLE sessions DROP COLUMN parent; DROP TABLE asides; DROP TABLE dev_servers; DROP TABLE tunnels; DROP TABLE always_units; DROP TABLE boots; DROP TABLE open_asks; DROP TABLE turn_retries; ALTER TABLE devices DROP COLUMN alias; ALTER TABLE sessions DROP COLUMN compactAt; INSERT INTO settings (name, value) VALUES ('teste:passo-6', '1'); PRAGMA user_version = 6")
   kept.close()
   const near = await update(['--voltar', '--version', '1.0.0'])
   assert.equal(near.code, 0, near.out)

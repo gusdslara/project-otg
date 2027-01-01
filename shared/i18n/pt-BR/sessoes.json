@@ -34,5 +34,15 @@
   "{{count}} subagentes na conversa_one": "{{count}} subagente na conversa",
   "{{count}} subagentes na conversa_other": "{{count}} subagentes na conversa",
   "{{count}} na fila_one": "{{count}} na fila",
-  "{{count}} na fila_other": "{{count}} na fila"
+  "{{count}} na fila_other": "{{count}} na fila",
+  "{{count}} precisando de você_one": "{{count}} precisando de você",
+  "{{count}} precisando de você_other": "{{count}} precisando de você",
+  "{{count}} sem entregar_one": "{{count}} sem entregar",
+  "{{count}} sem entregar_other": "{{count}} sem entregar",
+  "{{count}} esperando_one": "{{count}} esperando",
+  "{{count}} esperando_other": "{{count}} esperando",
+  "{{count}} em {{machine}}_one": "{{count}} em {{machine}}",
+  "{{count}} em {{machine}}_other": "{{count}} em {{machine}}",
+  "{{count}} ainda sem máquina_one": "{{count}} ainda sem máquina",
+  "{{count}} ainda sem máquina_other": "{{count}} ainda sem máquina"
 }

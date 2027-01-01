@@ -219,9 +219,9 @@ A lateral **Subagentes** mostra quem trabalha, há quanto tempo e o que faz agor
 
 Em toda lista, uma sub-sessão diz **Sub-sessão de…** com o nome da conversa de onde saiu. Duas conversas do mesmo projeto sem essa linha são independentes.
 
-Quando um pedido é do mesmo projeto mas de outra frente, a IA pode abrir uma sub-sessão: outra conversa, com a própria IA, ligada à primeira. A conversa de origem mostra as que saíram dela e avisa quando cada uma termina ou para. Na fila, o ícone **Abrir em uma sub-sessão** faz o mesmo com um pedido que está esperando.
+Quando um pedido é do mesmo projeto mas de outra frente, a IA pode abrir uma sub-sessão: outra conversa, com a própria IA, ligada à primeira. A conversa de origem mostra as que saíram dela e é chamada quando terminam. Na fila, o ícone **Abrir em uma sub-sessão** faz o mesmo com um pedido que está esperando.
 
-As duas trabalham na mesma pasta. Para partes do mesmo trabalho, peça subagentes.
+Em um projeto com git, ela trabalha em uma branch e uma pasta só dela. Um pedido grande pode virar várias, com umas esperando as outras e em mais de uma máquina: veja [Um pedido, vários agentes](equipe.md).
 
 ### Nome e ícone da máquina
 

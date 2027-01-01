@@ -2,11 +2,14 @@ import { Crown } from 'lucide-react'
 import { Link } from 'react-router'
 import { chatPath } from '@/features/shell/nav'
 import { useT } from '@/lib/i18n'
+import { OriginLink } from '@/features/team/TeamBoard'
+import type { Session } from '@/lib/types'
 import { useInventory } from '@/live/hooks'
 
 /** Quem abriu esta conversa (a líder), a um toque. A equipe dela fica no botão de subagentes do andamento. */
-export function Branches({ pc, parent }: { pc: string; parent?: string | null }) {
+export function Branches({ pc, parent, front }: { pc: string; parent?: string | null; front?: Session['front'] }) {
   const t = useT(), sessions = useInventory(pc).data?.sessions, from = parent ? sessions?.find(item => item.id === parent) : undefined
+  if (front) return <nav aria-label={t('Líder')} className="short:hidden flex items-center border-b px-4 py-1.5 text-xs font-medium"><OriginLink pc={pc} origin={front.origin} lone className="min-h-8 pointer-coarse:min-h-11" /></nav>
   if (!from) return null
   return (
     <nav aria-label={t('Líder')} className="short:hidden flex items-center border-b px-4 py-1.5">

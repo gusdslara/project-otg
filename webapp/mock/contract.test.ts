@@ -109,8 +109,8 @@ test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos camp
     const sim = (await pc('inventory')).body
     const other = (await pc('inventory', undefined, 'notebook')).body
     // Uma 0.3.1 não diz de quem é a conversa, se ela é geral, se espera para continuar nem se está aberta na CLI; o resto das linhas tem de ser igual ao de uma v3.
-    assert.ok(other.sessions.every((row: Json) => ['kind', 'owner', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent'].every(field => !(field in row))))
-    other.sessions = other.sessions.map((row: Json) => ({ ...row, kind: 'project', owner: null, used: null, retry: null, silentSince: null, askedAt: null, openAt: null, dismissed: false, priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null }))
+    assert.ok(other.sessions.every((row: Json) => ['kind', 'owner', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent', 'team', 'front'].every(field => !(field in row))))
+    other.sessions = other.sessions.map((row: Json) => ({ ...row, kind: 'project', owner: null, used: null, retry: null, silentSince: null, askedAt: null, openAt: null, dismissed: false, priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, team: null, front: null }))
     const chat = (await pc('sessions/s-direta?full=1')).body, busy = (await pc('sessions/s-fila?full=1')).body, old = (await pc('sessions/s-relay?full=1')).body
     // Da máquina, o que muda de uma para outra fica de fora: o motivo de cada recurso só vem quando ele falta, e o endereço só quando ela tem um público, e um aviso só quando ela está apertada.
     const apart = (from: Json) => ({ ...from, sessions: [], pending: [], agents: [], projects: [], alerts: from.alerts && [], machine: { ...from.machine, address: undefined, addresses: undefined, bootedAt: undefined } })

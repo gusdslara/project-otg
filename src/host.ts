@@ -41,7 +41,7 @@ import { createRuntime } from './runtime.ts'
 import { createDns } from './dns.ts'
 import { alsoSent, closeProgram, isForeign, openPrograms, saidElsewhere, seesPrograms, sentAs, stampOf, ttyOf, type Known, type Open } from './elsewhere.ts'
 import { EventHub, eventStream } from './events.ts'
-import { inBackground, unsharpened, type Todo, type Tool } from './messages.ts'
+import { inBackground, SHARP, unsharpened, type Todo, type Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
 import { createUsage, type SessionSummary } from './usage/index.ts'
 import { keepListsIn } from './model-lists.ts'
@@ -51,6 +51,11 @@ import { createTalk, hearSpoken } from './talk.ts'
 import { createGovernor, createUse, HELD_TEXT, TALK_MARK, type GovernorTiming } from './governor.ts'
 import { askedFor, createHelperGate, type HelperGate } from './helper-limits.ts'
 import { otgAccess } from './otg-tools.ts'
+import { createTeams, frontsOf, trimmed, type FrontInput, type TeamTiming } from './team/index.ts'
+import type { Panel } from './team/panel.ts'
+import type { Seen as FrontSeen } from './team/store.ts'
+import { briefText, type Brief } from './team/words.ts'
+import { deliveredIn, leftHere, placeFront, type Base } from './team/worktree.ts'
 import { domainsFor, type DomainsCall, type WaitingWords } from './domain-tools.ts'
 import type { Access } from './engine/mcp.ts'
 import { isPriority, type Hold, type HoldWhy, type Priority, type Readings, type ResourcesReport, type WorkItem } from '../shared/resources.ts'
@@ -85,7 +90,7 @@ const AUTO_CARDS = ['all', 'otg', 'off']
 /** "resume" is the first wait before a conversation goes on by itself, and "retries" the ones of each new fall in a row, at most "most" of them.
  * "steady" is how long a turn has to go forward for the count to start over, "look" the time between two looks at the service of the AI and
  * "silent" how long a turn may give no sign before the screens say so. "settle" is how long the program of the AI may take to finish writing after a turn. "save" is the first wait before writing again to a busy database. */
-const TIMING = { observe: 12_000, resume: 3000, retries: [10_000, 30_000, 120_000, 300_000, 600_000, 900_000], most: 8, steady: 300_000, save: 250, look: 10_000, silent: 600_000, settle: 30_000, governor: {} as Partial<GovernorTiming>, machine: undefined as (() => Readings) | undefined, online: reachable as (agent: string, env: NodeJS.ProcessEnv) => Promise<boolean | undefined> }
+const TIMING = { observe: 12_000, resume: 3000, retries: [10_000, 30_000, 120_000, 300_000, 600_000, 900_000], most: 8, steady: 300_000, save: 250, look: 10_000, silent: 600_000, settle: 30_000, governor: {} as Partial<GovernorTiming>, team: {} as Partial<TeamTiming>, machine: undefined as (() => Readings) | undefined, online: reachable as (agent: string, env: NodeJS.ProcessEnv) => Promise<boolean | undefined> }
 const LEFT_QUEUE = 'Esta mensagem já saiu da fila.'
 
 /** What the automation adds to a session it starts. Nothing here can come from a remote client. */
@@ -1529,7 +1534,10 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   /** What goes to the AI. The engine writes the requests of its own cards, and those are already as they should be. */
   function sharpened(session: Data, text: string, how: How | undefined, files: LocalAttachment[], cwd: string, asked = text): string {
     if (extras.get(session.id)?.policy || /^\s*\//.test(asked)) return text
-    return sharpen(text, { mode: store.setting('sharpen'), how: how ?? (files.some(item => item.kind === 'audio') ? 'voice' : undefined), cwd, whole: store.setting('delivery') === 'on' })
+    // The first request of a front goes with what it has to know of the others. The conversation shows only the request.
+    const about = session.front && !session.providerId ? frontOf(session)?.brief : undefined
+    return (about ? text + '\n\n' + SHARP.open + '\n' + about.replaceAll(SHARP.close, '') + '\n' + SHARP.close : '') || sharpen(text, { mode: store.setting('sharpen'), how: how ?? (files.some(item => item.kind === 'audio') ? 'voice' : undefined), cwd, whole: store.setting('delivery') === 'on',
+      fronts: Boolean(conversationTools) && !session.front && governor.rules().children > 0 })
   }
 
   /**
@@ -1621,6 +1629,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (row.providerId) void counting?.touch(row.agent, row.providerId)
     if (!busy(sessionId)) noteStamp(sessionId)
     if (!busy(sessionId)) for (const listener of [...finished]) listener(row)
+    if (row.parent || row.front || teams.has(sessionId)) teams.kick()
     if (row.parent && turn && !busy(sessionId) && !governor.holdOf(sessionId) && !retries.of(sessionId)) tellParent(row)
   }
 
@@ -1820,14 +1829,148 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     throw new HttpError(400, 'Ação desconhecida.')
   }
 
-  /** Another front of the same work, in a conversation of its own that belongs to this one. */
-  async function openChild(parent: Data, who: Principal, input: { project?: string; title: string; text: string; priority?: Priority }, said: string) {
-    const project = usable(projectFor(input.project ?? parent.project, who)), most = askedFor(said, 'sessions') ?? governor.rules().children
-    const open = store.list().filter(row => row.parent === parent.id && (busy(row.id) || governor.holdOf(row.id))).length
-    if (open >= most) throw new HttpError(409, 'Esta conversa já tem ' + open + ' sub-sessões abertas, que é o limite. Espere uma terminar, ou peça à pessoa para aumentar em Ajustes.')
-    const row = await openTalk({ who, project, general: false, agent: String(parent.agent), input: input.text, title: input.title, model: parent.model ?? null, effort: parent.effort ?? null, mode: parent.mode ?? undefined, parent: String(parent.id), priority: input.priority, how: 'plain' })
-    return { id: String(row.id), title: String(row.title), waits: Boolean(governor.holdOf(row.id)) }
+  // ---- Fronts: one request divided into several conversations, here and in other machines. The plan is in src/team.
+
+  type FrontFacts = { run: string; team: string; front: string; title: string; branch: string | null; at?: string; brief?: string; origin: { machine: string; machineName: string; session: string; title: string } }
+  const frontOf = (row: Data): FrontFacts | undefined => { try { return typeof row.front === 'string' ? JSON.parse(row.front) : undefined } catch { return undefined } }
+  const frontView = (row: Data) => { const facts = frontOf(row); return facts ? { id: facts.front, team: facts.team, title: facts.title, branch: facts.branch, origin: facts.origin } : null }
+  /** Beside the folders of the cards, where the agents also find the general instructions of the person. */
+  const frontsRoot = () => { const folder = join(homedir(), 'dev'); return typeof config.kanban?.worktrees === 'string' ? join(dirname(config.kanban.worktrees), 'otg-frentes') : existsSync(folder) ? join(folder, 'worktrees', 'otg-frentes') : join(stateDir, 'frentes') }
+  const byRun = (run: string): Data | undefined => { const row = store.db.prepare('SELECT id FROM sessions WHERE run = ?').get(run); return row && store.get(String(row.id)) }
+  const placing = new Map<string, Promise<Data>>()
+  type FrontStart = { run: string; team: string; front: string; brief: Brief; base: Base; shared?: boolean; origin: FrontFacts['origin'] }
+  /** Begins a front, or gives the conversation it already has: the same run never begins twice, whoever asks again and however this ended before. */
+  function openFront(who: Principal, project: Project, talk: { agent: string; input: string; title: string; model: string | null; effort: string | null; mode?: string; priority?: Priority; parent?: string }, start: FrontStart): Promise<Data> {
+    const known = byRun(start.run)
+    if (known) return sees(who, known) ? Promise.resolve(known) : Promise.reject(new HttpError(404, 'Sessão não encontrada.'))
+    const now = placing.get(start.run)
+    if (now) return now
+    const work = (async () => {
+      const far = start.origin.machine !== machine.id, from = !far && talk.parent ? cwdOf(store.get(talk.parent)) ?? project.cwd : project.cwd
+      const placed = start.shared ? undefined : await placeFront({ folder: from, run: start.run, title: talk.title, base: start.base, root: frontsRoot(), fetch: far })
+      if (closed) throw new HttpError(503, 'O OTG está reiniciando.')
+      refuseStopping()
+      const { run, team, front, origin } = start, about = { branch: placed?.branch ?? null, from: placed?.from || 'um ponto anterior', missing: placed?.missing ?? false }
+      const facts: FrontFacts = { run, team, front, title: talk.title, branch: about.branch, ...(placed?.at ? { at: placed.at } : {}), origin, brief: briefText(start.brief, about) }
+      return openTalk({ who, project, general: false, ...talk, how: 'plain', cwd: placed?.cwd, front: { run, front: JSON.stringify(facts) } })
+    })().catch(error => {
+      // It exists and could not begin: that is how this front ended, and it shows why.
+      const made = closed ? undefined : byRun(start.run)
+      if (made) return made
+      throw error
+    }).finally(() => placing.delete(start.run))
+    placing.set(start.run, work)
+    return work
   }
+  function frontStart(data: Data): FrontStart {
+    const given = object(data.front), origin = object(given.origin), brief = object(given.brief), base = object(given.base ?? {}), said = (value: unknown, max = 240) => value === null || value === undefined ? null : string(value, 'Frente', max)
+    const ref = (value: unknown) => value === undefined ? undefined : /^[\w][\w./-]{0,200}$/.test(String(value)) ? String(value) : (() => { throw new HttpError(400, 'Ponto de partida inválido.') })()
+    return {
+      run: id(given.run, 'Frente'), team: id(given.team, 'Trabalho'), front: id(given.front, 'Frente'), ...(given.shared === true ? { shared: true } : {}), base: { ...(base.commit === undefined ? {} : { commit: ref(base.commit) }), ...(base.branch === undefined ? {} : { branch: ref(base.branch) }) },
+      origin: { machine: id(origin.machine, 'Máquina'), machineName: string(origin.machineName, 'Máquina', 128), session: id(origin.session, 'Sessão'), title: string(origin.title, 'Título', 240) },
+      brief: { title: string(brief.title, 'Título', 100), role: brief.role === 'coordinator' ? 'coordinator' : 'work', joiner: said(brief.joiner), others: (Array.isArray(brief.others) ? brief.others : []).slice(0, 40).map((item: Data) => ({ title: string(item.title, 'Título', 100), machine: said(item.machine, 128) })),
+        results: (Array.isArray(brief.results) ? brief.results : []).slice(0, 40).map((item: Data) => ({ title: string(item.title, 'Título', 100), state: ['done', 'failed', 'stopped'].includes(item.state) ? item.state : 'cancelled', machine: string(item.machine, 'Máquina', 128), branch: said(item.branch), commit: said(item.commit, 80), pushed: typeof item.pushed === 'boolean' ? item.pushed : null, dirty: Number(item.dirty) || 0, ...(item.empty === true ? { empty: true } : {}), answer: String(item.answer ?? '').slice(0, 20_000) })) },
+    }
+  }
+
+  const delivered = new Map<string, { at: number; facts: Awaited<ReturnType<typeof deliveredIn>> }>()
+  /** How a front is, for the conversation that opened it: here or in another machine, through the panel. */
+  async function frontSeen(row: Data): Promise<FrontSeen> {
+    const working = busy(row.id), hold = working ? undefined : governor.holdOf(row.id), state = stateOf(row, working), facts = frontOf(row), last = store.lastRequestOf(row.id)?.sequence ?? 0
+    let said: { ok: boolean; summary: string; at: number } | undefined
+    try { said = row.report ? JSON.parse(row.report) : undefined } catch { /* As if it had said nothing. */ }
+    // What it said of an earlier request is not about this one.
+    if (said && said.at < last) said = undefined
+    const waits = working || hold || retries.of(row.id) || row.status === 'entre turnos' || (row.status === 'pronta' && store.queue(row.id).length > 0) || ['idle', 'working'].includes(String(row.situation))
+    const over = waits ? null : row.situation === 'done' ? said?.ok === false ? 'failed' as const : 'done' as const : row.situation === 'interrupted' && row.stoppedBy === 'user' ? 'stopped' as const : 'failed' as const
+    const cwd = over && facts?.branch ? cwdOf(row) : undefined
+    let made = delivered.get(row.id)
+    if (cwd && made?.at !== row.updated) { made = { at: Number(row.updated), facts: await deliveredIn(cwd) }; if (delivered.size > 200) delivered.clear(); delivered.set(row.id, made) }
+    const used = usageOf(row).used?.model
+    return { situation: state.situation, text: state.text, progress: progressOf(list(row.todos)).percent, paused: hold?.why === 'person', over, ...(over === 'failed' ? { reason: said?.ok === false ? said.summary : row.reason || state.text } : {}),
+      agent: String(row.agent), model: row.model ?? used ?? null, effort: row.effort ?? null, ...(facts?.branch ? { branch: made && over ? made.facts.branch ?? facts.branch : facts.branch } : {}),
+      ...(over && made ? { commit: made.facts.commit, pushed: made.facts.pushed, dirty: made.facts.dirty, ...(facts?.at && made.facts.commit === facts.at ? { empty: true } : {}) } : {}), ...(over ? { answer: clip(said?.summary ?? String(store.lastText(row.id) ?? ''), 12_000) } : {}) }
+  }
+
+  function interruptTalk(sessionId: string) {
+    const active = activeOf(sessionId)
+    if (active) return halt(sessionId, active)
+    if (!governor.drop(sessionId) && !retries.cancel(sessionId)) throw new HttpError(409, 'A sessão não está em execução.')
+    retries.cancel(sessionId)
+    dropLost(sessionId)
+    store.settle(sessionId, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null)
+  }
+
+  let panelOf: Panel | undefined
+  const nudged = new Map<string, { at: number; times: number }>()
+  const teams = createTeams({
+    store, timing: timing.team, machine: () => ({ id: machine.id, name: machine.name }), quiet: () => closed || stopping(), panel: () => panelOf, note,
+    tight: priority => governor.brief().full && priority !== 'now' ? 'Esta máquina está cheia.' : undefined, mayMove: () => governor.rules().move,
+    async open({ run, team, front, text, title, agent, model, effort, mode, priority, shared, base, brief, origin }, projectId, who) {
+      const project = usable(projectFor(projectId, who)), chosen = fitted(agent, model, effort)
+      if (agent === 'claude') await claudeSdk()
+      const row = await openFront(who, project, { agent, input: text, title, ...chosen, mode: mode ?? undefined, priority: isPriority(priority) ? priority : undefined, parent: origin.session }, { run, team, front, shared, base, brief, origin: { ...origin, machine: machine.id, machineName: machine.name } })
+      return { session: String(row.id), project: project.id, branch: frontOf(row)?.branch ?? null }
+    },
+    look: async session => frontSeen(store.get(session)),
+    act(session, what, who) { if (what === 'stop') interruptTalk(String(sessionFor(session, who).id)); else changeResources({ action: what, sessions: [session] }, who) },
+    async left(session) { const cwd = cwdOf(store.get(session)); return cwd ? leftHere(cwd) : { repository: false, files: [], commits: 0 } },
+    wake: (session, text) => { if (store.get(session).archived) store.patch(session, { archived: 0 }); return store.enqueue(session, text, [], false, undefined, 'plain') },
+    nudge(session, who, message) {
+      const before = nudged.get(message), row = store.get(session)
+      if (before && (before.times > 5 || Date.now() - before.at < before.times * 60_000)) return
+      if (!before) publishQueue(session)
+      // After a restart nobody spoke yet, and the AI still has to see and decide about its fronts.
+      if (!speakers.has(session)) speakers.set(session, trimmed(who))
+      if (activeOf(session)) { if (!before) { nudged.set(message, { at: Date.now(), times: 1 }); void handOver(session) } return }
+      // Whoever stopped it, or what it waits for, decides when it goes on. The message stays in the queue.
+      if (busy(session) || governor.holdOf(session) || retries.of(session) || (row.situation === 'interrupted' && row.stoppedBy === 'user') || store.queue(session)[0]?.id !== message) return
+      if (nudged.size > 200) nudged.clear()
+      nudged.set(message, { at: Date.now(), times: (before?.times ?? 0) + 1 })
+      const reason = governor.why(session)
+      if (reason) return governor.hold(session, reason, false)
+      void pump(session)
+    },
+    say: (session, text, data) => { store.append(session, 'system', text, Date.now(), data) },
+    changed: session => { try { store.onSession(session) } catch { /* It is gone. */ } },
+  })
+
+  /** The name or the id of a model, as this machine knows them. One of another machine is checked there. */
+  function modelNamed(agent: string, wanted: unknown, far: boolean): string {
+    const { model } = parseExecutionOptions({ model: wanted }), clean = String(model ?? '').toLowerCase(), all = knownModels(agent)
+    if (!model) return 'default'
+    const exact = all.find(item => [item.id, item.label].some(name => name.toLowerCase() === clean)), near = all.filter(item => item.id.toLowerCase().includes(clean) || item.label.toLowerCase().includes(clean)), found = exact ?? (near.length === 1 ? near[0] : undefined)
+    if (!found && all.length && !far) throw new HttpError(400, 'Modelo não encontrado: ' + model + '. Os que há: ' + all.map(item => item.id).join(', ') + '.')
+    return found?.id ?? model
+  }
+  /** By whom and where a front is done. What was not said is as in the conversation that opens it. */
+  const specFor = (session: Data, who: Principal, shared: boolean) => (item: Data): FrontInput['spec'] => {
+    const project = usable(projectFor(item.project ?? session.project, who)), agent = item.agent === undefined ? String(session.agent) : string(item.agent, 'Agente', 40), own = agent === session.agent
+    if (!AGENTS.includes(agent)) throw new HttpError(400, 'Agente desconhecido: ' + agent + '.')
+    const { effort } = parseExecutionOptions(item), model = item.model === undefined ? own ? session.model ?? null : null : modelNamed(agent, item.model, item.machine !== undefined), known = repos.get(project.id) ?? [], chosen = fitted(agent, model === 'default' ? null : model, effort ?? (own ? session.effort ?? null : null))
+    return { agent, ...chosen, mode: own ? session.mode ?? null : null, ...(item.priority ? { priority: item.priority } : {}), project: project.id, repo: known.length === 1 && !isRoot(project) ? known[0]! : null, ...(shared ? { shared: true as const } : {}) }
+  }
+  function teamPowers(session: Data, who: Principal, said: string) {
+    const mother = String(session.id), general = session.kind === 'general'
+    const limit = () => { const most = askedFor(said, 'sessions') ?? governor.rules().children; if (!most) throw new HttpError(409, 'As sub-sessões estão desligadas nesta máquina. A pessoa muda isso em Ajustes.'); return most }
+    return {
+      async split({ title, fronts }: { title: string; fronts: unknown }) {
+        await teams.add(mother, who, { title, fronts: frontsOf(fronts, specFor(session, who, false)), wakes: true, most: limit() })
+        return teams.viewOf(mother)!
+      },
+      async open(input: Data) {
+        // From a general conversation it is the work itself, and not a part of something to be joined: it stays in the folder of the project.
+        const [made] = await teams.add(mother, who, { title: brief(input.title, 100), fronts: frontsOf([input], specFor(session, who, general && input.machine === undefined)), wakes: !general || input.call_me === true, most: limit() })
+        const front = await teams.begun(made!.id, 15_000)
+        if (front?.state === 'failed') throw new HttpError(409, front.why ?? 'A sub-sessão não começou.')
+        const far = front?.machine && front.machine.id !== machine.id, held = front?.session && !far && governor.holdOf(front.session)
+        return { id: made!.id, title: made!.title, session: front?.session ?? null, machine: far ? front.machine!.name : null, waits: held ? 'Ela espera a máquina ter folga e começa sozinha.' : front?.session ? null : (front?.why ? front.why + ' ' : '') + 'Ela começa sozinha quando puder.' }
+      },
+      status: () => teams.viewOf(mother),
+      decide: (front: string, action: string, prompt?: string) => teams.act(mother, who, { action, front, ...(prompt === undefined ? {} : { prompt }) }, { byAi: true }),
+    }
+  }
+
   /** The conversation that opened another hears that it ended. */
   function tellParent(row: Data) {
     try {
@@ -1841,7 +1984,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (!who) return
     const may = (can: Capability) => who.can.includes(can)
     return otgAccess({
-      ...(who.role === 'admin' && domainsOf ? { domains: domainsFor({ call: domainsOf, who, session: String(session.id), waiting: waitingWord, spoke: () => spoke.get(session.id) ?? 0 }) } : {}),
+      // After a restart it may be the OTG that wakes the conversation, and then nobody is there to confirm.
+      ...(who.role === 'admin' && may('settings.manage') && domainsOf ? { domains: domainsFor({ call: domainsOf, who, session: String(session.id), waiting: waitingWord, spoke: () => spoke.get(session.id) ?? 0 }) } : {}),
       general: !project, ...(project && may('cards.create') && cardsMaker ? { cards: (drafts, sequence) => makeCards(session, project, drafts, 'ai', sequence) } : {}),
       ...(may('sessions.view') ? { report: () => resourcesFor(who) } : {}),
       ...(may('sessions.write') ? {
@@ -1851,9 +1995,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
           if (input.action === 'pause' && input.sessions?.includes(String(session.id))) throw new HttpError(409, 'Você não pode pausar a própria conversa.')
           changeResources(input, who)
         },
-        open: input => openChild(session, who, input, said),
+        ...(session.front ? { done: (ok: boolean, summary: string) => { store.patch(session.id, { report: JSON.stringify({ ok, summary: summary.trim(), at: store.lastRequestOf(session.id)?.sequence ?? 0 }) }) } } : { team: teamPowers(session, who, said) }),
         read: id => {
-          const row = store.get(id)
+          const front = teams.front(String(session.id), id)
+          if (front && (!front.session || front.machine?.id !== machine.id)) return { title: front.title, state: front.seen?.text || front.why || 'Ainda não começou.', answer: front.seen?.answer ?? '' }
+          const row = store.get(front?.session ?? id)
           if (row.parent !== session.id) throw new HttpError(404, 'Esta conversa não abriu essa sub-sessão.')
           const state = stateOf(row, busy(row.id))
           return { title: String(row.title), state: state.text || SITUATIONS[state.situation].label, answer: clip(String(store.lastText(row.id) ?? ''), 8000) }
@@ -2065,7 +2211,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       note(`Conversa ${row.id} ilegível: ` + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida'))
       return { id: row.id, project: row.project, agent: row.agent, title: row.title, providerId: row.providerId ?? null, updated: row.updated, cwd: row.cwd ?? null, model: null, effort: null, mode: null,
         archived: Boolean(row.archived), pinned: Boolean(row.pinned), card: row.card ?? null, queued: 0, subagentsCount: 0, status: 'erro', state: 'error',
-        situation: 'error', situationText: 'Não foi possível ler esta conversa na máquina.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null, check: null, parent: null, priority: 'normal', ownPriority: null, hold: null, pausing: null }
+        situation: 'error', situationText: 'Não foi possível ler esta conversa na máquina.', situationAt: row.updated, stoppedBy: null, progress: progressOf([]), tests: null, cardRef: null, check: null, parent: null, team: null, front: null, priority: 'normal', ownPriority: null, hold: null, pausing: null }
     }
   }
 
@@ -2074,7 +2220,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const current = resting(row.id, stateOf(row, isRunning)), retry = isRunning ? undefined : retries.of(row.id), silent = silentSince(row.id)
     const state = activity.get(row.id) ?? (isRunning ? { phase: 'starting', label: '', since: row.updated || Date.now() } : undefined)
     const subagents = includeSubagents ? subagentsFor(row.id, messages) : []
-    const { usage: _usage, todos: _todos, compactAt: _compactAt, ...visible } = row
+    const { usage: _usage, todos: _todos, compactAt: _compactAt, run: _run, front: _front, report: _report, ...visible } = row
     return {
       ...visible, ...lineUsage(row),
       ...LEGACY[current.situation],
@@ -2087,7 +2233,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       ...(current.live ? { live: current.live } : {}), openAt: isRunning ? null : openView(row),
       // Said also when there is nothing, because the screens join each new line to the one they had.
       retry: retry ?? null, silentSince: silent ?? null, askedAt: store.askedAt(row.id),
-      parent: row.parent ?? null, priority: governor.priority(row.id), ownPriority: governor.own(row.id), hold: (isRunning ? undefined : governor.holdOf(row.id)) ?? null, pausing: governor.pausingOf(row.id)?.why ?? null,
+      parent: row.parent ?? null, team: teams.viewOf(row.id), front: frontView(row), priority: governor.priority(row.id), ownPriority: governor.own(row.id), hold: (isRunning ? undefined : governor.holdOf(row.id)) ?? null, pausing: governor.pausingOf(row.id)?.why ?? null,
       situation: current.situation, situationText: current.text, situationAt: current.at, stoppedBy: current.by ?? null, dismissed: current.dismissed ?? false,
       progress: progressOf(list(row.todos)), tests: report(row.tests), cardRef: cardRefs.get(row.id) ?? null, check: current.situation === 'done' ? checks.get(row.id) ?? null : null,
       subagentsCount: includeSubagents ? subagents.length : subagentCount(row),
@@ -2223,10 +2369,11 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   const spokenIn = (data: Data): How | undefined => data.voice === true ? 'voice' : undefined
 
   /** A new conversation, which begins now or when the machine has room for it. */
-  async function openTalk({ who, project, general, agent, input, attachments = [], title, model, effort, mode, parent, priority, how }: { how?: How; who: Principal; project: Project | typeof GENERAL; general: boolean; agent: string; input: string; attachments?: LocalAttachment[]; title?: string
+  async function openTalk({ who, project, general, agent, input, attachments = [], title, model, effort, mode, parent, priority, how, cwd, front }: { how?: How; who: Principal; cwd?: string; front?: { run: string; front: string }; project: Project | typeof GENERAL; general: boolean; agent: string; input: string; attachments?: LocalAttachment[]; title?: string
     model: string | null; effort: string | null; mode?: string; parent?: string; priority?: Priority }): Promise<Data> {
-    const session = store.create(project.id, agent, title || input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'), null,
-      general ? generalFolder(ownerOf(who)) : null, { owner: ownerOf(who), kind: general ? 'general' : 'project' })
+    // One write: a front that exists is always known by its run, or it could begin again.
+    const session = store.atomic(() => { const made = store.create(project.id, agent, title || input.slice(0, 100) || (agent === 'claude' ? 'Claude Code' : agent === 'codex' ? 'Codex' : 'Antigravity'), null,
+      general ? generalFolder(ownerOf(who)) : cwd ?? null, { owner: ownerOf(who), kind: general ? 'general' : 'project' }); if (front) store.patch(made.id, front); return made })
     if (model || effort) store.setExecutionOptions(session.id, model, effort)
     if (mode || parent || title) store.patch(session.id, { ...(mode ? { mode } : {}), ...(parent ? { parent } : {}), ...(title ? { titleBy: 'ai' } : {}) })
     remember(session.id, who)
@@ -2278,6 +2425,13 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (!['claude', 'codex', 'antigravity'].includes(agent)) throw new HttpError(400, 'Agente desconhecido.')
       const input = data.text ? string(data.text, 'Mensagem', 32_000) : ''
       if (agent === 'claude') paid(input, data)
+      if (data.front !== undefined) {
+        // A front of a work that is divided in another machine.
+        if (general) throw new HttpError(400, 'Uma frente é sempre de um projeto.')
+        const options = parseExecutionOptions(data), chosen = fitted(agent, options.model ?? null, options.effort ?? null), start = frontStart(data)
+        if (agent === 'claude') await claudeSdk()
+        return reply({ session: decorate(store.get((await openFront(who, project as Project, { agent, input: string(input, 'Pedido', 32_000), title: string(data.title, 'Título', 100), ...chosen, mode: parseMode(data), priority: isPriority(data.priority) ? data.priority : undefined }, start)).id)) }, 201)
+      }
       const attachments = attachmentsOf(data.attachments, who)
       const mode = parseMode(data)
       const asked = parseExecutionOptions(data), { model, effort } = fitted(agent, asked.model ?? null, asked.effort ?? null)
@@ -2511,6 +2665,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       return reply({ session: decorate(store.get(session.id)) })
     }
     if (request.path === '/v1/resources') { changeResources(data, who); return reply(resourcesFor(who) as unknown as Data) }
+    if (request.path === '/v1/team') return reply({ team: await teams.act(String(mayWork(sessionFor(data.session, who), who).id), who, data) })
     if (request.path === '/v1/git') return reply(await gitCall(data, who))
     if (request.path === '/v1/files') return reply(filesCall(data.target, data, who))
     if (request.path === '/v1/devices') {
@@ -2539,11 +2694,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     }
     if (request.path === '/v1/interrupt') {
       const session = mayWork(sessionFor(data.session, who), who)
-      const active = activeOf(session.id)
-      if (active) halt(session.id, active)
-      else if (governor.drop(session.id)) { retries.cancel(session.id); dropLost(session.id); store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
-      else if (retries.cancel(session.id)) { dropLost(session.id); store.settle(session.id, 'interrompida', { situation: 'interrupted', by: 'user', reason: 'Você interrompeu a IA.' }, null) }
-      else throw new HttpError(409, 'A sessão não está em execução.')
+      interruptTalk(session.id)
       return reply({ ok: true }, 202)
     }
     throw new HttpError(404, 'Operação desconhecida.')
@@ -2694,6 +2845,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     if (query?.commands === '1') return reply(await slashFor(String(rawSession.agent), cwdOf(rawSession)) as unknown as Data)
     if (query?.asides === '1') return reply({ items: externalSession ? [] : beside.list(rawSession.id) })
     if (query?.agents === '1' || query?.agent !== undefined) return reply(helpers(rawSession, query.agent))
+    if (query?.front === '1') { if (externalSession) throw new HttpError(404, 'Sessão não encontrada.'); return reply({ front: await frontSeen(rawSession) }) }
     if (query?.artifacts === '1') return reply(artifactsOf(rawSession, Boolean(externalSession)))
     // An old conversation is only read when somebody opens it; what is found arrives as an event.
     if (rawSession.providerId && query?.before === undefined) void counting?.touch(String(rawSession.agent), String(rawSession.providerId))
@@ -2915,7 +3067,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       'POST uploads/:id/part': call => reply(uploads.part(uploadFor(call.params.id, call.principal, true), object(call.body))),
       'POST uploads/:id/complete': call => reply(uploads.complete(uploadFor(call.params.id, call.principal, true))),
       'POST uploads/:id/cancel': call => reply(uploads.cancel(uploadFor(call.params.id, call.principal, true))),
-      'POST start': saved, 'POST resume': saved, 'POST message': saved, 'POST queue': saved, 'POST decision': saved, 'POST interrupt': saved, 'POST session': saved, 'POST resources': saved,
+      'POST start': saved, 'POST resume': saved, 'POST message': saved, 'POST queue': saved, 'POST decision': saved, 'POST interrupt': saved, 'POST session': saved, 'POST resources': saved, 'POST team': saved,
       'GET resources': call => reply(resourcesFor(call.principal) as unknown as Data),
       'POST command': async call => reply(await interpret(interpreter(), string(call.body?.text, 'Comando', 4000), store.setting('claudeKey'), call.body?.names)),
       'POST voice': async call => {
@@ -3017,7 +3169,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
           attachmentsOf(body.attachments, who); parseMode(body); parseExecutionOptions(body)
           if (body.priority !== undefined && !isPriority(body.priority)) throw new HttpError(400, 'Prioridade inválida.')
         },
-        async start(call, { kind: _kind, moved: _moved, parent: _parent, ...body }, note) {
+        async start(call, { kind: _kind, moved: _moved, parent: _parent, front: _front, ...body }, note) {
           const { body: { session } } = await mutate({ ...call, path: '/v1/start', body })
           store.append(session.id, 'system', note)
           return String(session.id)
@@ -3043,7 +3195,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       ...machine, role, user: (() => { try { return userInfo().username } catch { return undefined } })(),
       os: { id: platform(), name: systemName(), version: release(), arch: arch() }, cores: availableParallelism(), bootedAt: Math.round((Date.now() - uptime() * 1000) / 60_000) * 60_000,
       limits: ALERT_LIMITS,
-    }, ...modules.map(module => module.info?.() ?? {}), { id: machine.id, otg: { version: VERSION, protocol: PROTOCOL, ...(newest.version() ? { latest: newest.version() } : {}) }, features }) as MachineInfo
+    }, ...modules.map(module => module.info?.() ?? {}), { id: machine.id, otg: { version: VERSION, protocol: PROTOCOL, teams: 1, ...(newest.version() ? { latest: newest.version() } : {}) }, features }) as MachineInfo
   }
 
   function activityOf(): Activity {
@@ -3199,6 +3351,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     ...(config.claudeHooks ? [every(1500, 'Pedidos do terminal', syncHooks)] : []),
   ]
   for (const module of modules) module.start?.()
+  teams.start()
   if (counting) later(timing.resume, () => { void counting.scan() })
   if (asksModels) void cleared.then(() => closed ? undefined : watchModels()).catch(() => {})
   retries.restore(new Set(interrupted.map(row => String(row.id))), session => { const row = store.get(session); return !row.card && store.setting('autoResume') !== 'off' && ['erro', 'interrompida'].includes(row.status) })
@@ -3267,6 +3420,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     finishDelivery(sessionId: string, request: number, text: string | null, told: string): boolean {
       const row = store.get(sessionId)
       if (closed || stopping() || busy(sessionId) || row.situation !== 'done' || store.queue(sessionId).length || governor.holdOf(sessionId) || retries.of(sessionId) || store.lastRequestOf(sessionId)?.sequence !== request) return false
+      // Its fronts still work, and it is called back when they end.
+      const team = teams.viewOf(sessionId)
+      if (team && !team.ended) return false
       if (text === null) store.append(sessionId, 'system', told, Date.now(), { resumed: true })
       else void run(row, text, 'normal', [], { note: told }).catch(error => note('Entrega: ' + (error instanceof Error ? error.message.slice(0, 200) : String(error))))
       return true
@@ -3283,6 +3439,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     onCards(maker: CardsMaker, tools?: ConversationTools) { cardsMaker = maker; conversationTools = tools; return () => { if (cardsMaker === maker) { cardsMaker = undefined; conversationTools = undefined } } },
     /** Whoever takes to the panel what a conversation asks of the domains. */
     onDomains(call: DomainsCall) { domainsOf = call; return () => { if (domainsOf === call) domainsOf = undefined } },
+    /** Whoever asks the panel about the other machines. */
+    onPanel(panel: Panel) { panelOf = panel; teams.kick(); return () => { if (panelOf === panel) panelOf = undefined } },
     onToCard(maker: CardMaker) { cardMaker = maker; return () => { if (cardMaker === maker) cardMaker = undefined } },
     /** A better name from the AI. It never replaces the one the owner wrote. */
     setTitle: renameByAgent,
@@ -3299,6 +3457,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       closed = true
       if (asksModels) stopWatchingModels()
       retries.close()
+      teams.close()
       governor.close()
       // What the AI was writing belongs to the conversation. The agents only answer after the database is closed, so it is kept here, for all of them.
       for (const session of running.keys()) { const text = drafts.get(session); if (text?.trim()) try { store.append(session, 'assistant', text, Date.now(), { interrupted: true }) } catch { /* Everything else still has to stop. */ } }

@@ -28,6 +28,7 @@ import { projetos } from './parts/projetos'
 import { publicados } from './parts/publicados'
 import { servidor } from './parts/servidor'
 import { sempre } from './parts/sempre'
+import { equipe } from './parts/equipe'
 import { recursos } from './parts/recursos'
 import { sessoes } from './parts/sessoes'
 import { tela } from './parts/tela'
@@ -39,7 +40,7 @@ const DIST = process.argv.includes('--dist')
 const PORT = Number(process.env.OTG_MOCK_PORT ?? 4871)
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
-const parts: Part[] = [casca, painel, sessoes, conversa, kanbans, projetos, publicados, maquina, ferramentas, terminais, tela, contas, instalar, servidor, financeiro, nuvem, dev, energia, sempre, recursos, drive, compartilhar, quadrosGithub]
+const parts: Part[] = [casca, painel, sessoes, conversa, kanbans, projetos, publicados, maquina, ferramentas, terminais, tela, contas, instalar, servidor, financeiro, nuvem, dev, energia, sempre, recursos, equipe, drive, compartilhar, quadrosGithub]
 /** O contrato congelado e o que veio depois dele, como no relay. */
 const RELAY_TABLE: Record<string, Rule> = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...STORAGE_ROUTES, ...SHARE_ROUTES, ...GITHUB_ROUTES }
 const merge = (pick: 'host' | 'relay') => Object.assign({}, ...parts.map(part => part[pick] ?? {})) as Record<string, Handler>

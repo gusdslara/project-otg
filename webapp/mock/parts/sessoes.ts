@@ -32,7 +32,7 @@ export function begin(pc: Pc, body: Row, source?: Row): Reply {
   return new Reply(201, { session: line(row) })
 }
 /** O 0.3.1 não diz de quem é a conversa nem se ela é geral. */
-const bare = (row: Row): Row => { for (const field of ['kind', 'owner', 'used', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent']) delete row[field]; return row }
+const bare = (row: Row): Row => { for (const field of ['kind', 'owner', 'used', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent', 'team', 'front']) delete row[field]; return row }
 /** O 0.3.1 lista os modelos sem dizer o que cada um aceita. */
 const bareAgent = ({ switching: _switching, modelsReason: _reason, listing: _listing, ...agent }: Row): Row => ({ ...agent, models: agent.models.map(({ id, label }: Row) => ({ id, label })) })
 const visible = (pc: Pc, row: Row) => mayReach(pc.id, { project: row.project, owner: row.owner, general: row.kind === 'general' })

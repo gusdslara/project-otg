@@ -99,7 +99,7 @@ export function startDelivery({ automation, store, folder, onError = () => {} }:
   async function look(row: Data) {
     const id = String(row.id), cwd = String(row.cwd ?? folder(row.project) ?? homedir())
     // The cards have an engine that delivers them, and a conversation opened by another hands its work over to that one.
-    if (store.setting('delivery') !== 'on' || row.card || row.parent || row.mode === 'plan' || row.situation !== 'done' || looking.has(id)) return
+    if (store.setting('delivery') !== 'on' || row.card || row.parent || row.front || row.mode === 'plan' || row.situation !== 'done' || looking.has(id)) return
     const last = store.lastRequestOf(id)
     if (!last) return
     const from = Number(last.over ?? last.since ?? last.sequence), known = store.setting('delivery:' + id)
