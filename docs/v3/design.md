@@ -110,7 +110,7 @@ Regra de encurtar, na ordem:
 
 | Situação | O que mostra |
 |---|---|
-| Tocar no endereço | copia `devops@203.0.113.10`; aviso "Copiado" junto ao texto |
+| Tocar no endereço | copia `devops@203.0.113.10`; o ícone de copiar vira o de certo e o texto pisca em verde, **sem mudar medida nenhuma**. "Copiado" só é dito ao leitor de tela (`aria-live`) |
 | Menu da máquina | Copiar só o IP · Copiar `ssh devops@203.0.113.10` |
 | Ajuste "Ocultar endereços" ligado | `devops@•••`; copiar continua funcionando |
 | Perfil sem `machines.view` | só o nome |
@@ -219,14 +219,14 @@ Dependências   [!] 2 vulneráveis (1 alta)  7 atrasadas   Pedir a correção
 
 ### 4.6 Bloco de máquina: `F/machines/MachineBlock.tsx`
 
-No Painel o bloco são duas peças. `MachineStrip`, no topo: uma linha por máquina (até 90 px no computador), com ícone, nome, endereço, custo, seis medidas compactas (`<Meter compact>`, em % onde há total) e os atalhos só com ícone e dica; aviso, tarefa e linha da volta entram embaixo só quando existem. Em tela estreita, as abas escolhem uma máquina por vez. `MachineWork`, depois de "Precisa de você": as duas listas do papel. O sistema, o tempo ligada e os botões com nome ficam na página da máquina. O esboço abaixo é o dela.
+No Painel o bloco são duas peças. `MachineStrip`, no topo: um cartão por máquina, em grade (um por linha no celular, dois a partir de 42rem, três ou quatro no computador). O nome e as ações ficam na mesma altura: as ações só com ícone e dica, à direita, 44 px no toque; a Área de trabalho sai da fileira e fica só no menu quando o cartão tem menos de 28rem. Embaixo, o endereço numa linha só (encurtado onde não cabe) e o custo; depois, na largura toda, as seis medidas compactas (`<Meter compact>`, em % onde há total), com as barras na mesma altura; aviso, tarefa e linha da volta entram só quando existem. `MachineWork`, depois de "Precisa de você": as duas listas do papel. O sistema, o tempo ligada e os botões com nome ficam na página da máquina, à direita do nome ou, abaixo de 58rem, numa fileira só embaixo dele. O esboço abaixo é o dela.
 
 Ordem fixa: cabeçalho, ações, medidas, **um** aviso, listas.
 
 ~~~
-[Ubuntu]  vps-dev  [</> Desenvolvimento]                 [...]
-          Ubuntu 24.04 · ligada há 14 dias  devops@203.0.113.10 [copiar]
-[+ Sessão] [Pedir algo] [Terminal]
+[Ubuntu]  vps-dev  [</> Desenvolvimento]   [+ Sessão] [Pedir algo] [Terminal] [...]
+          Ubuntu 24.04 · ligada há 14 dias
+          devops@203.0.113.10 [copiar]  R$ 89,90 por mês
 -------------------------------------------------------------
 Carga | CPU | RAM | Swap | Disco | Rede
 -------------------------------------------------------------

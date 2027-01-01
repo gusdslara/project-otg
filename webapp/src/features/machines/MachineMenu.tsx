@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, ExternalLink, Pencil, Power, RotateCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
+import { Copy, Ellipsis, ExternalLink, Monitor, Pencil, Power, RotateCw, ShieldCheck, SquareTerminal, Wrench } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
@@ -14,8 +14,11 @@ import type { MachineView } from '@/live/machines'
 import { lookDialog } from './look'
 import { opsLock } from './UnitRow'
 
-/** O menu de uma máquina, igual no Painel e na página dela. Quem só vê o nome não tem o que fazer aqui. */
-export function MachineMenu({ machine }: { machine: MachineView }) {
+/** A área de trabalho abre daqui: a pessoa pode e a máquina tem uma, ligada. */
+export const hasScreen = (machine: MachineView) => machine.state === 'online' && !isAway(machine) && machine.can.includes('desktop.open') && Boolean(machine.features?.desktop?.ready)
+
+/** O menu de uma máquina, igual no Painel e na página dela. Quem só vê o nome não tem o que fazer aqui. compact: na fileira de ações do cartão. */
+export function MachineMenu({ machine, compact }: { machine: MachineView; compact?: boolean }) {
   const t = useT()
   const navigate = useNavigate()
   if (!machine.can.includes('machines.view')) return null
@@ -24,8 +27,9 @@ export function MachineMenu({ machine }: { machine: MachineView }) {
   const lock = opsLock(machine)
   const { ssh } = commandsOf(machine, { agent: '' })
   return (
-    <Menu label={label} trigger={<IconButton icon={Ellipsis} label={label} className="-mr-1.5 -mt-1" />}>
+    <Menu label={label} trigger={<IconButton icon={Ellipsis} label={label} className={compact ? '-mr-1.5 pointer-fine:size-8' : '-mr-1.5 pointer-fine:-mt-0.5'} />}>
       <MenuItem icon={ExternalLink} onSelect={() => void navigate(machinePath(machine.id))}>{t('Abrir a máquina')}</MenuItem>
+      {hasScreen(machine) ? <MenuItem icon={Monitor} onSelect={() => void navigate(machinePath(machine.id) + '/tela')}>{t('Área de trabalho')}</MenuItem> : null}
       {machine.can.includes('machines.manage') ? <MenuItem icon={Pencil} onSelect={() => void lookDialog(machine)}>{t('Nome e ícone')}</MenuItem> : null}
       {machine.address || mayCommand(machine) ? <MenuSeparator /> : null}
       {machine.address ? <MenuItem icon={Copy} onSelect={() => void copy(machine.address!)}>{t('Copiar só o IP')}</MenuItem> : null}
