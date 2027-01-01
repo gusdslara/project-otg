@@ -6,7 +6,6 @@ import { Empty, Heading, PageHead, Skeletons, Tabs, TopSlot } from '@/components
 import { Button } from '@/components/ui/button'
 import { Menu, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { awayLabel, isAsleep } from '@/features/cloud/moment'
-import { MachineCost } from '@/features/finance/MachineCost'
 import { Astray, WakePanel } from '@/features/power/Jobs'
 import { keepMachine, lastMachine, machinePath, type MachineTab } from '@/features/shell/nav'
 import { Page } from '@/features/shell/Shell'
@@ -14,7 +13,7 @@ import { openSheet } from '@/features/shell/sheets'
 import { msg, useT } from '@/lib/i18n'
 import { useFleet } from '@/live/hooks'
 import { useMachines, usePerson, type MachineView } from '@/live/machines'
-import { MachineActions, MachineGap, MachineGrid, MachineHead } from './MachineBlock'
+import { MachineGap, MachineGrid, MachineHead } from './MachineBlock'
 import { Overview } from './Overview'
 
 const Tools_ = lazy(() => import('./tabs/Tools'))
@@ -53,8 +52,6 @@ export default function MachinesPage() {
       <Astray />
       {top ? <Heading title={<span className="-ml-1.5 inline-flex max-w-full">{picker}</span>} /> : null}
       <MachineHead machine={machine} title={top ? <></> : <h1 className="-ml-1.5 min-w-0 max-w-full">{picker}</h1>} />
-      <MachineCost pc={machine.id} />
-      {machine.state === 'online' ? <MachineActions machine={machine} /> : null}
       <MachineGap machine={machine} />
       <WakePanel machine={machine} />
       <div ref={strip} className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0"><Tabs<MachineTab> label={t('Partes da máquina')} className="w-max min-w-full sm:min-w-0" value={tab} onChange={next => void navigate(machinePath(machine.id, next), { replace: true })} items={tabs.map(item => ({ id: item.id, label: t(item.label) }))} /></div>

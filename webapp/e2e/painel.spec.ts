@@ -64,7 +64,7 @@ test('todas as ligadas no topo, sem abas, e o trabalho de cada uma abaixo; as de
   await expect(page.getByRole('button', { name: /, trocar de máquina$/ })).toBeVisible()
 })
 
-test('a grade segue a quantidade: no celular duas por linha e a terceira na linha inteira; no computador três ou quatro lado a lado, e uma só na largura toda', async ({ page, isMobile }) => {
+test('a grade segue a quantidade: no celular uma por linha, no tablet duas e a terceira na linha inteira; no computador três ou quatro lado a lado, e uma só na largura toda', async ({ page, isMobile }) => {
   await login(page)
   const boxes = () => page.locator('[data-machine]').evaluateAll(list => list.map(item => { const { x, y, width } = item.getBoundingClientRect(); return { x: Math.round(x), y: Math.round(y), width: Math.round(width) } }))
   /** Quantas em cada fileira, e se toda fileira vai de ponta a ponta. */
@@ -73,27 +73,29 @@ test('a grade segue a quantidade: no celular duas por linha e a terceira na linh
     const lines = [...new Set(list.map(item => item.y))].map(y => list.filter(item => item.y === y))
     return { per: lines.map(line => line.length), whole: lines.every(line => Math.abs(line.at(-1)!.x + line.at(-1)!.width - line[0]!.x - wide) <= 2) }
   }
-  const expected: [width: number, per: number[][]][] = isMobile ? [[360, [[1], [2], [2, 1], [2, 2]]], [430, [[1], [2], [2, 1], [2, 2]]], [768, [[1], [2], [2, 1], [2, 2]]]] : [[1360, [[1], [2], [3], [2, 2]]], [1920, [[1], [2], [3], [4]]]]
+  const expected: [width: number, per: number[][]][] = isMobile ? [[360, [[1], [1, 1], [1, 1, 1], [1, 1, 1, 1]]], [430, [[1], [1, 1], [1, 1, 1], [1, 1, 1, 1]]], [768, [[1], [2], [2, 1], [2, 2]]]] : [[1360, [[1], [2], [3], [2, 2]]], [1920, [[1], [2], [3], [4]]]]
   for (const n of [1, 2, 3, 4]) {
     await light(page, n)
     await expect(page.locator('[data-machine]')).toHaveCount(n, { timeout: 15_000 })
     for (const [width, per] of expected) { await page.setViewportSize({ width, height: 900 }); await expect.poll(rows, n + ' em ' + width).toEqual({ per: per[n - 1], whole: true }) }
   }
-  // Os atalhos: à esquerda das medidas no cartão largo, por cima no estreito, com 44 px no toque.
+  // As ações: numa linha só, na altura do nome e à direita dele, por cima das medidas, que ficam com a largura toda.
   await light(page, 2)
   await expect(page.locator('[data-machine]')).toHaveCount(2, { timeout: 15_000 })
   await page.setViewportSize({ width: isMobile ? 390 : 1360, height: 900 })
   const box = async (selector: string) => (await home(page).locator(selector).boundingBox())!
   const start = (await home(page).getByRole('button', { name: 'Sessão', exact: true }).boundingBox())!, load = await box('[data-measure=load]'), ram = await box('[data-measure=ram]')
-  if (isMobile) {
-    expect(start.y + start.height).toBeLessThanOrEqual(load.y)
-    expect(Math.min(start.width, start.height)).toBeGreaterThanOrEqual(44)
-    // Duas medidas por linha no cartão estreito.
-    expect(ram.y).toBeGreaterThan(load.y + load.height - 1)
-    return
-  }
-  expect(start.x + start.width).toBeLessThan(load.x)
+  const title = (await home(page).getByRole('heading').boundingBox())!
+  expect(start.x).toBeGreaterThanOrEqual(title.x + title.width - 1)
+  expect(start.y).toBeLessThan(title.y + title.height)
+  const actions = await home(page).locator('[data-actions] > *').filter({ visible: true }).evaluateAll(list => list.map(node => node.getBoundingClientRect()).map(({ y, width, height }) => ({ y, side: Math.min(width, height) })))
+  expect(actions.length).toBeGreaterThanOrEqual(4)
+  expect(new Set(actions.map(item => Math.round(item.y))).size).toBe(1)
+  for (const item of actions) expect(item.side).toBeGreaterThanOrEqual(isMobile ? 44 : 32)
+  expect(start.y + start.height).toBeLessThanOrEqual(load.y)
+  // Três medidas por linha, com as barras na mesma altura.
   expect(Math.abs(ram.y - load.y)).toBeLessThan(2)
+  if (isMobile) return
   // Filtrada, a única máquina ocupa a linha, com as seis medidas lado a lado.
   await page.getByRole('button', { name: 'Máquina: todas' }).filter({ visible: true }).click()
   await page.getByRole('menuitemcheckbox', { name: /Desktop de casa/ }).or(page.getByRole('menuitem', { name: /Desktop de casa/ })).first().click()
@@ -108,6 +110,8 @@ const clipped = (page: Page) => page.locator('[data-machine]').evaluateAll(cards
     if (!node.checkVisibility() || node.closest('.sr-only, svg')) continue
     const look = getComputedStyle(node), text = (node.textContent ?? '').trim().slice(0, 40)
     if (text && (look.overflowX !== 'visible' || look.overflowY !== 'visible') && (node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)) found.push(name + 'cortado: ' + text)
+    // O endereço é o único que se encurta: fica numa linha só, e a dica e o copiar levam o inteiro.
+    if (node.closest('[data-copy][title]')) { const lines = new Set([...node.querySelectorAll('span')].map(item => Math.round(item.getBoundingClientRect().top))); if (lines.size > 1) found.push(name + 'endereço em mais de uma linha: ' + text); continue }
     if (text && (look.textOverflow === 'ellipsis' || look.webkitLineClamp !== 'none')) found.push(name + 'pode ser cortado: ' + text)
     const box = node.getBoundingClientRect()
     if (box.width && (box.left < frame.left - 1 || box.right > frame.right + 1 || box.bottom > frame.bottom + 1)) found.push(name + 'fora da caixa: ' + (text || node.tagName))
@@ -120,7 +124,7 @@ const clipped = (page: Page) => page.locator('[data-machine]').evaluateAll(cards
   }
   return found
 }))
-test('nada é cortado nem sai do cartão, em 360, 390, 768, 1280 e 1440 px, com uma, duas, três e quatro máquinas, no Painel e em Máquinas', async ({ page }) => {
+test('nada é cortado nem sai do cartão, e o endereço fica numa linha, em 360, 390, 768, 1280 e 1920 px, com uma, duas, três e quatro máquinas, no Painel e em Máquinas', async ({ page }) => {
   test.setTimeout(120_000)
   // Nome comprido, IPv6 e a linha da volta: o pior caso que o cartão precisa aguentar.
   await page.route(/\/v1\/machines$/, async route => { const response = await route.fetch(), body = await response.json() as { items: { id: string; name: string; address?: string }[] }; for (const item of body.items) if (item.id === 'vps') { item.name = 'Servidor de produção da loja nova'; item.address = '2001:db8:85a3:1234:5678:8a2e:370:7334' } await route.fulfill({ response, json: body }) })
@@ -133,7 +137,7 @@ test('nada é cortado nem sai do cartão, em 360, 390, 768, 1280 e 1440 px, com 
       await expect(page.locator('[data-machine]')).toHaveCount(hash === '#/' ? n : 4, { timeout: 15_000 })
       await expect(page.locator('[data-machine] [data-measure]')).toHaveCount(Math.min(n, 2) * 6, { timeout: 15_000 })
       if (n > 1) await expect(page.locator('[data-machine=vps] [data-return]')).toBeVisible()
-      for (const width of [360, 390, 768, 1280, 1440]) {
+      for (const width of [360, 390, 768, 1280, 1920]) {
         await page.setViewportSize({ width, height: 900 })
         const at = hash + ' com ' + n + ' em ' + width
         await expect.poll(() => clipped(page), at).toEqual([])
@@ -162,11 +166,66 @@ test('o bloco: seis medidas na ordem fixa, o que está no ar com endereço copi�
   await vps.getByRole('button', { name: /deploy.*203\.0\.113\.10/ }).first().click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('deploy@203.0.113.10')
   await expect(vps.getByRole('link', { name: 'Terminal' })).toHaveAttribute('href', '#/terminal/vps')
-  await vps.getByRole('button', { name: 'Área de trabalho' }).click()
+  // No cartão estreito a área de trabalho fica no menu, com as outras ações da máquina.
+  await expect(vps.getByRole('link', { name: 'Área de trabalho' })).toBeHidden()
+  await vps.getByRole('button', { name: 'Ações de VPS de produção' }).click()
+  await page.getByRole('menuitem', { name: 'Área de trabalho' }).click()
   await expect(page).toHaveURL(/#\/maquinas\/vps\/tela$/)
   await page.goBack()
   await vps.getByRole('button', { name: 'Sessão', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Nova sessão' })).toBeVisible()
+})
+
+test('copiar o endereço não muda a medida de nada no cartão: o ícone vira o de certo, o texto pisca e o leitor de tela ouve', async ({ page, context, isMobile }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await login(page)
+  const card = page.locator('[data-machine=casa]'), copy = card.locator('[data-copy]')
+  await expect(card.locator('[data-measure]')).toHaveCount(6)
+  /** Caixa de tudo o que está no cabeçalho do cartão, mais quantas linhas o endereço ocupa. Só ele: as medidas mudam sozinhas. */
+  const shape = () => copy.evaluate(node => {
+    const round = (item: Element) => { const { x, y, width, height } = item.getBoundingClientRect(); return [x, y, width, height].map(value => Math.round(value * 10) / 10).join(' ') }
+    return { boxes: [...node.closest('article')!.firstElementChild!.querySelectorAll('*:not(.sr-only):not(path, rect, line, polyline)')].map(round), lines: Math.round(node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)) }
+  })
+  for (const width of isMobile ? [360, 390, 768] : [1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(copy).not.toHaveAttribute('data-copied')
+    const before = await shape()
+    await copy.click()
+    await expect(copy).toHaveAttribute('data-copied', 'true')
+    const after = await copy.evaluate(node => node.getAnimations().map(item => (item as CSSAnimation).animationName))
+    expect(await shape(), 'em ' + width).toEqual(before)
+    expect(after, 'pisca em ' + width).toEqual(['copied'])
+    expect(before.lines).toBe(1)
+    await expect(card.locator('[aria-live=polite]')).toHaveText('Copiado')
+    // Volta a ser o ícone de copiar, de novo sem mexer em nada.
+    await expect(copy).not.toHaveAttribute('data-copied')
+    expect(await shape(), 'depois, em ' + width).toEqual(before)
+  }
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('devops@203.0.113.20')
+})
+
+test('na página da máquina as ações ficam numa linha só, com o nome escrito: na altura do nome no computador e uma fileira embaixo no celular, nos quatro idiomas', async ({ page, isMobile }) => {
+  let language: typeof LANGUAGES[number] = 'pt-BR'
+  await page.route(/\/v1\/me$/, async route => { const response = await route.fetch(), json = await response.json() as { user?: { language: string } }; if (json.user) json.user.language = language; await route.fulfill({ response, json }) })
+  for (language of LANGUAGES) {
+    await page.goto('about:blank'); await page.context().clearCookies(); await page.goto('/#/maquinas/vps')
+    await page.locator('input[type=password]').fill(PASSWORD); await page.keyboard.press('Enter')
+    await expect(page.locator('html')).toHaveAttribute('lang', language)
+    const actions = page.locator('main header [data-actions]').first()
+    await expect(actions.locator('> *')).toHaveCount(4)
+    for (const width of isMobile ? [360, 390, 768] : [1280, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      const at = language + ' em ' + width
+      const boxes = await actions.locator('> *').evaluateAll(list => list.map(node => ({ y: Math.round(node.getBoundingClientRect().y), out: node.scrollWidth > node.clientWidth + 1 })))
+      expect(boxes, at).toHaveLength(4)
+      expect(new Set(boxes.map(item => item.y)).size, at).toBe(1)
+      expect(boxes.filter(item => item.out), at).toEqual([])
+      const row = (await actions.boundingBox())!, copy = (await page.locator('main header [data-copy]').first().boundingBox())!
+      if (width < 700) expect(row.y, at).toBeGreaterThanOrEqual(copy.y + copy.height - 1)
+      else expect(row.y + row.height, at).toBeLessThanOrEqual(copy.y + 1)
+      expect(await sideways(page), at).toEqual([])
+    }
+  }
 })
 
 test('a linha do projeto abre no lugar e fecha a outra; o nome abre o projeto ao lado', async ({ page }) => {

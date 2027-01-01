@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { Bar } from '@/components/Meter'
 import { Button } from '@/components/ui/button'
@@ -6,7 +7,7 @@ import { runOp } from '@/features/ops/run'
 import { attempt } from '@/features/shell/feedback'
 import { request, said } from '@/lib/api'
 import { OPERATIONS } from '@/lib/contract'
-import { bytes } from '@/lib/format'
+import { bytes, percent } from '@/lib/format'
 import { useT } from '@/lib/i18n'
 import { known, levelOf } from '@/lib/measures'
 import { ago } from '@/lib/time'
@@ -20,7 +21,7 @@ export function Disks({ machine }: { machine: MachineView }) {
   const t = useT()
   const disks = known(useMetrics(machine)?.disks) ?? []
   if (!disks.length) return null
-  return <section className="grid gap-2" aria-label={t('Discos')}><h3>{t('Discos')}</h3><ul className="grid gap-2.5">{disks.map(disk => { const part = disk.used / Math.max(1, disk.total) * 100; return <li key={disk.mount} data-tone={levelOf(part, machine.limits?.disk)} className="grid gap-1 text-sm"><span className="flex justify-between gap-2"><span className="min-w-0 truncate font-mono text-[0.8rem]">{disk.mount}</span><span className="shrink-0 tabular-nums">{t('{{used}} de {{total}}', { used: bytes(disk.used), total: bytes(disk.total) })}</span></span><Bar percent={part} /></li> })}</ul></section>
+  return <section className="grid gap-2" aria-label={t('Discos')}><h3>{t('Discos')}</h3><ul className="grid gap-2.5">{disks.map(disk => { const part = disk.used / Math.max(1, disk.total) * 100; const tone = levelOf(part, machine.limits?.disk); return <li key={disk.mount} data-tone={tone} className="grid gap-1 text-sm"><span className="flex items-center justify-between gap-2"><span className="flex min-w-0 items-center gap-1.5"><span className="min-w-0 truncate font-mono text-[0.8rem]" title={disk.mount}>{disk.mount}</span>{tone === 'muted' ? null : <TriangleAlert className="size-3.5 shrink-0 text-tone" role="img" aria-label={tone === 'danger' ? t('crítico') : t('atenção')} />}</span><span className="shrink-0 tabular-nums"><span className="text-muted">{t('{{used}} de {{total}}', { used: bytes(disk.used), total: bytes(disk.total) })}</span> · {percent(part)}</span></span><Bar percent={part} /></li> })}</ul></section>
 }
 
 /** O que ocupa o disco. Medir varre as pastas: só acontece a pedido (ou a cada 6 h, na máquina). */

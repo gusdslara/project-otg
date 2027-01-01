@@ -96,10 +96,10 @@ export function Overview({ needs, running, today, online, machines, sum }: { nee
   ]
   return (
     <nav aria-label={t('Resumo da Home')} className="hidden gap-2 @min-[44rem]/page:grid @min-[44rem]/page:grid-cols-5">{items.map(({ id, to, icon: Icon, tone, value, label, note }) => (
-      <Link key={id} to={to} data-overview={id} data-tone={tone} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-xl border bg-surface px-3 py-2 transition-colors hover:border-line-strong">
-        <Icon className="row-span-2 size-4 text-tone" aria-hidden />
+      <Link key={id} to={to} data-overview={id} data-tone={tone} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-2.5 rounded-xl border bg-surface px-3 py-2 @max-[56rem]/page:gap-x-2 @max-[56rem]/page:px-2.5 transition-colors hover:border-line-strong">
+        <Icon className="size-4 text-tone" aria-hidden />
         <span className="flex min-w-0 items-baseline gap-2"><strong className="text-lg font-semibold leading-tight tabular-nums">{value}</strong>{note ? <span className={cn('truncate text-xs', tone === 'danger' ? 'font-medium text-tone-ink' : 'text-muted')}>{note}</span> : null}</span>
-        <span className="truncate text-xs text-muted">{label}</span>
+        <span className="col-start-2 text-xs leading-tight text-muted">{label}</span>
       </Link>
     ))}</nav>
   )
