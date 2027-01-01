@@ -1,5 +1,5 @@
 import type { AlertCare, MachineAlert, OpId, Plan, Principal, Task, Text } from '../../shared/contract.ts'
-import { CAPABILITIES, LOCAL_OWNER } from '../../shared/contract.ts'
+import { CAPABILITIES, LOCAL_OWNER, LOW_SPACE } from '../../shared/contract.ts'
 import { askHaiku, claudeReady } from '../agents.ts'
 import { HttpError, type Data } from '../common.ts'
 import { clip, mask, untrusted } from '../kanban/text.ts'
@@ -191,7 +191,7 @@ export function createMender(context: HostContext, plans: ReturnType<typeof crea
       if (!note.first) note.first = now
       if (!context.locks().ops) { note.care = { state: 'person', why: text(LOCKED_HERE) }; continue }
       const moves = movesFor(alert)
-      const reason = NO_MOVE[alert.id] ?? (alert.id.startsWith('disk:') ? FULL : undefined)
+      const reason = NO_MOVE[alert.id] ?? (alert.id.startsWith('disk:') || alert.id.startsWith(LOW_SPACE) ? FULL : undefined)
       if (!moves.length) { note.care = /^(load|ram|swap)$/.test(alert.id) ? { state: 'watch', why: HELD } : { state: 'person', ...(reason ? { why: reason } : {}) }; continue }
       if (now < note.next) continue
       if (note.tries.length >= mending.tries) { await giveUp(alert, note, text('O OTG tentou {{count}} vezes hoje, e o aviso continua.', { count: note.tries.length }), await lastWords(alert.id).catch(() => '')); continue }

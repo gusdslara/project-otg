@@ -194,6 +194,35 @@ test('PC fora do ar responde na hora com desde quando, avisa uma vez e retira o 
   } finally { rmSync(path, { recursive: true, force: true }) }
 })
 
+test('pouco espaço em disco toca uma vez, também depois de um reinício, e o aviso sai quando o espaço volta; os outros avisos da máquina não tocam', async () => {
+  const path = mkdtempSync(join(tmpdir(), 'otg-push-')), file = join(path, 'push.json')
+  try {
+    const s = station(file), rang = (): Data[] => s.sent.filter(item => item.tag !== 'host:casa')
+    const low = (value: string) => ({ id: 'space:/', level: 'danger', value, what: { text: 'Pouco espaço no disco {{mount}}: {{value}} livres.', params: { mount: '/', value } } }), other = { id: 'ram', level: 'danger', what: { text: 'RAM em {{value}}.', params: { value: '95%' } } }
+    const tell = (r: ReturnType<typeof s.open>, seq: number, ...alerts: Data[]) => r.relay({ method: 'POST', path: '/host/casa/events', token: 'k', body: { epoch: 'a', items: [{ seq, type: 'machine.alerts', alerts }] } })
+    let r = s.open()
+    await r.poll({ name: 'PC de Casa' })
+    await tell(r, 1, other)
+    await settled(file)
+    assert.equal(rang().length, 0)
+    await tell(r, 2, other, low('9,8 GB'))
+    await settled(file)
+    assert.deepEqual(rang(), [{ title: 'PC de Casa está quase sem espaço', body: 'Pouco espaço no disco /: 9,8 GB livres.', tag: 'space:casa', hash: '#/?lado=avisos:casa' }])
+    await tell(r, 3, low('7,1 GB'))
+    r = s.open()
+    await r.poll({ name: 'PC de Casa' })
+    await tell(r, 4, low('5,0 GB'))
+    await settled(file)
+    assert.equal(rang().length, 1, 'cair mais, ou reiniciar, não toca de novo')
+    await tell(r, 5, other)
+    await settled(file)
+    assert.deepEqual([rang().length, rang()[1]?.tag, rang()[1]?.clear, rang()[1]?.silent], [2, 'space:casa', true, true])
+    await tell(r, 6, low('9,0 GB'))
+    await settled(file)
+    assert.equal(rang().length, 3, 'encher outra vez é novidade')
+  } finally { rmSync(path, { recursive: true, force: true }) }
+})
+
 test('sem ajuste nenhum, o PC só é dado como fora do ar depois de cinco minutos, e uma vez', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 1_700_000_000_000 })
   const told: string[] = []

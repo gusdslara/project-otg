@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Pool } from 'pg'
 import {
   CHANNEL_PATHS, HOST_ROUTES, KANBAN_ROUTES, LOCAL_OWNER, PROTOCOL, ROLES, type AuditEntry, type Capability, type ChannelUse, type Enrollment, type JobExtras, type Language, type Machine as MachineView, type MachineAlert, type MachineInfo, type Me,
-  type Metrics, type Place, type PollInfo, type PollReply, type Principal, type ProjectRef, type Rule, type Text, type User, reaches,
+  type Metrics, type Place, type PollInfo, type PollReply, type Principal, type ProjectRef, type Rule, type Text, type User, reaches, LOW_SPACE,
 } from '../shared/contract.ts'
 import { auditParams, createDoorLog, type Audit } from './access/audit.ts'
 import { createAttempts, createCodeGuard, createCredentials, UNKNOWN_MACHINE, type AccessRecord } from './access/credentials.ts'
@@ -182,6 +182,14 @@ export function createRelay(
     Object.assign(machine, told(data))
     if (!machine.production && machine.info?.role === 'deploy') { machine.production = true; saveRecords() }
     if (machine.production) keepMark(machine)
+    if (Array.isArray(data.alerts)) spaceNotice(machine)
+  }
+  /** Rings once when a disk is almost without space, and takes the notice away when it is not any more. The other alerts of a machine are only on the screen. */
+  function spaceNotice(machine: Machine) {
+    const key = machine.entry.id, tag = 'space:' + key, low = machine.alerts?.find(alert => typeof alert?.id === 'string' && alert.id.startsWith(LOW_SPACE) && typeof alert.what?.text === 'string')
+    const about = { tag, hash: '#/?lado=avisos:' + encodeURIComponent(key), to: { machine: key, can: 'machines.view' } } as const, name = nameOf(machine)
+    if (low) push?.notify({ title: { text: '{{name}} está quase sem espaço', params: { name } }, body: low.what, ...about }, 'low')
+    else if (push?.last(tag) === 'low') push.notify({ title: { text: '{{name}}: o aviso de espaço saiu', params: { name } }, body: { text: 'O disco não está mais no limite, ou alguém dispensou o aviso.' }, clear: true, silent: true, ...about }, 'ok')
   }
   /** Also in the registry, which survives a time with version 0.3.1. Without room to write, the record of the machine still says it, and the next poll tries again. */
   function keepMark({ entry, production }: Machine) { try { registry.markProduction(entry.id, production) } catch { /* As above. */ } }
