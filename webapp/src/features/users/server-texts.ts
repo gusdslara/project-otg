@@ -87,3 +87,10 @@ export const notices = [
   msg('{{name}} foi pareado por código em {{machine}}.'),
   msg('{{name}} foi pareado por código em {{machine}} e só abre depois de aprovado.'),
 ]
+
+/** O detalhe de "devices/adb end" no registro: por que acabou um acesso por adb que ninguém desligou (src/relay.ts). */
+export const adbEnds = [
+  msg('Acabou o prazo.'),
+  msg('Quem ligou perdeu o acesso.'),
+  msg('A trava da máquina foi fechada.'),
+]

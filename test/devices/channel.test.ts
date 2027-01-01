@@ -164,7 +164,7 @@ test('o limite é de cada uso: aparelhos demais não tiram o lugar da área de t
 test('trava ausente no host.json recusa com o motivo, também para administrador; só "devices": true escrito a abre', async () => {
   const relay = { url: 'https://painel.exemplo.com', token: 'pc-casa' }, channel = { id: 'a', ticket: 'x'.repeat(43) }
   const open = async (remote: unknown) => {
-    const app = hostApp({ config: { relay, ...(remote === undefined ? {} : { remote }) } })
+    const app = hostApp({ config: { relay, adb: '/nao/existe/adb', ...(remote === undefined ? {} : { remote }) } })
     try {
       const who = { principal: person('admin'), token: 'credencial-do-relay', channel }, call = (action: string) => app.call('POST', 'devices/adb', { action, hours: 8, ...PHONE }, who)
       const answers = [await call('pair'), await call('open'), await call('resume')], list = await app.call('GET', 'devices/adb', undefined, who)
@@ -183,8 +183,8 @@ test('trava ausente no host.json recusa com o motivo, também para administrador
   assert.deepEqual((await open(undefined)).locks, { ops: true, terminal: true, desktop: true, devices: false })
   const { answers, feature, locks } = await open({ devices: true })
   assert.deepEqual(locks, { ops: true, terminal: true, desktop: true, devices: true })
-  const notYet = 'Esta versão do OTG ainda não liga aparelhos por adb.'
-  assert.deepEqual([answers.map(({ status, body }) => [status, body.error]), feature], [[[501, notYet], [501, notYet], [501, notYet]], { ready: false, reason: notYet }])
+  const missing = 'Falta o adb nesta máquina. Instale o pacote adb (platform-tools do Android).'
+  assert.deepEqual([answers.map(({ status, body }) => [status, body.error]), feature], [[[409, missing], [409, missing], [409, missing]], { ready: false, reason: missing }])
 })
 
 test('painel novo com máquina antiga: o recurso e a rota dizem para atualizar o OTG dela, sem repassar o pedido', async t => {
@@ -205,17 +205,17 @@ test('painel novo com máquina antiga: o recurso e a rota dizem para atualizar o
 
 test('máquina nova com painel antigo: o recurso diz para atualizar o painel, avisa quem está olhando, e volta quando ele é atualizado', async () => {
   // Without looking for a newer OTG, which also tells how the machine is.
-  const app = hostApp({ config: { versions: false, relay: { url: 'https://painel.exemplo.com', token: 'pc-casa' }, remote: { devices: true } } }), a = await world()
+  const app = hostApp({ config: { versions: false, adb: '/nao/existe/adb', relay: { url: 'https://painel.exemplo.com', token: 'pc-casa' }, remote: { devices: true } } }), a = await world()
   const reason = () => app.host.context.machine().features.devices.reason, told = () => app.items.filter(item => item.type === 'machine').map(item => item.machine.features.devices.reason)
-  const older = 'Atualize o OTG do painel: o dele ainda não liga aparelhos por adb.', notYet = reason()
+  const older = 'Atualize o OTG do painel: o dele ainda não liga aparelhos por adb.', usual = reason()
   try {
-    assert.notEqual(notYet, older, 'antes da primeira resposta ninguém sabe')
+    assert.notEqual(usual, older, 'antes da primeira resposta ninguém sabe')
     // What a panel of version 0.18.0 answers, and then one of 0.3.1.
     for (const answer of [{ protocol: 3, approvePairing: false }, {}, { protocol: 3, channels: ['desktop' as const] }]) { app.host.relayAnswered(answer); assert.equal(reason(), older) }
     assert.deepEqual(told(), [older], 'um aviso, e não um por resposta')
     const { body } = await a.poll('casa', { protocol: 3 })
     assert.deepEqual(body.channels, ['desktop', 'devices'])
     app.host.relayAnswered(body)
-    assert.deepEqual([reason(), told()], [notYet, [older, notYet]])
+    assert.deepEqual([reason(), told()], [usual, [older, usual]])
   } finally { await a.close(); app.close() }
 })

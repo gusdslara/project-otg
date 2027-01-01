@@ -34,7 +34,6 @@
   "Atualize o OTG desta máquina.": "Update the OTG on this machine.",
   "Atualize o OTG do painel: o dele ainda não liga aparelhos por adb.": "Update the OTG of the dashboard: it cannot connect devices over adb yet.",
   "Esta máquina não aceita aparelhos por adb. Só se libera no host.json dela.": "This machine does not accept devices over adb. It can only be allowed in its host.json.",
-  "Esta versão do OTG ainda não liga aparelhos por adb.": "This version of OTG cannot connect devices over adb yet.",
   "Este não é o endereço da página que não abriu. Comece de novo e cole o endereço inteiro, que começa com http://.": "This is not the address of the page that did not open. Start again and paste the whole address, which starts with http://.",
   "Há aparelhos demais ligados. Desligue um para ligar outro.": "Too many devices are connected. Disconnect one to connect another.",
   "O site não liberou a entrada. Comece de novo e aceite o pedido.": "The site did not allow the sign-in. Start again and accept the request.",
@@ -440,5 +439,19 @@
   "A máquina que guarda estes arquivos está desligada ou sem conexão. Tente de novo mais tarde.": "The machine that holds these files is off or offline. Try again later.",
   "Este arquivo não faz parte do que foi compartilhado.": "This file is not part of what was shared.",
   "O OTG desta máquina ainda não lista o que foi gerado. Atualize-o para compartilhar.": "The OTG on this machine does not list what was generated yet. Update it to share.",
-  "Muitas tentativas. Espere alguns minutos.": "Too many attempts. Wait a few minutes."
+  "Muitas tentativas. Espere alguns minutos.": "Too many attempts. Wait a few minutes.",
+  "Falta o adb nesta máquina. Instale o pacote adb (platform-tools do Android).": "adb is missing on this machine. Install the adb package (Android platform-tools).",
+  "O código não foi aceito ou já venceu. Gere outro no aparelho.": "The code was not accepted or has expired. Get a new one on the device.",
+  "O adb não conectou ao aparelho. Pareie de novo.": "adb could not connect to the device. Pair it again.",
+  "O aparelho não aceitou a chave desta máquina. Pareie de novo.": "The device did not accept this machine's key. Pair it again.",
+  "O aparelho conectou e não respondeu ao adb.": "The device connected but did not answer adb.",
+  "Tipo de aparelho inválido.": "Invalid device type.",
+  "Nome do aparelho inválido.": "Invalid device name.",
+  "Modelo do aparelho inválido.": "Invalid device model.",
+  "Não há porta livre para mais um aparelho nesta máquina (de 25500 a 25599). Desligue um e tente de novo.": "There is no free port for another device on this machine (25500 to 25599). Disconnect one and try again.",
+  "{{name}} já ligou este aparelho.": "{{name}} has already connected this device.",
+  "O código de pareamento tem 6 números.": "The pairing code has 6 digits.",
+  "Escolha 1 hora, 8 horas ou até desligar.": "Choose 1 hour, 8 hours or until turned off.",
+  "O aparelho foi desligado agora. Tente de novo.": "The device was just disconnected. Try again.",
+  "Só quem ligou este aparelho ou um administrador o desliga.": "Only whoever connected this device or an administrator can disconnect it."
 }

@@ -568,5 +568,9 @@
   "Copiar o endereço de {{name}}": "Copiar la dirección de {{name}}",
   "Pasta vazia. O que você puser nela aparece em todas as máquinas.": "Carpeta vacía. Lo que pongas en ella aparece en todas las máquinas.",
   "Aqui estão os primeiros 200. Abra no Drive para ver todos.": "Estos son los primeros 200. Abre en Drive para verlos todos.",
-  "Contas e Drive": "Cuentas y Drive"
+  "Contas e Drive": "Cuentas y Drive",
+  "Acabou o acesso de um aparelho por adb": "Terminó el acceso de un aparato por adb",
+  "Acabou o prazo.": "Se acabó el plazo.",
+  "Quem ligou perdeu o acesso.": "Quien lo conectó perdió el acceso.",
+  "A trava da máquina foi fechada.": "Se cerró el bloqueo de la máquina."
 }

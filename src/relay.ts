@@ -686,7 +686,7 @@ export function createRelay(
         } else if (item.type === 'session.removed') {
           push?.cancel(`session:${hostId}:${item.id}`)
           tellEach(talkListeners, 'Conversa', hostId, String(item.id), null)
-        }
+        } else if (item.type === 'devices' && item.ended) deviceEnded(hostId, item.ended)
       }
       // They have no number and are not kept: whoever is watching now gets the last ones.
       for (const event of (Array.isArray(data.live) ? data.live : []).slice(-5)) if (event?.type === 'machine.live' && event.metrics) {
@@ -707,6 +707,12 @@ export function createRelay(
       return reply({ ok: true })
     }
     throw unknownRoute()
+  }
+
+  /** A period of a device by adb that nobody turned off: no request would tell the log when it ended. What the machine says is cut, and only the reasons known here are written. */
+  function deviceEnded(hostId: string, { device, name, by, at, why }: Data) {
+    const detail = new Map([['time', 'Acabou o prazo.'], ['access', 'Quem ligou perdeu o acesso.'], ['lock', 'A trava da máquina foi fechada.']]).get(why), said = (value: unknown) => typeof value === 'string' ? value.slice(0, 100) : ''
+    if (detail) write({ user: null, ip: null, machine: hostId, action: 'devices/adb end', target: said(device), params: { device: said(device), name: said(name), user: said(by?.name), ...(Number.isSafeInteger(at) ? { at } : {}) }, result: 'ok', detail })
   }
 
   /** What an answer of the host changes in the list of devices. Kept at once: the next poll brings the same list and would not look like news. */

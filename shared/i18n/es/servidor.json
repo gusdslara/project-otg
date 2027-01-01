@@ -34,7 +34,6 @@
   "Atualize o OTG desta máquina.": "Actualiza el OTG de esta máquina.",
   "Atualize o OTG do painel: o dele ainda não liga aparelhos por adb.": "Actualiza el OTG del panel: el suyo todavía no conecta aparatos por adb.",
   "Esta máquina não aceita aparelhos por adb. Só se libera no host.json dela.": "Esta máquina no acepta aparatos por adb. Solo se permite en su host.json.",
-  "Esta versão do OTG ainda não liga aparelhos por adb.": "Esta versión de OTG todavía no conecta aparatos por adb.",
   "Este não é o endereço da página que não abriu. Comece de novo e cole o endereço inteiro, que começa com http://.": "Esta no es la dirección de la página que no se abrió. Empieza de nuevo y pega la dirección completa, que empieza con http://.",
   "Há aparelhos demais ligados. Desligue um para ligar outro.": "Hay demasiados aparatos conectados. Desconecta uno para conectar otro.",
   "O site não liberou a entrada. Comece de novo e aceite o pedido.": "El sitio no permitió la entrada. Empieza de nuevo y acepta la solicitud.",
@@ -440,5 +439,19 @@
   "A máquina que guarda estes arquivos está desligada ou sem conexão. Tente de novo mais tarde.": "La máquina que guarda estos archivos está apagada o sin conexión. Inténtalo de nuevo más tarde.",
   "Este arquivo não faz parte do que foi compartilhado.": "Este archivo no forma parte de lo compartido.",
   "O OTG desta máquina ainda não lista o que foi gerado. Atualize-o para compartilhar.": "El OTG de esta máquina aún no lista lo generado. Actualízalo para compartir.",
-  "Muitas tentativas. Espere alguns minutos.": "Demasiados intentos. Espera unos minutos."
+  "Muitas tentativas. Espere alguns minutos.": "Demasiados intentos. Espera unos minutos.",
+  "Falta o adb nesta máquina. Instale o pacote adb (platform-tools do Android).": "Falta adb en esta máquina. Instala el paquete adb (platform-tools de Android).",
+  "O código não foi aceito ou já venceu. Gere outro no aparelho.": "El código no fue aceptado o ya venció. Genera otro en el aparato.",
+  "O adb não conectou ao aparelho. Pareie de novo.": "adb no se conectó al aparato. Emparéjalo de nuevo.",
+  "O aparelho não aceitou a chave desta máquina. Pareie de novo.": "El aparato no aceptó la clave de esta máquina. Emparéjalo de nuevo.",
+  "O aparelho conectou e não respondeu ao adb.": "El aparato se conectó y no respondió a adb.",
+  "Tipo de aparelho inválido.": "Tipo de aparato no válido.",
+  "Nome do aparelho inválido.": "Nombre del aparato no válido.",
+  "Modelo do aparelho inválido.": "Modelo del aparato no válido.",
+  "Não há porta livre para mais um aparelho nesta máquina (de 25500 a 25599). Desligue um e tente de novo.": "No hay un puerto libre para otro aparato en esta máquina (de 25500 a 25599). Desconecta uno e inténtalo de nuevo.",
+  "{{name}} já ligou este aparelho.": "{{name}} ya conectó este aparato.",
+  "O código de pareamento tem 6 números.": "El código de emparejamiento tiene 6 números.",
+  "Escolha 1 hora, 8 horas ou até desligar.": "Elige 1 hora, 8 horas o hasta desconectar.",
+  "O aparelho foi desligado agora. Tente de novo.": "El aparato se acaba de desconectar. Inténtalo de nuevo.",
+  "Só quem ligou este aparelho ou um administrador o desliga.": "Solo quien conectó este aparato o un administrador puede desconectarlo."
 }

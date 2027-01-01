@@ -1,6 +1,6 @@
 # Aparelhos por adb: especificação e plano
 
-**Situação: etapa 1 pronta (canal e contrato). Ainda não liga nenhum aparelho.** A máquina recusa o pedido com o motivo até a etapa 2.
+**Situação: etapas 1 e 2 prontas (canal, contrato e máquina).** A máquina já pareia, conecta e limpa. Ainda falta o app, na etapa 3: sem ele nenhum aparelho se liga.
 
 O app do OTG instalado em um Android deixa uma máquina do painel (a VPS, por exemplo) acessar aquele aparelho por `adb`, para instalar, abrir e testar apps. Sem Termux, sem VPN e sem porta aberta na internet.
 
@@ -83,18 +83,30 @@ agente → adb (máquina) → 127.0.0.1:porta → host → relay → app → adb
 | --- | --- |
 | `shared/contract.ts` | permissão, rotas, trava, evento e recurso da [seção 5](#5-contrato) |
 | `src/channel/index.ts` | o uso `devices` do canal: permissão, quem abre e limites vêm de cada uso (feito) |
-| `src/devices/` | módulo do host. Hoje só recusa com o motivo; faltam portas, `adb`, estado, prazo e limpeza |
+| `src/devices/` | módulo do host (feito): `index.ts` tem prazo, estado e rotas; `bridge.ts`, a porta e a cópia; `adb.ts`, as quatro chamadas do `adb` |
 | `android/src/phone/kotlin/otg/` | `AdbFinder.kt` (mDNS), `AdbBridge.kt` (cópia entre o WebSocket do OkHttp e o socket), `AdbService.kt` (serviço em primeiro plano, notificação e código) e a tela |
 | `webapp/src/features/machines/` | a lista **Aparelhos** e a chave da máquina |
 | `src/otg-tools.ts` | as ferramentas dos agentes, na etapa 4 |
 
 O serviço do adb é separado do `LiveService`: um pode ser desligado sem o outro.
 
-**Portas.** De 25500 a 25599, só em `127.0.0.1`. Se a porta guardada estiver ocupada, o host escolhe outra e a tela mostra a nova.
+**Portas.** De 25500 a 25599, só em `127.0.0.1`. Se a porta guardada estiver ocupada, o host escolhe outra e a tela mostra a nova. A porta é lembrada também depois do prazo. Com todas ocupadas por aparelhos no prazo ou por outros programas, a máquina recusa com 409.
+
+**O que a máquina pede ao `adb`.** Só isto, sempre com o endereço escrito:
+
+| Momento | Chamadas |
+| --- | --- |
+| Parear | `adb pair 127.0.0.1:porta`, com o código na entrada padrão. Vale o texto "Successfully paired": o `adb` termina com 0 também quando falha |
+| Conectar | `adb connect 127.0.0.1:porta` e `adb -s 127.0.0.1:porta get-state`, repetido por até 20 s enquanto não responde `device` |
+| Canal que cai, fim do prazo, desligar, perder o acesso, parar o serviço | `adb disconnect 127.0.0.1:porta` |
+
+O `adb` só é chamado quando o app já entrou no canal. Para saber disso a máquina manda um ping de WebSocket: o relay só lê a máquina quando o outro lado chega.
+
+**Onde está o `adb`.** Na chave `adb` do `host.json` (caminho inteiro), se houver; senão no `PATH`, em `ANDROID_HOME`, em `ANDROID_SDK_ROOT` ou em `~/Android/Sdk`. Sem ele, `features.devices.reason` e a resposta (409) dizem que falta.
 
 **Duração "até eu desligar".** O canal acaba em 8 horas (`lifeMs`). O app abre outro, e o relay confere a permissão de novo a cada vez.
 
-**Reinício.** Reiniciado o OTG da máquina, os aparelhos reconectam sozinhos dentro do prazo. Reiniciado o aparelho, a chave continua como estava, mas o Android pode pedir para religar a depuração.
+**Reinício.** Ao parar, o OTG fecha as portas e desconecta só os endereços dele. Se caiu sem tempo para isso, faz a limpeza ao voltar. Os prazos ficam guardados, e os aparelhos reconectam sozinhos dentro deles, na mesma porta. Se a trava foi fechada nesse meio-tempo, os prazos acabam. Se foi o OTG que iniciou o servidor do `adb`, o systemd encerra esse servidor junto com o serviço. Reiniciado o aparelho, a chave continua como estava, mas o Android pode pedir para religar a depuração.
 
 ## 5. Contrato
 
@@ -110,11 +122,13 @@ Definido na etapa 1, em `shared/contract.ts`. `GET devices` e `POST devices` já
 | `POST devices/adb` `open` | `{device, name, model?, kind?, hours: 1, 8 ou null}`. Começa um prazo e abre o canal da conexão. Pede senha de até 5 min e entra no registro |
 | `POST devices/adb` `resume` | `{device}`. Outro canal dentro do prazo que já corre, sem senha, sem mudar o prazo e sem linha no registro |
 | `POST devices/adb` `close` | `{device}`. Desliga. Vale para quem ligou e para o administrador, também com a trava fechada |
-| evento `devices` | `{type: 'devices', devices: AdbDevice[]}`, a lista inteira, para quem tem a permissão naquela máquina |
+| evento `devices` | `{type: 'devices', devices: AdbDevice[], ended?}`, a lista inteira, para quem tem a permissão naquela máquina. `ended` diz o que acabou sem ninguém desligar (`time`, `access` ou `lock`), e o relay o escreve no registro como `devices/adb end` |
 
-`AdbDevice`: `id`, `name`, `model?`, `kind` (`phone`, `watch`, `tv`), `address` (`127.0.0.1:25500`, ou `null` enquanto só pareia), `state`, `by` (`id`, `name`), `since`, `until` (`null`: até alguém desligar) e `error?`. Os estados são `pairing`, `connecting`, `connected` e `away` (sem canal, à espera de o aparelho voltar). Acabado o prazo, o aparelho sai da lista.
+`AdbDevice`: `id`, `name`, `model?`, `kind` (`phone`, `watch`, `tv`), `address` (`127.0.0.1:25500`, ou `null` enquanto só pareia), `state`, `by` (`id`, `name`), `since`, `until` (`null`: até alguém desligar) e `error?`. Os estados são `pairing`, `connecting`, `connected` e `away` (sem canal, à espera de o aparelho voltar). Em `pairing`, `until` é até quando a máquina espera. Acabado o prazo, o aparelho sai da lista. Se o `adb` falha, o aparelho fica em `away` com `error`, e o prazo continua.
 
-**Por que `resume` é separado.** O canal cai e volta muitas vezes em um prazo, e a senha só se pede no começo. A permissão é conferida sempre. Quem guarda o prazo é a máquina: sem prazo correndo para aquele aparelho **e** aquela pessoa, ela responde 403 com `elevate` e `fresh`, e o app faz `open`.
+**Por que `resume` é separado.** O canal cai e volta muitas vezes em um prazo, e a senha só se pede no começo. A permissão é conferida sempre. Quem guarda o prazo é a máquina: sem prazo correndo para aquele aparelho **e** aquela pessoa, ela responde 403 com `elevate` e `fresh`, e o app faz `open`. Um administrador também não faz `resume` do aparelho de outra pessoa.
+
+**Aparelho já ligado por outra pessoa.** `pair` e `open` respondem 409 com o nome dela. Só um administrador assume o lugar, com um prazo novo no nome dele.
 
 **O canal.** `pair`, `open` e `resume` respondem um `ChannelTicket`. O app abre `wss` em `/v1/channel/devices` com os subprotocolos `otg.v3`, `ticket.<bilhete>` e `proof.<prova>`, em que a prova é o HMAC-SHA256 do bilhete com a credencial do app, em base64url.
 
@@ -133,8 +147,9 @@ O bilhete de um não abre o do outro. Cada uso é uma linha de `CHANNEL_USES`, e
 | Código | O que quer dizer no canal de aparelhos |
 | --- | --- |
 | 1000 | Em `pair`: pareado |
+| 4001 | Este aparelho abriu outro canal, que tomou o lugar deste: nada a fazer |
 | 4003 | Acabou o prazo ou alguém desligou: a chave do aparelho volta para desligada |
-| 4005 | O `adb` não conseguiu; o motivo vem junto, em até 120 bytes |
+| 4005 | O `adb` não conseguiu; o motivo vem junto, em até 120 bytes, no idioma da pessoa. O prazo continua: depois de parear, o app faz `resume` |
 | 4008 | Oito horas do canal: o app faz `resume` |
 | 4403 | Perdeu a permissão ou a credencial |
 | 1011 e os outros | A conexão caiu: o app faz `resume` |
@@ -148,10 +163,9 @@ O bilhete de um não abre o do outro. Cada uso é uma linha de `CHANNEL_USES`, e
 | 403 `lock: devices` | Trava fechada ou ausente |
 | 501 `outdated` | A máquina é de antes disto: "Atualize o OTG dela" |
 | 404 "Operação desconhecida." | O painel é de antes disto. `features.devices.reason` da máquina também pede para atualizar o painel |
-| 409 | Não foi o app, ou a máquina não está ligada ao painel |
+| 409 | Não foi o app, a máquina não está ligada ao painel, falta o `adb`, não há porta livre, ou outra pessoa já ligou o aparelho |
 | 429 | Canais demais ao mesmo tempo |
 | 502 | A máquina aceitou e não abriu o canal |
-| 501 sem `outdated` | Só até a etapa 2: a máquina ainda não liga aparelhos |
 
 Com uma máquina antiga, o relay completa `features.devices` com "Atualize o OTG desta máquina.". Um relay novo diz em cada resposta à máquina os usos do canal que conhece (`PollReply.channels`), e por isso a máquina nova sabe quando o antigo é o painel.
 
@@ -187,7 +201,7 @@ Cada uma é um PR com testes, e as duas primeiras não mudam nada para quem já 
 | # | Etapa | Entrega | Depende de |
 | --- | --- | --- | --- |
 | 1 (feita) | Canal e contrato | O canal atende a mais de um uso; permissão, trava, rotas e evento | nada |
-| 2 | Máquina | Módulo `src/devices`, com porta, parear, conectar, prazo e limpeza | 1 |
+| 2 (feita) | Máquina | Módulo `src/devices`, com porta, parear, conectar, prazo e limpeza | 1 |
 | 3 | App: o próprio aparelho | Tela, serviço, código pela notificação; no console, a lista e a chave. **É a primeira versão que se usa** | 2 |
 | 4 | Ferramentas dos agentes | `devices_list`, `device_install`, `device_open` e `device_screen`, com as recusas | 3 |
 | 5 | Relógio e Fire TV | O celular como ponte para outros aparelhos do mesmo Wi-Fi | 3 |
@@ -199,7 +213,7 @@ A etapa 3 publica a versão nova do painel, das máquinas e do app.
 ## 9. Testes
 
 - **Canal:** a área de trabalho continua igual; o bilhete de um uso não serve para o outro; sem `devices.connect`, recusa; perder a permissão corta.
-- **Máquina:** `adb` falso que registra as chamadas. Trava ausente recusa; a porta só escuta em `127.0.0.1`; o código não aparece nos argumentos nem no log; o prazo desconecta só aquele aparelho; `kill-server` nunca é chamado; depois de um reinício, a porta é a mesma.
+- **Máquina** (`test/devices/machine.test.ts`): relay e host de verdade, com um `adb` falso que registra as chamadas. Trava ausente recusa; a porta só escuta em `127.0.0.1`; o código não aparece nos argumentos nem no log; o prazo desconecta só aquele aparelho; `kill-server` nunca é chamado; depois de um reinício, a porta é a mesma.
 - **App:** chave desligada depois de instalar e de atualizar; serviço mDNS de outro aparelho é ignorado; código pela notificação; rede que cai e volta; fim do prazo; destino fora da rede local recusado.
 - **Ponta a ponta:** um `adb` de verdade contra um emulador, pelo canal inteiro: conectar, instalar um APK, abrir e tirar uma captura.
 - **Telas:** 360 a 1280 px, claro e escuro, quatro idiomas.
