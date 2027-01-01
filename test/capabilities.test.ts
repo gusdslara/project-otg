@@ -127,13 +127,15 @@ test('os agentes acham os compiladores da máquina e o SDK do Android, mesmo qua
   try {
     const made = ['.sdkman/candidates/java/current/bin', '.sdkman/candidates/gradle/current/bin', '.cargo/bin', 'Android/Sdk/platform-tools', 'Android/Sdk/cmdline-tools/latest/bin'].map(path => join(home, path))
     for (const path of made) mkdirSync(path, { recursive: true })
-    const real = process.env.HOME
+    // A machine that already says where its SDK is, as the ones of the CI, would answer with that one.
+    const names = ['HOME', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'JAVA_HOME'], real = names.map(name => process.env[name])
+    for (const name of names) delete process.env[name]
     process.env.HOME = home
     try {
       const agent = agentEnv(), path = agent.PATH!.split(delimiter)
       for (const item of made) assert.ok(path.includes(item), 'no PATH do agente: ' + item)
-      assert.equal(agent.ANDROID_HOME, process.env.ANDROID_HOME || join(home, 'Android/Sdk'))
-    } finally { process.env.HOME = real }
+      assert.equal(agent.ANDROID_HOME, join(home, 'Android/Sdk'))
+    } finally { names.forEach((name, at) => { if (real[at] === undefined) delete process.env[name]; else process.env[name] = real[at] }) }
     const env: NodeJS.ProcessEnv = {}, found = toolchains(env, home)
     for (const path of made) assert.ok(found.includes(path), path)
     assert.ok(!found.includes(join(home, 'go', 'bin')), 'só o que existe')
