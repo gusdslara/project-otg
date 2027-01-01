@@ -15,7 +15,7 @@ import { HttpError, object, type Data } from './common.ts'
 import { appFolder } from './setup.ts'
 
 /** Asks on the screen. What is secret is not written back. */
-function screen() {
+export function screen() {
   let quiet = false
   const output = new Writable({ write(chunk, _encoding, done) { if (!quiet) process.stdout.write(chunk); done() } })
   const lines = createInterface({ input: process.stdin, output, terminal: true })
@@ -34,7 +34,7 @@ function screen() {
 }
 
 /** Organization, name, user or e-mail, and password: what the first account needs. */
-async function firstAccount(send: (account: Data) => Promise<string | undefined>) {
+export async function firstAccount(send: (account: Data) => Promise<string | undefined>) {
   const { ask, secret, close } = screen()
   const must = async (text: string) => { for (;;) { const said = await ask(text); if (said) return said } }
   try {

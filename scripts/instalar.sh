@@ -417,7 +417,8 @@ setup() { # o programa que configura
   [ -z "$host" ] || set -- "$@" --id "$host"
   [ -z "$name" ] || set -- "$@" --name "$name"
   [ "$service" = 1 ] || set -- "$@" --no-service
-  [ "$here$quiet" != 11 ] || set -- "$@" --no-open
+  # Com alguém no terminal, quem abre o navegador é o guia, no fim.
+  [ "$here" = 0 ] || [ "$quiet$asks" = 00 ] || set -- "$@" --no-open
   old_ifs=$IFS; IFS='
 '
   for one in $dirs; do [ -z "$one" ] || set -- "$@" --dir "$one"; done
@@ -581,7 +582,8 @@ main() {
   [ -z "$agents" ] || "$bin/otg" agents $(printf %s "$agents" | tr ',' ' ') </dev/null || say 'Aviso: um dos agentes não instalou. Dá para instalar pelo painel, em Ferramentas.'
   if [ "$service" = 1 ]; then "$bin/otg" doctor || fail 'o OTG foi instalado, mas a conferência acima achou um problema.'; fi
   path_hint
-  if [ "$here" = 1 ]; then say 'Pronto. Para abrir o painel de novo: otg abrir'; else say 'Pronto. Esta máquina aparece no painel em instantes.'; fi
+  if [ "$here" = 1 ] && [ "$asks$quiet$service" = 101 ]; then "$bin/otg" guia <&3 || say 'O guia parou. Para continuar: otg guia'
+  elif [ "$here" = 1 ]; then say 'Pronto. Para abrir o painel: otg abrir'; else say 'Pronto. Esta máquina aparece no painel em instantes. Para conectar as IAs e o GitHub por aqui: otg guia'; fi
 }
 
 install_panel() { # O painel tem o próprio link: uma máquina do OTG neste mesmo usuário fica na versão dela.

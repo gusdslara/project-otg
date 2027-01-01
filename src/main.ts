@@ -29,6 +29,7 @@ import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
 import { installAgents, runSetup } from './setup.ts'
 import { runSetupAdmin, runSetupHostinger, runSetupRelay } from './setup-relay.ts'
 import { isLocal, keepPanel, openPanel, runOpen, runSetupLocal } from './local/index.ts'
+import { runGuide } from './guide/terminal.ts'
 import { runDoctor } from './doctor.ts'
 import { runDev } from './dev/cli.ts'
 import { runHold } from './power/cli.ts'
@@ -161,6 +162,9 @@ function writeHostHash(hostId: string, hash: string): boolean {
 async function boot() {
   if (mode === 'host-token') return registerHostToken()
   if (mode === 'setup') return file === 'local' ? runSetupLocal(process.argv.slice(4)) : file === 'relay' ? runSetupRelay(process.argv.slice(4)) : file === 'admin' ? runSetupAdmin(process.argv.slice(4)) : file === 'hostinger' ? runSetupHostinger(process.argv.slice(4)) : runSetup(process.argv.slice(3))
+  // With nothing after it, otg is for who just wants to use it: the first steps, and the panel once they are done.
+  if (mode === 'guia' || (!mode && process.stdin.isTTY)) return runGuide(mode ? process.argv.slice(3) : ['--uma-vez'])
+  if (mode === 'versao' || mode === '--version') return console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
   if (mode === 'abrir') return runOpen(process.argv.slice(3))
   if (mode === 'doctor') return runDoctor(process.argv.slice(3))
   if (mode === 'dev') return runDev(process.argv.slice(3))
@@ -178,7 +182,7 @@ async function boot() {
     return
   }
   if (!['host', 'relay', 'painel', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: node src/main.ts host|relay|setup|abrir|doctor|dev|manter-ligada|travas|agents|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
+    console.log('Uso: node src/main.ts host|relay|setup|guia|abrir|versao|doctor|dev|manter-ligada|travas|agents|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
     return
   }
   const own = mode === 'painel' ? await openPanel(string(file, 'Pasta do painel', 4096)) : undefined

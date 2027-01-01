@@ -25,6 +25,8 @@ for (let left = 60; left--;) {
 throw new Error('a máquina não apareceu no painel')
 FIM
 otg doctor
+guia=$(otg guia </dev/null); printf '%s\n' "$guia"
+case $guia in *'Painel: http://localhost:8787'*'Claude Code: não instalado'*) ;; *) echo 'o guia não disse como a máquina está' >&2; exit 1 ;; esac
 say 'para e liga de novo'
 if command -v otg-host >/dev/null; then service() { otg-host "$1"; }; else service() { systemctl --user "$1" otg-host; }; fi
 service stop
