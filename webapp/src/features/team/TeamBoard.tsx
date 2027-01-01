@@ -16,7 +16,7 @@ import type { Session } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useInventory } from '@/live/hooks'
 import { useMachine } from '@/live/machines'
-import { isOver, lookOf, stuck, type FrontOrigin, type FrontView, type TeamView } from '../../../../shared/team'
+import { countOf, isOver, lookOf, stuck, type FrontOrigin, type FrontView, type TeamView } from '../../../../shared/team'
 import { changeTeam, dropFront, stopFronts } from './actions'
 import { frontInfo, inOrder, moveTo, saidOf, teamLine, waitLine } from './look'
 
@@ -75,8 +75,8 @@ function FrontRow({ pc, lead, team, front, may }: { pc: string; lead: Lead; team
   const who = [agentNames[front.agent as keyof typeof agentNames] ?? front.agent, front.model ? modelLabel(front.model) : '', front.effort ? effortLabel(front.effort) : ''].filter(Boolean).join(' · ')
   return (
     <li data-front={front.title} data-look={look} data-tone={info.tone} className={cn('grid min-w-0 gap-1.5 rounded-xl border bg-surface p-2.5', (info.needsYou || look === 'failed') && 'border-tone/70')}>
-      <div className="flex min-w-0 items-start gap-2 text-sm">
-        <SituationIcon value={info.id} info={info} decorative className="mt-0.5 size-4" />
+      <div className="flex min-w-0 items-center gap-2 text-sm">
+        <SituationIcon value={info.id} info={info} decorative className="size-4" />
         <span className="grid min-w-0 flex-1"><Name front={front} className="hit relative w-fit max-w-full font-medium leading-snug [overflow-wrap:anywhere]" />
           {front.role === 'coordinator' ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Flag className="size-3 shrink-0" aria-hidden />{t('Junta o trabalho das outras')}</span> : null}</span>
         {may ? <Actions pc={pc} lead={lead} team={team} front={front} /> : null}
@@ -120,10 +120,10 @@ export function FrontLines({ team }: { team: TeamView }) {
 
 /** Em um cartão da lista ou do Kanban: quantas já terminaram; um toque abre o trabalho inteiro ali mesmo. */
 export function TeamBadge({ pc, lead, team }: { pc: string; lead: Lead; team: TeamView }) {
-  const t = useT(), [open, setOpen] = useState(false), line = teamLine(team)
+  const t = useT(), [open, setOpen] = useState(false), line = teamLine(team), { over, total } = countOf(team)
   return (
     <Popover open={open} onOpenChange={setOpen} className="max-h-[min(34rem,70dvh)] w-[min(28rem,calc(100vw-1rem))] overflow-y-auto" trigger={
-      <button type="button" aria-label={t('Frentes de {{title}}', { title: lead.title }) + ': ' + line} className="hit relative z-1 inline-flex min-h-6 min-w-0 max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-left text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink pointer-coarse:min-h-11"><UsersRound className="size-3.5 shrink-0" aria-hidden /><span className="min-w-0 [overflow-wrap:anywhere]">{line}</span></button>}>
+      <button type="button" aria-label={t('Frentes de {{title}}', { title: lead.title }) + ': ' + line} title={line} className="hit relative z-1 inline-flex min-h-6 w-fit max-w-full shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-left text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink pointer-coarse:min-h-11"><UsersRound className="size-3.5 shrink-0" aria-hidden />{t('{{done}}/{{total}} frentes', { done: over, total })}</button>}>
       <TeamBoard pc={pc} lead={lead} team={team} />
     </Popover>
   )

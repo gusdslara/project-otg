@@ -62,7 +62,7 @@ test('a IA cria cards pela ferramenta da conversa, que fecha com o turno', { ski
   try {
     const session = await s.app.start('procure bugs e crie um card para cada, espera')
     const token = await until(() => s.tokens[0])
-    assert.deepEqual((await s.rpc(token, 'tools/list')).body!.result.tools.map((tool: Data) => tool.name), ['create_cards', 'work_status', 'set_priority', 'pause_work', 'continue_work', 'open_subsession', 'read_subsession'])
+    assert.deepEqual((await s.rpc(token, 'tools/list')).body!.result.tools.map((tool: Data) => tool.name), ['create_cards', 'work_status', 'set_priority', 'pause_work', 'continue_work', 'split_work', 'open_subsession', 'team_status', 'decide_front', 'read_subsession'])
     const call = await s.rpc(token, 'tools/call', { name: 'create_cards', arguments: { cards: [{ title: 'Login aceita senha vazia', spec: 'src/login.ts:12' }] } })
     assert.match(call.body!.result.content[0].text, /^Criados em Ideias: #\d+ Login aceita senha vazia$/)
     assert.equal((await s.rpc(token, 'tools/call', { name: 'create_cards', arguments: { cards: [] } })).body!.result.isError, true)

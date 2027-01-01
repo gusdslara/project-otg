@@ -68,10 +68,11 @@ export function TeamList({ pc, row, className, onGo }: { pc: string; row: Member
 export function TeamChip({ pc, row }: { pc: string; row: Member }) {
   const t = useT(), [open, setOpen] = useState(false), { others } = useFamily(pc, row), lines = { ...row, team: null }
   const board = row.team ? <TeamBadge pc={pc} lead={row} team={row.team} /> : null
-  if (!others) return board
-  return <>{board}
+  if (!others) return board && <span className="inline-flex min-w-0">{board}</span>
+  // Num lugar só: numa linha de fatos, cada filho ganha um ponto antes.
+  return <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">{board}
     <Popover open={open} onOpenChange={setOpen} className="w-[min(20rem,calc(100vw-1rem))] p-1.5" trigger={
       <button type="button" aria-label={t('Subagentes de {{title}}: {{count}}', { title: row.title, count: others })} className="hit z-1 inline-flex min-h-6 pointer-coarse:pointer-events-none shrink-0 items-center justify-center gap-1 rounded-full border px-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink"><Bot className="size-3.5" aria-hidden />{others}</button>}>
       <TeamList pc={pc} row={lines} onGo={() => setOpen(false)} />
-    </Popover></>
+    </Popover></span>
 }
