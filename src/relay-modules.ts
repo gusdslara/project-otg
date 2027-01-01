@@ -2,6 +2,7 @@ import type { Pool } from 'pg'
 import type { AuditEntry, Capability, Enrollment, JobExtras, Machine, PollInfo, Place, Principal, ProjectRef, Text, User } from '../shared/contract.ts'
 import { HOST_ROUTES, RELAY_ROUTES } from '../shared/contract.ts'
 import { FINANCE_ROUTES } from '../shared/finance.ts'
+import { GUIDE_ROUTES } from '../shared/guide.ts'
 import { POWER_ROUTES } from '../shared/power.ts'
 import { SHARE_ROUTES } from '../shared/share.ts'
 import { STORAGE_ROUTES } from '../shared/storage.ts'
@@ -15,6 +16,7 @@ import { channelModule } from './channel/index.ts'
 import { cloudModule } from './cloud/index.ts'
 import type { CloudService, CostService, HostingerCaller } from './cloud/service.ts'
 import type { Data, Reply, Request } from './common.ts'
+import { guideModule } from './guide/index.ts'
 import { namesModule } from './names/index.ts'
 import type { NamesService } from './names/service.ts'
 import { powerModule } from './power/index.ts'
@@ -132,9 +134,9 @@ export interface RelayContext {
 export type RelayModuleFactory = (context: RelayContext) => RelayModule
 
 /** What the relay answers itself: the frozen contract and the tables that came after it. */
-export const RELAY_TABLE = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...STORAGE_ROUTES, ...SHARE_ROUTES }
+export const RELAY_TABLE = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...STORAGE_ROUTES, ...SHARE_ROUTES, ...GUIDE_ROUTES }
 
-export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule, storageModule, shareModule]
+export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule, storageModule, shareModule, guideModule]
 
 /** Joins the modules. Two owners for the same key, or a route that is not in the contract, stop the service at the start. */
 export function joinRelayModules(modules: RelayModule[]) {

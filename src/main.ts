@@ -22,6 +22,7 @@ import { financeModule } from './finance/index.ts'
 import { createFinanceStore } from './finance/store.ts'
 import { withNames } from './names/index.ts'
 import type { NamesLink } from './names/service.ts'
+import { updatesModule } from './updates/index.ts'
 import { routeUpgrades } from './upgrade.ts'
 import { Store } from './store.ts'
 import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
@@ -232,7 +233,7 @@ async function boot() {
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
       undefined,
       {
-        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names)], database,
+        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names), updatesModule({ stateDir: process.env.OTG_STATE_DIR, here: own && Object.keys(object(data.hosts))[0], off: data.versions === false })], database,
         devices: readSaved(devicesFile), onDevices: list => keep(devicesFile, list, 'a lista de aparelhos'),
         records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado das máquinas'),
         access: readSaved(accessFile), onAccess: list => keep(accessFile, list, 'os acessos'),
