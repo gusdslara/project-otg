@@ -1,0 +1,32 @@
+<resources>
+    <string name="server_app_name">OTG Serveur</string>
+    <string name="server_channel">Serveur en marche</string>
+    <string name="server_organization">Chez moi</string>
+    <string name="server_welcome">Le serveur de Project OTG, sur votre téléphone</string>
+    <string name="server_about_runs">Il tourne ici même : les sessions, les projets et les agents IA restent sur cet appareil. Seul cet appareil ouvre le tableau de bord.</string>
+    <string name="server_about_space">Il faut 2,5 Go libres et Android 11 ou plus récent. Un appareil avec 6 Go de mémoire ou plus travaille à l’aise.</string>
+    <string name="server_about_battery">La batterie dure moins longtemps quand le serveur tourne. Arrêtez-le quand vous voulez, depuis la notification.</string>
+    <string name="server_begin">Installer et démarrer</string>
+    <string name="server_unpacking">Ouverture des fichiers : %1$d %%</string>
+    <string name="server_first">Préparation du serveur</string>
+    <string name="server_starting">Démarrage du serveur</string>
+    <string name="server_once">Seulement la première fois, pendant quelques minutes. Vous pouvez laisser l’app en arrière-plan.</string>
+    <string name="server_on">Le serveur est en marche</string>
+    <string name="server_off">Le serveur est arrêté</string>
+    <string name="server_failed">Le serveur s’est arrêté. Il réessaie tout seul.</string>
+    <string name="server_stopped">Le serveur s’est arrêté sans dire pourquoi.</string>
+    <string name="server_no_space">Espace insuffisant : le serveur a besoin de 2,5 Go libres.</string>
+    <string name="server_battery">Android arrête ce qui travaille écran éteint. Exemptez OTG de l’économie de batterie pour que les agents ne s’arrêtent pas en route.</string>
+    <string name="server_battery_allow">Exempter de l’économie de batterie</string>
+    <string name="server_account">Créez votre compte</string>
+    <string name="server_account_about">C’est le compte de la personne qui gère ce serveur. Il reste uniquement sur cet appareil.</string>
+    <string name="server_name">Votre nom</string>
+    <string name="server_user">E-mail ou identifiant</string>
+    <string name="server_password_rule">12 caractères ou plus.</string>
+    <string name="server_create">Créer et entrer</string>
+    <string name="server_stop">Arrêter le serveur</string>
+    <string name="server_start">Démarrer le serveur</string>
+    <string name="server_newer">L’app apporte la version %1$s du serveur, et celle en service est la %2$s.</string>
+    <string name="server_update">Mettre à jour le serveur</string>
+    <string name="server_killed">S’il s’arrête tout seul sur Android 12 ou plus récent, ouvrez les Options pour les développeurs et activez « Désactiver les restrictions des processus enfants ».</string>
+</resources>

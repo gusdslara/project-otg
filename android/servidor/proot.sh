@@ -45,6 +45,8 @@ static inline void *memset_explicit(void *at, int value, size_t size) { volatile
 #define HAVE_CONSTRUCTOR_ATTRIBUTE 1
 #define _PUBLIC_ __attribute__((visibility("default")))
 FIM
+# A licença do proot vai junto do app; a do talloc está no aviso de terceiros.
+mkdir -p "$out/../assets"; cp "proot-$PROOT/COPYING" "$out/../assets/proot-COPYING.txt"
 for abi in "$@"; do
   case $abi in arm64-v8a) target=aarch64-linux-android ;; x86_64) target=x86_64-linux-android ;; *) echo "Não conheço $abi." >&2; exit 1 ;; esac
   cc=$tools/${target}30-clang

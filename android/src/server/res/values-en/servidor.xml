@@ -1,0 +1,32 @@
+<resources>
+    <string name="server_app_name">OTG Server</string>
+    <string name="server_channel">Server running</string>
+    <string name="server_organization">My home</string>
+    <string name="server_welcome">The Project OTG server, on your phone</string>
+    <string name="server_about_runs">It runs right here: sessions, projects and AI agents stay on this device. Only this device opens the dashboard.</string>
+    <string name="server_about_space">It needs 2.5 GB free and Android 11 or newer. A device with 6 GB of memory or more works comfortably.</string>
+    <string name="server_about_battery">The battery lasts less while the server is on. Turn it off whenever you want, from the notification.</string>
+    <string name="server_begin">Install and turn on</string>
+    <string name="server_unpacking">Unpacking files: %1$d%%</string>
+    <string name="server_first">Setting up the server</string>
+    <string name="server_starting">Turning the server on</string>
+    <string name="server_once">Only the first time, and it takes a few minutes. You can leave the app in the background.</string>
+    <string name="server_on">The server is on</string>
+    <string name="server_off">The server is off</string>
+    <string name="server_failed">The server stopped. It tries again by itself.</string>
+    <string name="server_stopped">The server ended without saying why.</string>
+    <string name="server_no_space">Not enough space: the server needs 2.5 GB free.</string>
+    <string name="server_battery">Android stops what works with the screen off. Exempt OTG from battery saving so agents do not stop halfway.</string>
+    <string name="server_battery_allow">Exempt from battery saving</string>
+    <string name="server_account">Create your account</string>
+    <string name="server_account_about">It is the account of whoever runs this server. It stays only on this device.</string>
+    <string name="server_name">Your name</string>
+    <string name="server_user">Email or username</string>
+    <string name="server_password_rule">12 characters or more.</string>
+    <string name="server_create">Create and sign in</string>
+    <string name="server_stop">Turn the server off</string>
+    <string name="server_start">Turn the server on</string>
+    <string name="server_newer">The app brought server version %1$s, and the one in use is %2$s.</string>
+    <string name="server_update">Update the server</string>
+    <string name="server_killed">If it stops by itself on Android 12 or newer, open Developer options and turn on “Disable child process restrictions”.</string>
+</resources>

@@ -24,6 +24,7 @@ const SERVICES = [
   'apps.googleusercontent.com', 'rclone.org',
   // code, packages and what they know of each version
   'github.com', 'githubusercontent.com', 'nodejs.org', 'npmjs.org', 'yarnpkg.com', 'pypi.org', 'python.org', 'pythonhosted.org', 'crates.io', 'rubygems.org', 'packagist.org', 'pub.dev', 'dartlang.org', 'golang.org',
+  'postgresql.org', 'debian.org', 'samba.org',
   'apache.org', 'maven.org', 'gradle.org', 'spring.io', 'sonatype.org', 'sonatype.com', 'jitpack.io', 'nuget.org', 'sdkman.io', 'docker.io', 'docker.com', 'deps.dev', 'osv.dev', 'endoflife.date', 'hex.pm', 'bun.sh', 'bun.com',
   // documentation, licenses and formats
   'gnu.org', 'fsf.org', 'creativecommons.org', 'w3.org', 'whatwg.org', 'rfc-editor.org', 'freedesktop.org', 'microsoft.com', 'android.com', 'caddyserver.com', 'shadcn.com', 'f-droid.org', 'conventionalcommits.org',

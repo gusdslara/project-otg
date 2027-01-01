@@ -5,7 +5,8 @@ COPY *.deb /tmp/otg.deb
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends /tmp/otg.deb tmux openssh-client less nano bash-completion unzip locales \
  && sed -i 's/^# \(pt_BR\|en_US\).UTF-8/\1.UTF-8/' /etc/locale.gen && locale-gen >/dev/null \
  && useradd --create-home --uid 1000 --shell /bin/bash otg \
- && rm -rf /tmp/* /var/lib/apt/lists/* /var/cache/apt/* /usr/share/doc/* /usr/share/man/* /var/log/*
+ && rm -rf /tmp/* /var/lib/apt/lists/* /var/cache/apt/* /usr/share/man/* /var/log/* \
+ && find /usr/share/doc -type f ! -name copyright -delete
 ENV LANG=C.UTF-8
 COPY otg-caixa /usr/local/bin/otg-caixa
 COPY wsl.conf /etc/wsl.conf

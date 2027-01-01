@@ -9,7 +9,7 @@ case ${1-ligar} in
     if [ ! -f "$HOME/.config/project-otg/host.json" ] || [ ! -x "$HOME/.local/bin/otg-host" ]; then
       echo 'etapa: preparando'
       # Sem terminal: nada é perguntado, e a primeira conta nasce na tela.
-      otg iniciar --yes </dev/null || exit 1
+      otg iniciar --yes ${OTG_NOME:+--name "$OTG_NOME"} </dev/null || exit 1
     else
       echo 'etapa: ligando'
       otg-host start || exit 1

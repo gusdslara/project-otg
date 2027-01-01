@@ -12,7 +12,8 @@ cp "$here"/deploy/caixa/* "$work/"
 cp "$out/project-otg-$version-linux-$cpu.deb" "$work/"
 docker build -q --platform "$platform" -t "$box" "$work" >/dev/null
 docker create --name "$box" "$box" >/dev/null
-# O Docker põe no contêiner arquivos vazios no lugar destes: cada um é escrito por quem abre a caixa.
-docker export "$box" | tar --delete .dockerenv dev etc/hostname etc/hosts etc/resolv.conf 2>/dev/null | gzip -n -6 >"$out/caixa-$version-$cpu.tar.gz.novo"
+# O que o Docker deixa em dev/ e em etc/hosts e etc/resolv.conf são arquivos vazios: quem abre a caixa põe os de verdade no lugar.
+docker export "$box" >"$work/caixa.tar"
+gzip -n -6 <"$work/caixa.tar" >"$out/caixa-$version-$cpu.tar.gz.novo"
 mv "$out/caixa-$version-$cpu.tar.gz.novo" "$out/caixa-$version-$cpu.tar.gz"
 echo "$out/caixa-$version-$cpu.tar.gz"
