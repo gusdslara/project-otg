@@ -154,7 +154,7 @@ export function createTeams(ports: TeamPorts) {
   // ---------- beginning ----------
 
   const doneOf = (front: Front): Done => ({ title: front.title, state: isOver(front.state) ? front.state as Done['state'] : 'failed', machine: front.machine?.name ?? ports.machine().name, branch: front.branch, commit: front.seen?.commit ?? null,
-    pushed: front.branch ? front.seen?.pushed ?? null : null, dirty: front.seen?.dirty ?? 0, answer: front.seen?.answer || front.why || '' })
+    pushed: front.branch ? front.seen?.pushed ?? null : null, dirty: front.seen?.dirty ?? 0, ...(front.seen?.empty ? { empty: true } : {}), answer: front.seen?.answer || front.why || '' })
   function openingOf(team: Team, front: Front, all: Front[], head: string | undefined): Opening {
     const others = all.filter(item => item.id !== front.id && item.state !== 'cancelled'), joiner = others.find(item => item.role === 'coordinator')
     const before = front.role === 'coordinator' ? others.filter(item => isOver(item.state)) : all.filter(item => front.waits.includes(item.id) && isOver(item.state)), branches = before.filter(item => item.branch && item.state === 'done')
@@ -289,7 +289,8 @@ export function createTeams(ports: TeamPorts) {
     if (team.ended === null && all.length && all.every(front => isOver(front.state))) {
       const end = () => { kept.saveTeam(team.id, { ended: now }); team.ended = now }
       const told = all.filter(front => front.state !== 'cancelled')
-      if (wakes && told.length) wake(endText(team.title, told.map(doneOf), told.some(front => front.role === 'coordinator' && front.state === 'done')), end)
+      // Whoever stopped everything already knows.
+      if (wakes && told.some(front => front.state !== 'stopped')) wake(endText(team.title, told.map(doneOf), told.some(front => front.role === 'coordinator' && front.state === 'done')), end)
       else { end(); changed(team) }
     }
   }

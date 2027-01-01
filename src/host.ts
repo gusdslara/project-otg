@@ -1828,7 +1828,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
 
   // ---- Fronts: one request divided into several conversations, here and in other machines. The plan is in src/team.
 
-  type FrontFacts = { run: string; team: string; front: string; title: string; branch: string | null; brief?: string; origin: { machine: string; machineName: string; session: string; title: string } }
+  type FrontFacts = { run: string; team: string; front: string; title: string; branch: string | null; at?: string; brief?: string; origin: { machine: string; machineName: string; session: string; title: string } }
   const frontOf = (row: Data): FrontFacts | undefined => { try { return typeof row.front === 'string' ? JSON.parse(row.front) : undefined } catch { return undefined } }
   const frontView = (row: Data) => { const facts = frontOf(row); return facts ? { id: facts.front, team: facts.team, title: facts.title, branch: facts.branch, origin: facts.origin } : null }
   /** Beside the folders of the cards, where the agents also find the general instructions of the person. */
@@ -1848,7 +1848,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       if (closed) throw new HttpError(503, 'O OTG está reiniciando.')
       refuseStopping()
       const { run, team, front, origin } = start, about = { branch: placed?.branch ?? null, from: placed?.from || 'um ponto anterior', missing: placed?.missing ?? false }
-      const facts: FrontFacts = { run, team, front, title: talk.title, branch: about.branch, origin, brief: briefText(start.brief, about) }
+      const facts: FrontFacts = { run, team, front, title: talk.title, branch: about.branch, ...(placed?.at ? { at: placed.at } : {}), origin, brief: briefText(start.brief, about) }
       return openTalk({ who, project, general: false, ...talk, how: 'plain', cwd: placed?.cwd, front: { run, front: JSON.stringify(facts) } })
     })().catch(error => {
       // It exists and could not begin: that is how this front ended, and it shows why.
@@ -1866,7 +1866,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       run: id(given.run, 'Frente'), team: id(given.team, 'Trabalho'), front: id(given.front, 'Frente'), ...(given.shared === true ? { shared: true } : {}), base: { ...(base.commit === undefined ? {} : { commit: ref(base.commit) }), ...(base.branch === undefined ? {} : { branch: ref(base.branch) }) },
       origin: { machine: id(origin.machine, 'Máquina'), machineName: string(origin.machineName, 'Máquina', 128), session: id(origin.session, 'Sessão'), title: string(origin.title, 'Título', 240) },
       brief: { title: string(brief.title, 'Título', 100), role: brief.role === 'coordinator' ? 'coordinator' : 'work', joiner: said(brief.joiner), others: (Array.isArray(brief.others) ? brief.others : []).slice(0, 40).map((item: Data) => ({ title: string(item.title, 'Título', 100), machine: said(item.machine, 128) })),
-        results: (Array.isArray(brief.results) ? brief.results : []).slice(0, 40).map((item: Data) => ({ title: string(item.title, 'Título', 100), state: ['done', 'failed', 'stopped'].includes(item.state) ? item.state : 'cancelled', machine: string(item.machine, 'Máquina', 128), branch: said(item.branch), commit: said(item.commit, 80), pushed: typeof item.pushed === 'boolean' ? item.pushed : null, dirty: Number(item.dirty) || 0, answer: String(item.answer ?? '').slice(0, 20_000) })) },
+        results: (Array.isArray(brief.results) ? brief.results : []).slice(0, 40).map((item: Data) => ({ title: string(item.title, 'Título', 100), state: ['done', 'failed', 'stopped'].includes(item.state) ? item.state : 'cancelled', machine: string(item.machine, 'Máquina', 128), branch: said(item.branch), commit: said(item.commit, 80), pushed: typeof item.pushed === 'boolean' ? item.pushed : null, dirty: Number(item.dirty) || 0, ...(item.empty === true ? { empty: true } : {}), answer: String(item.answer ?? '').slice(0, 20_000) })) },
     }
   }
 
@@ -1886,7 +1886,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const used = usageOf(row).used?.model
     return { situation: state.situation, text: state.text, progress: progressOf(list(row.todos)).percent, paused: hold?.why === 'person', over, ...(over === 'failed' ? { reason: said?.ok === false ? said.summary : row.reason || state.text } : {}),
       agent: String(row.agent), model: row.model ?? used ?? null, effort: row.effort ?? null, ...(facts?.branch ? { branch: made && over ? made.facts.branch ?? facts.branch : facts.branch } : {}),
-      ...(over && made ? { commit: made.facts.commit, pushed: made.facts.pushed, dirty: made.facts.dirty } : {}), ...(over ? { answer: clip(said?.summary ?? String(store.lastText(row.id) ?? ''), 12_000) } : {}) }
+      ...(over && made ? { commit: made.facts.commit, pushed: made.facts.pushed, dirty: made.facts.dirty, ...(facts?.at && made.facts.commit === facts.at ? { empty: true } : {}) } : {}), ...(over ? { answer: clip(said?.summary ?? String(store.lastText(row.id) ?? ''), 12_000) } : {}) }
   }
 
   function interruptTalk(sessionId: string) {

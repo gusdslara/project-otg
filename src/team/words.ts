@@ -3,7 +3,7 @@ import { clip } from '../messages.ts'
 import { brief as oneLine } from '../situation.ts'
 
 /** What goes to another conversation about the fronts. It is for the AI, so it is in the language of the other instructions of the OTG. */
-export interface Done { title: string; state: 'done' | 'failed' | 'stopped' | 'cancelled'; machine: string; branch: string | null; commit: string | null; pushed: boolean | null; dirty: number; answer: string }
+export interface Done { title: string; state: 'done' | 'failed' | 'stopped' | 'cancelled'; machine: string; branch: string | null; commit: string | null; pushed: boolean | null; dirty: number; empty?: boolean; answer: string }
 export interface Brief {
   title: string; role: FrontRole
   /** The other fronts, and who joins everything at the end. */
@@ -17,7 +17,7 @@ const STATE = { done: 'terminou', failed: 'parou sem terminar', stopped: 'foi pa
 /** All of them together still fit in what the AI reads at once. */
 const EACH = 6000, ALL = 48_000
 export function resultText(done: Done, _at?: number, all: unknown[] = []): string {
-  const at = done.branch ? '\nBranch ' + done.branch + (done.commit ? ', commit ' + done.commit.slice(0, 10) : '') + (done.pushed === false ? '. NÃO foi enviada: só existe em ' + done.machine : done.pushed ? ', enviada ao repositório' : '') + (done.dirty ? '. Há ' + done.dirty + ' arquivos sem commit na pasta dela' : '') + '.' : ''
+  const at = done.branch ? '\nBranch ' + done.branch + (done.empty ? ', sem nenhum commit próprio' : (done.commit ? ', commit ' + done.commit.slice(0, 10) : '') + (done.pushed === false ? '. NÃO foi enviada: só existe em ' + done.machine : done.pushed ? ', enviada ao repositório' : '')) + (done.dirty ? '. Há ' + done.dirty + ' arquivos sem commit na pasta dela' : '') + '.' : ''
   return '## ' + done.title + ' (' + done.machine + '): ' + STATE[done.state] + at + '\n' + (clip(done.answer.trim(), Math.min(EACH, Math.floor(ALL / Math.max(1, all.length)))).text || '(sem resposta escrita)')
 }
 

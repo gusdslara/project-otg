@@ -14,7 +14,7 @@ export interface Seen {
   agent: string; model: string | null; effort: string | null
   branch?: string | null; commit?: string | null
   /** Whether the commits and the files are where another machine can get them. */
-  pushed?: boolean; dirty?: number
+  pushed?: boolean; dirty?: number; /** The branch has no commit of its own. */ empty?: boolean
   answer?: string
 }
 export interface Spec {

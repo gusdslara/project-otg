@@ -11,7 +11,7 @@ export const slugOf = (text: string) => text.normalize('NFD').replace(/[\u0300-\
 
 /** From where a front begins. Any of them may be unknown to this machine. */
 export interface Base { commit?: string; /** Of the front it waited for. */ branch?: string }
-export interface Placed { cwd: string; branch: string; /** What it began from, as the person says it. */ from: string; missing: boolean }
+export interface Placed { cwd: string; branch: string; /** What it began from, as the person says it, and the commit. */ from: string; at: string; missing: boolean }
 
 /**
  * A folder and a branch only for this front. Undefined where there is no repository with a commit: then it works in the folder of the project.
@@ -22,7 +22,7 @@ export async function placeFront({ folder, run, title, base, root, fetch }: { fo
   if (!top || !await has(top, 'HEAD')) return
   const [id, attempt = '1'] = run.split('.'), name = slugOf(title) + '-' + id!.replace(/-/g, '').slice(0, 6) + (attempt === '1' ? '' : '-' + attempt), branch = 'otg/' + name
   const inner = relative(realpathSync(top), realpathSync(folder)), wanted = join(root, basename(top) + '-' + name), within = (path: string) => inner && existsSync(join(path, inner)) ? join(path, inner) : path
-  if (existsSync(wanted) && await line(wanted, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '') === branch) return { cwd: within(wanted), branch, from: '', missing: false }
+  if (existsSync(wanted) && await line(wanted, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '') === branch) return { cwd: within(wanted), branch, from: '', at: '', missing: false }
   const remote = await line(top, ['remote']).catch(() => '')
   const known = async (): Promise<[string, string] | undefined> => {
     const branch = base.branch && (await has(top, 'refs/heads/' + base.branch) || await has(top, 'refs/remotes/origin/' + base.branch))
@@ -43,7 +43,7 @@ export async function placeFront({ folder, run, title, base, root, fetch }: { fo
   const left = await has(top, 'refs/heads/' + branch)
   if (left) await git(top, ['worktree', 'prune']).catch(() => '')
   await git(top, [...QUIET, 'worktree', 'add', '--quiet', ...(left ? [wanted, branch] : ['--no-track', '-b', branch, wanted, from[0]])], { timeout: 120_000 })
-  return { cwd: within(wanted), branch, from: from[1], missing }
+  return { cwd: within(wanted), branch, from: from[1], at: await has(top, from[0]), missing }
 }
 
 export interface Left { /** Files changed without a commit. */ files: string[]; /** Commits that are in no remote. */ commits: number }

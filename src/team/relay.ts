@@ -151,7 +151,8 @@ export const teamModule: RelayModuleFactory = (context): RelayModule => {
     const person = inMachine(who, place.target)
     if (!writes(person)) throw new HttpError(403, 'Você não pode mexer em conversas de ' + nameOf(place.target) + '.')
     seen.delete(key(place.target, place.session))
-    return context.ask(place.target, person!, { method: 'POST', path: what === 'stop' ? '/v1/interrupt' : '/v1/resources', body: what === 'stop' ? { session: place.session } : { action: what, sessions: [place.session] } })
+    const answer = await context.ask(place.target, person!, { method: 'POST', path: what === 'stop' ? '/v1/interrupt' : '/v1/resources', body: what === 'stop' ? { session: place.session } : { action: what, sessions: [place.session] } })
+    return answer.status < 300 ? reply({ ok: true }) : answer
   }
 
   return {
