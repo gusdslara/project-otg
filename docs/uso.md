@@ -309,6 +309,8 @@ O host consulta `claude agents --json` uma única vez para todos os projetos e i
 
 O ditado no campo **Mensagem** chega ao agente como texto. **Comando** é outra coisa: a frase vira uma ação do OTG ("abra o projeto da loja no notebook", "responda opção dois"), que aparece na tela para você confirmar antes de iniciar, enviar, decidir uma permissão ou parar uma sessão. Os botões fazem o mesmo e não dependem de chave nenhuma.
 
+O microfone fica ligado até você tocar para parar. Pensar, ler a tela ou falar baixo não encerra: quando o navegador ou o Android fecham a escuta sozinhos, o OTG a abre de novo e o texto continua de onde estava. Ele só para por conta própria depois de um minuto e meio sem nenhuma voz, com um aviso 15 segundos antes, e qualquer palavra cancela. Quando é a máquina que transcreve, uma fala longa vai em pedaços e o texto aparece aos poucos; se um pedaço falhar, a gravação fica guardada e o botão vira **Transcrever de novo**. No celular, sair do app pausa o ditado, e voltar logo o retoma.
+
 ### Conversar por voz
 
 O ícone de onda no campo de mensagem abre uma conversa de mãos livres, com qualquer agente. Fale normalmente: cerca de um segundo depois que você para, a mensagem vai, e a resposta é lida em voz alta enquanto é escrita. Tudo aparece também na conversa escrita.
