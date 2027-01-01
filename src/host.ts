@@ -11,7 +11,7 @@ import {
 import { addTokens, type AgentUsage, type SessionContext, type SessionUsage, type SessionUsageDetail, type UsageReport, type UsageRow } from '../shared/usage.ts'
 import {
   activeClaude, agentEnv, antigravityMessages, antigravityHistory, claudeMessages, claudeSdk, claudeTurn,
-  detectAgents, extractSubagents, isCompact, knownModels, SKIP, usableTitle, type AgentCapability, type Grants, type Project, type Rest, type SubagentInfo,
+  detectAgents, extractSubagents, isCompact, knownModels, relist, SKIP, stopWatchingModels, watchModels, usableTitle, type AgentCapability, type Grants, type Project, type Rest, type SubagentInfo,
 } from './agents.ts'
 import { bootId } from './always/boot.ts'
 import { antigravityTurn } from './antigravity.ts'
@@ -43,6 +43,7 @@ import { EventHub, eventStream } from './events.ts'
 import { inBackground, unsharpened, type Todo, type Tool } from './messages.ts'
 import { claudeContent, codexContent, createUploads, hear, localMedia, type Attachment, type LocalAttachment } from './uploads.ts'
 import { createUsage, type SessionSummary } from './usage/index.ts'
+import { keepListsIn } from './model-lists.ts'
 import { claudeKnown, defaultModel, ownDefaults, planOf } from './usage/plan.ts'
 import { branchOf, files, gitAction, HIDDEN, ignored, inside, syncDown, typeOf } from './workspace.ts'
 import { createTalk, hearSpoken } from './talk.ts'
@@ -2614,8 +2615,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
 
   /** The window of each model, when the agent told it here at least once. */
   function withWindows(agent: AgentCapability): AgentCapability {
+    if (asksModels && agent.id === 'claude' && agent.available) claudeKnown(600_000)
     if (!counting) return agent
-    if (agent.id === 'claude') counting.learn('claude', claudeKnown(agent.available ? 600_000 : undefined).value?.windows ?? [])
+    if (agent.id === 'claude') counting.learn('claude', claudeKnown().value?.windows ?? [])
     const known = counting.models(agent.id)
     return { ...agent, models: agent.models.map(model => { const window = (known.get(model.resolved ?? model.id) ?? [...known.values()].find(item => item.label === model.label))?.window; return window ? { ...model, contextWindow: window } : model }) }
   }
@@ -2804,6 +2806,15 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     return fitted(agent, model, asked.hasEffort ? asked.effort ?? null : now.effort)
   }
 
+  // The last list of models of each agent stays on the disk: one that is slow after a restart does not leave the screens without models.
+  const asksModels = config.models === undefined ? Boolean(counting) : config.models === true
+  if (asksModels) keepListsIn(join(stateDir, 'modelos.json'))
+  async function askAgents({ body }: Call): Promise<Reply> {
+    if (body?.action !== 'models') throw new HttpError(400, 'Ação inválida.')
+    const agent = string(body.agent, 'Agente', 40)
+    return reply({ agent, listing: await relist(agent) })
+  }
+
   const AGENTS = ['claude', 'codex', 'antigravity']
   /** Which project each folder belongs to. The cards work in folders of their own, so their conversations tell. */
   function usageReport(who: Principal, query: Request['query']): UsageReport {
@@ -2881,6 +2892,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     routes: {
       'GET inventory': inventory,
       'GET events': events,
+      'POST agents': askAgents,
       'GET search': search,
       'GET sessions/:id': detail,
       'GET sessions/:id/before/:cursor': detail,
@@ -3181,7 +3193,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     ...(config.claudeHooks ? [every(1500, 'Pedidos do terminal', syncHooks)] : []),
   ]
   for (const module of modules) module.start?.()
-  if (counting) later(timing.resume, () => { void counting.scan(); if (installed('claude')) claudeKnown(600_000) })
+  if (counting) later(timing.resume, () => { void counting.scan() })
+  if (asksModels) void cleared.then(() => closed ? undefined : watchModels()).catch(() => {})
   retries.restore(new Set(interrupted.map(row => String(row.id))), session => { const row = store.get(session); return !row.card && store.setting('autoResume') !== 'off' && ['erro', 'interrompida'].includes(row.status) })
   for (const row of interrupted) try { store.atomic(() => { planResume(row); store.planned(row.id) }) } catch (error) { note('Retomada: ' + (error instanceof Error ? error.message.slice(0, 200) : 'falha desconhecida')) }
   // A request only stays while its conversation is going to go on.
@@ -3278,6 +3291,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     setRemoteWatch: (value: boolean) => { remoteWatchers = value },
     close: () => {
       closed = true
+      if (asksModels) stopWatchingModels()
       retries.close()
       governor.close()
       // What the AI was writing belongs to the conversation. The agents only answer after the database is closed, so it is kept here, for all of them.

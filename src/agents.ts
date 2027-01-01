@@ -15,6 +15,8 @@ import type { HelperGate } from './helper-limits.ts'
 import { compactSettings, type CompactAt } from './context.ts'
 import { brief, failure } from './situation.ts'
 import { claudeKnown, forgetClaude } from './usage/plan.ts'
+import { forgetLists, savedList, saveList } from './model-lists.ts'
+import { KNOWN_MODELS, type ModelListing } from '../shared/models.ts'
 
 const exec = promisify(execFile)
 const sdkName = '@anthropic-ai/claude-agent-sdk'
@@ -111,8 +113,10 @@ export type AgentCapability = {
   available: boolean
   version: string | null
   models: AgentModelOption[]
-  /** Why the list has only the default: the agent did not say which models it has. Null when it did. */
+  /** Why the list did not come from the agent: it never said which models it has here. Null when it did, now or before. */
   modelsReason: string | null
+  /** Where the list came from, and whether the agent is being asked now. */
+  listing: ModelListing
   /** When another model or effort begins to count in a conversation that already exists. "none": only in a new one. */
   switching: 'next' | 'none'
   efforts: string[]
@@ -234,7 +238,7 @@ export function agentEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-/** Only "Padrão" is written here: which models exist is said by each installed agent, and a list of ours would grow old. */
+/** Only "Padrão" is written here: which models exist is said by each installed agent. Until the first answer, KNOWN_MODELS stands. */
 const AGENT_SPECS: Array<{
   id: AgentCapability['id']
   name: string
@@ -359,7 +363,9 @@ async function probeCliVersion(binary: string, env: NodeJS.ProcessEnv): Promise<
     const raw = (stdout || stderr || '').trim()
     const firstLine = raw.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? ''
     return { available: true, version: firstLine ? firstLine.slice(0, 120) : null }
-  } catch {
+  } catch (error) {
+    // A full machine takes longer than the limit just to say the version. The program is there all the same.
+    if ((error as Data).killed) return { available: true, version: agentCache?.result.find(item => AGENT_SPECS.find(spec => spec.id === item.id)?.binary === binary)?.version ?? null }
     return { available: false, version: null }
   }
 }
@@ -367,11 +373,15 @@ async function probeCliVersion(binary: string, env: NodeJS.ProcessEnv): Promise<
 export function clearAgentCache() {
   agentCache = null
   forgetClaude()
-  agyModels = { at: 0, models: [], signedIn: true }
+  forgetLists()
+  clearTimeout(again)
+  again = undefined
+  tries = 0
+  agyModels = { at: 0, models: [], signedIn: true, error: null }
 }
 
-// What the installed agents report wins over the built-in lists, which only cover the first use.
-let agyModels: { at: number; models: AgentModelOption[]; signedIn: boolean; pending?: Promise<void> } = { at: 0, models: [], signedIn: true }
+type AgyModels = { at: number; models: AgentModelOption[]; signedIn: boolean; error: string | null; pending?: Promise<void> }
+let agyModels: AgyModels = { at: 0, models: [], signedIn: true, error: null }
 
 /** Lines are "id<TAB>Label (Effort)"; effort is a separate choice in OTG, so variants collapse into one model. */
 export function parseAgyModels(output: string): AgentModelOption[] {
@@ -389,40 +399,97 @@ export function parseAgyModels(output: string): AgentModelOption[] {
   return [...models.values()].map(model => ({ ...model, efforts: model.efforts.sort((a, b) => order.indexOf(a) - order.indexOf(b)) }))
 }
 
-function refreshAgyModels(env: NodeJS.ProcessEnv) {
-  // Without a login, look again soon: the owner may be signing in right now.
-  if (agyModels.pending || Date.now() - agyModels.at < (agyModels.signedIn ? 3_600_000 : AGENT_CACHE_TTL_MS)) return
-  agyModels.pending = exec('agy', ['models'], { env, timeout: 20_000, maxBuffer: 256 * 1024 })
-    .then(({ stdout }) => { agyModels = { at: Date.now(), models: parseAgyModels(stdout), signedIn: true } })
-    .catch((error: Data) => { agyModels = { at: Date.now(), models: agyModels.models, signedIn: !/sign in/i.test(String(error.stdout) + error.stderr) } })
+const NO_LIST = 'O agente respondeu sem a lista de modelos.', SLOW = 'O agente demorou demais para responder.', FAILED = 'O agente não conseguiu dizer quais modelos tem.'
+
+function refreshAgyModels(env: NodeJS.ProcessEnv, force = false) {
+  // Without a login or without a list, asks again soon: the owner may be signing in right now, or the machine has just started.
+  if (agyModels.pending || (!force && Date.now() - agyModels.at < (agyModels.signedIn && !agyModels.error ? 3_600_000 : AGENT_CACHE_TTL_MS))) return
+  const asked = agyModels
+  asked.pending = exec('agy', ['models'], { env, timeout: 30_000, maxBuffer: 256 * 1024 }).then(({ stdout }): AgyModels => {
+    const models = parseAgyModels(stdout)
+    saveList('antigravity', models)
+    return { at: Date.now(), models: models.length ? models : asked.models, signedIn: true, error: models.length ? null : NO_LIST }
+  }, (error: Data): AgyModels => {
+    const signedIn = !/sign in/i.test(String(error.stdout) + error.stderr)
+    return { at: Date.now(), models: asked.models, signedIn, error: !signedIn ? null : error.killed ? SLOW : FAILED }
+    // An answer that arrives after everything was forgotten is of another time.
+  }).then(next => { if (agyModels === asked) agyModels = next })
 }
 
-function modelsFor(spec: (typeof AGENT_SPECS)[number], codex?: CodexProbe): AgentModelOption[] {
-  if (spec.id === 'codex' && codex?.models.length) return [{ ...spec.models[0], ...codex.standard }, ...codex.models]
-  if (spec.id === 'antigravity' && agyModels.models.length) return [spec.models[0], ...agyModels.models]
-  const claude = spec.id === 'claude' ? claudeKnown().value?.models ?? [] : []
-  if (claude.length) return claude.some(model => model.id === 'default') ? claude : [spec.models[0], ...claude]
-  return spec.models.map(model => ({ ...model }))
-}
-
-/** The models of an agent, and why there is only the default when it did not say. */
-function listed(spec: (typeof AGENT_SPECS)[number], ready: boolean, codex?: CodexProbe): Pick<AgentCapability, 'models' | 'modelsReason'> {
-  const models = modelsFor(spec, codex)
-  const asking = spec.id === 'claude' ? !claudeKnown().value : spec.id === 'antigravity' && !agyModels.at
-  return { models, modelsReason: models.length > 1 ? null : !ready ? `${spec.name} ainda não está pronto nesta máquina, então não disse quais modelos tem.`
-    : asking ? `Perguntando ao ${spec.name} quais modelos ele tem.` : `${spec.name} não informou quais modelos tem.` }
+/** The list the agent said since this service started; the one it said before, kept on the disk; or the ones known to exist. */
+function listed(spec: (typeof AGENT_SPECS)[number], ready: boolean, codex?: CodexProbe): Pick<AgentCapability, 'models' | 'modelsReason' | 'listing'> {
+  const claude = claudeKnown(), usual = spec.models[0]
+  const heard: { models: AgentModelOption[]; asking: boolean; at: number; error: string | null } =
+    spec.id === 'claude' ? { models: claude.value?.models ?? [], asking: Boolean(claude.pending), at: claude.value?.listedAt ?? 0, error: claude.value?.failed ? claude.value.models.length ? SLOW : FAILED : null }
+    : spec.id === 'antigravity' ? { models: agyModels.models, asking: Boolean(agyModels.pending), at: agyModels.at, error: agyModels.error }
+    : { models: codex?.models.length ? [{ ...usual, ...codex.standard }, ...codex.models] : [], asking: false, at: Date.now(), error: codex?.models.length ? null : codex?.signedIn ? NO_LIST : codex?.silent ? codex.reason : null }
+  const whole = (models: AgentModelOption[]) => structuredClone(models.some(model => model.id === 'default') ? models : [usual, ...models])
+  if (heard.models.length) return { models: whole(heard.models), modelsReason: null, listing: { from: 'agent', asking: heard.asking, at: heard.at, error: heard.error } }
+  const kept = savedList(spec.id)
+  if (kept) return { models: whole(kept.models), modelsReason: null, listing: { from: 'saved', asking: heard.asking, at: kept.at, error: heard.error } }
+  return {
+    models: whole(KNOWN_MODELS[spec.id] ?? []), listing: { from: 'known', asking: heard.asking, at: null, error: heard.error },
+    modelsReason: !ready ? `${spec.name} ainda não está pronto nesta máquina, então não disse quais modelos tem.`
+      : heard.asking ? `Perguntando ao ${spec.name} quais modelos ele tem.` : `${spec.name} não informou quais modelos tem.`,
+  }
 }
 
 /** The models of an agent as last told, without asking again. Empty while nobody asked. */
 export function knownModels(agent: string): AgentModelOption[] {
   const item = agentCache?.result.find(item => item.id === agent)
-  return !item?.available ? [] : agent === 'codex' ? item.models : modelsFor(AGENT_SPECS.find(spec => spec.id === agent)!)
+  if (!item?.available) return []
+  const found = agent === 'codex' ? item : listed(AGENT_SPECS.find(spec => spec.id === agent)!, true)
+  return found.listing.from === 'known' ? [] : found.models
+}
+
+/** How long to wait before asking once more an agent that did not say its models. */
+const AGAIN = [2_000, 10_000, 30_000, 120_000, 600_000]
+let again: NodeJS.Timeout | undefined
+let tries = 0
+
+/** Asks the agents which models they have, and waits for the answer. Only one process per agent is open at a time. */
+async function askModels(agents: AgentCapability[], force: boolean) {
+  const env = agentEnv(), wanted = (id: string) => agents.find(item => item.id === id)?.available
+  if (wanted('antigravity')) refreshAgyModels(env, force)
+  const claude = wanted('claude') ? claudeKnown(force ? 0 : 600_000).pending : undefined
+  // Codex answers together with the rest of what is asked about it, so only one that did not answer is asked here.
+  const codex = force && agents.some(item => item.id === 'codex' && item.available && item.listing.from !== 'agent') ? probeCodex(env).then(() => { agentCache = null }) : undefined
+  await Promise.all([claude, agyModels.pending, codex])
+}
+
+/**
+ * Keeps the lists in order without anybody looking: asks when the service starts, and again, each time later, while some agent that is ready to work
+ * did not answer. A timer never holds the process.
+ */
+export async function watchModels(asked = false): Promise<void> {
+  clearTimeout(again)
+  again = undefined
+  const agents = await detectAgents()
+  await askModels(agents, asked)
+  const lacking = (await detectAgents()).some(item => item.available && (item.capabilities.ready ? item.listing.from !== 'agent' || item.listing.error : item.id === 'codex' && item.listing.error))
+  if (!lacking) { tries = 0; return }
+  clearTimeout(again)
+  again = setTimeout(() => { void watchModels(true).catch(() => {}) }, AGAIN[Math.min(tries++, AGAIN.length - 1)])
+  again.unref()
+}
+export function stopWatchingModels() { clearTimeout(again); again = undefined; tries = 0 }
+
+/** Somebody asked to try again. Answers when the agent does, or after a while, with the question still open. */
+export async function relist(agent: string, patience = 20_000): Promise<ModelListing> {
+  const found = (await detectAgents()).filter(item => item.id === agent)
+  if (!found.length) throw new HttpError(400, 'Agente inválido.')
+  if (found[0].available) {
+    const slow = Promise.withResolvers<void>(), timer = setTimeout(slow.resolve, patience)
+    await Promise.race([askModels(found, true), slow.promise]).finally(() => clearTimeout(timer))
+  }
+  return (await detectAgents()).find(item => item.id === agent)!.listing
 }
 
 /** Detect locally installed agent CLIs (Claude Code, Antigravity, Codex) with a 60s cache. */
 export async function detectAgents(force = false): Promise<AgentCapability[]> {
   const env = agentEnv()
   const pathKey = env.PATH ?? ''
+  if (!force && agentCache?.result.some(item => item.id === 'antigravity' && item.available)) refreshAgyModels(env)
   if (!force && agentCache && agentCache.pathKey === pathKey && Date.now() - agentCache.at < AGENT_CACHE_TTL_MS) {
     // What Antigravity answers in the background may have arrived after the rest.
     return structuredClone(agentCache.result).map(item => {
@@ -439,6 +506,7 @@ export async function detectAgents(force = false): Promise<AgentCapability[]> {
     const probe = await probeCliVersion(spec.binary, env)
     if (spec.id === 'antigravity' && probe.available) refreshAgyModels(env)
     const codex = spec.id === 'codex' && probe.available ? await probeCodex(env, force) : undefined
+    if (codex?.models.length) saveList('codex', [{ ...spec.models[0], ...codex.standard }, ...codex.models], codex.efforts)
     const signedIn = spec.id === 'claude' ? !probe.available || await claudeLogin(env) : agyModels.signedIn
     const capabilities = abilities(spec, probe.available, signedIn, codex)
     return {
@@ -446,9 +514,9 @@ export async function detectAgents(force = false): Promise<AgentCapability[]> {
       name: spec.name,
       available: probe.available,
       version: probe.version,
-      ...(probe.available ? listed(spec, capabilities.ready, codex) : { models: [...spec.models], modelsReason: capabilities.reason }),
+      ...(probe.available ? listed(spec, capabilities.ready, codex) : { ...listed(spec, false), modelsReason: capabilities.reason }),
       switching: 'next' as const,
-      efforts: codex?.efforts.length ? codex.efforts : [...spec.efforts],
+      efforts: codex?.efforts.length ? codex.efforts : spec.id === 'codex' && savedList('codex')?.efforts || [...spec.efforts],
       capabilities,
     }
   })).then(result => {

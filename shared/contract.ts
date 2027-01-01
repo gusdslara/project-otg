@@ -8,6 +8,7 @@
 import type { AlwaysFix, AlwaysReport } from './always.ts'
 import type { CloudAccount, CloudAccountInput, CloudAccountPatch, CloudFound, CloudIdentity, CloudLinkInput, CloudLog, CloudSnapshot } from './cloud.ts'
 import type { DevInput, DevReply, DevReport, NamesPlan, NamesPlanInput, NamesReport } from './dev.ts'
+import type { ModelsAsked } from './models.ts'
 import type { LastSeen, PowerHoldInput, PowerPlan, PowerPlanInput, PowerReport, PowerRuleInput, PowerRunInput, PowerView, WakeInput, WakeJob } from './power.ts'
 import type { ResourcesBrief, ResourcesInput, ResourcesReport } from './resources.ts'
 import type { CardBefore, CardRelease } from './sequence.ts'
@@ -585,6 +586,8 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
   'POST session': view('sessions.write'),
   'GET resources': added('sessions.view'),
   'POST resources': { actions: { priority: added('sessions.write'), pause: added('sessions.write'), continue: added('sessions.write'), rules: added('machines.manage', { audit: true }) } },
+  // Perguntar de novo a um agente quais modelos ele tem. Não muda nada na máquina.
+  'POST agents': { actions: { models: added('sessions.write') } },
   'POST command': view('sessions.write'),
   'POST transcribe': view('sessions.write'),
   'POST voice': view('sessions.write'),
@@ -742,6 +745,7 @@ export interface HostInput {
     | { action: 'link'; project: string; machine: string; other: string | null }
     /** Tira do painel; não apaga arquivo. */
     | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' } | { action: 'test'; project: string }
+  'POST agents': { action: 'models'; agent: string }
   'POST resources': ResourcesInput
   'POST ops': OpsInput
   'POST tasks/:id': TaskInput
@@ -754,6 +758,7 @@ export interface HostInput {
 export interface HostReply {
   'POST session': { card: { id: string; number: number; title: string } }
   'GET devices': { items: PairedDevice[] }
+  'POST agents': ModelsAsked
   'GET resources': ResourcesReport
   'POST resources': ResourcesReport
   'GET machine': { machine: MachineInfo; metrics: Metrics; alerts: MachineAlert[] }

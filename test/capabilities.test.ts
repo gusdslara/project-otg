@@ -81,8 +81,9 @@ echo "1.5.30"
     assert.equal(claude.available, true)
     assert.equal(claude.version, '2.1.999 (Claude Code)')
     assert.deepEqual(claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max'])
-    // None of these said which models it has, so none is invented, and the reason is told.
-    assert.deepEqual(claude.models.map(m => m.id), ['default'])
+    // None of these said which models it has: the known ones come in their place, and the reason is told.
+    assert.deepEqual(claude.models.map(m => m.id), ['default', 'opus', 'sonnet', 'haiku'])
+    assert.equal(claude.listing.from, 'known')
     assert.match(String(claude.modelsReason), /Claude Code/)
 
     const agy = first[1]
@@ -90,20 +91,20 @@ echo "1.5.30"
     assert.equal(agy.available, true)
     assert.equal(agy.version, '1.5.30')
     assert.deepEqual(agy.efforts, ['low', 'medium', 'high', 'xhigh'])
-    assert.deepEqual(agy.models.map(m => m.id), ['default'])
+    assert.ok(agy.models.length > 1)
 
     const codex = first[2]
     assert.equal(codex.name, 'Codex')
     assert.equal(codex.available, false)
     assert.equal(codex.version, null)
     assert.deepEqual(codex.efforts, ['low', 'medium', 'high'])
-    assert.deepEqual(codex.models.map(m => m.id), ['default'])
+    assert.ok(codex.models.length > 1)
     assert.equal(codex.modelsReason, 'Instale o Codex nesta máquina.')
 
     // Second call hits 60s cache (no additional claude invocation)
     const second = await detectAgents()
-    // Antigravity is asked for its models in the background and may answer between the two calls: only that reason can change.
-    const settled = (list: typeof first) => list.map(item => item.id === 'antigravity' ? { ...item, modelsReason: '' } : item)
+    // Antigravity is asked for its models in the background and may answer between the two calls: only that can change.
+    const settled = (list: typeof first) => list.map(item => item.id === 'antigravity' ? { ...item, modelsReason: '', listing: null } : item)
     assert.deepEqual(settled(second), settled(first))
     assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').length, 1)
 
