@@ -16,7 +16,9 @@ on:
       - 'deploy/pacotes/**'
       - 'deploy/windows/**'
       - 'scripts/**'
+      - 'src/guide/terminal.ts'
       - 'src/local/**'
+      - 'src/setup*.ts'
       - 'test/pacotes/**'
   pull_request:
     paths: *caminhos

@@ -434,4 +434,4 @@ export const INNER: Record<string, readonly string[]> = {
   ],
 }
 /** Arquivos inteiros que só falam com o terminal de quem instala ou com a IA. */
-export const TERMINAL = /^(access\/(activate|directory|totp)|doctor|main|setup|setup-relay|upgrade|watchdog|wearphone-relay|power\/cli|dev\/cli|engine\/(prompts|mcp|diary|discover|api)|kanban\/(migrate|repository|text)|secret-box|channel|policy|usage\/book|system\/(distro))/
+export const TERMINAL = /^(guide\/terminal|local\/|access\/(activate|directory|totp)|doctor|main|setup|setup-relay|upgrade|watchdog|wearphone-relay|power\/cli|dev\/cli|engine\/(prompts|mcp|diary|discover|api)|kanban\/(migrate|repository|text)|secret-box|channel|policy|usage\/book|system\/(distro))/

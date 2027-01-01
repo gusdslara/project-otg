@@ -457,5 +457,9 @@
   "O código de pareamento tem 6 números.": "Le code d'association comporte 6 chiffres.",
   "Escolha 1 hora, 8 horas ou até desligar.": "Choisissez 1 heure, 8 heures ou jusqu'à la déconnexion.",
   "O aparelho foi desligado agora. Tente de novo.": "L'appareil vient d'être déconnecté. Réessayez.",
-  "Só quem ligou este aparelho ou um administrador o desliga.": "Seul un administrateur ou la personne qui a connecté cet appareil peut le déconnecter."
+  "Só quem ligou este aparelho ou um administrador o desliga.": "Seul un administrateur ou la personne qui a connecté cet appareil peut le déconnecter.",
+  "Campo desconhecido: {{field}}": "Champ inconnu : {{field}}",
+  "Estado inválido.": "État non valide.",
+  "Progresso inválido.": "Progression non valide.",
+  "O progresso do guia fica no Postgres. Configure o banco do painel para usar isto.": "La progression du guide est conservée dans Postgres. Configurez la base de données du panneau pour l'utiliser."
 }
