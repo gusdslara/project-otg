@@ -21,7 +21,7 @@ import { useProjectName, type Row } from '@/live/hooks'
 import { keys } from '@/live/live'
 import { useMachine } from '@/live/machines'
 import { progressSaid, sessionCard, useSessionProgress } from './progress'
-import { LeadLink, TeamChip, useFamily } from './Family'
+import { FromLink, TeamChip, useFamily } from './Family'
 import { followerOf, isStopped } from './over'
 import { SessionMenu } from './SessionMenu'
 import { StopActions } from './StopActions'
@@ -31,13 +31,13 @@ import { sessionView, stamp } from './view'
 export function SessionFacts({ row }: { row: Row }) {
   const t = useT()
   const projectName = useProjectName(row.pc), { lead } = useFamily(row.pc, row)
-  if (row.kind === 'general') return <Facts><span className="inline-flex items-center gap-1.5"><MessageCircle className="size-3.5" aria-hidden />{t('Conversa geral')}</span>{row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="hit z-1" /> : null}<TeamChip pc={row.pc} row={row} />{row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}</Facts>
+  if (row.kind === 'general') return <Facts><span className="inline-flex items-center gap-1.5"><MessageCircle className="size-3.5" aria-hidden />{t('Conversa geral')}</span><FromLink pc={row.pc} row={row} lead={lead} className="hit z-1" /><TeamChip pc={row.pc} row={row} />{row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}</Facts>
   return (
     <Facts>
       {row.project ? <span className="min-w-0 truncate font-medium text-ink">{projectName(row.project)}</span> : null}
       {row.branch ? <span className="min-w-0 truncate font-mono text-[0.76rem]">{row.branch}</span> : null}
       {row.cardRef ? <span className="shrink-0 font-mono text-[0.76rem]">#{row.cardRef.number}</span> : null}
-      {row.parent ? <LeadLink pc={row.pc} parent={row.parent} title={lead?.title} className="hit z-1" /> : null}
+      <FromLink pc={row.pc} row={row} lead={lead} className="hit z-1" />
       <TeamChip pc={row.pc} row={row} />
       {row.priority && row.priority !== 'normal' ? <PriorityMark value={row.priority} /> : null}
     </Facts>

@@ -40,7 +40,7 @@ export interface TeamView {
   fronts: FrontView[]
 }
 /** O que a conversa de uma frente diz de onde veio. */
-export interface FrontOrigin { machine: string; machineName: string; session: string; title: string; front: string; team: string }
+export interface FrontOrigin { machine: string; machineName: string; session: string; title: string }
 
 export type TeamInput = { session: string } & (
   /** Sem front: o trabalho inteiro. */
@@ -68,7 +68,7 @@ export function countOf(team: Pick<TeamView, 'fronts'>): TeamCount {
   for (const front of team.fronts) {
     const look = lookOf(front)
     if (look === 'done' || look === 'cancelled') count.over++
-    else if (look === 'failed' || look === 'stopped' || look === 'blocked') count.stuck++
+    else if (look === 'failed' || look === 'stopped') count.stuck++
     else if (look === 'asking') count.asking++
     else if (look === 'running' || look === 'starting') count.running++
     else count.waiting++

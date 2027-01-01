@@ -7,6 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { conversationTools } from '../src/card-drafts.ts'
 import type { Data, Reply } from '../src/common.ts'
 import { createCardMcp } from '../src/engine/mcp.ts'
+import { startSessionCards } from '../src/session-cards.ts'
 import { lookOf, waitsByMachine, type FrontView, type TeamView } from '../shared/team.ts'
 import { hostApp, until } from './host-app.ts'
 
@@ -203,4 +204,25 @@ test('sem repositório, a frente trabalha na pasta do projeto', async () => {
     assert.deepEqual([(await a.front(id, 'Medir')).branch, a.store.get(/\(id ([\w-]+)\)/.exec(made.text)![1]!).cwd], [null, null])
     await until(() => a.calls(id).length === 1)
   } finally { a.close() }
+})
+
+test('enquanto as frentes andam, a conversa que dividiu não conta como concluída nem é mandada terminar a entrega', async () => {
+  const a = world(), told: Data[] = []
+  const cards = startSessionCards({ host: a.host, store: a.store, title: async () => null, judge: async () => null, delayMs: 10, pollMs: 50, onError: () => {},
+    api: { call: async (action: string, body: Data) => { if (action === 'session') told.push(body); return { status: 200, body: action === 'session' ? { card: { id: 'c', number: 1, title: 'x' } } : {} } } } as never })
+  try {
+    a.connect()
+    const id = await mother(a), said = () => told.filter(body => body.session === id).at(-1)!
+    await a.use(id, 'split_work', { title: 'Loja', fronts: [{ name: 'api', title: 'API', prompt: 'recusar' }, { name: 'tela', title: 'Tela', prompt: 'faça a tela', wait_for: ['api'] }] })
+    await a.look(id, 'Tela', 'blocked')
+    a.file('pode')
+    await until(() => a.calls(id).length === 1 && a.store.get(id).situation === 'done' && !a.host.automation.busy(id))
+    await until(() => said().situationText === 'Espera as frentes do trabalho: 0 de 2 prontas.')
+    assert.equal(said().situation, 'working'); assert.equal(said().check, undefined)
+    const finish = () => a.host.automation.finishDelivery(id, a.store.lastRequestOf(id)!.sequence, null, 'Falta algo.')
+    assert.equal(finish(), false)
+    assert.equal((await a.act(id, { action: 'stop' })).status, 200)
+    await until(() => said().situation === 'done')
+    assert.equal(finish(), true)
+  } finally { await cards.stop(); a.close() }
 })

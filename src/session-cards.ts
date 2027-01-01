@@ -9,6 +9,7 @@ import type { CardsMaker, ConversationTools, createHost, MadeCard } from './host
 import type { CardDraft } from '../shared/slash.ts'
 import { clip, mask, plainLinks } from './kanban/text.ts'
 import type { Store } from './store.ts'
+import { countOf } from '../shared/team.ts'
 
 type Host = Pick<ReturnType<typeof createHost>, 'automation' | 'handle' | 'projects' | 'context'>
 type Options = {
@@ -184,13 +185,14 @@ export function startSessionCards(options: Options) {
     const away = Boolean(session.archived) && !ACTIVE.includes(session.situation)
     const check: Check | undefined = turn && !away ? told ?? (Date.now() - Number(session.situationAt ?? 0) < DAY ? { state: 'checking', items: [], at: 0 } : undefined) : undefined
     host.automation.setCheck(id, known?.check?.key === turn && known?.check?.settled ? null : check ?? null)
+    const fronts = dividedOf(change), line = fronts && 'Espera as frentes do trabalho: ' + fronts.over + ' de ' + fronts.total + ' prontas.'
     const body = {
       session: id, card: session.cardRef?.id, path, extern: change.extern,
       title: own ? clip(mask(String(own)), TITLE) : request.trim() ? provisionalTitle(request) : clip('Conversa em ' + String(path).split('/').at(-1), TITLE), titleBy: own ? 'ai' : 'auto',
       spec: described ? '' : clip(mask(request), MAX_TEXT),
       agent: session.agent, model: session.model ?? null, effort: session.effort ?? null,
-      situation: session.situation === 'queued' ? 'working' : session.situation, situationText: mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
-      progress: session.progress, tests, now: ['working', 'queued'].includes(session.situation) ? mask(String(session.situationText ?? '')) : null,
+      situation: fronts || session.situation === 'queued' ? 'working' : session.situation, situationText: line || mask(String(session.situationText ?? '')), stoppedBy: session.stoppedBy ?? undefined,
+      progress: session.progress, tests, now: line ? line : ['working', 'queued'].includes(session.situation) ? mask(String(session.situationText ?? '')) : null,
       costUsd: typeof usage.costUsd === 'number' ? usage.costUsd : null, startedAt: session.situationAt ?? null, events, ...(check ? { check } : {}), ...(away ? { archived: true } : {}),
     }
     const signature = digest(JSON.stringify(body))
@@ -204,7 +206,7 @@ export function startSessionCards(options: Options) {
     host.automation.setCardRef(id, card)
     wait(id, false)
     // The request itself stays inside the window until its answer is told, so "what was touched" covers the whole turn.
-    const ended = !ACTIVE.includes(session.situation)
+    const ended = !fronts && !ACTIVE.includes(session.situation)
     // Read again: a name or a message may have been noted while the relay answered.
     remember(id, { mine: [], ...memory(id), described: known?.described || Boolean(request.trim()), sequence: ended ? Number(rows.at(-1)?.sequence ?? first) : first })
     if (check?.state === 'checking' && !answer.body.archived) verify(id, turn!)
@@ -212,9 +214,11 @@ export function startSessionCards(options: Options) {
     if (!own && !answer.body.archived) name(id, request)
   }
 
+  /** It divided the work and its fronts go on: its own turn ended, and the work did not. */
+  const dividedOf = ({ session }: Pick<SessionChange, 'session'>) => session.situation === 'done' && session.team && !session.team.ended ? countOf(session.team) : undefined
   const moving = ({ session, extern }: SessionChange) => !extern && session.situation === 'done' && host.automation.busy(session.id)
   /** The turn that ended, or undefined while the conversation is not at rest. */
-  const turnOf = ({ session, extern, lastText }: SessionChange): string | undefined => session.situation !== 'done' ? undefined
+  const turnOf = ({ session, extern, lastText }: SessionChange): string | undefined => session.situation !== 'done' || dividedOf({ session }) ? undefined
     : digest(JSON.stringify([session.situationAt, extern ? lastText : store.page(session.id, undefined, 1)[0]?.sequence ?? 0]))
 
   /** A few at a time: each one opens git and a model. */

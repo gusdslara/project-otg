@@ -1,6 +1,7 @@
 import type table from '../../../shared/situations.json'
 import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
 import type { Aside, Review } from '../../../shared/slash'
+import type { FrontOrigin, TeamView } from '../../../shared/team'
 import type { SessionUsage, UsedModel } from '../../../shared/usage'
 import type { CardOrder, HostEventV3, LiveEvent, MachineAlert, MachineInfo, QueueRun } from './contract'
 
@@ -77,6 +78,8 @@ export interface Session {
   priority?: Priority; ownPriority?: Priority | null; hold?: Hold | null; /** Vai pausar no fim do passo. */ pausing?: HoldWhy | null
   /** A conversa que abriu esta, para outra frente do mesmo trabalho. */
   parent?: string | null
+  /** O trabalho que esta conversa dividiu em frentes, e de qual trabalho ela é uma. A conversa que dividiu pode estar em outra máquina. */
+  team?: TeamView | null; front?: { id: string; team: string; title: string; branch: string | null; origin: FrontOrigin } | null
   /** Aberta agora no terminal da máquina, na CLI. tty: qual terminal, quando dá para saber. Ali é que se escreve nela. */
   openAt?: { tty: string | null } | null
 }

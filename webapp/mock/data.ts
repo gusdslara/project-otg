@@ -36,7 +36,7 @@ export const legacy = (situation: string) => ({ status: LEGACY[situation]![0], s
 export function sessionRow(now: number, row: Row): Row {
   const situation: Situation = row.situation ?? 'idle'
   return { providerId: row.id ? 'cli-' + row.id : null, approval: null, finished: null, answered: null, model: null, effort: null, cwd: null, mode: null, archived: false, pinned: false, dismissed: false, card: null, titleBy: 'auto', queued: 0, subagentsCount: 0,
-    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, check: null, ...row }
+    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, team: null, front: null, check: null, ...row }
 }
 
 export interface Picture { id: string; name: string; caption: string; mime: string; width: number; height: number; data: Buffer; thumb: { data: Buffer; width: number; height: number } }

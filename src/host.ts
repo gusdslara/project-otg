@@ -3401,6 +3401,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     finishDelivery(sessionId: string, request: number, text: string | null, told: string): boolean {
       const row = store.get(sessionId)
       if (closed || stopping() || busy(sessionId) || row.situation !== 'done' || store.queue(sessionId).length || governor.holdOf(sessionId) || retries.of(sessionId) || store.lastRequestOf(sessionId)?.sequence !== request) return false
+      // Its fronts still work, and it is called back when they end.
+      const team = teams.viewOf(sessionId)
+      if (team && !team.ended) return false
       if (text === null) store.append(sessionId, 'system', told, Date.now(), { resumed: true })
       else void run(row, text, 'normal', [], { note: told }).catch(error => note('Entrega: ' + (error instanceof Error ? error.message.slice(0, 200) : String(error))))
       return true

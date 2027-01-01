@@ -9,6 +9,8 @@ import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { agentNames } from '@/lib/agents'
 import { heard } from '@/lib/heard'
 import { useT } from '@/lib/i18n'
+import { useInventory } from '@/live/hooks'
+import { OriginLink, TeamBadge } from '@/features/team/TeamBoard'
 import { percentOf } from '@/lib/situations'
 import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
@@ -57,6 +59,8 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const reviewing = card.stage === 'reviewing'
   const machine = cardMachine(card)
   const agent = (reviewing ? card.reviewer : card.coder)?.agent
+  // As frentes de um trabalho dividido são de conversas: a do card diz o que dividiu ou de qual trabalho ela é.
+  const talk = useInventory(card.session?.host).data?.sessions.find(item => item.id === card.session?.id)
   const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
     <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
@@ -73,6 +77,8 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
         <WorkLine working={working} progress={card.progress} tone={info.tone} label={t('Progresso do card {{number}}', { number: card.number })} />
       ) : null}
       {machine ? <Origin pc={machine} still={Boolean(card.session)} className="relative z-1" /> : null}
+      {talk?.front && card.session ? <OriginLink pc={card.session.host} origin={talk.front.origin} className="relative z-1 text-xs text-muted" /> : null}
+      {talk?.team && card.session ? <TeamBadge pc={card.session.host} lead={talk} team={talk.team} /> : null}
       {card.tests ? <TestsChip tests={card.tests} short /> : null}
       <div className="flex min-w-0 items-end gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-muted">
