@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AlwaysReport } from '../shared/always.ts'
 import {
-  HOST_ROUTES, LOCAL_OWNER, type AlertCare, type Consumer, type Feature, type Helper, type LiveEvent, type Lock, type MachineAlert, type MachineInfo, type Metrics, type OpId, type Place,
+  HOST_ROUTES, LOCAL_OWNER, type AlertCare, type ChannelUse, type Consumer, type Feature, type Helper, type LiveEvent, type Lock, type MachineAlert, type MachineInfo, type Metrics, type OpId, type Place,
   type Principal, type ProjectUsage, type Ready, type Rule, type Task, type TerminalInfo, type TerminalTarget, type Text, type Unit,
 } from '../shared/contract.ts'
 import type { DevServer } from '../shared/dev.ts'
@@ -12,6 +12,7 @@ import { CONFIRM_LIMIT_MS, confirmedWithin, FRESH_MS, HOUR_MS, matchRoute, needs
 import { alwaysModule } from './always/index.ts'
 import { desktopModule } from './desktop/index.ts'
 import { devModule } from './dev/index.ts'
+import { devicesModule } from './devices/index.ts'
 import { driveModule } from './drive/index.ts'
 import { machineModule } from './machine/index.ts'
 import { projectsModule } from './projects/index.ts'
@@ -124,6 +125,8 @@ export interface HostContext {
   removeProject(id: string): void
   /** The "remote" locks of host.json: true is open. The dispatch checks them; this is for the features and for the plan of an operation. */
   locks(): Record<Lock, boolean>
+  /** The uses of the binary channel the relay said it knows, in its last answer. Undefined while it has not answered since this service started. */
+  relayChannels(): readonly ChannelUse[] | undefined
   /** Folder of a target, already real and already checked for this person. */
   folder(target: TerminalTarget, who: Principal): string
   publish(type: string, data: Data, scope?: Place): void
@@ -141,7 +144,7 @@ export interface HostContext {
 export type ModuleFactory = (context: HostContext) => HostModule
 
 /** Everything besides the conversations, which live in host.ts. */
-export const moduleFactories: ModuleFactory[] = [machineModule, projectsModule, systemModule, toolsModule, terminalModule, desktopModule, workModule, alwaysModule, devModule, driveModule]
+export const moduleFactories: ModuleFactory[] = [machineModule, projectsModule, systemModule, toolsModule, terminalModule, desktopModule, devicesModule, workModule, alwaysModule, devModule, driveModule]
 
 /** Joins the routes of the modules. Two owners for the same route, or one that is not in the contract, stop the service at the start. */
 export function routesOf(modules: HostModule[]): Map<string, Handler> {
@@ -158,6 +161,7 @@ const LOCKED: Record<Lock, string> = {
   ops: 'Esta máquina não aceita operações pelo painel. Só se destrava no host.json dela.',
   terminal: 'O terminal desta máquina está travado. Só se destrava no host.json dela.',
   desktop: 'A área de trabalho desta máquina está travada. Só se destrava no host.json dela.',
+  devices: 'Esta máquina não aceita aparelhos por adb. Só se libera no host.json dela.',
 }
 
 /**

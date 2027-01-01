@@ -165,7 +165,7 @@ async function boot() {
   // Which locks of this machine are closed, for the installer and for whoever wants to check. With a name, only the answer.
   if (mode === 'travas') {
     const locks = Object.entries(locksOf(object(JSON.parse(readFileSync(join(homedir(), '.config/project-otg/host.json'), 'utf8'))).remote)), said = (open: boolean) => open ? 'aberta' : 'fechada'
-    if (file && !locks.some(([name]) => name === file)) throw new Error('As travas são ops, terminal e desktop.')
+    if (file && !locks.some(([name]) => name === file)) throw new Error('As travas são ops, terminal, desktop e devices.')
     for (const [name, open] of locks) if (!file) console.log(name + ': ' + said(open)); else if (name === file) console.log(said(open))
     return
   }

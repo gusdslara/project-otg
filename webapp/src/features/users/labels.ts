@@ -14,6 +14,7 @@ export const extras: Partial<Record<Capability, { label: string; hint: string }>
   'system.manage': { label: msg('Mudar o sistema'), hint: msg('Swap, atualizações, firewall e reinício da máquina inteira.') },
   'terminal.open': { label: msg('Terminal'), hint: msg('Roda qualquer comando com o usuário Linux do OTG: alcança todos os arquivos dele e os terminais das outras pessoas.') },
   'desktop.open': { label: msg('Área de trabalho'), hint: msg('Vê e usa a tela da máquina, com tudo o que estiver aberto nela.') },
+  'devices.connect': { label: msg('Ligar aparelhos por adb'), hint: msg('Liga um celular Android a esta máquina. Os agentes e os programas dela passam a controlar o aparelho.') },
   'machines.power': { label: msg('Ligar e parar a máquina'), hint: msg('Liga, para e reinicia a máquina inteira pelo provedor de nuvem.') },
   'settings.manage': { label: msg('Ajustes da máquina'), hint: msg('Chaves, voz, limites de aviso e domínios.') },
 }
@@ -26,7 +27,7 @@ const actions: Record<string, string> = {
   groups: msg('Criou um grupo'), 'PATCH groups/:id': msg('Mudou um grupo'), 'DELETE groups/:id': msg('Removeu um grupo'),
   machines: msg('Cadastrou uma máquina'), 'PATCH machines/:id': msg('Mudou uma máquina'), 'DELETE machines/:id': msg('Removeu uma máquina'), 'hosts/:id/enrollment': msg('Gerou um código de instalação'), 'DELETE hosts/:id/enrollment': msg('Cancelou um código de instalação'),
   pair: msg('Pareou um aparelho'), recover: msg('Recuperou o acesso pelo servidor'), 'host enroll': msg('Conectou com o código de instalação'), 'host devices': msg('Apresentou um acesso de outro lugar'), 'me/request-access': msg('Pediu acesso'),
-  'terminal open': msg('Abriu um terminal'), 'desktop open': msg('Abriu a área de trabalho'), 'devices approve': msg('Aprovou um aparelho'), 'devices revoke': msg('Revogou um aparelho'), 'devices terminal': msg('Mudou o terminal de um aparelho'), 'devices create': msg('Pareou um aparelho'),
+  'terminal open': msg('Abriu um terminal'), 'desktop open': msg('Abriu a área de trabalho'), 'devices/adb pair': msg('Pareou um aparelho por adb'), 'devices/adb open': msg('Ligou um aparelho por adb'), 'devices/adb close': msg('Desligou um aparelho por adb'), 'devices approve': msg('Aprovou um aparelho'), 'devices revoke': msg('Revogou um aparelho'), 'devices terminal': msg('Mudou o terminal de um aparelho'), 'devices create': msg('Pareou um aparelho'),
   'finance/items': msg('Informou um custo'), 'PATCH finance/items': msg('Mudou um custo'), 'DELETE finance/items': msg('Apagou um custo'), 'finance/prices': msg('Mudou o preço de um custo'), 'DELETE finance/prices': msg('Tirou um preço de um custo'),
   'finance/devices': msg('Informou um aparelho'), 'PATCH finance/devices': msg('Mudou um aparelho'), 'DELETE finance/devices': msg('Apagou um aparelho'), 'finance/energy': msg('Informou a energia de uma máquina'), 'DELETE finance/energy': msg('Apagou a energia de uma máquina'),
   'cloud/accounts': msg('Conectou uma conta de nuvem'), 'PATCH cloud/accounts/:id': msg('Mudou uma conta de nuvem'), 'DELETE cloud/accounts/:id': msg('Desconectou uma conta de nuvem'), 'machines/:id/cloud': msg('Mudou o vínculo da máquina com a nuvem'),

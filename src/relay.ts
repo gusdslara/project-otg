@@ -3,7 +3,7 @@ import { createHmac, randomUUID, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import type { Pool } from 'pg'
 import {
-  HOST_ROUTES, KANBAN_ROUTES, LOCAL_OWNER, PROTOCOL, ROLES, type AuditEntry, type Capability, type Enrollment, type JobExtras, type Language, type Machine as MachineView, type MachineAlert, type MachineInfo, type Me,
+  CHANNEL_PATHS, HOST_ROUTES, KANBAN_ROUTES, LOCAL_OWNER, PROTOCOL, ROLES, type AuditEntry, type Capability, type ChannelUse, type Enrollment, type JobExtras, type Language, type Machine as MachineView, type MachineAlert, type MachineInfo, type Me,
   type Metrics, type Place, type PollInfo, type PollReply, type Principal, type ProjectRef, type Rule, type Text, type User, reaches,
 } from '../shared/contract.ts'
 import { auditParams, createDoorLog, type Audit } from './access/audit.ts'
@@ -21,7 +21,7 @@ import { scopeKanban, type Scope } from './kanban-scope.ts'
 import { SITUATIONS, type Situation } from './contract.ts'
 import type { Audience, Push } from './push.ts'
 import { joinRelayModules, RELAY_TABLE, relayModuleFactories, type RelayCall, type RelayContext, type RelayModule, type RelayModuleFactory } from './relay-modules.ts'
-import { accountBoard, BOARD_NEEDS_ALL, HOUR_MS, leavingDeploy, LOCKED_HERE, matchRoute, needsPassword, operationRule, outdated, pairedOnly, requireCapability, ruleFor, unknownRoute } from './routes.ts'
+import { accountBoard, BOARD_NEEDS_ALL, HOUR_MS, leavingDeploy, LOCKED_HERE, matchRoute, needsPassword, OLDER_HERE, operationRule, outdated, pairedOnly, requireCapability, ruleFor, unknownRoute } from './routes.ts'
 import { alertsFor, eventFor } from './scope.ts'
 import { createSecretBox, secondFactor } from './secret-box.ts'
 import type { Upgrade } from './upgrade.ts'
@@ -94,7 +94,10 @@ const MAX_DEVICES = 512
 const MAX_DEVICE_NOTICES = 10
 /** What a machine tells of itself. Anything else it writes there would pass for something the relay says: whose user it is, for one, comes from the registry. */
 const FACTS = ['id', 'name', 'role', 'icon', 'user', 'address', 'addresses', 'sshPort', 'os', 'cores', 'bootedAt', 'otg', 'limits', 'features'] as const satisfies (keyof MachineInfo)[]
-const factsOf = (info: Data) => Object.fromEntries(FACTS.flatMap(key => info[key] === undefined ? [] : [[key, info[key]]])) as unknown as MachineInfo
+const factsOf = (info: Data) => completed(Object.fromEntries(FACTS.flatMap(key => info[key] === undefined ? [] : [[key, info[key]]])) as unknown as MachineInfo)
+/** A machine from before a feature says nothing of it, and the screens would not know what to offer. */
+const NEWER: Partial<MachineInfo['features']> = { devices: { ready: false, reason: OLDER_HERE } }
+const completed = <T extends Partial<MachineInfo>>(info: T): T => info.features ? { ...info, features: { ...NEWER, ...info.features } } : info
 
 export function createRelay(
   /** The machines: the registry, or only what relay.json says. */
@@ -331,7 +334,7 @@ export function createRelay(
   registry.onChange(syncMachines)
 
   const severalPeople = () => (directory?.active().length ?? 0) > 1
-  const pollReply = (body: Data): Reply => reply({ ...body, protocol: PROTOCOL, approvePairing: severalPeople() } satisfies PollReply & Data)
+  const pollReply = (body: Data): Reply => reply({ ...body, protocol: PROTOCOL, approvePairing: severalPeople(), channels: Object.keys(CHANNEL_PATHS) as ChannelUse[] } satisfies PollReply & Data)
 
   // ---------- log and notices ----------
 
@@ -1063,6 +1066,7 @@ export function createRelay(
       if (!isOnline(machine)) throw offline(machine)
       if (rule.elevate && !confirmed(who, rule, released)) throw needsPassword(rule)
       if (rule.since && machine.protocol < rule.since) return outdated()
+      if (rule.feature && machine.info?.features?.[rule.feature]?.reason === OLDER_HERE) return outdated()
       // It keeps the whole machine quiet for longer, also without the relay. Only who called the provider can say it, and that goes by ask().
       if (key === 'POST machine' && body?.action === 'prepare-stop' && body.sent !== undefined) throw new HttpError(403, 'Só o próprio OTG avisa que o provedor já foi chamado.')
       if (key === 'GET events') return events(hostId, machine, who, request)
@@ -1092,6 +1096,7 @@ export function createRelay(
       let answer = await (through ? inRoute(() => through({ ...request, params, who, can: principal.can, machine: hostId, principal }, next)) : next())
       // Everybody reads the name given on the panel. The machine only knows the one of its own configuration, which does not change with it.
       if (['GET inventory', 'GET machine'].includes(key) && answer.status === 200 && machine.entry.name !== undefined && answer.body.machine) answer = { ...answer, body: { ...answer.body, machine: { ...answer.body.machine, name: machine.entry.name } } }
+      if (answer.status === 200 && ['GET inventory', 'GET machine'].includes(key) && answer.body.machine) answer = { ...answer, body: { ...answer.body, machine: completed(answer.body.machine) } }
       if (leaves && answer.status === 200) {
         machine.production = false
         keepMark(machine)

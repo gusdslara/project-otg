@@ -53,6 +53,8 @@ export const CAPABILITIES = [
   'cards.view', 'cards.comment', 'cards.create', 'cards.manage',
   'projects.manage', 'tests.run', 'runtime.run', 'services.control',
   'tools.manage', 'system.manage', 'terminal.open', 'desktop.open',
+  /** Ligar um aparelho Android a uma máquina, por adb. */
+  'devices.connect',
   'settings.manage', 'users.manage', 'audit.view',
 ] as const
 export type Capability = (typeof CAPABILITIES)[number]
@@ -70,7 +72,7 @@ export const ROLES: Record<Role, RoleRule> = {
   dev: {
     label: 'Desenvolvedor',
     can: [...READER, 'machines.view', 'sessions.view', 'sessions.write', 'files.read', 'files.write', 'cards.manage', 'projects.manage', 'tests.run', 'runtime.run'],
-    grantable: ['sessions.general', 'services.control', 'tools.manage', 'system.manage', 'terminal.open', 'desktop.open', 'settings.manage', 'machines.power'],
+    grantable: ['sessions.general', 'services.control', 'tools.manage', 'system.manage', 'terminal.open', 'desktop.open', 'devices.connect', 'settings.manage', 'machines.power'],
   },
   qa: { label: 'Qualidade', can: [...READER, 'sessions.view', 'tests.run'], grantable: [] },
   support: { label: 'Suporte', can: [...READER, 'sessions.view'], grantable: [] },
@@ -162,10 +164,11 @@ export interface AuditEntry {
 // ---------- máquina ----------
 
 export type MachineRole = 'dev' | 'deploy' | 'other' | 'phone'
-/** ops, terminal e desktop também refletem as travas do host.json. inspect: a leitura com root do otg-admin; admin: os verbos dele que mudam a máquina. */
-export type Feature = 'metrics' | 'docker' | 'services' | 'caddy' | 'updates' | 'ops' | 'inspect' | 'admin' | 'terminal' | 'desktop' | 'dependencies'
-/** Travas de "remote" no host.json. Valem no despacho único do host, para qualquer papel. Não seguram os agentes de IA, que rodam como o mesmo usuário. */
-export type Lock = 'ops' | 'terminal' | 'desktop'
+/** ops, terminal, desktop e devices também refletem as travas do host.json. inspect: a leitura com root do otg-admin; admin: os verbos dele que mudam a máquina. */
+export type Feature = 'metrics' | 'docker' | 'services' | 'caddy' | 'updates' | 'ops' | 'inspect' | 'admin' | 'terminal' | 'desktop' | 'devices' | 'dependencies'
+/** Travas de "remote" no host.json. Valem no despacho único do host, para qualquer papel. Não seguram os agentes de IA, que rodam como o mesmo usuário.
+ * Ausente, a trava está aberta; só devices é o contrário: sem "devices": true escrito, está fechada. */
+export type Lock = 'ops' | 'terminal' | 'desktop' | 'devices'
 /** [atenção, crítico]. Em %, menos load: vezes o número de núcleos, na média de 5 min. */
 export type AlertLimits = Record<'load' | 'ram' | 'swap' | 'disk', [warn: number, danger: number]>
 /** O ponto de partida; cada máquina devolve os seus em MachineInfo.limits. Sem swap é sempre aviso, em qualquer tamanho de RAM. */
@@ -185,6 +188,7 @@ export interface MachineInfo {
   /** Outro OTG na mesma máquina, com outro usuário Linux: a tela junta no mesmo bloco. */
   parent?: string
   limits: AlertLimits
+  /** O relay completa o que a máquina ainda não sabe informar: numa de antes dos aparelhos por adb, devices vem com ready false e o pedido de atualizar o OTG dela. */
   features: Record<Feature, Ready>
 }
 /**
@@ -471,12 +475,50 @@ export interface DesktopState {
 }
 /** take: assume o lugar de quem está conectado. */
 export type DesktopInput = { action: 'open'; take?: boolean; clipboard?: boolean } | { action: 'stop' }
+/** Para que serve um canal binário. Cada uso tem o próprio endereço, e o bilhete de um não abre o do outro. O que cada um exige está em src/channel/index.ts. */
+export type ChannelUse = 'desktop' | 'devices'
+export const CHANNEL_PATHS: Record<ChannelUse, string> = { desktop: '/v1/channel', devices: '/v1/channel/devices' }
 /**
- * Bilhete de uso único, válido por 30 s, para abrir wss em /v1/channel com os subprotocolos otg.v3, ticket.<ticket> e proof.<prova>.
- * A prova é do navegador: HMAC-SHA256 do bilhete, com o token do login como chave, em base64url. O bilhete sozinho não abre, e o login não viaja.
+ * Bilhete de uso único, válido por 30 s, para abrir wss no endereço do uso (CHANNEL_PATHS) com os subprotocolos otg.v3, ticket.<ticket> e proof.<prova>.
+ * A prova é de quem pediu: HMAC-SHA256 do bilhete, com o token do login ou do aparelho como chave, em base64url. O bilhete sozinho não abre, e o token não viaja.
+ * Em desktop vale também a origem da página; em devices só entra a credencial do aplicativo, e um pedido com Origin é recusado.
  * A máquina não manda prova: ela apresenta a própria credencial em Authorization, como no poll.
  */
 export interface ChannelTicket { channel: string; ticket: string; expiresAt: number }
+
+// ---------- aparelhos por adb ----------
+
+/** pairing: conferindo o código; connecting: o adb ainda não respondeu; connected: aparece no adb devices; away: sem canal, mas dentro do prazo, à espera de o aparelho voltar. */
+export type AdbState = 'pairing' | 'connecting' | 'connected' | 'away'
+/** Um aparelho Android ligado a esta máquina. Não confundir com PairedDevice, que é um acesso ao painel. Acabado o prazo, ou desligado, ele sai da lista. */
+export interface AdbDevice {
+  /** Feito pelo aplicativo e fixo enquanto ele estiver instalado: é por ele que a máquina devolve a mesma porta. */
+  id: string; name: string; model?: string; kind: AdbKind
+  /** Como ele aparece no adb devices: "127.0.0.1:25500". null enquanto só pareia. */
+  address: string | null
+  state: AdbState
+  /** Quem ligou. Só essa pessoa e quem administra desligam. */
+  by: { id: string; name: string }
+  since: number
+  /** Quando acaba; null: até alguém desligar. */
+  until: number | null
+  /** Por que não conectou, na última tentativa. */
+  error?: Text
+}
+export type AdbKind = 'phone' | 'watch' | 'tv'
+/** O que o aplicativo diz do aparelho. Nunca um endereço para a máquina alcançar: quem escolhe o destino é o aplicativo. */
+export interface AdbFacts { device: string; name: string; model?: string; kind?: AdbKind }
+/**
+ * pair, open e resume respondem um ChannelTicket do uso devices. Os três só valem para a credencial do aplicativo, pelo painel.
+ * resume: outro canal para o aparelho que já está dentro do prazo, sem mudar o prazo nem pedir a senha; fora dele, a máquina pede a confirmação, e o aplicativo faz open.
+ */
+export type AdbInput =
+  /** code: os 6 números que o Android mostra. Nunca entra em registro, evento nem argumento de processo. */
+  | ({ action: 'pair'; code: string } & AdbFacts)
+  /** hours null: até alguém desligar. */
+  | ({ action: 'open'; hours: 1 | 8 | null } & AdbFacts)
+  | { action: 'resume'; device: string }
+  | { action: 'close'; device: string }
 
 // ---------- rotas ----------
 
@@ -494,6 +536,8 @@ export interface Rule {
   machine?: true
   /** Não existe no host 0.3.1: o relay responde outdated em vez de repassar. */
   since?: 3
+  /** Veio depois da v3, junto com este recurso: à máquina que ainda não o informa, o relay também responde outdated. */
+  feature?: Feature
   /** Vale sem credencial: o próprio corpo traz o código. */
   open?: true
 }
@@ -504,6 +548,7 @@ const added = (can: Capability | null, more: Omit<Rule, 'can' | 'since'> = {}): 
 /** O que mexe com a máquina por rota antiga segue a mesma trava das operações. */
 const onMachine = (can: Capability, elevate: Rule['elevate'] = 'hour'): Rule => ({ can, elevate, audit: true, lock: 'ops' })
 const terminal = { elevate: 'hour', lock: 'terminal' } as const
+const adb = (more: Omit<Rule, 'can' | 'since' | 'feature'> = {}): Rule => added('devices.connect', { feature: 'devices', ...more })
 /** Tudo o que passa de /pc/{id}/v1/… para o host, por "MÉTODO caminho". O que não está aqui responde 404 no relay e no host. */
 export const HOST_ROUTES: Record<string, RouteRule> = {
   'GET inventory': view(null),
@@ -595,6 +640,13 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
   'POST ssh': { actions: { probe: added('machines.manage', { audit: true, ...terminal }), save: added('machines.manage', { audit: true, ...terminal }), remove: added('machines.manage', { elevate: 'hour', audit: true }) } },
   'GET desktop': added('desktop.open'),
   'POST desktop': { actions: { open: added('desktop.open', { elevate: 'fresh', audit: true, lock: 'desktop' }), stop: added('desktop.open', { audit: true }) } },
+  // Aparelhos Android por adb. GET e POST devices já são os acessos ao painel. Desligar não tem trava: fechá-la não pode prender o que está ligado.
+  'GET devices/adb': adb(),
+  'POST devices/adb': { actions: {
+    pair: adb({ elevate: 'fresh', audit: true, lock: 'devices' }), open: adb({ elevate: 'fresh', audit: true, lock: 'devices' }),
+    // Volta sozinho a cada queda da rede: a senha e o registro são do open que começou o prazo.
+    resume: adb({ lock: 'devices' }), close: adb({ audit: true }),
+  } },
   // Cortada pelo alcance, e sem comando nem pasta para quem não tem machines.view.
   'GET dev': added('published.view'),
   'POST dev': { actions: {
@@ -683,6 +735,7 @@ export interface HostInput {
   'POST terminal': TerminalInput
   'POST ssh': { action: 'probe' | 'save'; name: string; user: string; address: string; port?: number; fingerprint?: string; /** Ao salvar: a máquina do painel a que este acesso leva, que pode informar outro endereço. */ machine?: string } | { action: 'remove'; id: string }
   'POST desktop': DesktopInput
+  'POST devices/adb': AdbInput
   'POST dev': DevInput
 }
 export interface HostReply {
@@ -720,6 +773,9 @@ export interface HostReply {
   'GET desktop': { desktop: DesktopState }
   /** open é completado pelo relay: o host nunca vê o bilhete do navegador. */
   'POST desktop': ChannelTicket | { ok: true }
+  'GET devices/adb': { items: AdbDevice[] }
+  /** O mesmo que em desktop; close responde ok. */
+  'POST devices/adb': ChannelTicket | { ok: true }
   'GET dev': DevReport
   'POST dev': DevReply
 }
@@ -830,6 +886,8 @@ export type HostEventV3 =
   | { type: 'task.output'; id: string; text: string }
   | { type: 'terminal.layout'; version: number }
   | { type: 'desktop'; desktop: DesktopState }
+  /** A lista inteira dos aparelhos por adb, a cada mudança. */
+  | { type: 'devices'; devices: AdbDevice[] }
   /** Um servidor de dev, ou o que faz a máquina voltar sozinha, mudou: a tela lê de novo. */
   | { type: 'dev' } | { type: 'always' }
   /** A folga da máquina mudou, ou a prioridade de alguém: quem mostra a ordem lê GET resources de novo. */
@@ -854,7 +912,7 @@ export const EVENT_RULES: Record<string, EventRule> = {
   machine: { can: 'machines.view', by: 'machine', since: 3 }, 'machine.live': { can: 'machines.view', by: 'machine', since: 3 }, 'machine.alerts': { can: 'machines.view', by: 'machine', since: 3 },
   'machine.units': { can: 'published.view', by: 'machine', since: 3 }, projects: { can: 'published.view', by: 'machine', since: 3 }, tools: { can: 'machines.view', by: 'machine', since: 3 },
   task: { can: null, by: 'owner', admin: true, since: 3 }, 'task.output': { can: null, by: 'owner', admin: true, since: 3 },
-  desktop: { can: 'desktop.open', by: 'machine', since: 3 },
+  desktop: { can: 'desktop.open', by: 'machine', since: 3 }, devices: { can: 'devices.connect', by: 'machine', since: 3 },
   dev: { can: 'published.view', by: 'machine', since: 3 }, always: { can: 'machines.view', by: 'machine', since: 3 },
   resources: { can: 'sessions.view', by: 'machine', since: 3 },
   'machine.power': { can: null, by: 'machine', since: 3 },
@@ -884,10 +942,12 @@ export interface PollReply {
   protocol: number
   /** Há mais de uma conta ativa: aparelho pareado por código nasce pendente, também no acesso direto. */
   approvePairing?: boolean
+  /** Os usos do canal binário que este relay conhece. Ausente num relay que só tem o da área de trabalho: a máquina diz em features.devices que falta atualizar o painel. */
+  channels?: ChannelUse[]
 }
 /** O que o host v3 soma ao lote de eventos, só depois de um poll com protocol >= 3. */
 export interface EventsExtras { live?: LiveEvent[] }
-/** O que o relay v3 soma a cada pedido que entrega ao host. channel só vem com POST desktop open. */
+/** O que o relay v3 soma a cada pedido que entrega ao host. channel só vem com o que abre um canal: POST desktop open e POST devices/adb pair, open e resume. */
 export interface JobExtras { principal: Principal; channel?: { id: string; ticket: string } }
 
 // ---------- cadastro de máquina ----------

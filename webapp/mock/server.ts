@@ -67,6 +67,7 @@ const LOCKED: Record<Lock, string> = {
   ops: 'Esta máquina não aceita operações pelo painel. Só se destrava no host.json dela.',
   terminal: 'O terminal desta máquina está travado. Só se destrava no host.json dela.',
   desktop: 'A área de trabalho desta máquina está travada. Só se destrava no host.json dela.',
+  devices: 'Esta máquina não aceita aparelhos por adb. Só se libera no host.json dela.',
 }
 /** Quem pode, com que senha e com que trava. As frases são as do servidor; os campos dizem à tela o que oferecer. */
 function allow(rule: RouteRule, body: Row, token: string, path: string, pc?: Pc, machine = '') {
@@ -84,7 +85,8 @@ function allow(rule: RouteRule, body: Row, token: string, path: string, pc?: Pc,
   if (there ? needs && !there.includes(needs) : needs && !(pc ? capsOn(pc.id, !account) : account ? shared() : ['cards.view', 'cards.comment', 'cards.create', 'cards.manage']).includes(needs)
     // O que é do relay e fala de máquina (machines.manage) vale para quem administra; o resto sai do papel.
     && !(needs === 'machines.manage' && !pc && capsOn('*', !account).includes(needs))) throw new Fail(403, 'Seu acesso não permite isto. Peça a um administrador.', { capability: needs })
-  if (one.lock && (pc?.data.locks ?? []).includes(one.lock)) throw new Fail(403, LOCKED[one.lock], { lock: one.lock })
+  // A dos aparelhos por adb nasce fechada.
+  if (one.lock && (one.lock === 'devices' || (pc?.data.locks ?? []).includes(one.lock))) throw new Fail(403, LOCKED[one.lock], { lock: one.lock })
   const at = world.elevated.get(token) ?? 0, age = Date.now() - at
   if (old) {
     // O 0.3.1 só pede a senha para o terminal e os aparelhos, com a frase dele e sem dizer elevate.

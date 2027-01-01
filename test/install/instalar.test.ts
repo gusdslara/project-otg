@@ -178,7 +178,7 @@ test('com as operações travadas no host.json, a permissão completa não é es
 
   // Locked after the permission was given: nothing changes by itself, and the check says so.
   lock({ ops: false })
-  assert.equal((await otg('travas')).out, 'ops: fechada\nterminal: aberta\ndesktop: aberta\n')
+  assert.equal((await otg('travas')).out, 'ops: fechada\nterminal: aberta\ndesktop: aberta\ndevices: fechada\n')
   const left = await host.install(['--yes'])
   assert.equal(left.code, 0, left.out)
   assert.match(left.out, /a permissão completa com root continua aqui.*--helper read/)

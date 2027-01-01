@@ -32,6 +32,7 @@ const KEPT = 'work.quiet'
 /** What starts something that a stop would cut in the middle. The conversations and the operations refuse it themselves, because they also start without anybody asking. */
 const BEGINS: Record<string, (body: Data) => boolean> = {
   'POST uploads': () => true, 'POST terminal': ({ action, id }) => action === 'open' && id === undefined, 'POST desktop': ({ action }) => action === 'open',
+  'POST devices/adb': ({ action }) => action !== 'close',
   'POST runtime': ({ action }) => action === 'start-dev' || action === 'container' || action === 'tunnel-open', 'POST dev': ({ action }) => action === 'up' || action === 'restart',
 }
 /** Every request that was accepted passes here before it is answered, so this is also where a person is seen doing something. While the provider was not called, what a person asks for stands over a stop that nobody did. */
