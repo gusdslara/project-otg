@@ -2,6 +2,19 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.17.4
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas.** A conferência do fim e o ambiente das conversas rodam em cada máquina. O aplicativo não muda.
+
+### Corrigido
+
+- **O aviso “O OTG conferiu, e ainda faltava algo” não se repete sem motivo.** Um teste que falhou em um pedido anterior volta para a IA uma vez; explicado, não é cobrado de novo a cada pedido. Antes, uma rodada vermelha antiga, já corrigida e aprovada no CI, mandava a IA voltar duas vezes a cada mensagem.
+- **Mudar só teste ou documento depois de publicar não pede outro deploy.**
+- **Texto que um comando grava em um arquivo não conta como rodada de testes.**
+- **As conversas acham Java, Gradle, Rust, Go e o SDK do Android** em qualquer máquina, mesmo quando o serviço do OTG não os tem no PATH. Compilar um aplicativo Android pela conversa funciona sem preparar o terminal antes.
+
 ## 0.17.3
 
 ### Antes de atualizar

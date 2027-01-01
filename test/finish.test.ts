@@ -96,6 +96,29 @@ test('deploy pedido só conta quando rodou depois da última mudança e deu cert
   assert.deepEqual((await see([row('user', 'corrija'), edit('a.ts')], dir)).doubts, [missing])
 })
 
+test('depois de publicar, mudar só teste ou documento não pede outro deploy', async () => {
+  const { dir } = clone(), ask = row('user', 'corrija e faça o deploy'), missing = 'Nenhum deploy foi visto depois da última mudança.'
+  const commit = (file: string, title: string) => { mkdirSync(join(dir, 'docs'), { recursive: true }); writeFileSync(join(dir, file), title); git(dir, 'add', '.'); git(dir, 'commit', '-qm', title); git(dir, 'push', '-q', 'origin', 'HEAD') }
+  const shipped = [ask, edit('a.ts'), run('deployer up', 'No ar.')]
+  const doubts = async (...rows: Data[]) => (await see([...shipped, ...rows], dir)).doubts
+  // A quiet commit tells no name: it is known by its title.
+  commit('a.test.ts', 'test: a hora pode cair no ano seguinte')
+  assert.deepEqual(await doubts(run('git commit -qam "test: a hora pode cair no ano seguinte"; git push')), [])
+  assert.deepEqual(await doubts(edit('docs/uso.md')), [])
+  assert.deepEqual(await doubts(edit('docs/uso.md'), edit('b.ts')), [missing])
+  assert.deepEqual(await doubts(run('git commit -qm "o que não existe"')), [missing], 'sem saber o que mudou, a dúvida fica')
+  commit('b.ts', 'fix: soma')
+  assert.deepEqual(await doubts(run('git commit -qam "test: a hora pode cair no ano seguinte"'), run('git commit -qam "fix: soma"')), [missing])
+})
+
+test('teste que falhou antes do último pedido é dúvida, não pendência: pode ter passado onde a máquina não vê', async () => {
+  const rows = [{ ...row('user', 'corrija o teste'), at: 1000 }, row('assistant', 'Corrigi, e o CI passou.'), { ...row('user', 'e por que religar?'), at: 3000 }]
+  const old = 'Os testes falharam em um pedido anterior e não rodaram de novo.'
+  assert.deepEqual(await see(rows, '/', { tests: { state: 'failed', at: 2000 } }), { pending: [], doubts: [old] })
+  assert.deepEqual(await see(rows, '/', { tests: { state: 'failed', at: 4000 } }), { pending: ['Os últimos testes falharam.'], doubts: [] })
+  assert.equal(conclusion({ pending: [], doubts: [old] }, { finished: true, certain: true, missing: [] }, 1, true).state, 'complete', 'a IA voltou, explicou, e quem leu aceitou')
+})
+
 test('tarefa aberta e teste vermelho seguram; a IA que confere só tira, nunca dá por feito o que está aberto', async () => {
   const facts = await see([row('user', 'faça')], '/', { todos: [{ text: 'a', state: 'completed' }, { text: 'b', state: 'pending' }], tests: { state: 'failed' } })
   assert.deepEqual(facts.pending, ['Tarefas da lista ainda abertas: 1.', 'Os últimos testes falharam.'])

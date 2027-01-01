@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import type { Data } from './common.ts'
 import type { createHost } from './host.ts'
-import { ASKED, dirtyOf, git, names, ownCommits, REFUSED, repositoriesOf, unsent, workOf, WRITES, type Work } from './finish.ts'
+import { ASIDE, ASKED, dirtyOf, git, names, ownCommits, REFUSED, repositoriesOf, unsent, workOf, WRITES, type Work } from './finish.ts'
 import type { Store } from './store.ts'
 
 /**
@@ -20,7 +20,7 @@ const FORBIDS = new RegExp([
 ].join('|'), 'i')
 export const forbids = (text: string) => FORBIDS.test(text)
 
-const NATIVE = /(^|\/)(android|ios|wear|src-tauri)\/|\.(kt|swift)$/, ASIDE = /(^|\/)(docs?|tests?|e2e|__tests__|androidTest)\/|(^|\/)test[A-Z]?\w*\/|\.(md|txt)$|\.(test|spec)\.\w+$|(^|\/)\.[^/]+$/i
+const NATIVE = /(^|\/)(android|ios|wear|src-tauri)\/|\.(kt|swift)$/
 
 /** The branch everything ends in, as the remote says. */
 async function mainOf(top: string): Promise<string | undefined> {

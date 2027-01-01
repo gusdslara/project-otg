@@ -143,6 +143,28 @@ test('o que a conferência acha em aberto volta para a IA terminar, até duas ve
   } finally { await s.close() }
 })
 
+test('teste vermelho de um pedido antigo volta para a IA uma vez só; explicado e aceito, não é perguntado a cada pedido', { skip }, async () => {
+  const s = await bridge()
+  try {
+    s.app.store.configure('delivery', 'on')
+    s.allow()
+    const { id } = await s.app.start('comece')
+    const card = await s.found(item => item.column === 'delivered')
+    // As in a run made on purpose without the fix, with the proof coming later from the CI.
+    writeFileSync(join(s.app.path, 'sem-testes'), '')
+    s.app.store.patch(id, { tests: JSON.stringify({ state: 'failed', total: 38, passed: 37, failed: 1, skipped: 0, failures: [], summary: '1 de 38 testes falharam.', command: 'bunx vitest run', startedAt: 1, at: 2, durationMs: 1, source: 'agent' }) })
+    await s.app.call('POST', 'message', { session: id, text: 'e por que religar?' })
+    await until(async () => s.app.prompts().length === 3 && (await s.app.line(id)).check?.state === 'complete', 'a IA volta uma vez e a conversa termina')
+    assert.match(s.app.prompts()[2]!, /Aviso do OTG[^]*Os testes falharam em um pedido anterior e não rodaram de novo\./)
+    assert.equal((await s.app.line(id)).tests.state, 'failed', 'ninguém rodou de novo: foi a resposta que explicou')
+    await s.app.call('POST', 'message', { session: id, text: 'obrigado' })
+    await until(async () => s.app.prompts().length >= 4 && (await s.app.line(id)).check?.state === 'complete')
+    await new Promise(done => setTimeout(done, 300))
+    assert.equal(s.app.prompts().length, 4, 'o aviso não se repete no pedido seguinte')
+    assert.equal((await s.card(card.id)).column, 'delivered')
+  } finally { await s.close() }
+})
+
 test('a volta que já começou não para o card, mesmo com a notícia dela atrasada', { skip }, async () => {
   const s = await bridge()
   try {

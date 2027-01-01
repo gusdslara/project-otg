@@ -576,6 +576,7 @@
   "Os testes falharam.": "The tests failed.",
   "Os testes passaram do tempo.": "The tests ran out of time.",
   "Os últimos testes falharam.": "The last tests failed.",
+  "Os testes falharam em um pedido anterior e não rodaram de novo.": "The tests failed in an earlier request and were not run again.",
   "PR #{{number}} mesclado em {{branch}}. Commit: {{commit}}": "PR #{{number}} merged into {{branch}}. Commit: {{commit}}",
   "PR #{{number}} pronto para review.": "PR #{{number}} ready for review.",
   "Pacotes já instalados": "Packages already installed",
