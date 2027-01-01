@@ -1,5 +1,6 @@
 import { codexMessages, codexTurn } from './codex.ts'
 import { github, repositories } from './integrations.ts'
+import { createIssueAnalysis } from './issue-analysis.ts'
 import { arch, availableParallelism, homedir, platform, release, tmpdir, type as systemName, uptime, userInfo } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -1957,7 +1958,12 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   const gitCall = (data: Data, who: Principal) => gitAction(folderOf(data.target, who), data, coversFor(who))
 
   // Boards belong to the GitHub account, so they work without a project; issues need the project's repositories.
-  function githubCall(data: Data, who: Principal) {
+  const analysis = createIssueAnalysis({ apiKey: () => store.setting('claudeKey') })
+  function githubCall(data: Data, who: Principal): Promise<Data> | Data {
+    if (['analyze', 'analysis', 'analysis-stop'].includes(data.action)) {
+      const project = usable(projectFor(data.project, who))
+      return data.action === 'analyze' ? analysis.start(data, project) : data.action === 'analysis' ? analysis.read(data.job, project.id) : analysis.stop(data.job, project.id)
+    }
     if (!wholeMachine(who) && (accountBoard(data) || data.project === undefined)) throw new HttpError(404, accountBoard(data) ? BOARD_NEEDS_ALL : 'Escolha um projeto.')
     return github(data.project === undefined ? homedir() : usable(projectFor(data.project, who)).cwd, data, store.setting('githubToken'), data.project === undefined)
   }
@@ -2917,7 +2923,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       },
       'POST revoke': call => { store.revoke(call.token); return reply({ ok: true }) },
       'POST devices': saved, 'POST settings': saved,
-      'POST github': reading(['issues', 'boards', 'cards'], call => githubCall(object(call.body), call.principal)),
+      'POST github': reading(['issues', 'boards', 'cards', 'hub-boards', 'hub-board', 'hub-item', 'hub-states', 'hub-inbox', 'analysis'], call => githubCall(object(call.body), call.principal)),
       'POST git': reading(['status', 'diff', 'log', 'branches'], call => gitCall(object(call.body), call.principal)),
       'POST files': reading(['list', 'read', 'fetch'], call => filesCall(call.body?.target, object(call.body), call.principal)),
       'POST runtime': runtimeAction,
@@ -3290,6 +3296,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
       for (const active of [...running.values(), ...starting.values()]) active.cancel.abort()
       for (const module of modules) void Promise.resolve(module.close?.()).catch(() => {})
       beside.close()
+      analysis.close()
       talk.close()
       runtime.close(); dns.close(); newest.close(); counting?.close()
       if (temporary) rmSync(stateFolder, { recursive: true, force: true })

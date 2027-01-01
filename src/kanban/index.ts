@@ -694,6 +694,8 @@ export async function createKanban(options: KanbanOptions) {
       })
     }),
     sweep,
+    /** For what the relay keeps beside the cards, like GitHub: everything in "work" is one transaction, by the same rules and with the same news. */
+    together: <T>(work: (tools: { repo: Repository; apply: (before: Row, change: Change) => Promise<Row> }) => Promise<T>): Promise<T> => transaction(repo => work({ repo, apply: (before, change) => apply(repo, before, change) })),
     async handleHost(hostId: string, request: Request): Promise<Reply> {
       try {
         const back = !seen(id(hostId, 'Máquina'))

@@ -19,7 +19,8 @@ const LATER: Target = { ...KANBAN, schema: 'kanban_later' }
 
 /** The whole schema of the board, in order. */
 export const migrateBoard = async (client: Queryable): Promise<string[]> =>
-  [...await migrate(client), ...await migrate(client, migrationFiles(new URL('./later/', import.meta.url)), LATER)]
+  // The last one applies nothing: it gives the service its permissions over the tables that ./later made in the schema of the board.
+  [...await migrate(client), ...await migrate(client, migrationFiles(new URL('./later/', import.meta.url)), LATER), ...await migrate(client)]
 
 export function migrationFiles(folder = new URL('./migrations/', import.meta.url)) {
   return readdirSync(folder).filter(name => /^\d{14}_[a-z0-9_]+\.sql$/.test(name)).sort()
