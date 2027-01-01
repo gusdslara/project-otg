@@ -23,8 +23,7 @@ export const Mono = ({ className, ...props }: ComponentProps<'span'>) => <span c
 export const Hint = ({ className, ...props }: ComponentProps<'p'>) => <p className={cn('text-sm text-muted', className)} {...props} />
 export const Input = ({ className, ...props }: ComponentProps<'input'>) => <input className={cn('field', className)} {...props} />
 export const Textarea = ({ className, ...props }: ComponentProps<'textarea'>) => <textarea className={cn('field resize-y', className)} {...props} />
-// O <select> nativo abre o seletor do próprio aparelho e não injeta <style> (o da Radix injeta, e a CSP bloqueia).
-export const Select = ({ className, ...props }: ComponentProps<'select'>) => <select className={cn('field pr-7', className)} {...props} />
+export { Select } from './select'
 
 export function Field({ label, hint, className, children }: { label: string; hint?: ReactNode; className?: string; children: ReactNode }) {
   return <label className={cn('grid content-start gap-1 text-sm text-muted', className)}><span className="font-medium">{label}</span>{children}{hint ? <span className="text-xs">{hint}</span> : null}</label>

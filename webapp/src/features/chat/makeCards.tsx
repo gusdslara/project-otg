@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CircleAlert, SquareKanban } from 'lucide-react'
 import { createContext, useState } from 'react'
 import type { CardDraft, Finding } from '../../../../shared/slash'
-import { Input, Skeletons, Textarea } from '@/components/ui/basics'
+import { Input, Select, Skeletons, Textarea } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { queryClient } from '@/features/auth/access'
@@ -54,7 +54,7 @@ function MakeCards({ talk, message, drafts, onClose }: { talk: TalkTools; messag
         {problem ? <p role="alert" className="flex items-start gap-2 text-sm text-danger"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span className="flex-1">{heard(problem)}</span>{rows ? null : <Button size="sm" busy={found.isFetching} onClick={() => void found.refetch()}>{t('Tentar de novo')}</Button>}</p> : null}
         {!rows ? problem ? null : <div role="status" className="grid gap-3"><p className="text-sm text-muted">{t('Separando as tarefas desta resposta…')}</p><Skeletons /></div>
           : !rows.length ? <p className="py-6 text-center text-sm text-muted">{t('Não há tarefa em aberto nesta resposta.')}</p> : <>
-            {projects ? <label className="grid gap-1 text-sm"><span className="font-medium">{t('Projeto')}</span><select className="field" value={project} onChange={event => setProject(event.target.value)}><option value="">{t('Escolha o projeto')}</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label> : null}
+            {projects ? <label className="grid gap-1 text-sm"><span className="font-medium">{t('Projeto')}</span><Select value={project} onChange={event => setProject(event.target.value)}><option value="">{t('Escolha o projeto')}</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label> : null}
             <ul className="grid gap-2">{rows.map((row, at) => (
               <li key={at} className="flex items-start gap-1 rounded-xl border bg-surface p-2 pr-3 has-[input[type=checkbox]:not(:checked)]:opacity-60">
                 <label className="grid size-9 shrink-0 cursor-pointer place-items-center pointer-coarse:size-11"><input type="checkbox" className="size-4.5 accent-accent" checked={row.on} onChange={event => change(at, { on: event.target.checked })} aria-label={t('Criar “{{title}}”', { title: row.title })} /></label>
