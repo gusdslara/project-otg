@@ -248,8 +248,8 @@
       "test": "android/src/testWear/kotlin/otg/VoiceTest.kt",
       "name": "o reconhecedor do relógio vem primeiro, e o que não responde dá lugar à gravação",
       "file": "android/src/wear/kotlin/otg/Speech.kt",
-      "remove": "Dictation.State.FINAL -> show(Heard.Done(text))",
-      "put": "Dictation.State.FINAL -> Unit"
+      "remove": "else show(Heard.Done(text, if (failed) dictation?.why.orEmpty() else \"\"))",
+      "put": "else Unit"
     },
     {
       "req": "R06",

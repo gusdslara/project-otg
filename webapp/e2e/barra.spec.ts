@@ -33,7 +33,7 @@ test('a barra sugere os comandos do agente, e a lista inteira tem busca, preço 
   await field(page).fill('/model')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Enviar', exact: true }).click()
-  await expect(page.getByRole('menu')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Agente, modelo e esforço' })).toBeVisible()
   await page.keyboard.press('Escape')
   // O agente não listou este, e ele só existe no terminal: a tela diz, em vez de enviar à toa.
   await field(page).fill('/vim')
