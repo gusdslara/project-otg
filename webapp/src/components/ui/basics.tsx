@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { createContext, use, useId, type ComponentProps, type ReactNode } from 'react'
+import { createContext, use, useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useT } from '@/lib/i18n'
 import { elapsed, remaining, useNow } from '@/lib/time'
@@ -41,8 +41,17 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: st
   )
 }
 export function Tabs<T extends string>({ label, value, onChange, items, className }: { label: string; value: T; onChange(value: T): void; items: { id: T; label: ReactNode; name?: string }[]; className?: string }) {
+  const bar = useRef<HTMLDivElement>(null), shown = items.map(item => item.id).join()
+  // Aberta por um link, a aba escolhida pode estar depois da borda: só a barra rola, nunca a página.
+  useLayoutEffect(() => {
+    const box = bar.current, tab = box?.querySelector<HTMLElement>('[aria-selected=true]')
+    if (!box || !tab) return
+    const edge = box.getBoundingClientRect(), place = tab.getBoundingClientRect()
+    if (place.left < edge.left) box.scrollLeft -= edge.left - place.left
+    else if (place.right > edge.right) box.scrollLeft += place.right - edge.right
+  }, [value, shown])
   return (
-    <div role="tablist" aria-label={label} className={cn('flex gap-0.5 overflow-x-auto rounded-lg bg-surface-2 p-0.5', className)}
+    <div ref={bar} role="tablist" aria-label={label} className={cn('flex gap-0.5 overflow-x-auto rounded-lg bg-surface-2 p-0.5', className)}
       onKeyDown={event => {
         const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
         if (!step) return

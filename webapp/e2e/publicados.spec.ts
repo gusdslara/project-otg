@@ -90,3 +90,11 @@ test('nos outros idiomas, a lista e o painel cabem em 360 px', async ({ page }) 
   }
   expect(found).toEqual([])
 })
+
+test('aberta por um link, a aba escolhida está à vista', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page, '#/projetos?tipo=library')
+  const bar = page.getByRole('tablist', { name: 'Tipo de projeto' }), chosen = bar.getByRole('tab', { selected: true })
+  await expect(chosen).toHaveText(/Biblioteca/)
+  await expect(chosen).toBeInViewport({ ratio: 0.95 })
+})
