@@ -91,8 +91,10 @@ export type TurnExtras = { env?: NodeJS.ProcessEnv; mcp?: { name: string; url: s
 
 /** Creates the card of a general conversation in a project. Repeating it gives the same card. */
 export type CardMaker = (session: string, project: Project) => Promise<CardRef>
-/** Creates several cards from what a conversation found. Repeating one of them gives the same card. */
-export type CardsMaker = (session: string, project: Project, drafts: CardDraft[], from: 'review' | 'answer' | 'ai') => Promise<CardRef[]>
+/** after: the card it was put after. Missing when the panel is of a version without the sequence. */
+export type MadeCard = CardRef & { after?: string }
+/** Creates several cards from what a conversation found. Repeating one of them gives the same card. With "sequence", each one comes after the one before it in the list. */
+export type CardsMaker = (session: string, project: Project, drafts: CardDraft[], from: 'review' | 'answer' | 'ai', sequence?: boolean) => Promise<MadeCard[]>
 /** What an AI may do from a conversation, besides its own tools. Closed at the end of the turn. */
 export type ConversationTools = (session: string, access: Access) => { mcp: NonNullable<TurnExtras['mcp']>; close: () => void }
 
@@ -1835,7 +1837,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     const may = (can: Capability) => who.can.includes(can)
     return otgAccess({
       ...(who.role === 'admin' && domainsOf ? { domains: domainsFor({ call: domainsOf, who, session: String(session.id), waiting: waitingWord, spoke: () => spoke.get(session.id) ?? 0 }) } : {}),
-      general: !project, ...(project && may('cards.create') && cardsMaker ? { cards: drafts => makeCards(session, project, drafts, 'ai') } : {}),
+      general: !project, ...(project && may('cards.create') && cardsMaker ? { cards: (drafts, sequence) => makeCards(session, project, drafts, 'ai', sequence) } : {}),
       ...(may('sessions.view') ? { report: () => resourcesFor(who) } : {}),
       ...(may('sessions.write') ? {
         change: input => {
@@ -2160,9 +2162,9 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
   let domainsOf: DomainsCall | undefined
   const waitingWord: WaitingWords = new Map()
 
-  async function makeCards(session: Data, project: Project, drafts: CardDraft[], from: Parameters<CardsMaker>[3]): Promise<CardRef[]> {
+  async function makeCards(session: Data, project: Project, drafts: CardDraft[], from: Parameters<CardsMaker>[3], sequence = false): Promise<MadeCard[]> {
     if (!cardsMaker) throw new HttpError(409, 'O Kanban não está ligado nesta máquina.')
-    const cards = await cardsMaker(session.id, project, drafts, from)
+    const cards = await cardsMaker(session.id, project, drafts, from, sequence)
     // The conversation shows what came out of it, and each one opens from there.
     if (!closed && cards.length) store.append(session.id, 'system', cards.length === 1 ? 'Card criado em Ideias.' : cards.length + ' cards criados em Ideias.', Date.now(), { cards: cards.map(({ id, number, title }) => ({ id, number, title })) })
     return cards

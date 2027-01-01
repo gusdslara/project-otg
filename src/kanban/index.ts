@@ -1,6 +1,6 @@
 import { digest, HttpError, id, object, reply, string, type Data, type Reply, type Request } from '../common.ts'
-import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, limited, live, message, move, observe, observedInput,
-  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image } from './domain.ts'
+import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, limited, live, message, move, observe, observedInput, order,
+  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Before, type Card, type Change, type Context, type Entry, type Image } from './domain.ts'
 import { decodePicture, MAX_THUMB, thumbnail, type Picture } from './evidence.ts'
 import { APP_ROLE, bypasses, migrateBoard } from './migrate.ts'
 import type { AddressByAi } from '../../shared/dev.ts'
@@ -131,8 +131,8 @@ export async function createKanban(options: KanbanOptions) {
     if (only && !only.length) return []
     return transaction(async repo => {
       const context = await repo.context()
-      return (await repo.board()).filter(({ card }) => only ? only.includes(card.id) : live(card, repo.now) || (card.origin === 'session' && card.column === 'coding')).map(({ card, project }) => {
-        const { progress, now, situation, situationText, tests, costUsd } = cardView(card, project, false, context)
+      return (await repo.board()).filter(({ card }) => only ? only.includes(card.id) : live(card, repo.now) || (card.origin === 'session' && card.column === 'coding')).map(({ card, project, before }) => {
+        const { progress, now, situation, situationText, tests, costUsd } = cardView(card, project, false, context, before)
         return { seq: 0, type: 'card.live', card: card.id, percent: progress.percent, progress, now, situation, situationText, tests, costUsd }
       })
     })
@@ -198,7 +198,17 @@ export async function createKanban(options: KanbanOptions) {
     })
   }
 
-  const view = async (repo: Repository, { card, project }: Row, full = true) => cardView(card, project, full, await repo.context())
+  /** Asks again for the card it comes after: the change that is being answered may be about it. */
+  const view = async (repo: Repository, row: { card: Card; project: Row['project'] }, full = true) => {
+    const { card, project, before } = await repo.withBefore(row.card, row.project)
+    return cardView(card, project, full, await repo.context(), before)
+  }
+
+  /** What changes when "after" is asked for, already checked. Only for who called serializeOrder() first. */
+  async function ordered(repo: Repository, card: Card, after: string | null): Promise<Entry[]> {
+    const target = after === null ? null : (await repo.card(after)).card
+    return order(card, target, target ? await repo.chain(target.id) : [])
+  }
 
   async function apply(repo: Repository, before: Row, change: Change, placed = false): Promise<Row> {
     const card = await repo.save(before.card, change.card, placed)
@@ -206,7 +216,7 @@ export async function createKanban(options: KanbanOptions) {
     if (change.command) await repo.command(before.project.host, card.id, change.command, change.halfway ? 'publicacao' : null)
     const started = !['ideas', 'todo'].includes(before.card.column)
     if (card.archivedAt || (started && ['ideas', 'todo'].includes(card.column)) || (card.origin === 'board' && card.column === 'delivered')) await repo.dropMessages(card.id)
-    return { card, project: before.project }
+    return { card, project: before.project, before: before.before }
   }
 
   async function locked(repo: Repository, cardId: string, version?: unknown): Promise<Row> {
@@ -227,7 +237,7 @@ export async function createKanban(options: KanbanOptions) {
       if (path === '/board') {
         return transaction(async repo => {
           const [cards, projects, controls, running, context] = [await repo.board(), await repo.projects(), await repo.controls(), await repo.running(), await repo.context()]
-          return reply({ cards: cards.map(({ card, project }) => cardView(card, project, false, context)), projects: projects.map(projectView), seq: controls.seq, epoch,
+          return reply({ cards: cards.map(({ card, project, before }) => cardView(card, project, false, context, before)), projects: projects.map(projectView), seq: controls.seq, epoch,
             controls: { paused: controls.paused, reason: controls.reason, running, perHost: controls.perHost } })
         // One picture of everything: a card of a project born between two queries would have no project, or be older than "seq".
         }, 'begin isolation level repeatable read, read only')
@@ -259,10 +269,12 @@ export async function createKanban(options: KanbanOptions) {
     const patch = /^\/(cards|projects)\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && patch?.[1] === 'cards') {
       return once('client', request, async repo => {
-        const row = await locked(repo, patch[2], versionOf(body))
-        const input = cardInput(body)
+        const input = cardInput(body), version = versionOf(body)
+        if (input.afterId !== undefined) await repo.serializeOrder()
+        const row = await locked(repo, patch[2], version)
         if (input.projectId) row.project = await repo.project(row.card.projectId)
         const change = edit(row.card, input)
+        if (input.afterId !== undefined) change.events.push(...await ordered(repo, row.card, input.afterId))
         const project = change.card.projectId === row.project.id ? row.project : await repo.project(change.card.projectId)
         for (const role of ['coder', 'reviewer'] as const) if (input[role] !== undefined) ensureAgent(project, input[role], role)
         return reply({ card: await view(repo, await apply(repo, { ...row, project }, change)) })
@@ -289,9 +301,12 @@ export async function createKanban(options: KanbanOptions) {
         if (!['ideas', 'todo'].includes(column)) throw new HttpError(400, 'Um card novo começa em Ideias ou A fazer.')
         const project = await repo.project(input.projectId)
         for (const role of ['coder', 'reviewer'] as const) ensureAgent(project, input[role], role)
-        const card = await repo.create({ ...input, column })
-        repo.record(card.id, [{ author: 'user', kind: 'state', text: 'Card criado.' }])
-        return reply({ card: await view(repo, { card, project }) }, 201)
+        const { afterId = null, ...fields } = input
+        const card = await repo.create({ ...fields, column, queued: column === 'todo' })
+        const events = afterId ? await ordered(repo, card, afterId) : []
+        if (afterId) await repo.save(card, { ...card, afterId })
+        repo.record(card.id, [{ author: 'user', kind: 'state', text: 'Card criado.' }, ...events])
+        return reply({ card: await view(repo, { card: { ...card, afterId }, project }) }, 201)
       })
     }
     if (path === '/controls') {
@@ -386,7 +401,7 @@ export async function createKanban(options: KanbanOptions) {
 
   // ---- Machine side. The relay already proved which machine is calling; it can only touch its own projects.
 
-  const job = ({ card, project }: Row, comments: Data[], context: Context) => ({
+  const job = ({ card, project }: Pick<Row, 'card' | 'project'>, comments: Data[], context: Context) => ({
     card: { ...cardView(card, project, false, context), snapshot: card.snapshot, round: card.round, cycle: card.cycle, approvals: card.approvals, released: undefined },
     project: { ...inEnvironment(card, project), failedCards: undefined }, fence: card.fence, leaseUntil: card.leaseUntil, comments,
   })
@@ -439,7 +454,7 @@ export async function createKanban(options: KanbanOptions) {
         for (const row of candidates) {
           const repository = row.project.repo?.toLowerCase() ?? row.project.id
           if (jobs.length >= capacity || busy.here + jobs.length >= controls.perHost) break
-          if (busy.repos.has(repository) || !claimable(row.card, row.project, repo.now, mine.has(row.card.id)) || limited(row.card, row.project, limits)) continue
+          if (busy.repos.has(repository) || !claimable(row.card, row.project, repo.now, mine.has(row.card.id), row.before) || limited(row.card, row.project, limits)) continue
           busy.repos.add(repository)
           const claimed = await apply(repo, row, claim(row.card, row.project, repo.now + leaseMs))
           jobs.push(job(claimed, await repo.unread(row.card.id), await repo.context()))
@@ -539,15 +554,22 @@ export async function createKanban(options: KanbanOptions) {
     }
     if (path === '/session') return conversation(hostId, sessionInput(body))
     if (path === '/card') {
-      const { title, spec, acceptance, priority } = cardInput(body), folder = string(body.path, 'Pasta', 4096)
+      const { title, spec, acceptance, priority, afterId } = cardInput(body), folder = string(body.path, 'Pasta', 4096)
       if (!title) throw new HttpError(400, 'Informe o título.')
       if (!folder.startsWith('/')) throw new HttpError(400, 'Pasta inválida.')
       // Asked for by the person in a private conversation: an idea like any other, tied to the project and not to the conversation.
       return once('host:' + hostId, request, async repo => {
         const project = await repo.projectOf(hostId, folder, defaults)
+        // A machine only knows the cards of its own projects.
+        if (afterId && (await repo.card(afterId)).project.host !== hostId) throw new HttpError(404, 'Card não encontrado.')
         const card = await repo.create({ title: mask(title), spec: mask(spec ?? ''), projectId: project.id, column: 'ideas', ...(acceptance ? { acceptance } : {}), ...(priority ? { priority } : {}) })
         repo.record(card.id, [{ author: 'user', kind: 'state', text: body.from === 'review' ? 'Card criado a partir de um achado de revisão.' : body.from === 'answer' ? 'Card criado a partir da resposta de uma conversa.' : body.from === 'ai' ? 'Card criado pela IA, a pedido, em uma conversa.' : 'Card criado a partir de uma conversa geral.' }])
-        return reply({ card: { id: card.id, number: card.number, title: card.title } }, 201)
+        if (afterId) {
+          repo.record(card.id, await ordered(repo, card, afterId))
+          await repo.save(card, { ...card, afterId })
+        }
+        // "after" in the answer is how the machine knows that this panel keeps the order.
+        return reply({ card: { id: card.id, number: card.number, title: card.title, ...(afterId ? { after: afterId } : {}) } }, 201)
       })
     }
     if (path === '/messages') {
@@ -620,7 +642,7 @@ export async function createKanban(options: KanbanOptions) {
         const card = await repo.create({ title: input.title, titleBy: input.titleBy, spec: input.spec, projectId: project.id, column: 'coding', stage: 'coding', round: 1,
           coder: input.agent, origin: 'session', sessionHost: hostId, sessionId: input.session })
         repo.record(card.id, [{ author: 'system', kind: 'state', text: 'Card criado da conversa.' }])
-        row = { card, project }
+        row = { card, project, before: null }
       }
       if (row.card.archivedAt) {
         row = { ...row, card: await repo.save(row.card, { ...row.card, archivedAt: null, archivedBy: null, version: row.card.version + 1 }) }
@@ -654,18 +676,18 @@ export async function createKanban(options: KanbanOptions) {
     /** What keeps a machine busy or may: the cards it holds and the ones it may take, also while it is off. A pause of everything lets it take none. */
     cardsOf: (hostId: string) => transaction(async repo => {
       const { paused } = await repo.controls(), limits = await repo.limits(hostId)
-      return (await repo.ofHost(hostId)).flatMap(({ card, project }) => {
-        const held = live(card, repo.now), free = !held && !paused && claimable(card, project, repo.now) && !limited(card, project, limits)
+      return (await repo.ofHost(hostId)).flatMap(({ card, project, before }) => {
+        const held = live(card, repo.now), free = !held && !paused && claimable(card, project, repo.now, false, before) && !limited(card, project, limits)
         return held || free ? [{ id: card.id, title: card.title, project: project.path, stage: free && card.column === 'todo' ? 'queued' : card.stage, claimable: free }] : []
       })
     }),
     /** The ones that are in no hands and still go on in this machine: when the limit of the AI ends, or when a person answers. */
     waitingOf: (hostId: string) => transaction(async repo => {
       const limits = await repo.limits(hostId)
-      return (await repo.ofHost(hostId)).flatMap(({ card, project }): { id: string; title: string; project: string; waits: 'limit' | 'person'; at: number }[] => {
+      return (await repo.ofHost(hostId)).flatMap(({ card, project, before }): { id: string; title: string; project: string; waits: 'limit' | 'person'; at: number }[] => {
         if (live(card, repo.now) || !project.enabled) return []
         const base = { id: card.id, title: card.title, project: project.path }
-        if (claimable(card, project, repo.now)) { const until = limited(card, project, limits); return until ? [{ ...base, waits: 'limit', at: until }] : [] }
+        if (claimable(card, project, repo.now, false, before)) { const until = limited(card, project, limits); return until ? [{ ...base, waits: 'limit', at: until }] : [] }
         if (card.hold === 'quota' && card.retryAt !== null && card.retryAt > repo.now) return [{ ...base, waits: 'limit', at: card.retryAt }]
         return card.flag === 'needs_you' && card.hold !== 'quota' ? [{ ...base, waits: 'person', at: card.updatedAt }] : []
       })

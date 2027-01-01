@@ -286,7 +286,9 @@ test('cards(): os reservados por esta máquina e os que ela pode pegar, também 
     const app = await board.project({ autoStart: true }), far = await board.project({ autoStart: true }, '/repos/loja', 'outro', 'dono/loja'), quiet = await board.project({ autoStart: false }, '/repos/site', 'casa', 'dono/site')
     const free = await board.create(app.id, { title: 'Livre' })
     await board.create(far.id, { title: 'De outra' })
-    await board.create(quiet.id, { title: 'Espera' })
+    // One that was in A fazer before moving there meant releasing it.
+    const old = await board.create(quiet.id, { title: 'Espera' })
+    await board.query('update kanban.cards set queued = false where id = $1', [old.id])
     const cards = async (machine = 'casa') => (await context.cards(machine)).map(item => [item.title, item.claimable])
     assert.deepEqual([await cards(), await cards('outro'), await cards('nenhuma')], [[['Livre', true]], [['De outra', true]], []])
     assert.deepEqual((await context.cards('casa'))[0], { id: free.id, title: 'Livre', project: '/repos/app', stage: free.stage, claimable: true })

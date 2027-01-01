@@ -959,5 +959,21 @@
   "As máquinas não alcançam mais os arquivos de lá. Conecte de novo em Ajustes, Contas e Drive.": "Las máquinas ya no llegan a esos archivos. Conecta de nuevo en Ajustes, Cuentas y Drive.",
   "O painel não pode ler as próprias cópias. Atualize o painel com o instalador da versão nova.": "El panel no puede leer sus propias copias. Actualiza el panel con el instalador de la versión nueva.",
   "O ID do cliente termina em .apps.googleusercontent.com.": "El ID de cliente termina en .apps.googleusercontent.com.",
-  "Arquivo não encontrado.": "Archivo no encontrado."
+  "Arquivo não encontrado.": "Archivo no encontrado.",
+  "Espera o card #{{number}}, que está em andamento.": "Espera la tarjeta #{{number}}, que está en curso.",
+  "Espera o card #{{number}}, que está na fila.": "Espera la tarjeta #{{number}}, que está en cola.",
+  "Espera o card #{{number}}, que precisa de você.": "Espera la tarjeta #{{number}}, que te necesita.",
+  "Espera o card #{{number}}, que falhou.": "Espera la tarjeta #{{number}}, que falló.",
+  "Espera o card #{{number}}, que está parado.": "Espera la tarjeta #{{number}}, que está detenida.",
+  "Espera o card #{{number}}, que está sem conexão com a máquina.": "Espera la tarjeta #{{number}}, que está sin conexión con la máquina.",
+  "Espera o card #{{number}}, que espera você concluir.": "Espera la tarjeta #{{number}}, que espera que la concluyas.",
+  "Espera o card #{{number}}, que ainda não foi liberado.": "Espera la tarjeta #{{number}}, que aún no fue liberada.",
+  "Espera o card #{{number}}, que ainda está em Ideias.": "Espera la tarjeta #{{number}}, que todavía está en Ideas.",
+  "A automação deste projeto está desligada.": "La automatización de este proyecto está desactivada.",
+  "A ordem só muda antes de a IA começar o card.": "El orden solo cambia antes de que la IA empiece la tarjeta.",
+  "Um card não pode vir depois dele mesmo.": "Una tarjeta no puede ir después de sí misma.",
+  "O card #{{number}} está arquivado.": "La tarjeta #{{number}} está archivada.",
+  "O card #{{number}} já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.": "La tarjeta #{{number}} ya va después de esta. La secuencia daría la vuelta y ninguna de las dos empezaría.",
+  "Vem depois do card #{{number}}.": "Va después de la tarjeta #{{number}}.",
+  "Saiu da sequência.": "Salió de la secuencia."
 }

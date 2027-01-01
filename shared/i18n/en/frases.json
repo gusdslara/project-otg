@@ -959,5 +959,21 @@
   "As máquinas não alcançam mais os arquivos de lá. Conecte de novo em Ajustes, Contas e Drive.": "The machines can no longer reach the files there. Connect again in Settings, Accounts and Drive.",
   "O painel não pode ler as próprias cópias. Atualize o painel com o instalador da versão nova.": "The panel cannot read its own backups. Update the panel with the new version's installer.",
   "O ID do cliente termina em .apps.googleusercontent.com.": "The client ID ends in .apps.googleusercontent.com.",
-  "Arquivo não encontrado.": "File not found."
+  "Arquivo não encontrado.": "File not found.",
+  "Espera o card #{{number}}, que está em andamento.": "Waits for card #{{number}}, which is in progress.",
+  "Espera o card #{{number}}, que está na fila.": "Waits for card #{{number}}, which is queued.",
+  "Espera o card #{{number}}, que precisa de você.": "Waits for card #{{number}}, which needs you.",
+  "Espera o card #{{number}}, que falhou.": "Waits for card #{{number}}, which failed.",
+  "Espera o card #{{number}}, que está parado.": "Waits for card #{{number}}, which is stopped.",
+  "Espera o card #{{number}}, que está sem conexão com a máquina.": "Waits for card #{{number}}, which has no connection to its machine.",
+  "Espera o card #{{number}}, que espera você concluir.": "Waits for card #{{number}}, which waits for you to conclude it.",
+  "Espera o card #{{number}}, que ainda não foi liberado.": "Waits for card #{{number}}, which was not released yet.",
+  "Espera o card #{{number}}, que ainda está em Ideias.": "Waits for card #{{number}}, which is still in Ideas.",
+  "A automação deste projeto está desligada.": "Automation is off for this project.",
+  "A ordem só muda antes de a IA começar o card.": "The order only changes before the AI starts the card.",
+  "Um card não pode vir depois dele mesmo.": "A card cannot come after itself.",
+  "O card #{{number}} está arquivado.": "Card #{{number}} is archived.",
+  "O card #{{number}} já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.": "Card #{{number}} already comes after this one. The sequence would go in a circle and neither would start.",
+  "Vem depois do card #{{number}}.": "Comes after card #{{number}}.",
+  "Saiu da sequência.": "Left the sequence."
 }

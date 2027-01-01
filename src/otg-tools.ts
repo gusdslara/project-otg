@@ -1,6 +1,6 @@
 import { HttpError, string, type Data } from './common.ts'
 import { cardDrafts, createCardsTool } from './card-drafts.ts'
-import type { CardRef } from './contract.ts'
+import type { MadeCard } from './host.ts'
 import type { Access, Tool } from './engine/mcp.ts'
 import type { OtgDomains } from './domain-tools.ts'
 import { DOMAIN_TOOLS } from './domain-tools.ts'
@@ -38,7 +38,7 @@ const READ_TOOL: Tool = { name: 'read_subsession', description: 'Diz como está 
 export type OtgPowers = {
   general: boolean
   /** Undefined when who spoke cannot do it. */
-  cards?: (drafts: CardDraft[]) => Promise<CardRef[]>
+  cards?: (drafts: CardDraft[], sequence: boolean) => Promise<MadeCard[]>
   report?: () => ResourcesReport
   change?: (input: ResourcesInput) => void
   open?: (input: { project?: string; title: string; text: string; priority?: Priority }) => Promise<{ id: string; title: string; waits: boolean }>
@@ -71,7 +71,12 @@ export function otgAccess({ general, cards, report, change, open, read, domains 
   }
   const calls: Record<string, (input: Data) => Promise<string>> = {
     ...domains,
-    create_cards: async input => 'Criados em Ideias: ' + (await cards!(cardDrafts(input.cards))).map(card => '#' + card.number + ' ' + card.title).join('; '),
+    create_cards: async input => {
+      const sequence = input.in_sequence === true, made = await cards!(cardDrafts(input.cards), sequence), list = made.map(card => '#' + card.number + ' ' + card.title).join('; ')
+      if (!sequence || made.length < 2) return 'Criados em Ideias: ' + list
+      return made.slice(1).every(card => card.after) ? 'Criados em Ideias, em sequência (cada um só começa quando o anterior for concluído): ' + list
+        : 'Criados em Ideias: ' + list + '. A sequência não foi guardada, porque o painel é de uma versão sem a fila de cards: diga isso à pessoa.'
+    },
     work_status: async () => statusText(report!()),
     set_priority: async input => {
       const projects = Array.isArray(input.projects) ? input.projects.map(project) : []

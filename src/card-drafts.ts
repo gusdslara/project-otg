@@ -45,14 +45,15 @@ export async function suggestCards(text: string, apiKey?: string): Promise<CardD
 /** The tool with which an AI in a conversation of a project registers what it found. */
 export const createCardsTool = {
   name: 'create_cards',
-  description: 'Cria cards no Kanban deste projeto, na coluna Ideias, para o dono decidir depois. Use só quando a pessoa pedir para criar cards ou tarefas, ou para registrar o que você achar, como bugs. Um card por problema, sem repetir. Nada começa a ser executado.',
+  description: 'Cria cards no Kanban deste projeto, na coluna Ideias, para o dono decidir depois. Use só quando a pessoa pedir para criar cards ou tarefas, ou para registrar o que você achar, como bugs. Um card por problema, sem repetir. Nada começa a ser executado. Quando os cards dependem um do outro ou mexem nos mesmos arquivos, mande-os na ordem certa com in_sequence.',
   inputSchema: { type: 'object', additionalProperties: false, required: ['cards'], properties: { cards: { type: 'array', minItems: 1, maxItems: MOST_CARDS, items: {
     type: 'object', additionalProperties: false, required: ['title', 'spec'], properties: {
       title: { type: 'string', maxLength: TITLE, description: 'Uma ação curta e específica.' },
       spec: { type: 'string', maxLength: SPEC, description: 'O problema, onde está (arquivo e linha), como acontece e o que se espera. Sem segredos.' },
       acceptance: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 500 }, description: 'Como saber que ficou pronto.' },
       priority: { type: 'string', enum: ['low', 'normal', 'high'] },
-    } } } } },
+    } } },
+    in_sequence: { type: 'boolean', description: 'true põe a série em sequência, na ordem da lista: cada card só começa quando o anterior for concluído. Sem isto, os cards ficam independentes.' } } },
 }
 
 /** Each turn gets an address of its own, which closes with it. */

@@ -5,7 +5,7 @@ import { pack } from './engine/prints.ts'
 import type { Api } from './engine/ports.ts'
 import { FINISH } from './delivery.ts'
 import { conclusion, factsOf, modelJudge, OLD_TESTS, outside, workOf, type Judge, type Work } from './finish.ts'
-import type { CardsMaker, ConversationTools, createHost } from './host.ts'
+import type { CardsMaker, ConversationTools, createHost, MadeCard } from './host.ts'
 import type { CardDraft } from '../shared/slash.ts'
 import { clip, mask, plainLinks } from './kanban/text.ts'
 import type { Store } from './store.ts'
@@ -419,13 +419,14 @@ export function startSessionCards(options: Options) {
   }
 
   /** One request for each card, so that a lost answer repeats only what was not made. The same card asked for again, in the same conversation, is the one that is there. */
-  async function makeCards(id: string, project: Project, drafts: CardDraft[], from: Parameters<CardsMaker>[3]): Promise<CardRef[]> {
-    const link = address(id), made: CardRef[] = []
+  async function makeCards(id: string, project: Project, drafts: CardDraft[], from: Parameters<CardsMaker>[3], sequence = false): Promise<MadeCard[]> {
+    const link = address(id), made: MadeCard[] = []
     for (const draft of drafts) {
       const body = { path: project.cwd, title: clip(mask(draft.title), 200), spec: [mask(draft.spec), link && '[Conversa de origem](' + link + ')'].filter(Boolean).join('\n\n'), from,
-        ...(draft.acceptance ? { acceptance: draft.acceptance.map(item => mask(item)) } : {}), ...(draft.priority ? { priority: draft.priority } : {}) }
+        ...(draft.acceptance ? { acceptance: draft.acceptance.map(item => mask(item)) } : {}), ...(draft.priority ? { priority: draft.priority } : {}),
+        ...(sequence && made.length ? { after: made.at(-1)!.id } : {}) }
       const answer = await api.call('card', body, 'cards-' + digest(JSON.stringify([id, body])).slice(0, 48)).catch(error => { report(error); return undefined })
-      if (answer && answer.status < 300) { made.push(answer.body.card as CardRef); continue }
+      if (answer && answer.status < 300) { made.push(answer.body.card as MadeCard); continue }
       if (!answer || answer.status >= 500 || answer.status === 429) throw new HttpError(503, 'O Kanban não respondeu. Tente de novo: o card não sai repetido.')
       if (answer.status === 404) throw new HttpError(409, 'O console ainda não sabe criar cards de uma conversa. Atualize o OTG do servidor do console.')
       throw new HttpError(409, String(answer.body.error ?? 'O Kanban recusou o card.'))

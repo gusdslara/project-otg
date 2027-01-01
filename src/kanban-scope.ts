@@ -53,7 +53,9 @@ export function scopeKanban(kanban: Kanban, { sees: reached, whole = () => false
     if (item.type === 'card') { spots.set(item.card.id, item.card.project); return sees(item.card.project) }
     return typeof item.card === 'string' && sees(await cardSpot(item.card))
   }
-  const told = (item: KanbanEvent): KanbanEvent => item.type === 'card' && item.card ? { ...item, card: mark(item.card) } : item
+  /** The card that comes before may be of a project that whoever is asking does not reach: then only its number goes, which is what holds this one. */
+  const shown = (card: Data): Data => mark(card.after?.project && !sees(card.after.project) ? { ...card, after: { ...card.after, title: null, project: null } } : card)
+  const told = (item: KanbanEvent): KanbanEvent => item.type === 'card' && item.card ? { ...item, card: shown(item.card) } : item
   async function only(items: KanbanEvent[]): Promise<KanbanEvent[]> {
     const found: KanbanEvent[] = []
     for (const item of items) if (await visible(item)) found.push(told(item))
@@ -81,6 +83,7 @@ export function scopeKanban(kanban: Kanban, { sees: reached, whole = () => false
     if (project) await projectOf(project[1])
     const wanted = path.startsWith('/cards') ? body.project : undefined
     if (wanted !== undefined) await projectOf(typeof wanted === 'object' ? wanted?.id : wanted)
+    if (path.startsWith('/cards') && typeof body.after === 'string' && !sees(await cardSpot(body.after))) throw new HttpError(404, 'Card não encontrado.')
     if (path === '/controls') throw new HttpError(403, 'A pausa geral vale para todas as máquinas. Use o console na web ou um aparelho liberado com a senha do site.')
   }
 
@@ -108,11 +111,11 @@ export function scopeKanban(kanban: Kanban, { sees: reached, whole = () => false
     const body: Data = answer.body
     const detail = request.method === 'GET' ? /^\/cards\/([^/]+)$/.exec(path) : null
     if (detail) learn(detail[1], body.events ?? [])
-    if (body.card?.id) return { ...answer, body: { ...body, card: mark(body.card) } }
-    if (!reached || request.method !== 'GET') return body.cards ? { ...answer, body: { ...body, cards: body.cards.map(mark) } } : answer
+    if (body.card?.id) return { ...answer, body: { ...body, card: shown(body.card) } }
+    if (!reached || request.method !== 'GET') return body.cards ? { ...answer, body: { ...body, cards: body.cards.map(shown) } } : answer
     if (path === '/board' || path === '/projects') {
       return { ...answer, body: { ...body, projects: body.projects.filter((item: Data) => sees(item)),
-        ...(body.cards ? { cards: body.cards.filter((item: Data) => sees(item.project)).map(mark) } : {}) } }
+        ...(body.cards ? { cards: body.cards.filter((item: Data) => sees(item.project)).map(shown) } : {}) } }
     }
     if (path === '/events') return { ...answer, body: { ...body, events: await only(body.events) } }
     // Who sees only part of a machine gets the pictures of the cards that were read, since the answer does not say of which project it is.

@@ -16,8 +16,10 @@ after(async () => { await stopCluster(); assert.deepEqual(errors, []) })
 
 const FINDINGS = [{ title: 'Divide por zero', file: 'src/a.ts', line: 7, severity: 'important' }, { title: 'Nome trocado', file: 'src/b.ts' }]
 async function world() {
-  const w = await kanban(), app = hostApp({ config: { relay: { url: 'https://otg.exemplo.com' } } }), line = { lose: 0 }, local = localApi('casa', w.service.handleHost), mcp = createCardMcp('segredo')
+  const w = await kanban(), app = hostApp({ config: { relay: { url: 'https://otg.exemplo.com' } } }), line = { lose: 0, old: false }, local = localApi('casa', w.service.handleHost), mcp = createCardMcp('segredo')
   const api: Api = { async call(action, ...rest) {
+    // A panel of before the sequence does not know the field: it ignores it, and says nothing about it.
+    if (line.old && action === 'card') rest[0] = { ...rest[0], after: undefined }
     const answer = await local.call(action, ...rest)
     if (action === 'card' && line.lose-- > 0) throw new Error('a resposta se perdeu')
     return answer
@@ -83,5 +85,24 @@ test('a ferramenta de cards não aparece em conversa geral nem para quem não cr
     // From a general conversation the person says which project.
     assert.equal((await s.make(general.id, { cards: [{ title: 'Trocar o disco' }] })).status, 400)
     assert.equal((await s.make(general.id, { project: 'otg', cards: [{ title: 'Trocar o disco' }] })).status, 201)
+  } finally { await s.close() }
+})
+
+test('create_cards: em sequência, cada card vem depois do de antes, também quando a resposta de um se perde; sem o campo nada muda', { skip }, async () => {
+  const s = await world()
+  try {
+    await s.app.start('crie a série, espera')
+    const token = await until(() => s.tokens[0]), titles = ['Banco', 'Rota', 'Tela'], cards = titles.map(title => ({ title, spec: 'x' }))
+    const ask = async (input: Data) => (await s.rpc(token, 'tools/call', { name: 'create_cards', arguments: input })).body!.result
+    const order = async () => Object.fromEntries((await s.ideas()).map(card => [card.title, [card.column, card.after?.title ?? null]]))
+    assert.match((await ask({ cards: [{ title: 'Solto', spec: 'x' }, { title: 'Outro', spec: 'x' }] })).content[0].text, /^Criados em Ideias: #/)
+    assert.deepEqual(await order(), { Solto: ['ideas', null], Outro: ['ideas', null] })
+    // The first answer is lost: asked again, the series goes on from the same card.
+    s.line.lose = 1
+    assert.equal((await ask({ cards, in_sequence: true })).isError, true)
+    assert.match((await ask({ cards, in_sequence: true })).content[0].text, /^Criados em Ideias, em sequência \(.*\): #\d+ Banco; #\d+ Rota; #\d+ Tela$/)
+    assert.deepEqual(await order(), { Solto: ['ideas', null], Outro: ['ideas', null], Banco: ['ideas', null], Rota: ['ideas', 'Banco'], Tela: ['ideas', 'Rota'] })
+    s.line.old = true
+    assert.match((await ask({ cards: [{ title: 'A', spec: 'x' }, { title: 'B', spec: 'x' }], in_sequence: true })).content[0].text, /A sequência não foi guardada/)
   } finally { await s.close() }
 })
