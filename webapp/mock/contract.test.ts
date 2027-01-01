@@ -8,6 +8,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import table from '../../shared/situations.json' with { type: 'json' }
+import type { CardSource } from '../../shared/github.ts'
 import { hostApp, until } from '../../test/host-app.ts'
 import { kanban, skip, startPostgres, stopCluster } from '../../test/kanban/support.ts'
 import { screenshot } from './png.ts'
@@ -231,6 +232,9 @@ test('Kanban: quadro, card, card de conversa, prints, comentário e ações têm
   // Outra conversa, cuja IA parou deixando algo para trás: é o card 19 do simulador.
   const left = (await world.host('session', { ...report, session: 's2', situation: 'working' })).body.card.id as string
   await world.host('session', { ...report, session: 's2', situation: 'done', tests: null, now: null, check: { state: 'pending', items: ['Sem commit em app: a.ts.'], at } })
+  // Um card que veio do GitHub: quem o traz é a máquina, que não roda aqui (test/github cobre). O tipo cobra que os campos sejam os de verdade.
+  const source: CardSource = { kind: 'issue', title: 'Somar', url: 'https://github.com/dono/app/issues/1', repo: 'dono/app', number: 1, author: 'ana', board: { title: 'Trabalho', url: 'https://github.com/users/dono/projects/1' } }
+  await world.query('update kanban.cards set source=$1 where id=$2', [JSON.stringify(source), plain.id])
   const board = (await world.client('GET', '/board')).body
   const full = (await world.client('GET', '/cards/' + own)).body
   const [live] = await world.service.live()
