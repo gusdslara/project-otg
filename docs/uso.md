@@ -38,13 +38,13 @@ A máquina confere os terminais a cada 12 segundos, mesmo sem nenhuma tela abert
 
 Os avisos no navegador tocam quando a situação muda para algo que precisa de você, para concluída ou para interrompida por outro motivo que não você. Um lote reenviado ou um reinício não toca de novo. Uma máquina fora do ar por mais de cinco minutos gera um único aviso.
 
-### As máquinas no Painel
+### As máquinas na Home
 
-O **Painel** mostra juntas todas as máquinas ligadas, com as medidas, o custo e os atalhos de cada uma. As que não estão ligadas ficam no link **desligadas**, que avisa quando uma caiu de verdade e leva a **Máquinas**: a lista de todas, para ver, ligar e ajustar.
+A **Home** mostra juntas todas as máquinas ligadas, com as medidas, o custo e os atalhos de cada uma. As que não estão ligadas ficam no link **desligadas**, que avisa quando uma caiu de verdade e leva a **Máquinas**: a lista de todas, para ver, ligar e ajustar.
 
 ### Conversa que parou: abrir ou concluir
 
-Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, no Painel, em Sessões e no card:
+Uma conversa que falhou, foi interrompida ou ficou impedida traz duas saídas, na Home, em Sessões e no card:
 
 - **Abrir conversa**: para ler, responder ou resolver o que deu errado. Lá dentro, um toque faz a IA seguir: **Continuar**, se foi interrompida; **Tentar de novo**, se falhou; **Terminar o que falta**, quando ela encerrou e a conferência achou algo em aberto, e o pedido já leva a lista.
 - **Concluir**: a conversa deixa de pedir atenção e o card dela é concluído. Se a conferência achou algo em aberto, a tela mostra o que é e pede confirmação. Dá para desfazer no aviso ou, depois, em **Voltar a avisar desta conversa**, no menu dela. Se a IA voltar a trabalhar, ela reaparece sozinha.
@@ -53,11 +53,11 @@ Em Sessões, **Encerrar as que pararam** faz isso com todas de uma vez. As que t
 
 ### Lista, Kanban e Agentes
 
-**Sessões**, **Kanban** e **Agentes** mostram o mesmo trabalho de três formas. No computador estão no menu da esquerda, e no seletor do topo de cada uma. No celular são os três botões da barra de baixo. O topo do celular não rola com a página: à esquerda, o **Painel**, com quantos precisam de você, e o resumo do que está aberto; à direita, os três pontinhos (**⋯**) e, no canto, **Nova** sessão. Em **⋯** estão **Todas as máquinas**, **Projetos**, **Financeiro**, a busca, os ajustes e a sua conta.
+**Sessões**, **Kanban** e **Agentes** mostram o mesmo trabalho de três formas. No computador estão no menu da esquerda, e no seletor do topo de cada uma. No celular estão na barra de baixo, depois da **Home**, que mostra quantos precisam de você. O topo do celular não rola com a página: à esquerda, o resumo do que está aberto; à direita, os três pontinhos (**⋯**) e, no canto, **Nova** sessão. Em **⋯** estão **Todas as máquinas**, **Projetos**, **Financeiro**, a busca, os ajustes e a sua conta.
 
 - **Lista**: todas as conversas, com busca e filtros.
 - **Kanban**: os cards, por coluna. **Espera você** junta o que parou e precisa de você para seguir.
-- **Agentes**: quem está trabalhando agora. Cada conversa é um agente na mesa do projeto dele, com a marca do agente no notebook e um balão que diz o que ele faz. Mão levantada é quem espera você; os menores ao lado da mesa são os subagentes de dentro da conversa.
+- **Agentes**: quem está trabalhando agora, separado por máquina. Cada uma mostra as medidas dela e se está com folga, apertada ou no limite; os projetos em que há alguém, com o processador e a memória que os agentes e os serviços de cada um usam; a **Fila**, numerada na ordem em que as conversas e os cards vão começar; os projetos que rodam sem agentes; e quem terminou há pouco. Mão levantada é quem espera você.
 
 Em Agentes, eles chegam quando um pedido começa e vão para **Terminaram há pouco** quando ele acaba, com há quanto tempo foi e quanto trabalharam no último pedido. Ali você escolhe ver 30 minutos, 2 horas ou o dia de hoje. Quem espera resposta fica por um dia. O que é mais antigo, foi arquivado ou encerrado está na Lista. Toque em um agente para ver os detalhes, continuar o que parou ou abrir a conversa. **Novo agente** começa uma sessão.
 
@@ -97,7 +97,7 @@ Em **Projetos**, o grupo **Em produção** junta o que uma máquina publica e o 
 | **no ar**, **fora do ar**, **parado** | Da máquina que serve o projeto, agora. Ou, sem ela, da conferência que o OTG faz depois de publicar por um card. |
 | **sem conferência** | Há endereço de produção, mas nenhuma máquina conta os serviços dele e nenhuma publicação foi conferida. O OTG não visita o endereço por conta própria. |
 
-O endereço vem do arquivo de publicação do projeto (`vps-deploy.json`, na raiz ou em uma pasta de dentro), da página do repositório no GitHub, ou do campo **Endereço publicado** nos ajustes do projeto no Kanban. O **Painel** mostra os mesmos projetos em resumo, com o que caiu primeiro.
+O endereço vem do arquivo de publicação do projeto (`vps-deploy.json`, na raiz ou em uma pasta de dentro), da página do repositório no GitHub, ou do campo **Endereço publicado** nos ajustes do projeto no Kanban. A **Home** mostra os mesmos projetos em resumo, com o que caiu primeiro.
 
 A máquina só conta os serviços de um projeto quando a pasta dele está nos projetos dela e o OTG pode ver os contêineres. Um OTG instalado em um usuário sem acesso ao Docker não vê o que outro usuário publicou.
 
@@ -247,7 +247,7 @@ O OTG olha a memória, o processador e o disco da máquina a cada 3 segundos:
 | Apertada | Quem trabalha continua, e nada novo começa: o pedido espera na fila e começa sozinho. |
 | No limite | Quem tem menos prioridade pausa no fim do passo, uma de cada vez, e continua de onde parou. A última nunca pausa. |
 
-O botão do medidor, em **Sessões** e em **Agentes**, abre **Vez e recursos**: as medidas, quem trabalha e quem espera, na ordem.
+O botão do medidor, em **Sessões**, e o da folga de cada máquina, em **Agentes**, abrem **Vez e recursos**: as medidas, quem trabalha e quem espera, na ordem.
 
 **Prioridade.** Cada conversa segue a do projeto, ou a que você escolher para ela, no menu da conversa ou ao criar o pedido:
 

@@ -6,7 +6,7 @@ import { msg, tr } from '@/lib/i18n'
 import type { Session } from '@/lib/types'
 import { keys } from '@/live/live'
 import { useRead } from '@/live/reads'
-import type { HoldWhy, Priority, Readings, ResourcesInput, ResourcesReport, ResourceRules } from '../../../../shared/resources'
+import { PRIORITIES, type HoldWhy, type Priority, type Readings, type ResourcesInput, type ResourcesReport, type ResourceRules, type WorkItem } from '../../../../shared/resources'
 
 export const priorities: { id: Priority; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'now', label: msg('Agora'), hint: msg('Não espera a vez e é a última a pausar.'), icon: ChevronsUp },
@@ -18,6 +18,17 @@ export const priorityInfo = (id: Priority) => priorities.find(item => item.id ==
 export const holdNames: Record<HoldWhy, string> = { ram: msg('Esperando memória'), cpu: msg('Esperando o processador'), disk: msg('Esperando espaço em disco'), turn: msg('Esperando a vez'), night: msg('Deixada para a noite'), person: msg('Pausada por você') }
 
 export const useResources = (pc: string) => useRead('GET resources', pc, 'resources', 'resources', { every: 5000 })
+
+/** Processador em % da máquina inteira, como nas medidas dela: a conversa conta em % de um núcleo. */
+export const cpuShare = (cpu: number | undefined, { load }: Readings) => cpu === undefined || !load?.cores ? undefined : cpu / load.cores
+/** A fila: quem o OTG vai soltar, na ordem em que solta (a mesma do governor.ts): prioridade, quem está perto do fim, quem espera há mais tempo. A pausada por alguém não está nela: só alguém a retoma. */
+export function queueOf<T extends Pick<WorkItem, 'id' | 'hold' | 'priority' | 'progress'>>(items: readonly T[]): T[] {
+  const near = (item: T) => Number((item.progress ?? 0) >= 70)
+  return items.filter(item => item.hold && item.hold.why !== 'person')
+    .sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || near(b) - near(a) || a.hold!.at - b.hold!.at || a.id.localeCompare(b.id))
+}
+/** Quem trabalha, depois a fila, depois quem foi pausada por alguém. */
+export const inTurn = (items: readonly WorkItem[]) => [...items.filter(item => !item.hold), ...queueOf(items), ...items.filter(item => item.hold?.why === 'person')]
 
 export async function change(pc: string, input: ResourcesInput): Promise<void> {
   const device = liveFor(pc)?.device ?? access.get().devices.find(item => item.id === pc)

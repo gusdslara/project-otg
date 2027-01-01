@@ -2,6 +2,24 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.19.0
+
+### Antes de atualizar
+
+- **Atualize só o painel.** As telas são dele. O aplicativo e as máquinas continuam valendo como estão.
+
+### Novo
+
+- **Agentes agora é por máquina.** Cada uma mostra as medidas, se está com folga, apertada ou no limite, e os projetos em que há alguém trabalhando, com o processador e a memória de cada agente e a soma do projeto, contando os serviços dele.
+- **A fila de cada máquina aparece em ordem**, numerada: as conversas que esperam a vez, com o motivo, e os cards que esperam uma IA.
+- **Os projetos que rodam sem nenhum agente** também aparecem na máquina deles, com o que caiu primeiro.
+
+### Mudou
+
+- **O Painel se chama Home e, no celular, fica na barra de baixo**, com o número do que espera você. Saiu do topo.
+- **Nomes de projeto, conversa e máquina aparecem inteiros em Agentes.** O desenho ficou menor e ao lado do texto, e a página usa toda a largura no computador.
+- **O processador de cada conversa é dito em % da máquina inteira**, também em **Vez e recursos**. Antes era em % de um núcleo.
+
 ## 0.18.0
 
 ### Antes de atualizar

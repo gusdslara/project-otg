@@ -31,7 +31,7 @@ test('dentro do app usa as credenciais dele, abre notificações e trata o botã
     Object.assign(window, { calls, OtgNative: { session: () => JSON.stringify({ theme: 'dark', pcs: [{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: value }] }), expired: () => {}, back: () => {}, openExternal: (url: string) => calls.push('abrir ' + url), haptic: () => {}, setBadge: (text: string) => calls.push('selo ' + text), settings: () => calls.push('ajustes do app') } })
   }, token)
   await page.goto('/?app=android')
-  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
   expect(await page.evaluate(() => window.otgBack!())).toBe(false)
   await page.evaluate(() => window.otgOpen!('#/s/s-relay?pc=casa'))
   await expect(page.getByRole('heading', { name: 'Reconexão corrigida' })).toBeVisible()
@@ -44,7 +44,7 @@ test('dentro do app usa as credenciais dele, abre notificações e trata o botã
   expect(await page.evaluate(() => window.otgBack!())).toBe(true)
   await expect(page.getByRole('complementary', { name: 'Lateral da conversa' })).toBeHidden()
   await page.evaluate(() => window.otgBack!())
-  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
   // Compartilhar agora pergunta o destino (antes abria sempre uma conversa nova) e o texto chega como texto, não como arquivo.
   await page.evaluate(() => window.otgShare!([{ name: 'foto.txt', mime: 'text/plain', data: btoa('oi') }], 'Olha este erro'))
   const where = page.getByRole('dialog', { name: 'Onde colocar o que você compartilhou?' })
@@ -88,7 +88,7 @@ test.describe('com o relógio do navegador no meio do dia', () => {
   test('o Painel mostra em uma olhada o que espera a pessoa, o que roda em cada máquina e o que terminou', async ({ page }) => {
     await login(page)
     // O selo do Painel conta tudo o que espera a pessoa: os 7 cards que o Kanban conta e mais 2 conversas sem card.
-    await expect(page.getByRole('link', { name: /^Painel/ }).filter({ visible: true })).toContainText('9')
+    await expect(page.getByRole('link', { name: /^Home/ }).filter({ visible: true })).toContainText('9')
     const needs = page.getByRole('region', { name: 'Espera você' })
     await expect(needs.getByRole('heading')).toContainText('9')
     // O pedido e o card da mesma conversa são um item só, com o card a um toque, e a resposta cabe ali mesmo.
@@ -133,7 +133,7 @@ test('com as máquinas sem conexão nada que dependa delas é oferecido, e os ca
     await page.keyboard.press('Escape')
   } else await expect(page.getByRole('button', { name: 'Abrir painel' })).toBeDisabled()
   await page.goto('/#/')
-  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
   await expect(page.locator('main')).toContainText('0 de 4 conectadas')
   await expect(page.getByText('Nenhuma máquina ligada agora')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Permitir desta vez', exact: true })).toHaveCount(0)
@@ -236,7 +236,7 @@ test('o filtro de máquina vale no Painel e em Sessões, e o selo continua conta
   await expect(page.getByRole('article', { name: 'Desktop de casa', exact: true })).toHaveCount(0)
   // Os cards são do relay e continuam à vista; as 2 conversas sem card da outra máquina saem da lista, e o selo conta por elas.
   await expect(needs.getByRole('heading')).toContainText('7')
-  await expect(page.getByRole('link', { name: /^Painel/ }).filter({ visible: true })).toContainText('9')
+  await expect(page.getByRole('link', { name: /^Home/ }).filter({ visible: true })).toContainText('9')
   if (isMobile) await page.getByRole('main').getByRole('button', { name: 'Ver todas as máquinas' }).click()
   else {
     await page.getByRole('button', { name: /^Máquina: Notebook/ }).filter({ visible: true }).click()
@@ -250,7 +250,7 @@ test('#/nova, o atalho "Nova conversa" do app, abre o diálogo de nova sessão s
   await expect(page.getByRole('dialog', { name: 'Nova sessão' })).toBeVisible()
   await expect(page).toHaveURL(/#\/$/)
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
 })
 
 test('túnel: sem campo de destino; em máquina sem destino no host.json a instrução dela fica à vista', async ({ page }) => {

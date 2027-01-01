@@ -189,7 +189,7 @@ type Counts = Partial<Record<Section, Count>>
 /** O que pede atenção, em cima do ícone: a bolinha de uma máquina com problema, ou quantos esperam. */
 const mark = (extra: Count | undefined) => !extra || extra.tone === 'plain' ? null : extra.tone === 'alarm' ? <span role="img" aria-label={extra.said} className="absolute left-1/2 top-2 ml-2 size-2.5 rounded-full border-2 border-side bg-danger" /> : <Badge tone="warn" role="img" aria-label={extra.said} className="absolute left-1/2 top-1 ml-1.5 h-4 min-w-4 px-1">{extra.count}</Badge>
 
-/** Só as formas de ver o trabalho, uma por item. */
+/** A Home e as formas de ver o trabalho, uma por item. */
 function BottomBar({ counts }: { counts: Counts }) {
   const t = useT()
   const { pathname } = useLocation()
@@ -206,7 +206,7 @@ function MoreMenu({ counts }: { counts: Counts }) {
   const t = useT()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const rest = useNavItems().filter(item => item.to !== '/' && !barItems.includes(item.to)).sort((a, b) => Number(b.to === '/maquinas') - Number(a.to === '/maquinas')), section = sectionOf(pathname)
+  const rest = useNavItems().filter(item => !barItems.includes(item.to)).sort((a, b) => Number(b.to === '/maquinas') - Number(a.to === '/maquinas')), section = sectionOf(pathname)
   return (
     <AccountMenu label={t('Mais opções')} trigger={<button type="button" aria-current={rest.some(item => item.to === section) ? 'page' : undefined} className="tap relative grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><Ellipsis aria-hidden /><span className="sr-only">{t('Mais opções')}</span>{mark(rest.map(item => counts[item.to]).find(extra => extra && extra.tone !== 'plain'))}</button>}>
       {rest.map(({ to, label, icon }) => <MenuItem key={to} icon={icon} checked={to === section ? true : undefined} hint={counts[to]?.said} onSelect={() => void navigate(to)}>{to === '/maquinas' ? t('Todas as máquinas') : t(label)}</MenuItem>)}
@@ -216,14 +216,13 @@ function MoreMenu({ counts }: { counts: Counts }) {
   )
 }
 
-/** O topo do celular, fora do que rola: o Painel no canto esquerdo, depois o que a tela aberta tem a dizer, e à direita os três pontinhos e, no canto, começar uma sessão. */
+/** O topo do celular, fora do que rola: à esquerda o que a tela aberta tem a dizer, e à direita os três pontinhos e, no canto, começar uma sessão. */
 function TopBar({ slot, counts }: { slot(node: HTMLElement | null): void; counts: Counts }) {
   const t = useT()
   const { pathname } = useLocation()
-  const items = useNavItems(), section = sectionOf(pathname), label = items.find(item => item.to === section)?.label, home = navItems[0]
+  const items = useNavItems(), section = sectionOf(pathname), label = items.find(item => item.to === section)?.label
   return (
-    <header className="flex min-h-16 shrink-0 items-center gap-1 border-b px-2 py-1 pt-[max(0.25rem,env(safe-area-inset-top))] short:min-h-11 sm:px-4">
-      <Link to={home.to} aria-current={section === '/' ? 'page' : undefined} className="tap relative mr-1 grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><home.icon aria-hidden /><span className="sr-only">{t(home.label)}</span>{mark(counts['/'])}</Link>
+    <header className="flex min-h-16 shrink-0 items-center gap-1 border-b py-1 pl-4 pr-2 pt-[max(0.25rem,env(safe-area-inset-top))] short:min-h-11 sm:px-4">
       <div ref={slot} className="peer grid min-w-0 flex-1 gap-0.5 empty:hidden" />
       {/* Enquanto a tela carrega, ou quando ela não tem o que dizer, fica o nome dela. */}
       <p className="hidden min-w-0 flex-1 truncate font-semibold peer-empty:block">{label ? t(label) : null}</p>
@@ -255,7 +254,7 @@ export function Shell() {
   // O idioma é da conta: entrar em outro navegador traz o mesmo.
   const wanted = person.me?.user.language
   useEffect(() => { if (isLanguage(wanted) && wanted !== language()) void setLanguage(wanted).catch(() => {}) }, [wanted])
-  // O selo do Painel e o do ícone do app contam todas as máquinas, mesmo com o filtro em uma só: um pedido nunca fica sem aviso.
+  // O selo da Home e o do ícone do app contam todas as máquinas, mesmo com o filtro em uma só: um pedido nunca fica sem aviso.
   const inbox = useInbox(all)
   const attention = inbox.needs.length
   useEffect(() => { tell('setBadge', attention ? String(attention) : '') }, [attention])

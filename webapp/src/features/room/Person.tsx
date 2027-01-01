@@ -67,9 +67,3 @@ export function Person({ id, agent, pose, away, className }: { id: string; agent
     </svg>{closed ? null : <span className="absolute left-1/2 top-[65%] grid w-[14%] -translate-x-1/2 -translate-y-1/2 place-items-center"><Brand id={agent} className="size-full" /></span>}</span>
   )
 }
-
-/** Um subagente, menor, ao lado da mesa de quem o chamou. */
-export function Helper({ id }: { id: string }) {
-  const look = lookOf(id)
-  return <svg viewBox="40 12 48 66" aria-hidden className="h-8 w-6 overflow-visible"><path d="M44 78c0-14 7-20 20-20s20 6 20 20Z" fill={`var(--shirt-${look.shirt})`} /><Hair cut={look.cut} color={`var(--hair-${look.hair})`} back /><Face look={look} pose="typing" /><Hair cut={look.cut} color={`var(--hair-${look.hair})`} /></svg>
-}
