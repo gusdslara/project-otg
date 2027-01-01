@@ -141,6 +141,8 @@ class AlertBook(
         /** Recusou a credencial deste aparelho. */
         var denied: Boolean = false,
         var gone: Alert? = null,
+        /** Um disco da máquina está quase sem espaço. */
+        var space: Alert? = null,
     )
 
     private class Row(override val pc: String, override val session: Session) : Seat
@@ -156,7 +158,7 @@ class AlertBook(
         val machines = saved.optJSONObject("pcs") ?: JSONObject()
         for (id in machines.keys()) {
             val row = machines.getJSONObject(id)
-            val pc = Pc(row.text("name").ifEmpty { id }, seen = row.optLong("seen"), away = row.optLong("away"), denied = row.optBoolean("denied"), gone = row.optJSONObject("gone")?.let(Alert::load))
+            val pc = Pc(row.text("name").ifEmpty { id }, seen = row.optLong("seen"), away = row.optLong("away"), denied = row.optBoolean("denied"), gone = row.optJSONObject("gone")?.let(Alert::load), space = row.optJSONObject("space")?.let(Alert::load))
             for (item in row.optJSONArray("pending").objects()) Alert.load(item)?.let { alert -> alert.pending?.let { pc.pending[it.id] = alert } }
             for (item in row.optJSONArray("active").objects()) Session.of(item)?.let { pc.rows[it.id] = it }
             for (item in row.optJSONArray("stuck").objects()) Alert.load(item)?.let { pc.stuck[it.session] = it }
@@ -185,7 +187,7 @@ class AlertBook(
             machines.put(
                 id,
                 json(
-                    "name" to pc.name, "seen" to pc.seen, "away" to pc.away, "denied" to pc.denied, "gone" to pc.gone?.save(), "pending" to JSONArray(pc.pending.values.map { it.save() }),
+                    "name" to pc.name, "seen" to pc.seen, "away" to pc.away, "denied" to pc.denied, "gone" to pc.gone?.save(), "space" to pc.space?.save(), "pending" to JSONArray(pc.pending.values.map { it.save() }),
                     "active" to JSONArray(rows), "stuck" to JSONArray(pc.stuck.values.map { it.save() }),
                     "told" to JSONObject(pc.told.mapValues { it.value.id }),
                 ),
@@ -221,7 +223,7 @@ class AlertBook(
 
     /** Avisos que continuam valendo e que o dono não dispensou. */
     fun standing(): List<Alert> =
-        (pcs.values.flatMap { it.pending.values + it.stuck.values + listOfNotNull(it.gone) } + cards.values.mapNotNull { it.alert } + expired.values).filter { !it.hushed }
+        (pcs.values.flatMap { it.pending.values + it.stuck.values + listOfNotNull(it.gone, it.space) } + cards.values.mapNotNull { it.alert } + expired.values).filter { !it.hushed }
 
     /** Estado inteiro de uma máquina. */
     fun inventory(machine: Machine, snapshot: JSONObject): List<Change> {
@@ -235,6 +237,7 @@ class AlertBook(
         for (id in (pc.rows.keys + pc.stuck.keys) - sessions.keys) changes += drop(pc, machine.id, id)
         pc.told.keys.retainAll(sessions.keys)
         for (item in pending) changes += ask(machine, pc, item, sessions[item.session])
+        changes += space(machine, pc, snapshot.optJSONArray("alerts"))
         pc.seen = maxOf(pc.seen, snapshot.optLong("now"), sessions.values.maxOfOrNull { it.situationAt } ?: 0)
         return changes
     }
@@ -254,6 +257,7 @@ class AlertBook(
                 pc.told -= id
                 drop(pc, machine.id, id) + pc.pending.filterValues { it.session == id }.keys.toList().flatMap { settle(pc, machine.id, it) }
             }
+            "machine.alerts" -> space(machine, pc, item.optJSONArray("alerts"))
             else -> emptyList()
         }
     }
@@ -317,7 +321,7 @@ class AlertBook(
     /** Uma máquina saiu deste aparelho. */
     fun forget(id: String): List<Change> {
         val pc = pcs.remove(id)
-        val alerts = pc?.let { it.pending.values + it.stuck.values + listOfNotNull(it.gone) }.orEmpty() + listOfNotNull(expired.remove("x/$id"))
+        val alerts = pc?.let { it.pending.values + it.stuck.values + listOfNotNull(it.gone, it.space) }.orEmpty() + listOfNotNull(expired.remove("x/$id"))
         return alerts.map { Change.Cancel(it.tag) }
     }
 
@@ -354,9 +358,33 @@ class AlertBook(
             pc.pending.replaceAll { _, item -> item.quiet() }
             pc.stuck.replaceAll { _, item -> item.quiet() }
             pc.gone = pc.gone?.quiet()
+            pc.space = pc.space?.quiet()
         }
         cards.replaceAll { _, mark -> mark.copy(alert = mark.alert?.quiet()) }
         expired.replaceAll { _, item -> item.quiet() }
+    }
+
+    /**
+     * Dos avisos da máquina, só o de pouco espaço toca; os outros ficam na tela. Toca uma vez: enquanto durar, a quantidade
+     * muda calada. Sem lista (`null`), a máquina é antiga e não disse nada: não é o mesmo que estar tudo bem.
+     */
+    private fun space(machine: Machine, pc: Pc, alerts: JSONArray?): List<Change> {
+        if (alerts == null) return emptyList()
+        val body = alerts.objects().filter { it.text("id").startsWith(LOW_SPACE) }.mapNotNull { it.optJSONObject("what") }.filter { it.text("text").isNotBlank() }
+            .joinToString("\n") { what ->
+                val params = what.optJSONObject("params") ?: JSONObject()
+                said(PARAM.replace(what.text("text")) { found -> params.text(found.groupValues[1]).ifEmpty { found.value } })
+            }
+        val old = pc.space
+        if (body.isEmpty()) {
+            pc.space = null
+            return listOfNotNull(old?.let { Change.Cancel(it.tag) })
+        }
+        if (old?.body == body) return emptyList()
+        val alert = old?.copy(body = body)
+            ?: Alert("d/${machine.id}", Channel.NEEDS, machine.name + " · " + tr(R.string.low_space), "", body, Links.alerts(machine.id), machine.id)
+        pc.space = alert
+        return if (alert.hushed) emptyList() else listOf(Change.Show(alert, quiet = old != null))
     }
 
     /** A sessão deste card está esperando uma resposta e já avisa por ele. */
@@ -510,6 +538,9 @@ class AlertBook(
 
         /** Tempo para uma resposta fazer efeito antes de o card voltar a avisar. */
         const val GRACE = 2 * 60_000L
+        /** Começo do id do aviso de pouco espaço: LOW_SPACE, em shared/contract.ts. */
+        private const val LOW_SPACE = "space:"
+        private val PARAM = Regex("\\{\\{(\\w+)\\}\\}")
         private const val DAY = 24 * 3_600_000L
     }
 }
@@ -522,6 +553,9 @@ object Links {
     fun session(pc: String, id: String) = "otg://session/$pc/$id"
 
     fun card(id: String) = "otg://card/$id"
+
+    /** A lista de avisos de uma máquina. */
+    fun alerts(pc: String) = "otg://alerts/$pc"
 
     /** O card criado para uma conversa, e o que falhou nela, abrem a conversa; os outros abrem no quadro. */
     fun of(card: Card) = if ((card.ofSession || card.situation == Situation.ERROR) && ID.matches(card.sessionHost) && ID.matches(card.session)) session(card.sessionHost, card.session) else card(card.id)
@@ -536,6 +570,7 @@ object Links {
             // "otg-session://open/<pc>/<sessão>" vem de notificações criadas pela versão 0.1.
             (scheme == "otg" && host == "session" || scheme == "otg-session") && path.size == 2 -> "#/s/${path[0]}/${path[1]}"
             scheme == "otg" && host == "card" && path.size == 1 -> "#/kanban/${path[0]}"
+            scheme == "otg" && host == "alerts" && path.size == 1 -> "#/?lado=avisos:${path[0]}"
             scheme == "otg" && host == "kanban" -> "#/kanban"
             scheme == "otg" && host == "home" -> "#/"
             scheme == "otg" && host == "new" -> "#/nova"

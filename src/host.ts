@@ -63,7 +63,7 @@ import { createOtgLatest } from './system/otg-latest.ts'
 import { accountBoard, BOARD_NEEDS_ALL, LOCKED_HERE, requireCapability } from './routes.ts'
 import { forPoll, refuseLeaving, STOPPING } from './work/index.ts'
 import { createDispatch, isLocal, moduleFactories, type Activity, type Call, type HostContext, type HostModule, type ProjectPlace } from './modules.ts'
-import { eventFor, machineFor, wholeMachine } from './scope.ts'
+import { alertsFor, eventFor, knows, machineFor, wholeMachine } from './scope.ts'
 
 type Pending = { data: Data; finish: (result: Data) => void }
 type Active = { cancel: AbortController; /** Closes what the AI could use only in this turn. */ release?: () => void; /** The AI answered, and only what it left in background keeps the turn open. */ rest?: Rest; /** A message of the queue is on its way to it. */ handing?: boolean; /** The program of the AI, while it is open. */ program?: NonNullable<Parameters<NonNullable<Extra['onOpen']>>[0]>; stoppedBy?: Outcome['by']; /** Stopped only to go on from here. */ again?: boolean; /** Stopped to go on later, when its turn comes. */ paused?: HoldWhy; /** How many helpers it may still create by itself. */ gate?: HelperGate }
@@ -2646,6 +2646,8 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
         ...(sessions.some(row => row.kind === 'general') ? [{ ...GENERAL, repos: [], available: true, reason: null }] : []), ...(wholeMachine(who) ? rejected : [])],
       sessions,
       pending: asked.map(data => pendingView(data, true)),
+      // Absent is not the same as none: a machine without the measures says nothing.
+      ...(who.can.includes('machines.view') && context.services.metrics ? { alerts: alertsFor(who, context.services.metrics.alerts(), pathOf) } : {}),
     })
   }
 
@@ -2869,7 +2871,7 @@ export function createHost(config: Data, store: Store, given: Partial<typeof TIM
     let counted = false
     const terminal = () => request.elevated === true || store.terminalAllowed(token)
     return eventStream(hub, query, () => request.principal !== undefined && (!isLocal(who) || store.authorized(token)), () => { localWatchers += counted ? -1 : 1; counted = true },
-      item => (!String(item.type).startsWith('terminal') || terminal()) && (eventFor(who, item, { v3: Number(query?.v) >= 3, pathOf }) ?? false))
+      item => (!String(item.type).startsWith('terminal') || terminal()) && (eventFor(who, item, { v3: knows(query, item), pathOf }) ?? false))
   }
 
   const saved = (call: Call) => once(call, object(call.body), () => mutate(call))

@@ -879,6 +879,7 @@ export interface RelayReply {
 export interface Scoped { scope?: Place }
 /**
  * Eventos que só existem na v3. O relay só os manda a quem pede GET events?v=3, para os apps 0.3.1 não receberem tipo desconhecido.
+ * Com GET events?alerts=1 vai só o machine.alerts: é o que o aplicativo Android pede, e GET inventory traz a mesma lista em alerts.
  * machine.live não tem número nem fica guardado: perder um não faz falta. projects traz só os que a pessoa alcança.
  */
 export type HostEventV3 =

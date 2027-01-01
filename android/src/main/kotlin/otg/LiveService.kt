@@ -152,7 +152,7 @@ class LiveService : Service() {
     private suspend fun follow(key: String, machine: Machine, api: Api) {
         val direct = machine.route.isEmpty()
         val base = if (direct) Api.lan[machine.id] ?: machine.local else machine.route
-        stream(Api.client(if (direct) machine.pin else ""), "$base/v1/events", if (direct) machine.near else machine.token, "pc:$key", object : Feed {
+        stream(Api.client(if (direct) machine.pin else ""), "$base/v1/events?alerts=1", if (direct) machine.near else machine.token, "pc:$key", object : Feed {
             override suspend fun snapshot() = AlertCenter.inventory(this@LiveService, machine, api.get(machine, "/v1/inventory"))
 
             override suspend fun item(item: JSONObject) = AlertCenter.event(this@LiveService, machine, item)
