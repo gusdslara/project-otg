@@ -1,7 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { access, liveFor } from '@/features/auth/access'
-import { pcCapability, voicePc } from '@/lib/agents'
+import { missingLists, pcCapability, voicePc } from '@/lib/agents'
 import { request } from '@/lib/api'
 import { tr } from '@/lib/i18n'
 import { commonNames } from '@/lib/sameProject'
@@ -34,8 +34,11 @@ export function inventoryQuery(device: Device) {
     staleTime: 10_000, retry: false, retryOnMount: false,
     refetchInterval: (query: { state: { data?: Inventory; error: unknown } }) => {
       if (query.state.error) return 5000
-      if (liveFor(device.id)?.status.get().link === 'live') return 60_000
       const data = query.state.data
+      // A lista de modelos que a máquina está buscando aparece assim que chega, sem esperar a leitura de um minuto.
+      const lists = missingLists(data)
+      if (lists && !document.hidden) return lists === 'asking' ? 3000 : 20_000
+      if (liveFor(device.id)?.status.get().link === 'live') return 60_000
       const active = data && (data.pending.length > 0 || data.sessions.some(s => s.activity || s.status === 'em execução' || s.live === 'busy'))
       return document.hidden ? 15_000 : active ? 2500 : 5000
     },

@@ -308,8 +308,6 @@
   "docs/README.md leva a todos os documentos": "docs/README.md lleva a todos los documentos",
   "docs/ia/ diz onde fica cada parte, as regras do projeto e os comandos de conferência": "docs/ia/ dice dónde está cada parte, las reglas del proyecto y los comandos de comprobación",
   "espera você": "te espera",
-  "está escolhido, mas não pode ser usado": "está elegido, pero no se puede usar",
-  "indisponível": "no disponible",
   "mergeado": "fusionado",
   "meusite.com.br": "example.com",
   "publica sozinha": "publica sola",
@@ -337,7 +335,6 @@
   "{{name}} em {{machine}}": "{{name}} en {{machine}}",
   "{{project}} vai para o ar com o que está na branch de destino.": "{{project}} sale al aire con lo que está en la rama de destino.",
   "{{project}} vai para o ar em {{address}} com o que está na branch de destino.": "{{project}} sale al aire en {{address}} con lo que está en la rama de destino.",
-  "{{role}}: indisponíveis": "{{role}}: no disponibles",
   "Depende de você": "Depende de ti",
   "O que parou e precisa de você para seguir aparece aqui.": "Lo que se detuvo y te necesita para seguir aparece aquí.",
   "Neste projeto": "En este proyecto",
@@ -359,5 +356,8 @@
   "Em A fazer ele começa sozinho quando chegar a vez.": "En Por hacer empieza sola cuando llegue su turno.",
   "#{{number}} foi para {{column}} e espera: a automação de {{project}} está desligada.": "#{{number}} pasó a {{column}} y espera: la automatización de {{project}} está desactivada.",
   "{{count}} cards esperam a vez._one": "{{count}} tarjeta espera su turno.",
-  "{{count}} cards esperam a vez._other": "{{count}} tarjetas esperan su turno."
+  "{{count}} cards esperam a vez._other": "{{count}} tarjetas esperan su turno.",
+  "Vale o que está nos ajustes do projeto. Escolha um agente para trocar só neste card.": "Vale lo que está en los ajustes del proyecto. Elige un agente para cambiarlo solo en esta tarjeta.",
+  "Escolha um agente para este papel.": "Elige un agente para este papel.",
+  "{{name}} está escolhido, mas não pode ser usado: {{reason}}": "{{name}} está elegido, pero no se puede usar: {{reason}}"
 }

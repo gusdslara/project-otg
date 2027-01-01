@@ -4,14 +4,17 @@ import { actionsFor, canMove, columnLabel, columns, holding, moveBlocked, moveHi
 import { github } from '@/features/projects/github'
 import { change, prefer, priorities } from '@/features/resources/data'
 import { newSession } from '@/features/sessions/NewSession'
-import { agentChoice, initialAgent, pcCapability, pickChoice, resolveAgents, sendMode } from '@/lib/agents'
+import { agentIn, nameOf, newRun } from '@/features/chat/model'
+import { agentChoice, effortLabel, initialAgent, pcCapability, resolveAgents, sendMode } from '@/lib/agents'
+import { lastAgent, lastRun } from '@/lib/lastRun'
 import { ApiError, request } from '@/lib/api'
 import { tr } from '@/lib/i18n'
 import { commonNames, onlyOnce, repoOf } from '@/lib/sameProject'
 import { wasSpoken } from '@/lib/spokenText'
-import { saved } from '@/lib/store'
+import type { Me } from '@/lib/contract'
 import type { Board, Card, Device, Inventory, Project, Session } from '@/lib/types'
 import { keys } from '@/live/live'
+import { meQuery } from '@/live/machines'
 import { pcFilter } from '@/live/hooks'
 import { cardPath } from '@/components/CardLink'
 import { chooseDialog, confirmDialog, textDialog } from './feedback'
@@ -202,17 +205,15 @@ export async function interpret(text: string, go: (path: string) => void): Promi
       const adjust = () => newSession({ pc, project: project.id, agent: intent.agent, text: intent.text })
       // Sem pedido não há o que iniciar: abre a tela de nova conversa, já no projeto.
       if (!intent.text?.trim()) { adjust(); return null }
-      const agents = resolveAgents(data)
-      const agent = agents.find(a => a.id === initialAgent(agents, intent.agent ?? saved.get('otg-agent')))
+      const agents = resolveAgents(data), rows = access.get().devices.flatMap(({ id }) => inventoryOf(id)?.sessions ?? []), me = queryClient.getQueryData<Me | null>(meQuery(access.get().devices[0]).queryKey)?.user.id
+      const agent = agents.find(a => a.id === initialAgent(agents, intent.agent ?? lastAgent(rows, me)))
       const choice = agent && agentChoice(agent)
       if (!agent || !choice?.enabled) throw new Error((agent?.name ?? tr('O agente')) + ': ' + (choice?.reason ?? tr('não está disponível nesta máquina.')))
       // O mesmo modelo e esforço que a pessoa escolheu por último para este agente, como na tela de nova conversa.
-      const model = pickChoice(agent.models, saved.get('otg-model/' + agent.id), agent.defaultModel)
-      const effort = pickChoice(agent.efforts, saved.get('otg-effort/' + agent.id), agent.defaultEffort)
-      const labelOf = (items: { id: string; label: string }[], id: string) => items.find(item => item.id === id)?.label ?? id
+      const run = newRun(agentIn(agent, data.projects.find(item => item.id === project.id)), lastRun(agent.id, rows, me)), model = run.model?.id, effort = run.effort
       return {
         title: tr('Iniciar uma conversa'), confirm: tr('Iniciar conversa'), adjust: { label: tr('Ajustar'), run: adjust },
-        facts: [[tr('Projeto'), where], [tr('Agente'), agent.name], ...(model ? [[tr('Modelo'), labelOf(agent.models, model)] as [string, string]] : []), ...(effort ? [[tr('Esforço'), labelOf(agent.efforts, effort)] as [string, string]] : []), [tr('Pedido'), intent.text.trim()]],
+        facts: [[tr('Projeto'), where], [tr('Agente'), agent.name], ...(run.model ? [[tr('Modelo'), nameOf(run.model)] as [string, string]] : []), ...(effort ? [[tr('Esforço'), effortLabel(effort)] as [string, string]] : []), [tr('Pedido'), intent.text.trim()]],
         note: data.settings?.autoCards && data.settings.autoCards !== 'off' ? tr('A conversa ganha sozinha um card no Kanban, com um nome dado pela IA.') : undefined,
         run: async () => {
           const result = await request<{ session: Session }>(device, 'start', { project: project.id, agent: agent.id, text: intent.text!.trim(), ...spoken, model: model || undefined, effort: effort || undefined })

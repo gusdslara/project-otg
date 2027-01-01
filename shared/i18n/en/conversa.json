@@ -436,5 +436,12 @@
   "Os arquivos ficam na máquina de quem compartilhou. Tente de novo mais tarde.": "The files stay on the machine of whoever shared them. Try again later.",
   "Não foi possível abrir o link": "Could not open the link",
   "Nada para ver ainda": "Nothing to see yet",
-  "Esta conversa ainda não gerou arquivos.": "This conversation has not generated any files yet."
+  "Esta conversa ainda não gerou arquivos.": "This conversation has not generated any files yet.",
+  "Perguntando ao {{name}} quais modelos ele tem…": "Asking {{name}} which models it has…",
+  "{{name}} ainda não disse quais modelos tem nesta máquina. Estes são os que o OTG conhece.": "{{name}} hasn't said which models it has on this machine yet. These are the ones OTG knows.",
+  "{{name}} não respondeu agora. Esta é a lista dele de {{when}}.": "{{name}} didn't answer just now. This is its list from {{when}}.",
+  "{{name}} não respondeu agora. Esta é a última lista dele.": "{{name}} didn't answer just now. This is its last list.",
+  "Agente, modelo e esforço": "Agent, model and effort",
+  "Usar esta escolha": "Use this choice",
+  "{{old}} não está mais na lista do {{agent}}. Esta conversa vai com {{new}}.": "{{old}} is no longer in {{agent}}'s list. This conversation goes with {{new}}."
 }

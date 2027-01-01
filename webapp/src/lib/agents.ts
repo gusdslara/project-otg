@@ -1,4 +1,5 @@
 import type { AgentCapabilities, AgentInfo, AttachmentKind, Capability, Choice, Device, Inventory, Mode, PcCapabilities, Session } from './types'
+import { KNOWN_MODELS, type ModelListing } from '../../../shared/models'
 import { heard } from './heard'
 import { msg, tr } from './i18n'
 import { clock, dayKey, when } from './time'
@@ -63,8 +64,8 @@ export function voicePc(online: Device[], inventoryOf: (id: string) => Inventory
 }
 
 const choices = (...items: [string, string][]): Choice[] => items.map(([id, label]) => ({ id, label }))
-/** Para o que a máquina não disse. Só o modelo "Padrão": quais existem, quem diz é o agente instalado, e uma lista escrita aqui seria inventada. */
-const DEFAULTS: AgentInfo[] = [
+/** Para o que a máquina não disse. Os modelos que faltam vêm de KNOWN_MODELS, e a tela diz que são eles. */
+const DEFAULTS: Omit<AgentInfo, 'listing'>[] = [
   { id: 'claude', name: 'Claude Code', available: true, version: '', defaultModel: 'default', defaultEffort: 'high', commands: [], switching: 'next',
     models: choices(['default', msg('Padrão')]), efforts: choices(['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']) },
   { id: 'antigravity', name: 'Antigravity', available: true, version: '', defaultModel: 'default', defaultEffort: 'high', commands: [], switching: 'next',
@@ -114,6 +115,14 @@ function choiceList(items: unknown, label: (id: string) => string): Choice[] {
     return { id, label: String(row.label ?? row.name ?? label(id)).trim() || id, default: Boolean(row.default), ...modelFacts(row) }
   }).filter(item => item.id)
 }
+/** De onde veio a lista. Uma máquina antiga não diz: com mais do que o padrão, foi o agente. */
+function listingOf(value: unknown, whole: boolean): ModelListing {
+  const raw = (value && typeof value === 'object' ? value : {}) as Raw
+  return {
+    from: !whole ? 'known' : raw.from === 'saved' || raw.from === 'known' ? raw.from : 'agent', asking: raw.asking === true,
+    at: typeof raw.at === 'number' ? raw.at : null, error: reasonOf(raw.error),
+  }
+}
 /** Junta o que a máquina informou com os padrões, para máquinas desatualizadas continuarem utilizáveis. */
 export function resolveAgents(inventory: Pick<Inventory, 'agents'> | undefined): AgentInfo[] {
   const incoming = new Map<string, Raw>()
@@ -126,7 +135,9 @@ export function resolveAgents(inventory: Pick<Inventory, 'agents'> | undefined):
     const raw = incoming.get(id) ?? {}
     const models = choiceList(raw.models, modelLabel)
     const efforts = choiceList(raw.efforts, effortLabel)
-    const finalModels = models.length ? models : fallback?.models ?? []
+    const said = models.length ? models : fallback?.models ?? [], whole = said.some(model => model.id !== 'default')
+    // Só o "Padrão" não é uma lista: é uma que não chegou.
+    const finalModels = whole ? said : [...said, ...(KNOWN_MODELS[id] ?? [])], listing = listingOf(raw.listing, whole)
     const finalEfforts = efforts.length ? efforts : fallback?.efforts ?? []
     return {
       id, name: String(raw.name ?? fallback?.name ?? id), available: raw.available === undefined ? fallback?.available ?? true : Boolean(raw.available),
@@ -135,9 +146,14 @@ export function resolveAgents(inventory: Pick<Inventory, 'agents'> | undefined):
       defaultModel: String(raw.defaultModel ?? finalModels.find(m => m.default)?.id ?? finalModels.find(m => m.id === 'default')?.id ?? fallback?.defaultModel ?? finalModels[0]?.id ?? ''),
       defaultEffort: String(raw.defaultEffort ?? finalEfforts.find(e => e.default)?.id ?? fallback?.defaultEffort ?? finalEfforts[0]?.id ?? ''),
       commands: Array.isArray(raw.commands) ? (raw.commands as unknown[]).map(c => typeof c === 'string' ? { name: c } : c as { name: string; description?: string }).filter(c => c?.name) : [],
-      capabilities: capabilitiesOf(raw.capabilities), switching: raw.switching === 'none' ? 'none' : 'next', ...(raw.modelsReason || !models.length ? { noModels: true } : {}),
+      capabilities: capabilitiesOf(raw.capabilities), switching: raw.switching === 'none' ? 'none' : 'next', listing, ...(listing.from === 'known' ? { noModels: true } : {}),
     }
   })
+}
+/** Um agente pronto ainda não disse os modelos dele. asking: a máquina está perguntando agora. Uma máquina antiga não conta isto. */
+export function missingLists(inventory: Pick<Inventory, 'agents'> | undefined): 'asking' | 'missing' | undefined {
+  const rows = (Array.isArray(inventory?.agents) ? inventory.agents as Raw[] : []).filter(item => item?.available && item.listing && capabilitiesOf(item.capabilities)?.ready).map(item => listingOf(item.listing, true))
+  return rows.some(item => item.asking && item.from !== 'agent') ? 'asking' : rows.some(item => item.from !== 'agent') ? 'missing' : undefined
 }
 const usable = (agent: AgentInfo) => agentChoice(agent).enabled
 export const initialAgent = (agents: AgentInfo[], preferred?: string | null) =>

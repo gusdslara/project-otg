@@ -49,8 +49,8 @@ it('troca que falhou antes de responder: a tela diz com qual a próxima vai, e �
 it('escolher de novo o modelo mostrado, depois de uma troca que falhou, manda esse modelo', async () => {
   const { request } = open(FAILED, AGENTS)
   await userEvent.click(screen.getByRole('button', { name: /^Modelo: Opus 5\.6, esforço High/ }))
-  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /^Sonnet 5\.6/ }))
-  await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /^Opus 5\.6/ }))
+  await userEvent.click(screen.getByRole('radio', { name: /^Sonnet 5\.6/ }))
+  await userEvent.click(screen.getByRole('radio', { name: /^Opus 5\.6/ }))
   await userEvent.keyboard('{Escape}')
   await send('De novo')
   expect(request).toHaveBeenLastCalledWith(device, 'message', { session: 's1', text: 'De novo', model: 'claude-opus-5-6', effort: 'high' })

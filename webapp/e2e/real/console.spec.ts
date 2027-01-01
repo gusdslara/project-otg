@@ -20,7 +20,8 @@ test('conversa, anexo, fila, git, arquivos e terminal no servidor real', async (
   await page.getByRole('button', { name: 'Nova', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Nova sessão' })
   await dialog.getByRole('button', { name: /^Agente:/ }).click()
-  await page.getByRole('menuitemcheckbox', { name: /Antigravity/ }).or(page.getByRole('menuitem', { name: /Antigravity/ })).click()
+  await page.getByRole('tab', { name: /^Antigravity/ }).click()
+  await page.keyboard.press('Escape')
   await dialog.getByRole('button', { name: /^Modo:/ }).click()
   await expect(page.getByRole('menu')).toContainText('Planejar')
   await expect(page.getByRole('menu')).not.toContainText('Automático')
@@ -68,15 +69,16 @@ test('card do início ao fim no Kanban real: projeto desligado, começar, aprova
   await page.getByRole('button', { name: 'Novo card' }).first().click()
   const form = page.getByRole('dialog', { name: 'Novo card' })
   // O agente falso do teste (AGY) sempre pode ser usado. Claude Code e Codex dependem do que está instalado e logado na máquina
-  // que roda o teste (o HOME daqui é descartável): quando não podem ser usados aparecem na lista desligados, com o motivo logo abaixo.
-  const agents = form.getByRole('combobox', { name: 'Agente' }).first()
-  await expect(agents.locator('option')).toHaveText(['Padrão do projeto', /^Claude Code( \(indisponível\))?$/, 'Antigravity (AGY)', /^Codex( \(indisponível\))?$/])
-  await expect(agents.locator('option', { hasText: 'Antigravity (AGY)' })).toBeEnabled()
-  for (const option of await agents.locator('option', { hasText: '(indisponível)' }).all()) {
-    await expect(option).toBeDisabled()
-    const name = (await option.textContent())!.replace(' (indisponível)', '')
-    await expect(form.getByRole('list', { name: 'Quem programa: indisponíveis' }).getByRole('listitem').filter({ hasText: name })).toHaveText(new RegExp('^' + name + ' indisponível: .{8,}'))
+  // que roda o teste (o HOME daqui é descartável): quando não podem ser usados aparecem desligados, com o motivo na aba.
+  await form.getByRole('group', { name: 'Quem programa' }).getByRole('button', { name: /^Agente: / }).click()
+  const agents = page.getByRole('dialog', { name: 'Agente, modelo e esforço' }), tabs = agents.getByRole('tab')
+  const names = await tabs.evaluateAll(list => list.map(item => item.getAttribute('aria-label')!))
+  for (const [index, name] of [/^Padrão do projeto$/, /^Claude Code( \(indisponível\))?$/, /^Antigravity \(AGY\)$/, /^Codex( \(indisponível\))?$/].entries()) expect(names[index]).toMatch(name)
+  for (const name of names.filter(item => item.endsWith('(indisponível)'))) {
+    await agents.getByRole('tab', { name, exact: true }).click()
+    await expect(agents.getByRole('tabpanel')).toHaveText(/.{8,}/)
   }
+  await page.keyboard.press('Escape')
   await form.getByLabel('Título').fill('Somar números')
   await form.getByLabel(/Descrição/).fill('Crie a soma.')
   await form.getByLabel('Começa em').selectOption('todo')

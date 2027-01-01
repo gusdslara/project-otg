@@ -1005,5 +1005,9 @@
   "O card #{{number}} já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.": "Card #{{number}} already comes after this one. The sequence would go in a circle and neither would start.",
   "Vem depois do card #{{number}}.": "Comes after card #{{number}}.",
   "Saiu da sequência.": "Left the sequence.",
-  "Card anterior": "Previous card"
+  "Card anterior": "Previous card",
+  "O agente respondeu sem a lista de modelos.": "The agent answered without the list of models.",
+  "O agente demorou demais para responder.": "The agent took too long to answer.",
+  "O agente não conseguiu dizer quais modelos tem.": "The agent couldn't say which models it has.",
+  "Agente inválido.": "Invalid agent."
 }

@@ -308,8 +308,6 @@
   "docs/README.md leva a todos os documentos": "docs/README.md mène à tous les documents",
   "docs/ia/ diz onde fica cada parte, as regras do projeto e os comandos de conferência": "docs/ia/ indique où se trouve chaque partie, les règles du projet et les commandes de vérification",
   "espera você": "vous attend",
-  "está escolhido, mas não pode ser usado": "est choisi mais ne peut pas être utilisé",
-  "indisponível": "indisponible",
   "mergeado": "fusionnée",
   "meusite.com.br": "example.com",
   "publica sozinha": "publication automatique",
@@ -337,7 +335,6 @@
   "{{name}} em {{machine}}": "{{name}} sur {{machine}}",
   "{{project}} vai para o ar com o que está na branch de destino.": "{{project}} est mis en ligne avec le contenu de la branche cible.",
   "{{project}} vai para o ar em {{address}} com o que está na branch de destino.": "{{project}} est mis en ligne sur {{address}} avec le contenu de la branche cible.",
-  "{{role}}: indisponíveis": "{{role}} : indisponibles",
   "Depende de você": "Dépend de vous",
   "O que parou e precisa de você para seguir aparece aqui.": "Ce qui s’est arrêté et a besoin de vous pour continuer apparaît ici.",
   "Neste projeto": "Dans ce projet",
@@ -359,5 +356,8 @@
   "Em A fazer ele começa sozinho quando chegar a vez.": "Dans À faire, elle commence seule quand vient son tour.",
   "#{{number}} foi para {{column}} e espera: a automação de {{project}} está desligada.": "#{{number}} est passée à {{column}} et attend : l'automatisation de {{project}} est désactivée.",
   "{{count}} cards esperam a vez._one": "{{count}} carte attend son tour.",
-  "{{count}} cards esperam a vez._other": "{{count}} cartes attendent leur tour."
+  "{{count}} cards esperam a vez._other": "{{count}} cartes attendent leur tour.",
+  "Vale o que está nos ajustes do projeto. Escolha um agente para trocar só neste card.": "Les réglages du projet s'appliquent. Choisissez un agent pour changer seulement cette carte.",
+  "Escolha um agente para este papel.": "Choisissez un agent pour ce rôle.",
+  "{{name}} está escolhido, mas não pode ser usado: {{reason}}": "{{name}} est choisi, mais ne peut pas être utilisé : {{reason}}"
 }

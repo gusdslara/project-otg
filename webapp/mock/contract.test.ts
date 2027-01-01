@@ -111,13 +111,13 @@ test('PC: inventário, sessão, conversa, pedido e miniatura têm os mesmos camp
     assert.ok(other.sessions.every((row: Json) => ['kind', 'owner', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent'].every(field => !(field in row))))
     other.sessions = other.sessions.map((row: Json) => ({ ...row, kind: 'project', owner: null, used: null, retry: null, silentSince: null, askedAt: null, openAt: null, dismissed: false, priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null }))
     const chat = (await pc('sessions/s-direta?full=1')).body, busy = (await pc('sessions/s-fila?full=1')).body, old = (await pc('sessions/s-relay?full=1')).body
-    // Da máquina, o que muda de uma para outra fica de fora: o motivo de cada recurso só vem quando ele falta, e o endereço só quando ela tem um público.
-    const apart = (from: Json) => ({ ...from, sessions: [], pending: [], agents: [], projects: [], machine: { ...from.machine, address: undefined, addresses: undefined, bootedAt: undefined } })
+    // Da máquina, o que muda de uma para outra fica de fora: o motivo de cada recurso só vem quando ele falta, e o endereço só quando ela tem um público, e um aviso só quando ela está apertada.
+    const apart = (from: Json) => ({ ...from, sessions: [], pending: [], agents: [], projects: [], alerts: from.alerts && [], machine: { ...from.machine, address: undefined, addresses: undefined, bootedAt: undefined } })
     same('inventário', apart(real), apart(sim), { free: ['.machine.features'] })
     // Uma máquina 0.3.1 não diz o protocolo: é assim que o console sabe que ela está atrasada.
     assert.deepEqual([real.protocol, sim.protocol, other.protocol], [3, 3, undefined])
     // A 0.3.1 também não diz por que falta a lista de modelos nem quando uma troca vale.
-    const older = other.agents.map((agent: Json) => { assert.ok(!('switching' in agent)); return { ...agent, switching: 'next', modelsReason: null } })
+    const older = other.agents.map((agent: Json) => { assert.ok(!('switching' in agent)); return { ...agent, switching: 'next', modelsReason: null, listing: { from: 'agent', asking: false, at: null, error: null } } })
     const known = 'Só um Claude Code de verdade conta isto; o agente falso do teste não responde.'
     same('agente', real.agents, [...sim.agents, ...older], { allowed: { '[].models[].contextWindow': known, '[].models[].more': known, '[].commands': 'Comandos de barra só vêm de um Claude Code de verdade; o agente falso do teste não tem nenhum.' } })
     same('projeto', real.projects, [...sim.projects, ...other.projects], { free: ['[].repos'] })
