@@ -309,7 +309,9 @@ export interface Tool {
   installed: boolean; version?: string; latest?: string
   versions?: { version: string; active: boolean; from?: string; usedBy: string[] }[]
   from?: string; sizeBytes?: number
-  login?: { state: 'ok' | 'missing' | 'expired'; account?: string; methods: ('account' | 'key')[]; keySavedAt?: number }
+  login?: { state: 'ok' | 'missing' | 'expired'; account?: string; methods: ('account' | 'key')[]; keySavedAt?: number
+    /** Só no GitLab, que pode ter uma conta em cada servidor: gitlab.com e as instâncias próprias. */
+    servers?: { host: string; state: 'ok' | 'missing' | 'expired'; account?: string; keySavedAt?: number }[] }
   usedBy: string[]; actions: OpId[]; locked?: string
 }
 
@@ -328,8 +330,8 @@ export interface OpParams {
   'tool.remove': { tool: string; version?: string }
   'tool.default': { tool: string; version: string }
   /** key só existe com method "key" e é gravada no host. */
-  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github'; method: 'account' | 'key'; key?: string }
-  'agent.disconnect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' }
+  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string }
+  'agent.disconnect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; host?: string }
   'swap.create': { sizeMb: number }
   'swap.remove': Record<string, never>
   'space.free': { what: ('docker-images' | 'docker-cache' | 'package-cache')[] }

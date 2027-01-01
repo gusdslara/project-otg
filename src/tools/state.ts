@@ -85,7 +85,9 @@ function createTools(context: HostContext) {
       const inUnits = spec.group === 'databases' ? units.flatMap(unit => unit.project && new RegExp('(^|/)' + (spec.id === 'postgresql' ? 'postgres' : spec.id)).test(unit.image ?? '') ? [unit.project] : []) : []
       const names = (ids: string[]) => projectNames(context, who, ids), { actions, locked } = abilities(found)
       const root = spec.packages && !distro().own && !who.can.includes('system.manage')
-      const shown = actions.filter(action => action !== (login?.state === 'ok' ? 'agent.connect' : 'agent.disconnect') && !(root && action === 'tool.install'))
+      // Where there can be one account for each server, one more can always come in.
+      const settled: OpId | undefined = spec.agent === 'gitlab' ? login?.servers ? undefined : 'agent.disconnect' : login?.state === 'ok' ? 'agent.connect' : 'agent.disconnect'
+      const shown = actions.filter(action => action !== settled && !(root && action === 'tool.install'))
       return {
         id: spec.id, name: spec.name, group: spec.group, installed, ...(version ? { version } : {}), ...(newest ? { latest: newest } : {}),
         ...(versions.length ? { versions: versions.map(item => ({ version: item.version, active: item.active, from: item.from === 'system' ? sourceOf(item.path ?? '') : MANAGERS[item.from].name, usedBy: names(users(found, item)) })) } : {}),

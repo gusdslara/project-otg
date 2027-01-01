@@ -14,8 +14,10 @@ const EXAMPLES = ['exemplo.com', 'exemplo.com.br', 'exemplo', 'example.com', 'ex
 /** Invented names that older tests already use. No new one enters: use exemplo.com. */
 const INVENTED = ['meudominio.com', 'meusite.com.br', 'projeto.com', 'no-ar.com', 'externo.com', 'outro.com', 'provedor.com', 'seudominio.com', 'bad.com', 'a.com', 'c.com', 'h.com', 'x.com', 'x.y',
   // a key of git, a field and an operation of the contract, not addresses
-  'github.com.helper', 'project.dev', 'dev.site']
+  'github.com.helper', 'gitlab.com.helper', 'project.dev', 'dev.site']
 const SERVICES = [
+  // where the repositories are, and who publishes glab
+  'gitlab.com',
   // agents and models
   'claude.ai', 'claude.com', 'anthropic.com', 'chatgpt.com', 'openai.com', 'antigravity.google', 'google.com', 'googleapis.com', 'google.dev', 'huggingface.co',
   // the Google Drive: the names Google gives to an app, and who publishes rclone

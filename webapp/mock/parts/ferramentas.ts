@@ -74,6 +74,7 @@ function tools(pc: Pc): Row[] {
   return [
     agent('claude', 'Claude Code', '2.3.1', 'ana@exemplo.com'), agent('codex', 'Codex', '0.9.2', deploy ? undefined : 'ana@exemplo.com'), agent('antigravity', 'Antigravity', '1.4.0', deploy ? undefined : 'ana@exemplo.com'),
     tool('github', 'GitHub CLI', 'code', '2.80.0', { from: 'instalador oficial', locked: undefined, actions: updates(true, [deploy ? 'agent.connect' : 'agent.disconnect']), login: { state: deploy ? 'expired' : 'ok', ...(deploy ? {} : { account: 'exemplo', keySavedAt: Date.now() - 9 * 24 * 3_600_000 }), methods: ['account', 'key'] } }),
+    tool('gitlab', 'GitLab CLI', 'code', deploy ? null : '1.141.0', deploy ? {} : { from: 'instalador oficial', locked: undefined, actions: updates(true, ['agent.connect', 'agent.disconnect']), login: { state: 'ok', account: 'ana.exemplo', methods: ['account', 'key'], servers: [{ host: 'gitlab.com', state: 'ok', account: 'ana.exemplo' }, { host: 'git.exemplo.com', state: 'expired', keySavedAt: Date.now() - 40 * 24 * 3_600_000 }] } }),
     tool('git', 'Git', 'code', '2.51.0'), tool('docker', 'Docker', 'code', '29.1.0', { usedBy: ['lojamodelo'] }), tool('caddy', 'Caddy', 'code', null), tool('ffmpeg', 'FFmpeg', 'code', null),
     runtime('nodejs', 'Node.js', 'nvm', '24.12.0', [['24.4.0', ['lojamodelo']], ['22.18.0', deploy ? [] : ['Site da loja']]]),
     tool('bun', 'Bun', 'languages', '1.4.0', { from: 'instalador oficial', latest: '1.4.2', usedBy: ['project-otg'], locked: undefined, actions: ['tool.install', 'tool.update'], versions: [{ version: '1.4.0', active: true, from: 'instalador oficial', usedBy: ['project-otg'] }] }),
@@ -111,7 +112,12 @@ export function toolEffect(pc: Pc, op: string, params: Row): void {
     const found = toolsOf(pc).find(item => item.id === id)
     if (!found) continue
     const has = (action: string) => found.actions.includes(action)
-    if (op === 'agent.connect') { found.login = { ...found.login, state: 'ok', account: params.method === 'key' ? undefined : 'ana@exemplo.com', keySavedAt: params.method === 'key' ? Date.now() : undefined }; found.actions = found.actions.map((action: string) => action === 'agent.connect' ? 'agent.disconnect' : action) }
+    if (found.id === 'gitlab' && op.startsWith('agent.')) {
+      const host = params.host ?? 'gitlab.com', others = (found.login?.servers ?? []).filter((item: Row) => item.host !== host)
+      const servers = op === 'agent.connect' ? [...others, { host, state: 'ok', account: 'ana.exemplo', ...(params.method === 'key' ? { keySavedAt: Date.now() } : {}) }] : others
+      found.login = { ...(servers.find((item: Row) => item.state === 'ok') ?? servers[0] ?? { state: 'missing' }), host: undefined, methods: ['account', 'key'], ...(servers.length ? { servers } : {}) }
+      found.actions = updates(true, servers.length ? ['agent.connect', 'agent.disconnect'] : ['agent.connect'])
+    } else if (op === 'agent.connect') { found.login = { ...found.login, state: 'ok', account: params.method === 'key' ? undefined : 'ana@exemplo.com', keySavedAt: params.method === 'key' ? Date.now() : undefined }; found.actions = found.actions.map((action: string) => action === 'agent.connect' ? 'agent.disconnect' : action) }
     else if (op === 'agent.disconnect') { found.login = { state: 'missing', methods: found.login.methods }; found.actions = found.actions.map((action: string) => action === 'agent.disconnect' ? 'agent.connect' : action) }
     else if (op === 'tool.update') { const next = found.latest ?? found.version; for (const item of found.versions ?? []) if (item.active) item.version = next; found.version = next }
     else if (op === 'tool.default') { for (const item of found.versions) item.active = item.version === params.version; found.version = params.version }

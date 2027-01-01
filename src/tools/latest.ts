@@ -34,6 +34,7 @@ export function createLatest(stateDir: string, told: () => void) {
       })()] : []),
       ...Object.entries(NPM).map(async ([id, name]) => { next.single[id] = String((await json('https://registry.npmjs.org/' + name + '/latest')).version) }),
       (async () => { next.single.github = String((await json('https://api.github.com/repos/cli/cli/releases/latest')).tag_name).replace(/^v/, '') })(),
+      (async () => { next.single.gitlab = String((await json('https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases?per_page=1'))[0].tag_name).replace(/^v/, '') })(),
     ])
     if (stop.signal.aborted || !results.some(result => result.status === 'fulfilled')) return
     known = next

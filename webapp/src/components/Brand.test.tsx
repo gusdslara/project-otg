@@ -14,8 +14,8 @@ describe('marcas', () => {
       expect(brand.name, id).toBeTruthy()
       if (brand.remote) expect(drawings[id]?.path, id).toBeTruthy()
     }
-    // Os agentes e o GitHub aparecem na tela toda: o logo vem com o console, sem esperar nada.
-    for (const id of ['claude', 'codex', 'antigravity', 'github']) expect(brandOf(id).file ?? brandOf(id).path, id).toBeTruthy()
+    // Os agentes, o GitHub e o GitLab aparecem na tela toda: o logo vem com o console, sem esperar nada.
+    for (const id of ['claude', 'codex', 'antigravity', 'github', 'gitlab']) expect(brandOf(id).file ?? brandOf(id).path, id).toBeTruthy()
   })
   it('Vue e Tauri não têm logo nosso: saem com ícone Lucide e o nome escrito', () => {
     for (const id of ['vue', 'tauri']) {

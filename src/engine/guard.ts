@@ -3,7 +3,7 @@ import { join } from 'node:path'
 const KEEP = /^(PATH|HOME|USER|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|GOPATH|GOROOT|CARGO_HOME|RUSTUP_HOME|BUN_INSTALL|NVM_DIR|PNPM_HOME|CHROME_PATH|PLAYWRIGHT_BROWSERS_PATH)$/
 
 /**
- * Environment for the agents and for the tests they wrote. Nothing from GitHub, deploy, DNS or the database goes in, and
+ * Environment for the agents and for the tests they wrote. Nothing from GitHub, GitLab, deploy, DNS or the database goes in, and
  * the usual tools are told not to look for a saved login. Files readable by the same system user remain readable: see docs/kanban.md.
  */
 export function agentEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -13,7 +13,7 @@ export function agentEnv(source: NodeJS.ProcessEnv = process.env): Record<string
     ...env, OTG_CARD: '1', CI: '1',
     GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '/bin/false', SSH_ASKPASS: '/bin/false', GIT_SSH_COMMAND: '/bin/false',
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: '',
-    GH_CONFIG_DIR: '/var/empty/otg-card', GH_PROMPT_DISABLED: '1', DOCKER_CONFIG: '/var/empty/otg-card',
+    GH_CONFIG_DIR: '/var/empty/otg-card', GH_PROMPT_DISABLED: '1', GLAB_CONFIG_DIR: '/var/empty/otg-card', GLAB_NO_PROMPT: 'true', DOCKER_CONFIG: '/var/empty/otg-card',
   }
 }
 

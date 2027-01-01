@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 const patterns: [RegExp, string][] = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[chave privada]'],
-  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})/g, '[segredo]'],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gl(?:pat|oas|dt|rt|ptt|ft|soat|cbt|agent)-[A-Za-z0-9_-]{16,}(?:\.[A-Za-z0-9_-]+)*)/g, '[segredo]'],
   [/\bsk-[A-Za-z0-9_-]{16,}/g, '[segredo]'],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '[segredo]'],
   [/\bAIza[A-Za-z0-9_-]{30,}/g, '[segredo]'],
