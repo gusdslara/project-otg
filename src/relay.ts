@@ -268,7 +268,7 @@ export function createRelay(
   const tellEach = <T extends unknown[]>(listeners: Set<(...news: T) => void>, what: string, ...news: T) => answering.exit(() => {
     for (const listener of [...listeners]) try { listener(...news) } catch (error) { console.error(what + ':', error instanceof Error ? error.name : 'erro desconhecido') }
   })
-  const accessListeners = new Set<(user: string) => void>(), pollListeners = new Set<(machine: string, fresh: boolean) => void>(), talkListeners = new Set<(machine: string, id: string, talk: Data | null, place?: Place) => void>()
+  const accessListeners = new Set<(user: string) => void>(), pollListeners = new Set<(machine: string, fresh: boolean) => void>(), talkListeners = new Set<(machine: string, id: string, talk: Data | null, place?: Place) => void>(), spokenListeners = new Set<Parameters<RelayContext['onSpoken']>[0]>()
   /** Set while a rule decides about a machine, and nobody asked for it. */
   const unattended = new AsyncLocalStorage<true>(), acted = new Map<string, number>()
   const tellAccess = (user: string) => tellEach(accessListeners, 'Acesso', user)
@@ -561,6 +561,13 @@ export function createRelay(
     // A name for this machine only: the hash the relay knows the credential by is not told to anybody.
     principal: { ...principal, credential: digest(machine.entry.id + ':credencial:' + principal.credential) }, at: Date.now(), ...extras } : {}
 
+  /** What a person asked of a machine and the machine did. The credential is the real one: the machine only gets a name for it. */
+  const spoken = async (hostId: string, who: Principal, { method, path, body }: Pick<Request, 'method' | 'path' | 'body'>, sent: Promise<Reply>): Promise<Reply> => {
+    const answer = await sent
+    if (method === 'POST' && answer.status < 300) tellEach(spokenListeners, 'Pedido', hostId, who, path, body ?? {}, answer.body)
+    return answer
+  }
+
   const removing = new Set<string>()
   /** A host answers its devices on the local network as the owner, so it forgets the ones of who is not an administrator any more. */
   function dropForeign(hostId: string, machine: Machine) {
@@ -669,6 +676,7 @@ export function createRelay(
       if (!cards) throw new HttpError(503, 'O Kanban ainda não foi configurado no intermediador.')
       return cards.handleHost(hostId, request)
     }
+    if (Object.hasOwn(joined.host, action)) return joined.host[action]!(hostId, object(body))
     if (action === 'poll') {
       hostHello(hostId, machine, object(body), request.ip)
       return poll(machine, object(body), request.signal)
@@ -1103,8 +1111,8 @@ export function createRelay(
       const next = (extras?: Pick<JobExtras, 'channel'>) => {
         // Only what the machine made goes as it is: it already has it. Anything else opens more than this machine, so it goes by a name that is worth only there.
         const its = who.paired === true && machine.devices.has(who.hash) && bornIn(hostId, who.hash)
-        return send(machine, who.hash, { method, path: '/v1/' + path, body: sent, query: request.query, requestId: born && request.requestId ? digest(request.requestId + ':' + born) : request.requestId, elevated: credentials.confirmation(who.hash).hour, webLogin: !its,
-          token: its ? token : hereAs(hostId, token), ...extrasFor(machine, principal, extras) }, who, born)
+        return spoken(hostId, principal, { method, path: '/v1/' + path, body }, send(machine, who.hash, { method, path: '/v1/' + path, body: sent, query: request.query, requestId: born && request.requestId ? digest(request.requestId + ':' + born) : request.requestId, elevated: credentials.confirmation(who.hash).hour, webLogin: !its,
+          token: its ? token : hereAs(hostId, token), ...extrasFor(machine, principal, extras) }, who, born))
       }
       const through = joined.through[key]
       let answer = await (through ? inRoute(() => through({ ...request, params, who, can: principal.can, machine: hostId, principal }, next)) : next())
@@ -1208,7 +1216,7 @@ export function createRelay(
       const machine = machines.get(hostId)
       if (!machine) throw new HttpError(404, 'Máquina indisponível.')
       if (machine.protocol < PROTOCOL) return outdated()
-      return send(machine, who.credential, { method, path, body, ...(query ? { query } : {}), requestId, elevated: credentials.confirmation(who.credential).hour, webLogin: true, token: digest(hostId + ':' + who.credential), ...extrasFor(machine, who, extras) })
+      return spoken(hostId, who, { method, path, body }, send(machine, who.credential, { method, path, body, ...(query ? { query } : {}), requestId, elevated: credentials.confirmation(who.credential).hour, webLogin: true, token: digest(hostId + ':' + who.credential), ...extrasFor(machine, who, extras) }))
     },
     onAccessChange(listener) { accessListeners.add(listener); return () => { accessListeners.delete(listener) } },
     relist(id) { machines.get(id)?.hub.live({ type: 'machine.power' }) },
@@ -1225,6 +1233,7 @@ export function createRelay(
     acted: machine => acted.get(machine),
     profile(id) { const machine = machines.get(id); return machine && { projects: machine.projects, ...(machine.info ? { info: machine.info } : {}), ...(machine.metrics ? { metrics: machine.metrics } : {}) } },
     onTalk(listener) { talkListeners.add(listener); return () => { talkListeners.delete(listener) } },
+    onSpoken(listener) { spokenListeners.add(listener); return () => { spokenListeners.delete(listener) } },
     present(machine) {
       // What a person does in a terminal or in the desktop is told by the machine itself; here it is only something that is open.
       if (unattended.getStore()) return []

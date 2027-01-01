@@ -289,7 +289,7 @@ export function startSessionCards(options: Options) {
    * work ("delivery"), a few times for each request, and never what depends on the person.
    */
   function goBack(id: string, turn: string, { session, extern }: SessionChange, items: string[]): boolean {
-    if (extern || session.card || session.parent || session.mode === 'plan' || store.setting('delivery') !== 'on') return false
+    if (extern || session.card || session.parent || session.front || session.mode === 'plan' || store.setting('delivery') !== 'on') return false
     const request = store.lastRequestOf(id)?.sequence, count = wentBack(id)
     if (request === undefined || count >= MOST_BACK) return false
     if (!host.automation.finishDelivery(id, request, FINISH(items), ['O OTG conferiu, e ainda faltava algo. A IA voltou para terminar.', ...items].join(' '))) return false

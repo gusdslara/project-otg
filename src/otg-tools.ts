@@ -4,8 +4,9 @@ import type { MadeCard } from './host.ts'
 import type { Access, Tool } from './engine/mcp.ts'
 import type { OtgDomains } from './domain-tools.ts'
 import { DOMAIN_TOOLS } from './domain-tools.ts'
+import { DECIDE_TOOL, openTool, REPORT_TOOL, splitTool, TEAM_TOOL, teamCalls, type TeamPowers } from './team/tools.ts'
 import type { CardDraft } from '../shared/slash.ts'
-import { PRIORITIES, type Priority, type ResourcesInput, type ResourcesReport } from '../shared/resources.ts'
+import { PRIORITIES, type ResourcesInput, type ResourcesReport } from '../shared/resources.ts'
 
 const ids = (description: string) => ({ type: 'array', maxItems: 100, items: { type: 'string', maxLength: 240 }, description })
 const PRIORITY_TOOL: Tool = {
@@ -23,16 +24,6 @@ const STATUS_TOOL: Tool = {
 }
 const PAUSE_TOOL: Tool = { name: 'pause_work', description: 'Pausa conversas desta máquina no fim do passo em que estão, sem perder o que fizeram. Só quando a pessoa pedir. Elas ficam paradas até alguém continuar.', inputSchema: { type: 'object', additionalProperties: false, required: ['sessions'], properties: { sessions: ids('Ids de work_status.') } } }
 const RESUME_TOOL: Tool = { name: 'continue_work', description: 'Continua agora conversas pausadas ou que esperam a vez, mesmo com a máquina apertada. Só quando a pessoa pedir.', inputSchema: { type: 'object', additionalProperties: false, required: ['sessions'], properties: { sessions: ids('Ids de work_status.') } } }
-const openTool = (general: boolean): Tool => ({
-  name: 'open_subsession',
-  description: (general ? 'Abre uma conversa de trabalho em um projeto, ligada a esta. Use quando a pessoa pedir que algo seja feito em um projeto.' : 'Abre uma sub-sessão neste projeto, com uma IA própria, ligada a esta conversa. Use por conta própria quando o pedido, apesar de ser sobre o mesmo projeto, envolve outra frente de trabalho: outra área do código, outro objetivo ou algo que anda sozinho e encheria esta conversa. Não use para partes do mesmo trabalho (para isso há os subagentes), nem para algo que mexe nos mesmos arquivos que você está mudando: as duas trabalham na mesma pasta.')
-    + ' Ela não vê esta conversa, então o pedido deve se bastar: objetivo, arquivos, decisões já tomadas e como saber que ficou pronto. Conte à pessoa o que abriu.',
-  inputSchema: { type: 'object', additionalProperties: false, required: general ? ['project', 'title', 'prompt'] : ['title', 'prompt'], properties: {
-    ...(general ? { project: { type: 'string', maxLength: 240, description: 'Nome ou id do projeto, de work_status.' } } : {}),
-    title: { type: 'string', maxLength: 100, description: 'A frente de trabalho, em poucas palavras.' }, prompt: { type: 'string', maxLength: 30_000 },
-    priority: { type: 'string', enum: [...PRIORITIES], description: 'Só quando a pessoa disser.' },
-  } },
-})
 const READ_TOOL: Tool = { name: 'read_subsession', description: 'Diz como está uma sub-sessão aberta por esta conversa e a última resposta dela.', inputSchema: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', maxLength: 100 } } } }
 
 export type OtgPowers = {
@@ -41,7 +32,9 @@ export type OtgPowers = {
   cards?: (drafts: CardDraft[], sequence: boolean) => Promise<MadeCard[]>
   report?: () => ResourcesReport
   change?: (input: ResourcesInput) => void
-  open?: (input: { project?: string; title: string; text: string; priority?: Priority }) => Promise<{ id: string; title: string; waits: boolean }>
+  /** The fronts of this conversation. One that is a front itself does not open others: it says how it ended. */
+  team?: TeamPowers
+  done?: (ok: boolean, summary: string) => void
   /** Only of who administers the panel. */
   domains?: OtgDomains
   read?: (id: string) => { title: string; state: string; answer: string }
@@ -60,8 +53,8 @@ export function statusText({ readings: { ram, load, disk, swap }, level, items, 
 }
 
 /** What an AI may do from a conversation, besides its own tools: only what the person who spoke may do too. */
-export function otgAccess({ general, cards, report, change, open, read, domains }: OtgPowers): Access | undefined {
-  const tools = [...(cards ? [createCardsTool] : []), ...(report ? [STATUS_TOOL] : []), ...(change ? [PRIORITY_TOOL, PAUSE_TOOL, RESUME_TOOL] : []), ...(open ? [openTool(general)] : []), ...(read ? [READ_TOOL] : []), ...(domains ? DOMAIN_TOOLS : [])]
+export function otgAccess({ general, cards, report, change, team, done, read, domains }: OtgPowers): Access | undefined {
+  const tools = [...(cards ? [createCardsTool] : []), ...(report ? [STATUS_TOOL] : []), ...(change ? [PRIORITY_TOOL, PAUSE_TOOL, RESUME_TOOL] : []), ...(team ? [splitTool(general), openTool(general), TEAM_TOOL, DECIDE_TOOL] : []), ...(read ? [READ_TOOL] : []), ...(done ? [REPORT_TOOL] : []), ...(domains ? DOMAIN_TOOLS : [])]
   if (!tools.length) return
   const project = (name: unknown): string => {
     const wanted = String(name).trim().toLowerCase(), all = report?.().projects ?? [], exact = all.filter(item => item.id.toLowerCase() === wanted || item.name.toLowerCase() === wanted)
@@ -85,10 +78,8 @@ export function otgAccess({ general, cards, report, change, open, read, domains 
     },
     pause_work: async input => { change!({ action: 'pause', sessions: input.sessions }); return 'Pausando no fim do passo de cada uma.' },
     continue_work: async input => { change!({ action: 'continue', sessions: input.sessions }); return 'Continuando.' },
-    open_subsession: async input => {
-      const made = await open!({ ...(general ? { project: project(input.project) } : {}), title: string(input.title, 'Título', 100).replace(/\s+/g, ' ').trim(), text: string(input.prompt, 'Pedido', 30_000), ...(input.priority ? { priority: input.priority } : {}) })
-      return 'Sub-sessão aberta: ' + made.title + ' (id ' + made.id + ').' + (made.waits ? ' Ela espera a máquina ter folga e começa sozinha.' : ' Ela já está trabalhando.')
-    },
+    ...(team ? teamCalls(team, project, general) : {}),
+    report_front: async input => { done!(input.ok === true, string(input.summary, 'Resumo', 12_000)); return 'Registrado. Termine o turno, sem nada rodando.' },
     read_subsession: async input => { const { title, state, answer } = read!(string(input.id, 'Id', 100)); return title + '\nEstado: ' + state + '\nÚltima resposta:\n' + (answer || '(nada ainda)') },
   }
   return { tools, call: (name, input) => calls[name]!(input) }

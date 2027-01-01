@@ -151,6 +151,27 @@ const migrations: ((db: DatabaseSync) => void)[] = [
   // The conversation from which this one was opened, for another front of the same work.
   // And how each message of the queue came: spoken, or written by the OTG or by an AI.
   db => db.exec('ALTER TABLE queue ADD COLUMN how TEXT; ALTER TABLE sessions ADD COLUMN parent TEXT; CREATE INDEX sessions_by_parent ON sessions(parent) WHERE parent IS NOT NULL'),
+  // One request divided into fronts. The plan lives in the machine of the conversation that divided it; each front becomes a conversation only when it
+  // begins, here or in another machine. `run` is the front and the attempt: with the same one, no machine begins the same work twice.
+  db => db.exec(`
+    CREATE TABLE teams (
+      id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), title TEXT NOT NULL, who TEXT NOT NULL,
+      most INTEGER NOT NULL, wakes INTEGER NOT NULL DEFAULT 0, silent INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, ended INTEGER, wake TEXT
+    ) STRICT;
+    CREATE INDEX teams_by_session ON teams(session, created);
+    CREATE TABLE fronts (
+      id TEXT PRIMARY KEY, team TEXT NOT NULL REFERENCES teams(id), position REAL NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, prompt TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('work','coordinator')), spec TEXT NOT NULL, waits TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('waiting','ready','starting','running','done','failed','stopped','cancelled')),
+      attempt INTEGER NOT NULL DEFAULT 1, paused INTEGER NOT NULL DEFAULT 0, machine TEXT, session TEXT, project TEXT, branch TEXT, why TEXT, seen TEXT,
+      overAt INTEGER, lostAt INTEGER, started INTEGER, ended INTEGER, told INTEGER NOT NULL DEFAULT 0, lostTold INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX fronts_by_team ON fronts(team, position);
+    ALTER TABLE sessions ADD COLUMN run TEXT;
+    ALTER TABLE sessions ADD COLUMN front TEXT;
+    ALTER TABLE sessions ADD COLUMN report TEXT;
+    CREATE UNIQUE INDEX sessions_by_run ON sessions(run) WHERE run IS NOT NULL;
+  `),
 ]
 
 const MAX_DEVICES = 512
@@ -412,7 +433,7 @@ export class Store {
   }
 
   /** Changes descriptive fields without moving the session in the list. */
-  patch(id: string, fields: Partial<Record<'title' | 'titleBy' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'tests' | 'card' | 'cwd' | 'project' | 'providerId' | 'compactAt' | 'parent', string | number | null>>) {
+  patch(id: string, fields: Partial<Record<'title' | 'titleBy' | 'archived' | 'pinned' | 'mode' | 'usage' | 'todos' | 'tests' | 'card' | 'cwd' | 'project' | 'providerId' | 'compactAt' | 'parent' | 'run' | 'front' | 'report', string | number | null>>) {
     const names = Object.keys(fields) as (keyof typeof fields)[]
     if (!names.length) return
     this.db.prepare(`UPDATE sessions SET ${names.map(name => name + ' = ?').join(', ')} WHERE id = ?`).run(...names.map(name => fields[name] ?? null), id)

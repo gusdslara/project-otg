@@ -12,6 +12,7 @@ import type { LastSeen, PowerHoldInput, PowerPlan, PowerPlanInput, PowerReport, 
 import type { ResourcesBrief, ResourcesInput, ResourcesReport } from './resources.ts'
 import type { CardBefore, CardRelease } from './sequence.ts'
 import type { CardDraft } from './slash.ts'
+import type { TeamInput, TeamView } from './team.ts'
 import type { CancelStop, PrepareStop, StopReply, WorkInfo, WorkReport } from './work.ts'
 
 /** Um host sem "protocol" é 0.3.1 ou mais antigo. */
@@ -184,7 +185,8 @@ export interface MachineInfo {
   sshPort?: number
   os: { id: string; name: string; version?: string; arch: string }
   cores?: number; bootedAt?: number
-  otg: { version: string; protocol: number; latest?: string }
+  /** teams: recebe e acompanha frentes de outras máquinas. Ausente: uma versão de antes disso. */
+  otg: { version: string; protocol: number; latest?: string; teams?: 1 }
   /** Outro OTG na mesma máquina, com outro usuário Linux: a tela junta no mesmo bloco. */
   parent?: string
   limits: AlertLimits
@@ -585,6 +587,8 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
   'POST session': view('sessions.write'),
   'GET resources': added('sessions.view'),
   'POST resources': { actions: { priority: added('sessions.write'), pause: added('sessions.write'), continue: added('sessions.write'), rules: added('machines.manage', { audit: true }) } },
+  /** As frentes de um pedido dividido. Ver shared/team.ts. */
+  'POST team': added('sessions.write'),
   'POST command': view('sessions.write'),
   'POST transcribe': view('sessions.write'),
   'POST voice': view('sessions.write'),
@@ -743,6 +747,7 @@ export interface HostInput {
     /** Tira do painel; não apaga arquivo. */
     | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' } | { action: 'test'; project: string }
   'POST resources': ResourcesInput
+  'POST team': TeamInput
   'POST ops': OpsInput
   'POST tasks/:id': TaskInput
   'POST terminal': TerminalInput
@@ -756,6 +761,7 @@ export interface HostReply {
   'GET devices': { items: PairedDevice[] }
   'GET resources': ResourcesReport
   'POST resources': ResourcesReport
+  'POST team': { team: TeamView }
   'GET machine': { machine: MachineInfo; metrics: Metrics; alerts: MachineAlert[] }
   'GET machine/history': History
   'GET machine/consumers': { items: Consumer[] }

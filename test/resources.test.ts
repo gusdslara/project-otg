@@ -275,7 +275,7 @@ test('a IA da conversa geral vê a máquina e muda prioridades; a de um projeto 
     const use = async (token: string, name: string, input: Data = {}) => { const { content, isError } = (await rpc(token, 'tools/call', { name, arguments: input })).result; return { text: content[0].text as string, isError } }
     const work = await a.start('arrume o login, espera')
     const project = await until(() => tokens[0])
-    assert.deepEqual((await rpc(project, 'tools/list')).result.tools.map((tool: Data) => tool.name), ['create_cards', 'work_status', 'set_priority', 'pause_work', 'continue_work', 'open_subsession', 'read_subsession'])
+    assert.deepEqual((await rpc(project, 'tools/list')).result.tools.map((tool: Data) => tool.name), ['create_cards', 'work_status', 'set_priority', 'pause_work', 'continue_work', 'split_work', 'open_subsession', 'team_status', 'decide_front', 'read_subsession'])
     const general = (await a.call('POST', 'start', { kind: 'general', agent: 'antigravity', text: 'quero o OTG para agora, espera' })).body.session
     const token = await until(() => tokens[1])
     assert.ok(!(await rpc(token, 'tools/list')).result.tools.some((tool: Data) => tool.name === 'create_cards'))
@@ -297,8 +297,8 @@ test('a IA da conversa geral vê a máquina e muda prioridades; a de um projeto 
     assert.equal((await use(token, 'read_subsession', { id })).isError, true, 'só quem abriu')
     // The limit of what it opens by itself.
     for (let i = 0; i < 3; i++) assert.ok(!(await use(project, 'open_subsession', { title: 'f' + i, prompt: 'x espera' })).isError)
-    const refused = await use(project, 'open_subsession', { title: 'demais', prompt: 'x' })
-    assert.deepEqual([refused.isError, /já tem 3 sub-sessões/.test(refused.text)], [true, true])
+    const held = await use(project, 'open_subsession', { title: 'demais', prompt: 'x' })
+    assert.deepEqual([held.isError ?? false, /^Sub-sessão na fila: demais/.test(held.text), /Já há 3 frentes/.test(held.text)], [false, true, true])
     forget()
   } finally { a.close() }
 })

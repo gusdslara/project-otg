@@ -14,6 +14,7 @@ import { createKanban } from './kanban/index.ts'
 import { mask } from './kanban/text.ts'
 import { kanbanNotices } from './kanban-routes.ts'
 import { connectRelay, createRelay } from './relay.ts'
+import { teamPanel } from './team/panel.ts'
 import { createWearPhoneRelay, WEARPHONE_PATH } from './wearphone-relay.ts'
 import { createAudit } from './access/audit.ts'
 import { createDirectory } from './access/directory.ts'
@@ -298,6 +299,7 @@ async function boot() {
       { hub: host.hub, watch: host.setRemoteWatch, terminals: () => store.terminalHashes(), name: typeof data.name === 'string' ? data.name : undefined, resync: host.resync,
         info: host.pollInfo, answered: host.relayAnswered })
       .catch(error => console.error('Intermediador:', told(error)))
+    host.automation.onPanel(teamPanel(data.relay.url, id(data.id), data.relay.token))
   }
   // The conversations work without the automation of cards.
   const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => typeof project?.cwd === 'string' && isAbsolute(project.cwd))

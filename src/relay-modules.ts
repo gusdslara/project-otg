@@ -21,6 +21,7 @@ import { powerModule } from './power/index.ts'
 import type { PushNotice } from './push.ts'
 import { shareModule } from './share/index.ts'
 import { storageModule } from './storage/index.ts'
+import { teamModule } from './team/relay.ts'
 import type { Cipher, SecretBox } from './secret-box.ts'
 import type { Upgrade } from './upgrade.ts'
 
@@ -44,6 +45,8 @@ export interface RelayModule {
   routes?: Record<string, (call: RelayCall) => Reply | Promise<Reply>>
   /** Routes of the host the relay takes part in, such as "POST desktop": `next` sends the request, with extras, and gives back the answer to complete. */
   through?: Record<string, (call: RelayCall, next: (extras?: Pick<JobExtras, 'channel'>) => Promise<Reply>) => Promise<Reply>>
+  /** What a machine asks with its own credential, at /host/<id>/<action>. It says nothing about who a person is: that is known here. */
+  host?: Record<string, (machine: string, body: Data) => Promise<Reply>>
   /** Paths outside /v1, by whoever holds something other than a login. */
   handle?(request: Request): Promise<Reply>
   /** WebSocket paths. One nobody asked for is closed with 404. */
@@ -95,6 +98,8 @@ export interface RelayContext {
   profile(machine: string): (Partial<Pick<PollInfo, 'info' | 'metrics'>> & { projects: ProjectRef[] }) | undefined
   /** Each conversation as the machine tells it to who watches, and where it is. Null: it is gone. */
   onTalk(listener: (machine: string, id: string, talk: Data | null, place?: Place) => void): () => void
+  /** Each thing a person asked of a machine and it did, by any way: who, with the credential as it is here, the path, what was sent and the answer. */
+  onSpoken(listener: (machine: string, who: Principal, path: string, body: Data, answer: Data) => void): () => void
   /** The list of machines changed for whoever has this one open: their screens read it again now, and not in the next round. */
   relist(machine: string): void
   /** Only rings for who reaches the machine when it is delivered. */
@@ -134,11 +139,11 @@ export type RelayModuleFactory = (context: RelayContext) => RelayModule
 /** What the relay answers itself: the frozen contract and the tables that came after it. */
 export const RELAY_TABLE = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...STORAGE_ROUTES, ...SHARE_ROUTES }
 
-export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule, storageModule, shareModule]
+export const relayModuleFactories: RelayModuleFactory[] = [channelModule, accountsModule, cloudModule, namesModule, powerModule, storageModule, shareModule, teamModule]
 
 /** Joins the modules. Two owners for the same key, or a route that is not in the contract, stop the service at the start. */
 export function joinRelayModules(modules: RelayModule[]) {
-  function join<T>(part: 'routes' | 'through' | 'upgrade', table?: object): Record<string, T> {
+  function join<T>(part: 'routes' | 'through' | 'upgrade' | 'host', table?: object): Record<string, T> {
     const found: Record<string, T> = {}
     for (const [key, handler] of modules.flatMap(module => Object.entries(module[part] ?? {}))) {
       if (table && !Object.hasOwn(table, key)) throw new Error('Rota fora do contrato: ' + key)
@@ -151,5 +156,6 @@ export function joinRelayModules(modules: RelayModule[]) {
     routes: join<NonNullable<RelayModule['routes']>[string]>('routes', RELAY_TABLE),
     through: join<NonNullable<RelayModule['through']>[string]>('through', HOST_ROUTES),
     upgrade: join<Upgrade>('upgrade'),
+    host: join<NonNullable<RelayModule['host']>[string]>('host'),
   }
 }
