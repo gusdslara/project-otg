@@ -59,6 +59,7 @@
     <string name="lan_certificate">Certificado LAN diferente.</string>
     <string name="no_recognizer">Este aparelho não tem reconhecimento de voz.</string>
     <string name="heard_nothing">Não ouvi nada. Tente de novo.</string>
+    <string name="quiet_soon">Não ouço ninguém. Paro em %1$d s se ninguém falar.</string>
     <string name="recognizer_silent">O reconhecimento de voz deste aparelho não respondeu. Confira o serviço de voz nos ajustes do Android.</string>
     <string name="no_microphone">Sem acesso ao microfone. Libere nas permissões do app.</string>
     <string name="recognizer_offline">O reconhecimento de voz está sem conexão.</string>

@@ -113,7 +113,7 @@ class ConsoleTest {
         }
     }
 
-    private fun dictated(service: String, last: String): String {
+    private fun dictated(service: String, last: String, stopAfter: String? = null): String {
         test.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.RECORD_AUDIO")
         // O serviço de voz de mentira mora no APK de teste: sem o microfone liberado também para ele, o Android responde "sem permissão" no lugar dele.
         test.uiAutomation.grantRuntimePermission(test.context.packageName, "android.permission.RECORD_AUDIO")
@@ -123,6 +123,10 @@ class ConsoleTest {
             open().use { app ->
                 app.ready()
                 app.page("OtgNative.dictate('m-1')")
+                stopAfter?.let { heard ->
+                    until(heard) { heard in app.page("said.join('|')") }
+                    app.page("OtgNative.stopDictation('m-1')")
+                }
                 until("m-1 $last") { "m-1 $last" in app.page("said.join('|')") }
                 return app.page("said.join('|')").trim('"')
             }
@@ -133,7 +137,7 @@ class ConsoleTest {
 
     @Test
     fun o_ditado_chega_a_pagina_aos_poucos_e_inteiro() = assertEquals(
-        "m-1 listening |m-1 partial rode os testes|m-1 partial rode os testes de novo pt-BR|m-1 final rode os testes de novo pt-BR", dictated("FakeSpeech", "final"),
+        "m-1 listening |m-1 partial rode os testes|m-1 partial rode os testes de novo pt-BR|m-1 final rode os testes de novo pt-BR", dictated("FakeSpeech", "final", stopAfter = "de novo"),
     )
 
     @Test

@@ -127,7 +127,7 @@ export function MicButton({ field, value, onChange, device, transcription, disab
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)}>
       <IconButton icon={retry ? RotateCcw : !support.via || state === 'error' ? MicOff : listening ? Square : state === 'transcribing' ? LoaderCircle : Mic} label={label} aria-pressed={listening}
-        disabled={disabled} aria-disabled={!support.via && !retry || state === 'transcribing' || undefined} data-tone={listening ? 'danger' : undefined} data-state={state}
+        disabled={disabled} aria-disabled={!support.via && !retry || state === 'transcribing' || undefined} data-tone={listening ? 'danger' : undefined} data-state={state} data-note={message ? '' : undefined}
         variant={listening ? 'outline' : 'ghost'} className={cn(listening && 'border-tone bg-tone-soft text-tone-ink hover:bg-tone-soft', state === 'transcribing' && '[&_svg]:animate-spin')}
         onClick={() => { if (retry) retry(); else if (listening) running.current?.stop(); else if (state !== 'transcribing') start() }} />
       <span role="status" className={cn('min-w-0 text-xs', state === 'error' ? 'wrap-anywhere text-danger' : message ? 'wrap-anywhere text-muted' : 'truncate text-muted')}>

@@ -62,6 +62,8 @@ if (!existsSync(project)) {
 const store = new Store(join(folder, 'db.sqlite'))
 // bun run e2e:voz: uma pergunta do Claude do terminal, para ditar a resposta.
 const question = process.env.OTG_REAL_QUESTION
+// Nela o agente de mentira repete o que recebe, em voz alta: as instruções que o OTG soma ao pedido levariam minutos para ser lidas.
+if (question) store.configure('sharpen', 'off')
 const host = createHost({ id: 'casa', name: 'PC de teste', database: join(folder, 'db.sqlite'), projects: [{ id: 'otg', name: 'Projeto real', cwd: project }], claudeHooks: Boolean(question) }, store)
 if (question) store.openHook({ id: 'pergunta', project: 'otg', providerId: 'terminal', expiry: Date.now() + 3_600_000, data: { kind: 'question', title: 'Pergunta', questions: [{ question, options: [{ label: 'Criar outro' }] }] } })
 

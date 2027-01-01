@@ -58,6 +58,7 @@
     settings: () => send('settings'),
     dictate: id => send('dictate', String(id)),
     stopDictation: id => send('dictate-stop', String(id)),
+    awake: on => send('awake', Boolean(on)),
   })
 
   // Downloads: o console monta o arquivo na memória (blob:), que o Android não sabe baixar sozinho.

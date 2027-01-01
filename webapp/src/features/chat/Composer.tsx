@@ -309,7 +309,7 @@ export function Composer(props: ComposerProps) {
           if (sendWith === 'ctrl' ? modified : modified || fine()) { event.preventDefault(); void send(sendWith === 'enter' && modified && busy) }
         }} /></div>
       {/* Uma linha só no celular. Enquanto dita, o aviso do microfone ganha a linha dele. Ela fica presa ao fim da área que rola: enviar nunca sai da tela. */}
-      <div data-composer-row className={cn('@container/row sticky bottom-0 flex min-w-0 items-center gap-1 bg-inherit px-2 pb-2', blocked || props.note || away ? '' : 'rounded-b-2xl', narrow ? 'has-[[data-state=error],[data-state=listening],[data-state=starting],[data-state=transcribing]]:flex-wrap @max-[17rem]/form:flex-wrap' : 'flex-wrap')}>
+      <div data-composer-row className={cn('@container/row sticky bottom-0 flex min-w-0 items-center gap-1 bg-inherit px-2 pb-2', blocked || props.note || away ? '' : 'rounded-b-2xl', narrow ? 'has-[[data-state=error],[data-state=listening],[data-state=starting],[data-state=transcribing],[data-note]]:flex-wrap @max-[17rem]/form:flex-wrap' : 'flex-wrap')}>
         {recording ? (
           <div className="flex flex-1 items-center gap-2 pl-1.5" role="status"><span className="size-2.5 animate-pulse-dot rounded-full bg-danger" aria-hidden /><span className="whitespace-nowrap text-sm">{t('Gravando')}</span><Elapsed since={recording.startedAt} />
             <span className="ml-auto flex gap-1.5"><Button size="sm" variant="ghost" icon={Trash2} onClick={() => { recording.cancel(); setRecording(null) }}>{t('Descartar')}</Button><Button size="sm" variant="primary" icon={Square} onClick={() => void finishRecording()}>{t('Anexar')}</Button></span></div>
@@ -323,7 +323,7 @@ export function Composer(props: ComposerProps) {
             {target ? <MenuItem icon={AtSign} onSelect={mention}>{t('Arquivo do projeto')}</MenuItem> : null}
             {props.onCommands ? <MenuItem icon={SquareSlash} onSelect={props.onCommands}>{t('Comandos')}</MenuItem> : null}
           </Menu>}
-          <MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className="has-[[data-state=idle]]:shrink-0" />
+          <MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className="has-[[data-state=idle]:not([data-note])]:shrink-0" />
           {typeof props.controls === 'function' ? props.controls(narrow) : props.controls}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {busy && !empty && narrow ? <IconButton icon={Zap} disabled={!canSend} label={t('Enviar agora')} onClick={() => void send(true)} /> : busy && !empty ? <Button size="sm" variant="ghost" icon={Zap} disabled={!canSend} title={t('Interrompe o agente e envia (Ctrl+Enter)')} onClick={() => void send(true)}>{t('Enviar agora')}</Button> : null}
