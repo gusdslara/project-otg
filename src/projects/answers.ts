@@ -94,11 +94,11 @@ export async function checkSite(url: string, signal?: AbortSignal, now: () => nu
   }
 }
 
-const AT_ONCE = 4
-/** The last check of each address, made again from time to time. Nobody waits for it. changed: an address began to answer, or stopped. */
+const AT_ONCE = 4, TELL_MS = 10 * 60_000
+/** The last check of each address, made again from time to time. Nobody waits for it. changed: an address began to answer or stopped, or what was told of its time got old. */
 export function createAnswers(changed: () => void, now: () => number = Date.now) {
-  const last = new Map<string, SiteCheck>(), busy = new Set<string>(), ending = new AbortController()
-  let wanted = new Set<string>()
+  const last = new Map<string, SiteCheck>(), told = new Map<string, number>(), busy = new Set<string>(), ending = new AbortController()
+  let wanted = new Set<string>(), news = false
   async function one(url: string) {
     if (busy.has(url)) return
     busy.add(url)
@@ -108,17 +108,18 @@ export function createAnswers(changed: () => void, now: () => number = Date.now)
       // Without internet here, what was known of the address stands, with its own time.
       if (said.ok === null && before && before.ok !== null && now() - before.at < 60 * 60_000) return
       last.set(url, said)
-      if (before?.ok !== said.ok || before?.why?.text !== said.why?.text) changed()
+      if (before?.ok !== said.ok || before?.why?.text !== said.why?.text || said.at - (told.get(url) ?? 0) > TELL_MS) { told.set(url, said.at); news = true }
     } finally { busy.delete(url) }
   }
   async function several(urls: string[]) {
     const line = [...urls]
     await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let url = line.shift(); url && !ending.signal.aborted; url = line.shift()) await one(url) }))
+    if (news && !ending.signal.aborted) { news = false; changed() }
   }
   return {
     of: (url: string) => last.get(url),
     /** Only these are checked from now on. */
-    want(urls: Iterable<string>) { wanted = new Set(urls); for (const url of last.keys()) if (!wanted.has(url)) last.delete(url) },
+    want(urls: Iterable<string>) { wanted = new Set(urls); for (const url of last.keys()) if (!wanted.has(url)) { last.delete(url); told.delete(url) } },
     /** What is due. */
     beat: () => several([...wanted].filter(url => { const said = last.get(url); return !said || now() - said.at >= (said.ok ? answering.okMs : answering.badMs) })),
     /** Now, because somebody asked. */

@@ -1,12 +1,13 @@
 import { placeOf } from '../../shared/forge.ts'
 import { digest, HttpError, id, object, reply, string, type Data, type Reply, type Request } from '../common.ts'
 import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, limited, live, message, move, observe, observedInput, order,
-  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image } from './domain.ts'
+  projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image, type Project } from './domain.ts'
 import { decodePicture, MAX_THUMB, thumbnail, type Picture } from './evidence.ts'
 import { APP_ROLE, bypasses, migrateBoard } from './migrate.ts'
 import type { AddressByAi } from '../../shared/dev.ts'
 import type { AddressAnswer, AddressAsk } from '../names/service.ts'
 import type { DomainsAnswer } from '../names/talk.ts'
+import { createAnswers } from '../projects/answers.ts'
 import { provision, type NamesPort } from './names.ts'
 import { Repository, type Row } from './repository.ts'
 import { clip, mask } from './text.ts'
@@ -29,9 +30,11 @@ export type KanbanOptions = {
   /** Whether the AI of a project may ask for an address. PATCH projects/:id, which is of who takes care of cards, does not reach it. */
   addressByAi?: (project: string, mode: AddressByAi, by: { token: string; machine: string }) => Promise<void>
   defaults?: { coder: Agent; reviewer: Agent }
+  /** Looks from time to time at whether the production address of each project answers. Off, nothing is asked outside. */
+  watchSites?: boolean
   onError?: (error: unknown) => void
 }
-/** "card.live" is never saved, so it carries sequence 0. */
+/** "card.live" and the check of an address are never saved, so they carry sequence 0. */
 export type KanbanEvent = Data & { seq: number; type: string }
 export type Kanban = Awaited<ReturnType<typeof createKanban>>
 
@@ -149,6 +152,21 @@ export async function createKanban(options: KanbanOptions) {
     await repo.review()
   })
 
+  // The address that was written here may not be known by any machine, so the panel itself looks at it. Nothing of this is saved.
+  const siteOf = (project: Project) => project.available || project.url ? project.url ?? project.detectedUrl : null
+  const sites = options.watchSites ? createAnswers(() => { heard = true }, now) : undefined
+  let heard = false
+  const withCheck = (project: Project): Data => { const url = siteOf(project), check = url ? sites?.of(url) : undefined; return check ? { ...projectView(project), check } : projectView(project) }
+  async function watchSites() {
+    if (!sites) return
+    const all = () => transaction(repo => repo.projects())
+    sites.want((await all()).flatMap(project => siteOf(project) ?? []))
+    await sites.beat()
+    if (!heard || closing) return
+    heard = false
+    for (const project of await all()) { const view = withCheck(project); if (view.check) tell({ seq: 0, type: 'project', project: view }) }
+  }
+
   try {
     const client = await pool.connect()
     try { demote = await bypasses(client) } finally { client.release() }
@@ -167,6 +185,10 @@ export async function createKanban(options: KanbanOptions) {
   const tick = () => { sweeping = sweep().catch(error => { options.onError?.(error) }) }
   tick()
   const sweeper = setInterval(tick, 10_000).unref()
+  let watching: Promise<void> | undefined
+  const watch = () => { watching ??= watchSites().catch(error => { options.onError?.(error) }).finally(() => { watching = undefined }); return watching }
+  const watcher = sites && setInterval(() => void watch(), 60_000).unref()
+  if (sites) void watch()
 
   const failure = (error: unknown): Reply => {
     if (error instanceof Conflict) return reply({ error: error.message, ...error.extra }, 409)
@@ -238,12 +260,12 @@ export async function createKanban(options: KanbanOptions) {
       if (path === '/board') {
         return transaction(async repo => {
           const [cards, projects, controls, running, context] = [await repo.board(), await repo.projects(), await repo.controls(), await repo.running(), await repo.context()]
-          return reply({ cards: cards.map(({ card, project, before }) => cardView(card, project, false, context, before)), projects: projects.map(projectView), seq: controls.seq, epoch,
+          return reply({ cards: cards.map(({ card, project, before }) => cardView(card, project, false, context, before)), projects: projects.map(withCheck), seq: controls.seq, epoch,
             controls: { paused: controls.paused, reason: controls.reason, running, perHost: controls.perHost } })
         // One picture of everything: a card of a project born between two queries would have no project, or be older than "seq".
         }, 'begin isolation level repeatable read, read only')
       }
-      if (path === '/projects') return transaction(async repo => reply({ projects: (await repo.projects()).map(projectView) }))
+      if (path === '/projects') return transaction(async repo => reply({ projects: (await repo.projects()).map(withCheck) }))
       if (path === '/events') {
         const query = new URL(request.path, 'http://otg.invalid').searchParams
         return reply(await events({ after: Number(query.get('after') ?? 0), epoch: query.get('epoch') ?? undefined }))
@@ -693,7 +715,7 @@ export async function createKanban(options: KanbanOptions) {
         return card.flag === 'needs_you' && card.hold !== 'quota' ? [{ ...base, waits: 'person', at: card.updatedAt }] : []
       })
     }),
-    sweep,
+    sweep, watchSites: watch,
     async handleHost(hostId: string, request: Request): Promise<Reply> {
       try {
         const back = !seen(id(hostId, 'Máquina'))
@@ -710,8 +732,10 @@ export async function createKanban(options: KanbanOptions) {
     close(): Promise<void> {
       listeners.clear()
       clearInterval(sweeper)
+      clearInterval(watcher)
+      sites?.close()
       clearTimeout(retry)
-      return closing ??= (async () => { await sweeping; await publishing; await pool.end() })()
+      return closing ??= (async () => { await sweeping; await watching; await publishing; await pool.end() })()
     },
   }
 }
