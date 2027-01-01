@@ -12,9 +12,11 @@ export function useDecide(issue: Pick<InboxIssue, 'project' | 'contentId'>) {
   const base = { project: issue.project, issue: issue.contentId }
   const restore = (reopen = false) => attempt(async () => { await send({ route: 'POST github/issues', body: { ...base, action: 'restore', ...(reopen ? { reopen: true } : {}) } }); toast(tr('A issue voltou para a entrada.')) })
   const next = () => {
-    if (sheetIn(location.search)?.item !== issue.project + '/' + issue.contentId) return
-    const wanted = new URLSearchParams(location.search).get('projeto'), list = waiting(queries.getQueryData<Inbox>(['github', 'inbox'])).filter(item => !wanted || item.project === wanted), at = list.findIndex(item => item.contentId === issue.contentId), following = at < 0 ? undefined : list[at + 1] ?? list[at - 1]
-    void navigate(location.pathname + (following ? withSheet(location.search, 'issue', following.project + '/' + following.contentId) : withSheet(location.search)), { replace: true, state: location.state })
+    // O endereço de agora, não o do toque: quem fechou o painel enquanto o pedido ia não o vê abrir de novo.
+    const { pathname, search } = new URL(window.location.hash.slice(1) || '/', window.location.origin)
+    if (sheetIn(search)?.item !== issue.project + '/' + issue.contentId) return
+    const wanted = new URLSearchParams(search).get('projeto'), list = waiting(queries.getQueryData<Inbox>(['github', 'inbox'])).filter(item => !wanted || item.project === wanted), at = list.findIndex(item => item.contentId === issue.contentId), following = at < 0 ? undefined : list[at + 1] ?? list[at - 1]
+    void navigate(pathname + (following ? withSheet(search, 'issue', following.project + '/' + following.contentId) : withSheet(search)), { replace: true, state: location.state })
   }
   const decide = (action: 'card' | 'ignore') => run(action, async () => {
     const { card } = await send<{ card?: string }>({ route: 'POST github/issues', body: { ...base, action } })

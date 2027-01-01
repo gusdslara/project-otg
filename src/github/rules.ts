@@ -40,14 +40,14 @@ const told = (text: string): Entry => ({ author: 'system', kind: 'state', text }
  * to, and never lets go of the cards that wait for this one.
  */
 export function follow(card: Card, to: BoardColumn, { name, starts, holds, now }: { name: string; starts: boolean; /** Another card of the sequence waits for this one. */ holds: boolean; now: number }): Change | { refused: string } {
-  const where = 'No GitHub está em “' + name + '”. '
-  if (card.archivedAt) return { refused: where + 'Aqui o card está arquivado.' }
+  const refuse = (why: string) => ({ refused: ['No GitHub está em “' + name + '”.', why].join(' ') })
+  if (card.archivedAt) return refuse('Aqui o card está arquivado.')
   if (card.column === to) return { card, events: [] }
-  if (['coding', 'ready', 'review'].includes(card.column) || card.leaseUntil !== null) return { refused: where + 'Aqui a IA já começou, e vale a coluna daqui.' }
-  if (['coding', 'ready', 'review'].includes(to)) return { refused: where + 'Aqui só a IA leva um card até essa coluna.' }
+  if (['coding', 'ready', 'review'].includes(card.column) || card.leaseUntil !== null) return refuse('Aqui a IA já começou, e vale a coluna daqui.')
+  if (['coding', 'ready', 'review'].includes(to)) return refuse('Aqui só a IA leva um card até essa coluna.')
   const event = told('Movido no GitHub para “' + name + '”.')
   if (to === 'delivered') {
-    if (holds) return { refused: where + 'Outro card espera este, e concluir aqui o liberaria.' }
+    if (holds) return refuse('Outro card espera este, e concluir aqui o liberaria.')
     return { card: { ...card, column: 'delivered', stage: 'done', released: false, queued: false, flag: null, flagReason: null, hold: null, holdKey: null, retryAt: null, version: card.version + 1 }, events: [told('Concluído no GitHub, na coluna “' + name + '”.')] }
   }
   const back = card.column === 'delivered' || to === 'ideas' ? move(card, 'ideas', now).card : card

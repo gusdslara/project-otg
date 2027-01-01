@@ -70,8 +70,8 @@ function Row({ issue, projects, manage, to }: { issue: InboxIssue; projects: Inb
   return (
     <li className="@container relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-xl border bg-surface p-3 transition-colors hover:border-line-strong sm:px-4">
       <div className="grid min-w-0 gap-1.5">
-        <Link {...to} className="line-clamp-2 rounded font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl pointer-coarse:min-h-11">{issue.title}</Link>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted"><SourceLink source={{ ...issue, board: null }} full className="max-w-full font-mono" />{project && project.repo?.split('/')[1] !== project.name ? <span>{project.name}</span> : null}{issue.author ? <span>{issue.author}</span> : null}<span>{ago(issue.updatedAt)}</span>{issue.labels.slice(0, 2).map(label => <Badge key={label} className="max-w-28"><span className="truncate">{label}</span></Badge>)}</div>
+        <Link {...to} className="line-clamp-2 rounded font-medium leading-snug [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-xl">{issue.title}</Link>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted"><SourceLink source={{ ...issue, board: null }} full plain className="max-w-full font-mono" />{project && project.repo?.split('/')[1] !== project.name ? <span>{project.name}</span> : null}{issue.author ? <span>{issue.author}</span> : null}<span>{ago(issue.updatedAt)}</span>{issue.labels.slice(0, 2).map(label => <Badge key={label} className="max-w-28"><span className="truncate">{label}</span></Badge>)}</div>
         {issue.card || analysis ? <div className="flex min-w-0 flex-wrap items-center gap-2">
           {issue.card ? <CardChip card={issue.card} /> : null}
           {analysis?.state === 'running' || analysis?.state === 'queued' ? <Badge tone="busy"><LoaderCircle className="animate-spin" aria-hidden />{t('IA lendo')}</Badge> : analysis?.state === 'failed' ? <Badge>{t('A análise falhou')}</Badge> : null}

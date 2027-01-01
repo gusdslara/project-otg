@@ -1071,5 +1071,9 @@
   "A máquina não tem mais esta análise.": "The machine no longer has this analysis.",
   "O agente escolhido para a análise não está conectado nesta máquina.": "The agent chosen for the analysis is not connected on this machine.",
   "Esta máquina já analisa outra issue.": "This machine is already analyzing another issue.",
-  "O GitHub vai mostrar a permissão Projects junto das outras. Com ela o OTG lê e move os quadros desta conta.": "GitHub will show the Projects permission along with the others. With it, OTG reads and moves the boards of this account."
+  "O GitHub vai mostrar a permissão Projects junto das outras. Com ela o OTG lê e move os quadros desta conta.": "GitHub will show the Projects permission along with the others. With it, OTG reads and moves the boards of this account.",
+  "A análise parou.": "The analysis stopped.",
+  "Nome da coluna": "Column name",
+  "O banco do Kanban está fora do ar, ou ainda não foi configurado no painel.": "The Kanban database is offline, or has not been set up on the panel yet.",
+  "Título inválido.": "Invalid title."
 }

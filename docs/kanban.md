@@ -189,6 +189,10 @@ Uma conversa de projeto cria cards em Ideias de três jeitos: os achados de uma 
 - Com `in_sequence`, `create_cards` já os cria em [sequência](#sequência-um-card-depois-do-outro), na ordem da lista. Continuam em Ideias: ao mover todos para A fazer,
   um começa quando o anterior é concluído. Sem o campo, nada muda. Com um painel antigo, que não guarda a ordem, a IA recebe o aviso de que os cards ficaram soltos.
 
+## Cards que vêm do GitHub
+
+Um item do GitHub Projects ou uma issue pode virar card, pelo quadro do GitHub ou pela **Entrada**. Ele entra uma vez só e parado: nada começa até alguém liberar. O card guarda o link de origem, e a IA recebe o texto como de terceiros, nunca como instrução. As regras de colunas e de sincronia estão em [GitHub Projects e issues](github.md).
+
 ## Ambiente de dev
 
 Vem desligado, e desligado nada muda. Ligado no projeto (`dev.enabled`), os cards novos saem da branch de dev, são mesclados nela e publicados com o comando e

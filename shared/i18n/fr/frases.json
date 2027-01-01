@@ -1071,5 +1071,9 @@
   "A máquina não tem mais esta análise.": "La machine n'a plus cette analyse.",
   "O agente escolhido para a análise não está conectado nesta máquina.": "L'agent choisi pour l'analyse n'est pas connecté sur cette machine.",
   "Esta máquina já analisa outra issue.": "Cette machine analyse déjà une autre issue.",
-  "O GitHub vai mostrar a permissão Projects junto das outras. Com ela o OTG lê e move os quadros desta conta.": "GitHub affichera l'autorisation Projects avec les autres. Avec elle, l'OTG lit et déplace les tableaux de ce compte."
+  "O GitHub vai mostrar a permissão Projects junto das outras. Com ela o OTG lê e move os quadros desta conta.": "GitHub affichera l'autorisation Projects avec les autres. Avec elle, l'OTG lit et déplace les tableaux de ce compte.",
+  "A análise parou.": "L'analyse s'est arrêtée.",
+  "Nome da coluna": "Nom de la colonne",
+  "O banco do Kanban está fora do ar, ou ainda não foi configurado no painel.": "La base de données du Kanban est hors ligne, ou n'a pas encore été configurée sur le panneau.",
+  "Título inválido.": "Titre non valide."
 }

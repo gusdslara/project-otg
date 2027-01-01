@@ -59,7 +59,7 @@ function Issue({ issue, host, manage }: { issue: IssueView; host?: string; manag
 /** O que a IA achou, com cada estado dito. Quem não tem agente conectado lê isso antes de pedir. */
 function Opinion({ issue, host, manage, busy, ask, write }: { issue: IssueView; host?: string; manage: boolean; busy: boolean; ask(): void; write(text: string): void }) {
   const t = useT(), machine = useMachine(host ?? ''), inventory = useInventory(host), { analysis } = issue
-  const online = machine.state === 'online', ready = cardAgents(resolveAgents(inventory.data), 'reviewer').some(choice => choice.enabled && ['claude', 'antigravity', 'codex'].includes(choice.agent.id))
+  const online = machine.state === 'online', ready = cardAgents(resolveAgents(inventory.data), 'reviewer').some(choice => choice.enabled && choice.agent.capabilities && ['claude', 'antigravity', 'codex'].includes(choice.agent.id))
   const why = !host ? '' : !online ? t('A máquina deste projeto está sem conexão, e é nela que a IA lê o código.') : inventory.data && !ready ? t('Nenhum agente conectado nesta máquina. A análise precisa de Claude Code, Antigravity ou Codex.') : ''
   const running = analysis?.state === 'running' || analysis?.state === 'queued'
   return (

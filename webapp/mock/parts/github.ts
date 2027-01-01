@@ -60,7 +60,7 @@ function bring(found: HubItem, project: string, board: boolean): string {
 const bodyOf = (found: HubItem) => found.kind === 'draft' ? '' : found.title + '.\n\nAconteceu no **celular**, ao usar o painel deitado.\n\n- abri o terminal\n- girei a tela'
 const boardView = (token: string) => { sync(); return { ...BOARD, field: { id: 'PVTSSF_exemplo', options: hub.options }, truncated: false, settings: hub.settings, suggestion: suggestMapping(hub.options as never), canManage: canManage(token), projects: projects().map(brief),
   items: hub.items.map(found => { const card = linked(found.contentId); return { ...found, projects: matches(found.repo), ...(card ? { card } : {}) } }) } }
-const issueView = (found: HubItem) => {
+const issueView = (found: HubItem): Row => {
   const kept = hub.kept.get(found.contentId) ?? empty(), card = linked(found.contentId), issue: Row = { ...found }
   delete issue.option
   if (kept.analysis?.state === 'running' && Date.now() - kept.analysis.at > Number(process.env.OTG_MOCK_STEP ?? 45) * 40) Object.assign(kept.analysis, { state: 'done', at: Date.now(), result: result({ kind: 'improvement', verdict: 'worth', summary: 'Vale a pena: o menu já tem onde entrar e a mudança é pequena.', places: [], reproduce: [], reply: '' }) })

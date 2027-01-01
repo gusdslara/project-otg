@@ -19,11 +19,11 @@ import { problemKind } from './api'
 /** "dono/app #12", ou o que um rascunho tem no lugar. */
 export const whereOf = ({ repo, number }: Pick<CardSource, 'repo' | 'number'>) => repo ? repo + (number ? ' #' + number : '') : ''
 /** De onde o card veio: o ícone do GitHub e o endereço de lá. Um rascunho leva ao quadro. */
-export function SourceLink({ source, full, className }: { source: CardSource; full?: boolean; className?: string }) {
-  const t = useT(), url = safeUrl(source.url ?? source.board?.url), said = source.number ? '#' + source.number : t('Rascunho'), name = full ? whereOf(source) || t('Rascunho') : said
+export function SourceLink({ source, full, plain, className }: { source: CardSource; full?: boolean; /** Só o nome: numa linha que já abre o painel, onde está o link. */ plain?: boolean; className?: string }) {
+  const t = useT(), url = plain ? undefined : safeUrl(source.url ?? source.board?.url), said = source.number ? '#' + source.number : t('Rascunho'), name = full ? whereOf(source) || t('Rascunho') : said
   const content = <><Brand id="github" className="size-3.5" /><span className="min-w-0 truncate">{name}</span></>
   const look = cn('inline-flex min-w-0 items-center gap-1', className)
-  return url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(look, 'hit relative z-1 rounded hover:text-ink hover:underline pointer-coarse:min-h-11')} aria-label={t('Abrir {{name}} no GitHub', { name: whereOf(source) || source.title })} title={whereOf(source) || source.title}>{content}</a> : <span className={look}>{content}</span>
+  return url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(look, 'hit relative z-1 rounded hover:text-ink hover:underline')} aria-label={t('Abrir {{name}} no GitHub', { name: whereOf(source) || source.title })} title={whereOf(source) || source.title}>{content}</a> : <span className={look}>{content}</span>
 }
 /** O card daqui que vale por uma issue ou um item de lá. */
 export function CardChip({ card, className }: { card: LinkedCard; className?: string }) {

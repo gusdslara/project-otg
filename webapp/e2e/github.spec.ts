@@ -10,7 +10,10 @@ test('o quadro do GitHub aparece como está lá, e um item vira card uma vez só
   await expect(lane(page, 'Todo').getByRole('article')).toHaveCount(3)
   await expect(page.getByText('As colunas deste quadro ainda não estão ligadas às do Kanban.')).toBeVisible()
   const item = page.getByRole('article', { name: 'Terminal some ao girar o celular' })
-  await expect(item.getByRole('link', { name: 'Abrir exemplo/project-otg #12 no GitHub' })).toHaveAttribute('href', 'https://github.com/exemplo/project-otg/issues/12')
+  await expect(item).toContainText('exemplo/project-otg #12')
+  await item.getByRole('link', { name: 'Terminal some ao girar o celular' }).click()
+  await expect(sheet(page).getByRole('link', { name: 'Abrir exemplo/project-otg #12 no GitHub' })).toHaveAttribute('href', 'https://github.com/exemplo/project-otg/issues/12')
+  await page.goBack()
   await item.getByRole('button', { name: 'Trazer para o Kanban' }).click()
   await expect(item.getByRole('link', { name: /^Abrir o card \d+: Terminal some/ })).toBeVisible()
   await expect(item.getByRole('button', { name: 'Trazer para o Kanban' })).toHaveCount(0)
@@ -19,10 +22,10 @@ test('o quadro do GitHub aparece como está lá, e um item vira card uma vez só
   await expect(page.getByRole('link', { name: 'Abrir exemplo/project-otg #12 no GitHub' }).first()).toBeVisible()
   // A mesma issue já é card também na entrada.
   await page.goto('/#/entrada?aba=cards')
-  await expect(page.getByText('Terminal some ao girar o celular')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Terminal some ao girar o celular', exact: true })).toBeVisible()
   await page.goto('/#/entrada')
   await expect(page.getByText('Exportar a conversa em PDF')).toBeVisible()
-  await expect(page.getByText('Terminal some ao girar o celular')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Terminal some ao girar o celular', exact: true })).toHaveCount(0)
 })
 
 test('as colunas só valem depois de confirmar; criar lá mostra antes o que muda, e mover de um lado move do outro', async ({ page }) => {
@@ -44,7 +47,7 @@ test('as colunas só valem depois de confirmar; criar lá mostra antes o que mud
   const item = page.getByRole('article', { name: 'Publicar no hub de apps' })
   await item.getByRole('button', { name: 'Trazer para o Kanban' }).click()
   await expect(item.getByRole('link', { name: /^Abrir o card/ })).toContainText('A fazer')
-  await expect(item.getByRole('link', { name: /^Abrir o card/ })).toContainText('Parado')
+  await expect(item.getByRole('link', { name: /^Abrir o card/ })).toContainText('Pausada')
   await item.getByRole('button', { name: 'Mover Publicar no hub de apps' }).click()
   await page.getByRole('menuitem', { name: 'Done' }).click()
   await expect(lane(page, 'Done').getByRole('article', { name: 'Publicar no hub de apps' }).getByRole('link', { name: /^Abrir o card/ })).toContainText('Concluído')
@@ -53,7 +56,7 @@ test('as colunas só valem depois de confirmar; criar lá mostra antes o que mud
 test('sem a permissão dos quadros, a tela explica e oferece autorizar; a entrada de issues segue funcionando', async ({ page }) => {
   await mock(page, 'github', { problem: 'scope' })
   await login(page, '#/quadro')
-  await expect(page.getByRole('heading', { name: 'Falta autorizar os quadros do GitHub' })).toBeVisible()
+  await expect(page.getByText('Falta autorizar os quadros do GitHub')).toBeVisible()
   await expect(page.getByText('A conta do GitHub desta máquina não tem a permissão Projects (escopo project).').first()).toBeVisible()
   await page.getByRole('button', { name: /^Autorizar/ }).first().click()
   await expect(page.getByRole('dialog').last()).toBeVisible()
@@ -63,12 +66,14 @@ test('sem a permissão dos quadros, a tela explica e oferece autorizar; a entrad
   await expect(lane(page, 'Todo')).toBeVisible()
   await mock(page, 'github', { problem: 'scope' })
   await page.goto('/#/entrada')
-  await expect(page.getByText('Terminal some ao girar o celular')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Terminal some ao girar o celular', exact: true })).toBeVisible()
 })
 
-test('na entrada, ignorar se desfaz e virar card passa para a próxima', async ({ page }) => {
+test('na entrada, ignorar se desfaz e virar card passa para a próxima', async ({ page, isMobile }) => {
   await login(page, '#/entrada')
-  await page.getByRole('button', { name: 'Ignorar Publicar no hub de apps' }).click()
+  // No celular a linha é só o alvo: decidir fica no painel.
+  if (isMobile) { await page.getByRole('link', { name: 'Publicar no hub de apps' }).click(); await sheet(page).getByRole('button', { name: 'Ignorar' }).click(); await page.goBack() }
+  else await page.getByRole('button', { name: 'Ignorar Publicar no hub de apps' }).click()
   await expect(page.getByRole('link', { name: 'Publicar no hub de apps' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Desfazer' }).click()
   await expect(page.getByRole('link', { name: 'Publicar no hub de apps' })).toBeVisible()
@@ -84,7 +89,7 @@ test('responder e fechar só saem com a pessoa confirmando, e a análise sob ped
   await login(page, '#/entrada')
   await page.getByRole('link', { name: 'Terminal some ao girar o celular' }).click()
   await sheet(page).getByRole('button', { name: 'Usar a resposta sugerida' }).click()
-  await expect(sheet(page).getByLabel('Resposta', { exact: true })).toHaveValue(/Obrigado pelo aviso/)
+  await expect(sheet(page).getByRole('textbox', { name: /^Resposta/ })).toHaveValue(/Obrigado pelo aviso/)
   expect(await sent(page, 'github/issues')).toEqual([])
   await sheet(page).getByRole('button', { name: 'Publicar resposta em exemplo/project-otg#12' }).click()
   await expect(page.getByText('Resposta publicada no GitHub.')).toBeVisible()

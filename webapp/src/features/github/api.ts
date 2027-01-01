@@ -23,7 +23,7 @@ export const useBoardView = (board: BoardAt | undefined) => useQuery<BoardView>(
 })
 export const useHubItem = (board: BoardAt, id: string | undefined) => useQuery({ queryKey: ['github', 'item', id], enabled: on() && Boolean(id), retry: false, staleTime: 30_000, queryFn: ({ signal }) => call<HubIssue>(at('github/item', { ...board, id }), undefined, undefined, signal) })
 /** still: só o número, em outra tela. Lê uma vez e não insiste. */
-export const useIssues = (still = false) => useQuery<Inbox>({ queryKey: INBOX, enabled: on(), retry: false, staleTime: still ? 5 * 60_000 : 30_000, refetchOnWindowFocus: !still, refetchInterval: still ? false : query => query.state.error ? 120_000 : query.state.data?.issues.some(issue => issue.analysis?.state === 'running') ? 15_000 : 60_000, queryFn: ({ signal }) => call<Inbox>('github/issues', undefined, undefined, signal) })
+export const useIssues = (still = false) => useQuery<Inbox>({ queryKey: INBOX, enabled: on(), retry: false, staleTime: still ? 5 * 60_000 : 30_000, refetchOnWindowFocus: !still, refetchInterval: still ? false : query => query.state.error ? 120_000 : query.state.data?.issues.some(issue => issue.analysis?.state === 'running') ? 15_000 : 60_000, queryFn: async ({ signal }) => { const found = await call<Partial<Inbox>>('github/issues', undefined, undefined, signal); return { projects: [], issues: [], canManage: false, ...found } } })
 export type IssueView = InboxIssue & Pick<HubIssue, 'body' | 'comments' | 'canClose'>
 export const useIssue = (project: string, id: string) => useQuery<IssueView>({
   queryKey: ['github', 'issue', id], enabled: on() && Boolean(id), retry: false, staleTime: 10_000, refetchInterval: query => query.state.data?.analysis?.state === 'running' ? 4000 : false,

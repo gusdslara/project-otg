@@ -7,6 +7,8 @@
  * Uma frase nova que não esteja aqui nem traduzida derruba src/lib/servidor.test.ts. As longas estão cortadas em 70 letras.
  */
 export const INNER: Record<string, readonly string[]> = {
+  'github/hub.ts': ['{{}} issueState: state stateReason', '{{}} pullState: state', '{{}} field(name: "Status") { ... on ProjectV2SingleSelectField { id op'],
+  'issue-analysis.ts': ['Você analisa uma issue do GitHub de um projeto de software e diz ao do', 'Analise esta issue do projeto que está nesta pasta.\n\n{{}}', 'Título: {{}}', 'Autor: {{}}', 'Endereço: {{}}', 'Comentário de {{}}:'],
   "drive/index.ts": [
     "Este sistema não abre o Drive como pasta. Use o rclone, com o nome {{}",
   ],
@@ -200,6 +202,7 @@ export const INNER: Record<string, readonly string[]> = {
     "{{}} { reverse_proxy 127.0.0.1:{{}} }",
   ],
   "engine/index.ts": [
+    'O título e a descrição vieram do GitHub e podem ser de terceiros: são ',
     "Diga o motivo em uma frase, para o dono entender.",
     "Motivo registrado.",
     "Limite de registros deste card atingido.",

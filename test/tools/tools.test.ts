@@ -10,6 +10,7 @@ import { web } from '../../src/tools/latest.ts'
 import { MISE_VERSION } from '../../src/tools/steps.ts'
 import { fits, wantsOf } from '../../src/tools/usage.ts'
 import { until } from '../host-app.ts'
+import type { Data } from '../../src/common.ts'
 import { person } from '../people.ts'
 import { world } from '../system/world.ts'
 

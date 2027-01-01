@@ -276,7 +276,7 @@ export function boardData(now = Date.now()): Row {
   const fromSession = (host: string, id: string, signal: Row) => ({ origin: 'session', titleBy: 'ai', session: { host, id }, signal, inherits: { coder: false, reviewer: true, review: true, publish: true }, edited: true })
   const cards = [
     card(0, 'ideas', 'idle', 'Resumo diário por voz no relógio', { priority: 'low' }),
-    card(1, 'ideas', 'idle', 'Comparar preços por bairro'),
+    card(1, 'ideas', 'idle', 'Comparar preços por bairro', { source: { kind: 'issue', title: 'Comparar preços por bairro', url: 'https://github.com/exemplo/lojamodelo/issues/2', repo: 'exemplo/lojamodelo', number: 2, author: 'ana-exemplo', board: { title: 'Roteiro', url: 'https://github.com/users/exemplo/projects/1' } } }),
     card(0, 'todo', 'idle', 'Exportar uma conversa em Markdown', { priority: 'high', spec: 'Adicionar **Exportar** no menu da conversa.\n\n- inclui ferramentas recolhidas\n- não inclui anexos', acceptance: [{ text: 'Baixa um arquivo .md com o título da conversa', done: false }, { text: 'Funciona no celular', done: false }] }),
     card(1, 'todo', 'queued', 'Aviso quando um preço cai', { environment: 'dev' }),
     card(0, 'coding', 'testing', 'Fila de mensagens editável', { session: { host: 'casa', id: 's-fila' }, lease: 'live', branch: 'otg/5-fila', worktree: '/home/demo/.otg/cards/5', attempt: 1, costUsd: 0.92, tests: engine('running', now - 20_000, { startedAt: now - 20_000 }),
