@@ -95,7 +95,7 @@ export function Overview({ needs, running, today, online, machines, sum }: { nee
     { id: 'done', to: '/sessoes?situacao=concluida', icon: CircleCheck, tone: 'muted', value: String(today), label: t('Terminou hoje') },
   ]
   return (
-    <nav aria-label={t('Resumo do Painel')} className="hidden gap-2 @min-[44rem]/page:grid @min-[44rem]/page:grid-cols-5">{items.map(({ id, to, icon: Icon, tone, value, label, note }) => (
+    <nav aria-label={t('Resumo da Home')} className="hidden gap-2 @min-[44rem]/page:grid @min-[44rem]/page:grid-cols-5">{items.map(({ id, to, icon: Icon, tone, value, label, note }) => (
       <Link key={id} to={to} data-overview={id} data-tone={tone} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-xl border bg-surface px-3 py-2 transition-colors hover:border-line-strong">
         <Icon className="row-span-2 size-4 text-tone" aria-hidden />
         <span className="flex min-w-0 items-baseline gap-2"><strong className="text-lg font-semibold leading-tight tabular-nums">{value}</strong>{note ? <span className={cn('truncate text-xs', tone === 'danger' ? 'font-medium text-tone-ink' : 'text-muted')}>{note}</span> : null}</span>

@@ -4,14 +4,14 @@ import { openSheet } from '@/features/shell/sheets'
 import { msg, useT } from '@/lib/i18n'
 import type { Fleet } from '@/live/hooks'
 
-const names = { ram: msg('memória'), cpu: msg('processador'), disk: msg('disco') }
+export const resourceNames = { ram: msg('memória'), cpu: msg('processador'), disk: msg('disco') }
 /** Só aparece quando a máquina está apertada ou alguém espera a vez: diz o que falta e abre a ordem de quem trabalha. */
 export function TightLine({ fleet, only }: { fleet: Pick<Fleet, 'inventories' | 'offline'>; only?: string }) {
   const t = useT()
   const lines = [...fleet.inventories].flatMap(([pc, { machine, resources }]) => resources && !fleet.offline.has(pc) && (!only || only === pc) && (resources.level !== 'ok' || resources.held) ? [{ pc, name: machine.name, ...resources }] : [])
   if (!lines.length) return null
   return <div className="grid gap-2">{lines.map(({ pc, name, level, why, held }) => {
-    const short = why.map(item => t(names[item])).join(', ')
+    const short = why.map(item => t(resourceNames[item])).join(', ')
     return (
       <button key={pc} type="button" data-tone={level === 'critical' ? 'danger' : level === 'tight' ? 'warn' : 'muted'} onClick={() => openSheet('recursos', pc)} className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-tone bg-tone-soft px-3.5 py-2 text-left text-sm">
         <Gauge className="size-4 shrink-0 text-tone-ink" aria-hidden />

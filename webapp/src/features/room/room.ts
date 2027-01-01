@@ -1,6 +1,9 @@
 import { sessionView, type SessionView } from '@/features/sessions/view'
-import type { Pending } from '@/lib/types'
+import { cardSituation } from '@/lib/situations'
+import type { Card, Pending } from '@/lib/types'
 import type { Row } from '@/live/hooks'
+import type { Readings, WorkItem } from '../../../../shared/resources'
+import { cpuShare } from '../resources/data'
 
 /** Quem já terminou fica no escritório por este tempo. Não há "tudo": o que é antigo está na Lista. */
 export type Window = '30min' | '2h' | 'hoje'
@@ -100,6 +103,39 @@ export function roomOf(rows: readonly Row[], { pending, offline, asleep, window,
     resting: resting.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), working, calling, stopped,
   }
 }
+
+/** Uma máquina no escritório: os projetos com alguém trabalhando nela e quem terminou ali. */
+export interface Floor { pc: string; desks: Desks[]; resting: Someone[]; people: number; working: number; calling: number }
+/** O escritório por máquina, na ordem recebida: primeiro as que têm alguém, para quem trabalha não ficar embaixo de uma parada. */
+export function floorsOf(room: Room, pcs: readonly string[]): Floor[] {
+  const floors = pcs.map((pc): Floor => {
+    const desks = room.desks.filter(item => item.pc === pc), sum = (of: (item: Desks) => number) => desks.reduce((all, item) => all + of(item), 0)
+    return { pc, desks, resting: room.resting.filter(one => one.row.pc === pc), people: sum(item => item.people.length), working: sum(item => item.working), calling: sum(item => item.calling) }
+  })
+  return [...floors.filter(item => item.people), ...floors.filter(item => !item.people)]
+}
+
+/** Memória em bytes e processador em % da máquina inteira. Ausente: a máquina não diz. */
+export interface Use { ram?: number; cpu?: number }
+export const add = (a: Use | undefined, b: Use | undefined): Use => {
+  const sum = (field: 'ram' | 'cpu') => a?.[field] === undefined && b?.[field] === undefined ? {} : { [field]: (a?.[field] ?? 0) + (b?.[field] ?? 0) }
+  return { ...sum('ram'), ...sum('cpu') }
+}
+/** Quanto cada conversa usa, com tudo o que ela abriu, e a soma por projeto. A chave "~" são as conversas sem projeto. */
+export function agentUse(items: readonly WorkItem[], readings: Readings): { sessions: Map<string, Use>; projects: Map<string, Use> } {
+  const sessions = new Map<string, Use>(), projects = new Map<string, Use>()
+  for (const item of items) {
+    const use = add({ ram: item.ram, cpu: cpuShare(item.cpu, readings) }, undefined), key = item.project ?? '~'
+    sessions.set(item.id, use); projects.set(key, add(projects.get(key), use))
+  }
+  return { sessions, projects }
+}
+
+const COLUMN: Partial<Record<Card['column'], number>> = { review: 0, coding: 1, ready: 2 }, WISH = { high: 0, normal: 1, low: 2 }
+/** Os cards que esperam uma IA nesta máquina, na ordem em que o quadro os entrega: a mesma de candidates() em src/kanban/repository.ts. O card de uma conversa não entra: quem espera é a conversa. */
+export const cardQueue = (cards: readonly Card[], pc: string): Card[] => cards
+  .filter(card => card.project.host === pc && card.origin !== 'session' && !card.archivedAt && cardSituation(card) === 'queued')
+  .sort((a, b) => (COLUMN[a.column] ?? 3) - (COLUMN[b.column] ?? 3) || WISH[a.priority] - WISH[b.priority] || a.position - b.position || a.number - b.number)
 
 export interface Look { skin: number; hair: number; cut: number; shirt: number; glasses: boolean }
 /** A mesma conversa é sempre a mesma pessoa, em qualquer aparelho. */

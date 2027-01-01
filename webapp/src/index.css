@@ -52,8 +52,6 @@
   --room-seat: light-dark(#8fb3a8, #4a6d64); --room-seat-deep: light-dark(#76998f, #3a5750);
   --room-metal: light-dark(#eef1f2, #d3dadb); --room-metal-deep: light-dark(#b3bcbf, #8f999c); --room-leaf: light-dark(#4f9a63, #62ad76); --room-pot: light-dark(#c9764e, #b96a45);
   --room-shadow: light-dark(oklch(0.3 0.02 200 / 0.13), oklch(0 0 0 / 0.32));
-  --room-wall: light-dark(oklch(0.93 0.02 170), oklch(0.235 0.018 190)); --room-floor: light-dark(oklch(0.965 0.012 85), oklch(0.2 0.012 90)); --room-line: light-dark(oklch(0.88 0.02 80), oklch(0.265 0.014 90));
-  --room-rug: light-dark(oklch(0.93 0.025 165), oklch(0.245 0.022 175));
   /* Tom de estado: data-tone="busy" troca --tone. As regras de cada tom são geradas de shared/situations.json e entram no fim deste arquivo (vite.config.ts). */
   --tone: var(--muted);
   --tone-soft: color-mix(in srgb, var(--tone) 14%, transparent);
@@ -196,17 +194,7 @@
   *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
-/* A sala em três quartos: a parede atrás, com a placa do projeto, e o piso que se afasta em tábuas. */
-.room { background: var(--room-floor); }
-.room-wall { height: 4.6rem; border-bottom: 3px solid var(--border); background: var(--room-wall); }
-.room::before {
-  content: ''; position: absolute; z-index: -1; inset: 4.6rem -60% -30%; transform-origin: top; transform: perspective(28rem) rotateX(48deg);
-  background: repeating-linear-gradient(90deg, var(--room-line) 0 1px, transparent 1px 4.5rem), repeating-linear-gradient(0deg, var(--room-line) 0 1px, transparent 1px 7rem);
-  mask-image: linear-gradient(black, transparent 85%);
-}
-.room-lounge { --room-floor: var(--room-rug); --room-line: transparent; }
-/* O cubículo de uma equipe: divisórias baixas da cor da parede, com o chão um tom acima para se destacar da sala. */
-.room-cubicle { border: 2px solid var(--border-strong); border-top-width: 0.45rem; background: color-mix(in oklab, var(--room-wall) 55%, var(--room-floor)); }
+/* Os gestos de quem está no escritório (features/room/Person). */
 @media (prefers-reduced-motion: no-preference) {
   .room-type { animation: room-type 0.34s ease-in-out infinite alternate; }
   .room-nod { animation: room-type 1.9s ease-in-out infinite alternate; }

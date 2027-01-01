@@ -2,7 +2,7 @@
 
 Um painel seu para acompanhar e comandar, do computador ou do celular, os agentes de código (**Claude Code, Codex e Google Antigravity**) que rodam nas suas máquinas: VPS, PC, notebook e até um celular com Termux.
 
-- **Painel**: o que está rodando, o que espera uma resposta sua e o estado de cada máquina.
+- **Home**: o que está rodando, o que espera uma resposta sua e o estado de cada máquina.
 - **Sessões**: começar, acompanhar ao vivo, responder perguntas e aprovar permissões de qualquer agente, em qualquer projeto.
 - **Kanban**: cada conversa ou tarefa em um card, com testes, imagens e revisão por outra IA.
 - **Máquinas**: medidas, serviços, contêineres, sites, ferramentas, segurança e terminal.

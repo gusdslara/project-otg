@@ -1,4 +1,4 @@
-import { Bot, FolderGit2, LayoutDashboard, List, MessageSquarePlus, MessagesSquare, Server, SquareKanban, Wallet, type LucideIcon } from 'lucide-react'
+import { Bot, FolderGit2, House, List, MessageSquarePlus, MessagesSquare, Server, SquareKanban, Wallet, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import type { Capability } from '@/lib/contract'
@@ -8,7 +8,7 @@ import { saved } from '@/lib/store'
 /** needs: o que a pessoa precisa poder, em alguma máquina, para o item aparecer. Quem nunca vai ter não vê. */
 export interface NavItem { to: string; label: string; icon: LucideIcon; needs?: Capability }
 export const navItems = [
-  { to: '/', label: msg('Painel'), icon: LayoutDashboard },
+  { to: '/', label: msg('Home'), icon: House },
   { to: '/sessoes', label: msg('Sessões'), icon: MessagesSquare, needs: 'sessions.view' },
   { to: '/kanban', label: msg('Kanban'), icon: SquareKanban, needs: 'cards.view' },
   { to: '/escritorio', label: msg('Agentes'), icon: Bot, needs: 'sessions.view' },
@@ -17,8 +17,8 @@ export const navItems = [
 ] as const satisfies readonly NavItem[]
 /** Só para quem vê custos: vem depois dos outros. */
 export const financeItem = { to: '/financeiro', label: msg('Financeiro'), icon: Wallet } as const satisfies NavItem
-/** A barra de baixo do celular: só as três formas de ver o trabalho. O Painel fica no canto do topo, e o resto nos três pontinhos, ao lado de Nova sessão. */
-export const barItems: readonly string[] = ['/sessoes', '/kanban', '/escritorio']
+/** A barra de baixo do celular: a Home e as três formas de ver o trabalho. O resto fica nos três pontinhos do topo, ao lado de Nova sessão. */
+export const barItems: readonly string[] = ['/', '/sessoes', '/kanban', '/escritorio']
 export type Section = (typeof navItems)[number]['to'] | typeof financeItem.to
 /** O item do menu a que uma tela pertence. Ajustes fica no menu da conta: nenhum item. */
 export function sectionOf(pathname: string): Section | undefined {

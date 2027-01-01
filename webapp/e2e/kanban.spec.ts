@@ -147,7 +147,7 @@ test('sem banco configurado explica o que falta', async ({ page }) => {
   await login(page, '#/kanban')
   await expect(page.getByText('Kanban ainda não configurado')).toBeVisible()
   await page.goto('/#/')
-  await expect(page.getByRole('heading', { name: 'Painel', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
 })
 
 test('aprovar aparece quando a decisão não é uma pergunta; projeto desligado explica e liga', async ({ page }) => {

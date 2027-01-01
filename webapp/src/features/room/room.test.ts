@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { session } from '@/test/helpers'
+import { card, session } from '@/test/helpers'
 import type { Session } from '@/lib/types'
 import type { Row } from '@/live/hooks'
-import { lookOf, roomOf, since, workedOn, type Window } from './room'
+import type { Hold, WorkItem } from '../../../../shared/resources'
+import { queueOf } from '../resources/data'
+import { agentUse, cardQueue, floorsOf, lookOf, roomOf, since, workedOn, type Window } from './room'
 
 const now = new Date(2026, 10, 20, 15, 0).getTime(), MIN = 60_000
 const row = (id: string, change: Partial<Session>): Row => ({ ...session({ project: 'p1', ...change }), id, pc: 'casa', pcName: 'Casa' })
@@ -75,4 +77,30 @@ it('quanto trabalhou é do último pedido ao fim, e uma conta que não fecha nã
 it('a mesma conversa é sempre a mesma pessoa, e as conversas são variadas', () => {
   expect(lookOf('s-1')).toEqual(lookOf('s-1'))
   expect(new Set(Array.from({ length: 60 }, (_, index) => JSON.stringify(lookOf('sessao-' + index)))).size).toBeGreaterThan(45)
+})
+
+describe('o escritório por máquina', () => {
+  const item = (id: string, change: Partial<WorkItem> = {}): WorkItem => ({ id, title: id, project: 'p1', agent: 'claude', card: false, parent: null, state: 'working', priority: 'normal', own: null, progress: null, since: 1, hold: null, pausing: false, ...change })
+  const hold = (at: number, why: Hold['why'] = 'ram'): Hold => ({ why, at, started: true })
+  it('cada agente fica na máquina dele, mesmo com o projeto em duas, e a máquina sem ninguém vem depois', () => {
+    const rows = [row('a', { situation: 'working' }), { ...row('b', { situation: 'working' }), pc: 'vps', pcName: 'VPS' }, { ...row('c', { situation: 'done', situationAt: now - MIN }), pc: 'vps', pcName: 'VPS' }]
+    const floors = floorsOf(room(rows), ['vazia', 'vps', 'casa'])
+    expect(floors.map(floor => [floor.pc, floor.desks.flatMap(desks => desks.people.map(one => one.row.id)), floor.resting.map(one => one.row.id), floor.working])).toEqual([['vps', ['b'], ['c'], 1], ['casa', ['a'], [], 1], ['vazia', [], [], 0]])
+  })
+  it('o uso do projeto soma as conversas dele, com o processador em % da máquina; sem medida não há zero', () => {
+    const { projects, sessions } = agentUse([item('a', { ram: 100, cpu: 80 }), item('b', { ram: 50, cpu: 40 }), item('c', { project: null })], { at: 1, load: { one: 1, cores: 8 } })
+    expect(projects.get('p1')).toEqual({ ram: 150, cpu: 15 })
+    expect(sessions.get('a')).toEqual({ ram: 100, cpu: 10 })
+    expect(projects.get('~')).toEqual({})
+    expect(agentUse([item('a', { cpu: 80 })], { at: 1 }).projects.get('p1')).toEqual({})
+  })
+  it('a fila segue a prioridade, quem está perto do fim e quem espera há mais tempo; a pausada por alguém não está nela', () => {
+    const items = [item('nova', { hold: hold(9) }), item('noite', { hold: hold(1, 'night'), priority: 'night' }), item('antiga', { hold: hold(2) }), item('fim', { hold: hold(8), progress: 80 }), item('pausada', { hold: hold(1, 'person') }), item('trabalha'), item('agora', { hold: hold(10), priority: 'now' })]
+    expect(queueOf(items).map(one => one.id)).toEqual(['agora', 'fim', 'antiga', 'nova', 'noite'])
+  })
+  it('os cards na fila são os desta máquina, na ordem em que o quadro os entrega', () => {
+    const project = { id: 'p1', name: 'OTG', host: 'casa' }, wait = { project, situation: 'queued' as const }
+    const cards = [card({ ...wait, id: 'baixo', position: 1, priority: 'low' }), card({ ...wait, id: 'segundo', position: 3 }), card({ ...wait, id: 'primeiro', position: 2 }), card({ ...wait, id: 'review', column: 'review', position: 9 }), card({ ...wait, id: 'conversa', origin: 'session' }), card({ ...wait, id: 'outra', project: { ...project, host: 'vps' } }), card({ ...wait, id: 'parado', situation: 'paused' })]
+    expect(cardQueue(cards, 'casa').map(one => one.id)).toEqual(['review', 'primeiro', 'segundo', 'baixo'])
+  })
 })
