@@ -4,6 +4,7 @@ import { Button, IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { activityLabel } from '@/lib/agents'
 import { errorText } from '@/lib/api'
+import { useAwake } from '@/lib/awake'
 import { msg, tr, useT } from '@/lib/i18n'
 import { saved, useStore, type Store } from '@/lib/store'
 import type { Device, Pending, SessionDetail } from '@/lib/types'
@@ -93,14 +94,7 @@ export function SpokenPanel({ ears, mouth, sound, data, asides, onSend, onAside,
     return () => made.close()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a conversa falada dura o painel inteiro
   }, [ears.id, mouth?.id, sound])
-  // A tela do celular apagaria no meio da conversa, e com ela o microfone.
-  useEffect(() => {
-    let lock: { release(): Promise<void> } | undefined, gone = false
-    const hold = () => { if (document.visibilityState === 'visible') void navigator.wakeLock?.request('screen').then(got => { if (gone) void got.release(); else lock = got }, () => {}) }
-    hold()
-    document.addEventListener('visibilitychange', hold)
-    return () => { gone = true; document.removeEventListener('visibilitychange', hold); void lock?.release().catch(() => {}) }
-  }, [])
+  useAwake(true)
   useEffect(() => { if (spoken) spoken.say(reader.feed(data.messages, data.draft)) }, [spoken, reader, data.messages, data.draft])
   useEffect(() => {
     if (!spoken) return

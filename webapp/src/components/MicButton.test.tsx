@@ -1,9 +1,10 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Textarea } from './ui/basics'
 import { MicButton } from './MicButton'
+import { json } from '@/test/helpers'
 import type { Capability, Device } from '@/lib/types'
 
 const { startRecording } = vi.hoisted(() => ({ startRecording: vi.fn(() => Promise.resolve({ stop: vi.fn(), cancel: vi.fn(), startedAt: 0 })) }))
@@ -129,6 +130,7 @@ it('dois textos que chegam antes de a tela ser refeita não saem repetidos', asy
   box().setSelectionRange(6, 6)
   await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
   const id = dictate.mock.calls[0]![0] as string
+  act(() => window.otgDictation!({ id, state: 'listening', steady: true }))
   act(() => window.otgDictation!({ id, state: 'partial', text: 'quanto' }))
   // O reconhecedor corrige o que tinha entendido 1 ms depois: a segunda versão toma o lugar da primeira.
   act(() => {
@@ -146,4 +148,43 @@ it('dois textos que chegam antes de a tela ser refeita não saem repetidos', asy
 it('o botão tem alvo de 44 px no toque', () => {
   render(<Field />)
   expect(screen.getByRole('button', { name: 'Ditar' })).toHaveClass('pointer-coarse:size-11')
+})
+it('numa fala longa, corrigir o que já foi escrito não faz o texto entrar de novo', async () => {
+  render(<Field />)
+  await userEvent.click(screen.getByRole('button', { name: 'Ditar' }))
+  FakeRecognition.last.say('olá mundu', true)
+  // O navegador encerra a escuta; a seguinte continua o texto.
+  act(() => FakeRecognition.last.onend!())
+  FakeRecognition.last.say('tudo bem')
+  expect(box()).toHaveValue('olá mundu tudo bem')
+  await userEvent.clear(box())
+  await userEvent.type(box(), 'Olá, mundo.')
+  FakeRecognition.last.say('tudo bem com você', true)
+  expect(box()).toHaveValue('Olá, mundo. tudo bem com você')
+  // Parar logo depois de corrigir não escreve nada outra vez.
+  await userEvent.clear(box())
+  await userEvent.type(box(), 'Pronto')
+  await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' }))
+  expect(box()).toHaveValue('Pronto')
+})
+it('a gravação que não pôde ser transcrita fica guardada: o botão tenta de novo, e dá para descartar', async () => {
+  Reflect.deleteProperty(window, 'webkitSpeechRecognition')
+  vi.stubGlobal('MediaRecorder', class {})
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn() } })
+  startRecording.mockResolvedValue({ stop: vi.fn(() => Promise.resolve(new File(['som'], 'g.webm', { type: 'audio/webm' }))), cancel: vi.fn(), startedAt: 0 })
+  let broken = true
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/transcribe') ? broken ? json({ error: 'O provedor recusou.' }, 503) : json({ text: 'rode os testes' }) : json({ id: 'u1', chunkSize: 1 << 20, parts: 1, received: [] }))))
+  try {
+    render(<Field device={{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' }} transcription={{ ready: true, reason: null }} />)
+    const dictate = async () => { await userEvent.click(screen.getByRole('button', { name: 'Ditar' })); await screen.findByText('Ouvindo…'); await userEvent.click(screen.getByRole('button', { name: 'Parar o ditado' })); await screen.findByText('O provedor recusou.') }
+    await dictate()
+    await userEvent.click(screen.getByRole('button', { name: 'Descartar a gravação' }))
+    expect(screen.queryByRole('button', { name: 'Transcrever de novo' })).not.toBeInTheDocument()
+    await dictate()
+    broken = false
+    await userEvent.click(screen.getByRole('button', { name: 'Transcrever de novo' }))
+    await waitFor(() => expect(box()).toHaveValue('rode os testes'))
+    expect(startRecording).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Descartar a gravação' })).not.toBeInTheDocument()
+  } finally { vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, 'mediaDevices') }
 })

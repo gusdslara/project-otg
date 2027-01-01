@@ -145,8 +145,11 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
     fun open(hash: String) = post(json("t" to "open", "hash" to hash))
 
     /** Só interessa à página que pediu: sem ela por perto, não fica guardado. */
-    fun dictation(id: String, state: Dictation.State, text: String) {
-        proxy?.postMessage(json("t" to "dictation", "value" to json("id" to id, "state" to state.id, "text" to text)).toString())
+    fun dictation(id: String, state: Dictation.State, text: String, more: Voice.More) {
+        val value = json("id" to id, "state" to state.id, "text" to text, "steady" to true, "settled" to more.settled)
+        more.ended?.let { value.put("ended", it.id) }
+        if (more.why.isNotEmpty()) value.put("why", more.why)
+        proxy?.postMessage(json("t" to "dictation", "value" to value).toString())
     }
 
     /** O endereço para onde a página de entrada voltou. */
@@ -201,6 +204,7 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             "hello" -> {
                 // Uma página nova não sabe do ditado que a anterior pediu.
                 activity.hush()
+                view.keepScreenOn = false
                 proxy = reply
                 activity.route(data.text("a"))
                 while (queue.isNotEmpty()) reply.postMessage(queue.removeFirst().toString())
@@ -212,6 +216,8 @@ class Console(private val activity: OtgActivity, val origin: Origin) {
             "signin" -> activity.signIn(data.text("a"))
             "settings" -> activity.openSettings()
             "dictate" -> data.text("a").takeIf(ID::matches)?.let(activity::dictate)
+            // Só esta tela, enquanto alguém fala: a que apaga no meio solta o microfone. Nada muda nos ajustes do aparelho.
+            "awake" -> view.keepScreenOn = data.optBoolean("a")
             "dictate-stop" -> activity.stopDictation(data.text("a"))
             "haptic" -> view.performHapticFeedback(
                 when (data.text("a")) {

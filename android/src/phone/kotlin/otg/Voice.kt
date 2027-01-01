@@ -9,14 +9,19 @@ import otg.project.R
  *
  * `microphone` consegue a permissão e responde se ela existe; `send` entrega à página. Use na thread principal.
  */
-class Voice(context: Context, private val microphone: ((Boolean) -> Unit) -> Unit, private val send: (id: String, state: Dictation.State, text: String) -> Unit) {
+class Voice(context: Context, private val microphone: ((Boolean) -> Unit) -> Unit, private val send: (id: String, state: Dictation.State, text: String, more: More) -> Unit) {
+    /** O que a página precisa para seguir o texto: veja DictationEvent em webapp/src/lib/native.ts. */
+    class More(val settled: Int, val ended: Dictation.Ended?, val why: String)
+
     private var id: String? = null
     private var heard = ""
 
     /** O microfone já abriu; antes disso a pessoa ainda está respondendo ao pedido de permissão. */
     private var open = false
 
-    private val dictation = Dictation(context) { state, text ->
+    private val dictation: Dictation = Dictation(context, ::told)
+
+    private fun told(state: Dictation.State, text: String) {
         if (state == Dictation.State.PARTIAL) heard = text
         report(state, text)
     }
@@ -41,8 +46,9 @@ class Voice(context: Context, private val microphone: ((Boolean) -> Unit) -> Uni
     /** O app saiu da frente ou a página mudou: solta o microfone já, sem perder o que foi ouvido. */
     fun close() {
         if (id == null) return
-        dictation.cancel()
-        report(Dictation.State.FINAL, heard)
+        // Com a escuta aberta, a página fica sabendo que ela acabou porque o app saiu da frente, e pode retomar na volta.
+        dictation.leave()
+        if (id != null) report(Dictation.State.FINAL, heard)
     }
 
     private fun report(state: Dictation.State, text: String) {
@@ -51,6 +57,6 @@ class Voice(context: Context, private val microphone: ((Boolean) -> Unit) -> Uni
             id = null
             open = false
         }
-        send(current, state, text)
+        send(current, state, text, More(dictation.settled, dictation.ended, dictation.why))
     }
 }

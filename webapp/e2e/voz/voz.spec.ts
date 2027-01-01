@@ -110,3 +110,22 @@ test('microfone mudo: nada é escrito, e a tela diz que não ouviu', async () =>
   await expect(dialog.getByLabel('O que você quer fazer?')).toHaveValue('')
   await shot(page, 'silencio')
 })
+
+test('uma pausa de quase um minuto não para o microfone; o silêncio longo avisa e para sozinho, com tudo o que foi dito no campo', async () => {
+  const { page, seconds } = await microphone('mensagem', { pause: 50, name: 'comentario' })
+  await login(page, '#/')
+  const dialog = await quickCommand(page), field = dialog.getByLabel('O que você quer fazer?')
+  await dialog.getByRole('button', { name: 'Ditar', exact: true }).click()
+  await expect(dialog.getByText('Ouvindo…')).toBeVisible()
+  await page.waitForTimeout(seconds * 1000 - 3000)
+  // Chegou à segunda fala ainda ouvindo, sem aviso.
+  await expect(dialog.getByText('Ouvindo…')).toBeVisible()
+  await expect(dialog.getByRole('status').filter({ hasText: 'Não ouço ninguém' })).toBeVisible({ timeout: 90_000 })
+  await shot(page, 'aviso')
+  await expect(dialog.getByRole('status').filter({ hasText: 'Parei de ouvir depois de um bom tempo de silêncio.' })).toBeVisible({ timeout: 60_000 })
+  await shot(page, 'parou')
+  const heard = words(await field.inputValue()), said = [...words(phrase('mensagem')), ...words(phrase('comentario'))]
+  console.log('com pausa: ' + await field.inputValue())
+  expect(said.filter(word => !heard.includes(word)).length).toBeLessThanOrEqual(2)
+  expect(Math.abs(heard.length - said.length)).toBeLessThanOrEqual(2)
+})

@@ -41,3 +41,41 @@ test('sem ditado nesta máquina, o motivo diz o que fazer e cabe em todo campo c
   const session = page.getByRole('dialog', { name: 'Nova sessão' })
   await explains(session, session.getByRole('textbox'))
 })
+
+test('o navegador encerra a escuta a toda hora: o microfone segue ligado, e só o silêncio longo para, com aviso', async ({ page }, info) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    class Recognition {
+      onstart?: () => void; onresult?: (event: unknown) => void; onend?: () => void
+      start() { Object.assign(window, { ear: this, opened: ((window as { opened?: number }).opened ?? 0) + 1 }); this.onstart?.() }
+      stop() { this.onend?.() }
+      abort() {}
+    }
+    Object.assign(window, { SpeechRecognition: Recognition, webkitSpeechRecognition: Recognition })
+  })
+  const say = (text: string) => page.evaluate(transcript => (window as unknown as { ear: { onresult(event: unknown): void } }).ear.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript } }] }), text)
+  const end = () => page.evaluate(() => (window as unknown as { ear: { onend(): void } }).ear.onend())
+  await login(page, '#/')
+  const command = await quickCommand(page), field = command.getByLabel('O que você quer fazer?'), status = command.getByRole('status')
+  await command.getByRole('button', { name: 'Ditar', exact: true }).click()
+  for (const part of ['abra o projeto', 'da loja', 'e rode os testes']) {
+    await say(part)
+    await page.clock.runFor(30_000)
+    await end()
+    await page.clock.runFor(20_000)
+    await expect(status.filter({ hasText: 'Ouvindo…' })).toBeVisible()
+  }
+  await expect(field).toHaveValue('abra o projeto da loja e rode os testes')
+  expect(await page.evaluate(() => (window as unknown as { opened: number }).opened)).toBe(4)
+  await page.clock.runFor(27_000)
+  const warning = status.filter({ hasText: 'Não ouço ninguém. Paro em 15 s se ninguém falar.' })
+  await expect(warning).toBeVisible()
+  // O aviso aparece inteiro, dentro da tela.
+  expect(await warning.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth)).toBe(true)
+  await page.screenshot({ path: info.outputPath('aviso.png') })
+  await page.clock.runFor(20_000)
+  await expect(status.filter({ hasText: 'Parei de ouvir depois de um bom tempo de silêncio.' })).toBeVisible()
+  await expect(command.getByRole('button', { name: 'Ditar', exact: true })).toBeVisible()
+  await expect(field).toHaveValue('abra o projeto da loja e rode os testes')
+  await page.screenshot({ path: info.outputPath('parou.png') })
+})

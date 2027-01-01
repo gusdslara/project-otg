@@ -58,6 +58,7 @@
     <string name="lan_certificate">Different LAN certificate.</string>
     <string name="no_recognizer">This device has no speech recognition.</string>
     <string name="heard_nothing">I heard nothing. Try again.</string>
+    <string name="quiet_soon">I can\'t hear anyone. Stopping in %1$d s unless someone speaks.</string>
     <string name="recognizer_silent">This device\'s speech recognition did not respond. Check the voice service in Android settings.</string>
     <string name="no_microphone">No access to the microphone. Allow it in the app permissions.</string>
     <string name="recognizer_offline">Speech recognition is offline.</string>

@@ -100,7 +100,7 @@ class OtgActivity : ComponentActivity() {
     private var captures = emptyList<Uri>()
     private val recorders = mutableSetOf<PermissionRequest>()
     private var onMicrophone: ((Boolean) -> Unit)? = null
-    private val voice by lazy { Voice(this, ::withMicrophone) { id, state, text -> console?.dictation(id, state, text) } }
+    private val voice by lazy { Voice(this, ::withMicrophone) { id, state, text, more -> console?.dictation(id, state, text, more) } }
     private var returning: SignInReturn? = null
     private var retrying: Job? = null
     private var pause = FIRST_RETRY

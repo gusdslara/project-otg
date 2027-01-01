@@ -23,6 +23,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowMediaRecorder
 import org.robolectric.shadows.ShadowSpeechRecognizer
 import java.io.File
@@ -115,8 +116,8 @@ class VoiceTest {
     @Test
     fun `sem texto do relógio, grava aqui, o PC transcreve e nada vai antes de conferir`() {
         recorded()
-        assertTrue("o limite de tempo aparece: " + stage.texts(), stage.texts().any { "de 1:00" in it })
-        assertTrue("e inteiro, acima do botão", stage.place("de 1:00").bottom <= stage.target("Parar").top)
+        assertTrue("o tempo aparece: " + stage.texts(), stage.texts().any { it.startsWith("0:0") })
+        assertTrue("e inteiro, acima do botão", stage.place("0:0").bottom <= stage.target("Parar").top)
         stage.tap("Parar")
         stage.until("a transcrição") { stage.shows("“rode o lint”") }
         assertArrayEquals(SOUND, Base64.getDecoder().decode(server.posts("/v1/uploads/u1/part").single().body.getString("data")))
@@ -154,11 +155,45 @@ class VoiceTest {
     }
 
     @Test
-    fun `no limite de tempo a gravação para sozinha e segue`() {
+    fun `no limite de um pedido a gravação continua em outro pedaço, e o texto sai inteiro e em ordem`() {
+        var asked = 0
+        desk.reply = { call -> if (call.path.endsWith("/v1/transcribe")) FakeServer.ok(json("text" to "parte ${++asked}")) else pc(call) }
         recorded()
         assertEquals(60_000, Microphone.last!!.maxDuration)
-        Microphone.last!!.full(MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED)
-        stage.until("a transcrição") { stage.shows("“rode o lint”") }
+        repeat(3) {
+            val before = Microphone.last!!
+            before.full(MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED)
+            assertTrue("outro gravador abriu", Microphone.last !== before)
+            stage.until("o texto aparecer com a pessoa ainda falando") { stage.texts().any { text -> "parte ${it + 1}" in text } }
+            assertTrue(stage.shows("Ouvindo"))
+        }
+        stage.tap("Parar")
+        stage.until("a transcrição") { stage.shows("“parte 1 parte 2 parte 3 parte 4”") }
+    }
+
+    @Test
+    fun `gravando, só o silêncio longo encerra, com aviso antes, e a voz cancela o aviso`() {
+        recorded()
+        // Fala de verdade sobe e desce; a sala fica no chão.
+        repeat(20) {
+            Microphone.level = if (it % 2 == 0) 9_000 else 300
+            ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS)
+        }
+        Microphone.level = 300
+        ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+        stage.see("Ouvindo")
+        assertFalse(stage.shows("Não ouço ninguém"))
+        ShadowLooper.idleMainLooper(18, TimeUnit.SECONDS)
+        stage.see("Não ouço ninguém")
+        assertTrue("o aviso cabe inteiro acima do botão", stage.place("Não ouço ninguém").bottom <= stage.target("Parar").top)
+        Microphone.level = 1_500
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+        Microphone.level = 300
+        ShadowLooper.idleMainLooper(60, TimeUnit.SECONDS)
+        stage.see("Ouvindo")
+        assertFalse(stage.shows("Não ouço ninguém"))
+        ShadowLooper.idleMainLooper(40, TimeUnit.SECONDS)
+        stage.until("a transcrição") { stage.shows("“rode o lint") }
     }
 
     @Test
@@ -192,13 +227,17 @@ class VoiceTest {
         stage.see("Ouvindo")
         ear.triggerOnResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("faça o commit")) })
         stage.see("faça o commit")
+        // A pausa não encerra: só o toque.
         ear.triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
+        stage.see("Ouvindo")
+        stage.tap("Parar")
+        shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnError(SpeechRecognizer.ERROR_NO_MATCH)
         stage.see("“faça o commit”")
         assertTrue(server.posts("/v1/uploads").isEmpty())
         // De novo, e agora ele não tem português.
         stage.tap("Falar de novo")
         shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnError(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
-        stage.until("gravar aqui") { stage.texts().any { "de 1:00" in it } }
+        stage.until("gravar aqui") { stage.texts().any { it.startsWith("0:0") } }
     }
 
     @Test
@@ -215,7 +254,7 @@ class VoiceTest {
         stage.see("O seu idioma não está instalado")
         // Quem toca de novo já vai para a gravação que a máquina transcreve.
         stage.tap("Falar", exact = true)
-        stage.until("gravar aqui") { stage.texts().any { "de 1:00" in it } }
+        stage.until("gravar aqui") { stage.texts().any { it.startsWith("0:0") } }
     }
 
     @Test
