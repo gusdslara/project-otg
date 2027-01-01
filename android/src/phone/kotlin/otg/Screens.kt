@@ -202,7 +202,7 @@ private fun PasswordForm(app: OtgActivity) {
     val plain = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next)
     if (editing) {
         OutlinedTextField(
-            server, { server = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.server)) }, singleLine = true, enabled = !app.busy,
+            server, { server = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.server)) }, placeholder = { Text("https://otg.exemplo.com") }, singleLine = true, enabled = !app.busy,
             keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri),
         )
     } else {
@@ -237,7 +237,7 @@ private fun PasswordForm(app: OtgActivity) {
     Button(submit, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = ready) { Waiting(app.busy, tr(R.string.sign_in)) }
 }
 
-/** O endereço digitado fica guardado a cada letra: trocar de formulário, bloquear ou fechar o app não traz de volta o de fábrica. */
+/** O endereço digitado fica guardado a cada letra: trocar de formulário, bloquear ou fechar o app não o perde. */
 @Composable
 private fun rememberServer(app: OtgActivity): MutableState<String> {
     val state = rememberSaveable { mutableStateOf(app.server) }
@@ -258,7 +258,7 @@ private fun CodeForm(app: OtgActivity) {
     val pasted = code.trim().startsWith("otg://")
     val plain = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false)
     if (!pasted) {
-        OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.server)) }, singleLine = true, keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri))
+        OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.server)) }, placeholder = { Text("https://otg.exemplo.com") }, singleLine = true, keyboardOptions = plain.copy(keyboardType = KeyboardType.Uri))
         OutlinedTextField(pc, { pc = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.machine_id)) }, placeholder = { Text("vps-dev") }, singleLine = true, keyboardOptions = plain)
     }
     OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text(tr(R.string.code_or_link)) }, singleLine = true, keyboardOptions = plain)

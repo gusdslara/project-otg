@@ -44,7 +44,11 @@ Uma soma só vale tanto quanto o lugar de onde ela veio.
 
 ## O que abre sem conta
 
-Só uma coisa: o **link público dos arquivos gerados** de uma conversa, e só depois que alguém com permissão de escrever nela o liga. O endereço traz um segredo de 256 bits, guardado cifrado no banco do painel. Quem o tem lê a lista de gerados daquela conversa e baixa só o que está nela: nenhuma mensagem, nenhum outro arquivo da pasta, nada de outra conversa. A leitura é feita na máquina em nome de quem compartilhou, cortada para leitura, então o link acaba quando essa pessoa perde o acesso, e desligá-lo apaga o endereço. Quem erra endereços seguidos espera. Trate o link como o próprio arquivo: quem o recebe pode repassá-lo.
+Duas coisas, e as duas nascem desligadas.
+
+O **endereço público para os lançamentos**, se alguém o ligar em **Ajustes → Contas e Drive**: tudo o que estiver em `Project OTG/Lançamentos`, no Google Drive conectado, abre para quem souber o nome do arquivo. Nenhuma outra pasta do Drive abre por ele.
+
+O **link público dos arquivos gerados** de uma conversa, e só depois que alguém com permissão de escrever nela o liga. O endereço traz um segredo de 256 bits, guardado cifrado no banco do painel. Quem o tem lê a lista de gerados daquela conversa e baixa só o que está nela: nenhuma mensagem, nenhum outro arquivo da pasta, nada de outra conversa. A leitura é feita na máquina em nome de quem compartilhou, cortada para leitura, então o link acaba quando essa pessoa perde o acesso, e desligá-lo apaga o endereço. Quem erra endereços seguidos espera. Trate o link como o próprio arquivo: quem o recebe pode repassá-lo.
 
 ## O que sai da sua rede
 
@@ -75,5 +79,10 @@ No `host.json`, `"versions": false` desliga as consultas de versão da segunda e
 - Avisos no navegador passam pelo serviço de push do próprio navegador, cifrados.
 - Com uma conta de nuvem conectada, o painel fala com aquele provedor. O quadro do GitHub, se configurado, usa api.github.com.
 - O Caddy pede o certificado do seu domínio a uma autoridade pública. O nome do domínio fica nos registros públicos de certificados.
+
+**No aplicativo Android:**
+
+- Ele fala só com o servidor que você digita ou pareia. Nenhum endereço de painel vem dentro do APK.
+- Quem compila pode dizer, por fora do código, de onde vêm as versões novas. Nesse caso o app pergunta ali, cerca de uma vez por hora, se há versão mais nova, sem mandar nada do que você usa. Compilado sem esse endereço, não procura.
 
 Não há telemetria.

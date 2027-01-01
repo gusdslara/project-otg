@@ -2,6 +2,17 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.22.1
+
+### Antes de atualizar
+
+- **Só o aplicativo Android mudou.** O painel e as máquinas funcionam igual na 0.22.0.
+- **Quem já entrou ou pareou continua conectado.** O endereço do seu servidor fica guardado no aparelho.
+
+### Segurança
+
+- **O aplicativo não traz mais o endereço de nenhum servidor.** Os APKs publicados até a 0.21.0 abriam com o painel de quem os compilou já preenchido. Agora o campo nasce vazio: você digita o endereço do seu painel ou pareia pelo link, e o build não tem mais como embutir um.
+
 ## 0.22.0
 
 ### Antes de atualizar

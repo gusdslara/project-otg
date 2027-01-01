@@ -116,7 +116,7 @@ class EnrollmentTest {
     }
 
     @Test
-    fun `sem PC nenhum, a senha errada também não traz o endereço de fábrica de volta`() {
+    fun `sem PC nenhum, a senha errada também não apaga o endereço digitado`() {
         server.answer = { FakeServer.status(401, "Senha incorreta.") }
         assertThrows(Failure::class.java) { enrollment.login(server.address, "errada", false) }
         assertEquals(server.address, vault().server)
