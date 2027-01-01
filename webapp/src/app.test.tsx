@@ -103,7 +103,7 @@ describe('endereços', () => {
     expect(await within(place).findByRole('button', { name: action }, { timeout: 5000 })).toBeVisible()
     expect(place).not.toHaveTextContent('Falha inesperada')
   })
-  it('#/nova abre o diálogo Nova sobre o Painel, com a máquina e o projeto do endereço', async () => {
+  it('#/nova abre o diálogo Nova sobre a Home, com a máquina e o projeto do endereço', async () => {
     const { at } = open('/nova?pc=casa&projeto=p1')
     const dialog = await screen.findByRole('dialog', { name: 'Nova sessão' })
     expect(at()).toBe('/')
@@ -241,7 +241,7 @@ describe('em outro idioma', () => {
   })
   it('na busca, a coluna do card e o nome da lista também', async () => {
     open('/', { language: 'en' })
-    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
+    await screen.findByRole('heading', { level: 1, name: 'Home' })
     await userEvent.keyboard('{Control>}k{/Control}')
     const list = await screen.findByRole('listbox', { name: 'Results' })
     expect(within(list).getByRole('option', { name: /Tema escuro/ })).toHaveTextContent(columnLabels[card({}).column])

@@ -16,7 +16,7 @@ import { newSession, NewSessionHost } from '@/features/sessions/NewSession'
 import { pendingBySession, sessionView } from '@/features/sessions/view'
 import { isDark, setTheme, themeStore } from '@/features/settings/theme'
 import { heard } from '@/lib/heard'
-import { isLanguage, language, setLanguage, useT } from '@/lib/i18n'
+import { isLanguage, language, setLanguage, useLanguage, useT } from '@/lib/i18n'
 import { known, reading, worstLevel } from '@/lib/measures'
 import { tell } from '@/lib/native'
 import { usePrefs } from '@/lib/prefs'
@@ -260,7 +260,9 @@ export function Shell() {
   useEffect(() => { tell('setBadge', attention ? String(attention) : '') }, [attention])
   const asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending])
   const asleep = useMemo(() => new Set(machines.filter(isAsleep).map(item => item.id)), [machines])
-  const talks = useMemo(() => fleet.sessions.filter(row => !row.archived).map((row): Seen => ({ row, view: sessionView(row, { pending: asked.get(row.pc + '/' + row.id), offline: fleet.offline.has(row.pc), asleep: asleep.has(row.pc) }) })), [fleet.sessions, fleet.offline, asleep, asked])
+  const spoken = useLanguage()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- as frases saem traduzidas daqui: o idioma da conta pode chegar depois
+  const talks = useMemo(() => fleet.sessions.filter(row => !row.archived).map((row): Seen => ({ row, view: sessionView(row, { pending: asked.get(row.pc + '/' + row.id), offline: fleet.offline.has(row.pc), asleep: asleep.has(row.pc) }) })), [fleet.sessions, fleet.offline, asleep, asked, spoken])
   const working = useMemo(() => all.sessions.filter(row => !all.offline.has(row.pc) && sessionSituation(row) === 'working').length, [all])
   const alarms = machines.filter(alarmed)
   const counts: Counts = {

@@ -20,6 +20,10 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 - **Nomes de projeto, conversa e máquina aparecem inteiros em Agentes.** O desenho ficou menor e ao lado do texto, e a página usa toda a largura no computador.
 - **O processador de cada conversa é dito em % da máquina inteira**, também em **Vez e recursos**. Antes era em % de um núcleo.
 
+### Corrigido
+
+- **Com a conta em outro idioma, o que espera você podia ficar em português** até a próxima novidade.
+
 ## 0.18.0
 
 ### Antes de atualizar

@@ -12,7 +12,7 @@ import { ListBoard } from '@/features/shell/ListBoard'
 import { useMedia, WIDE } from '@/features/shell/media'
 import { NewSessionIcon } from '@/features/shell/nav'
 import { Page } from '@/features/shell/Shell'
-import { msg, useT } from '@/lib/i18n'
+import { msg, useLanguage, useT } from '@/lib/i18n'
 import { saved, useStore } from '@/lib/store'
 import { useNow } from '@/lib/time'
 import { pcFilter, useFleet } from '@/live/hooks'
@@ -49,7 +49,9 @@ export default function RoomPage() {
   const t = useT(), fleet = useFleet(), person = usePerson(), desk = useMedia(WIDE), now = useNow(10), box = useRef<HTMLDivElement>(null), chosen = useStore(pcFilter), { data: board } = useBoard()
   const [window, setWindow] = useState<Window>(() => { const kept = saved.get(KEY); return WINDOWS.find(item => item === kept) ?? '2h' })
   const { machines } = useMachines(), asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending]), names = useMemo(() => new Map(fleet.projects.map(project => [project.pc + '/' + project.id, project.name])), [fleet.projects])
-  const room = useMemo(() => roomOf(fleet.sessions, { pending: asked, offline: pc => fleet.offline.has(pc), asleep: pc => { const machine = machines.find(item => item.id === pc); return Boolean(machine && isAsleep(machine)) }, window, now }), [fleet.sessions, fleet.offline, asked, machines, window, now])
+  const spoken = useLanguage()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- as frases saem traduzidas daqui: o idioma da conta pode chegar depois
+  const room = useMemo(() => roomOf(fleet.sessions, { pending: asked, offline: pc => fleet.offline.has(pc), asleep: pc => { const machine = machines.find(item => item.id === pc); return Boolean(machine && isAsleep(machine)) }, window, now }), [fleet.sessions, fleet.offline, asked, machines, window, now, spoken])
   const mine = machines.filter(machine => !chosen || machine.id === chosen).sort(byReach), byId = new Map(mine.map(machine => [machine.id, machine]))
   // A desligada só ocupa lugar quando há alguém nela; as outras viram uma linha no fim.
   const floors = floorsOf(room, mine.map(machine => machine.id)), shown = floors.filter(floor => floor.people || floor.resting.length || chosen || byId.get(floor.pc)!.state === 'online'), off = floors.filter(floor => !shown.includes(floor))

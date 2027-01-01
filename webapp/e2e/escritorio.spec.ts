@@ -11,7 +11,7 @@ test('o escritório: quem trabalha está na mesa do projeto, e um toque mostra o
   await expect(page).toHaveURL(/#\/escritorio$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Agentes' })).toBeVisible()
   const project = floor(page, 'casa').getByRole('region', { name: 'project-otg', exact: true })
-  await expect(project.getByRole('button', { name: /Executando bun test.*Fila de mensagens editável/s })).toHaveAttribute('data-pose', 'typing')
+  await expect(project.getByRole('button', { name: /Fila de mensagens editável.*Executando bun test/s })).toHaveAttribute('data-pose', 'typing')
   await expect(seat(page, 's-perm').getByRole('button')).toHaveAttribute('data-pose', 'hand')
   // Quem terminou há pouco descansa, com quando e quanto trabalhou; o que é de dias atrás não aparece.
   const rest = floor(page, 'casa').getByRole('region', { name: 'Terminaram há pouco' })
