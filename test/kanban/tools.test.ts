@@ -205,3 +205,14 @@ test('diário reabre com os mesmos dados e recusa versão mais nova', () => {
   two.close()
   rmSync(dir, { recursive: true })
 })
+
+test('o site de um repositório só vale quando é da conta e não veio com a cópia nem é uma página sobre ele', async () => {
+  const home = (answer: object) => createGithubCli({ run: async args => { assert.equal(args[1], 'repos/ana/loja'); return JSON.stringify({ homepage: 'https://loja.exemplo.com', fork: false, parent: { homepage: null }, permissions: { push: true }, ...answer }) } }).homepage('ana/loja')
+  assert.equal(await home({}), 'https://loja.exemplo.com/')
+  assert.equal(await home({ homepage: 'loja.exemplo.com' }), 'https://loja.exemplo.com/')
+  assert.equal(await home({ permissions: { push: false } }), null)
+  assert.equal(await home({ permissions: null }), null)
+  assert.equal(await home({ fork: true, parent: { homepage: 'https://loja.exemplo.com' } }), null)
+  assert.equal(await home({ fork: true, parent: { homepage: 'https://original.exemplo.com' } }), 'https://loja.exemplo.com/')
+  for (const homepage of ['https://discord.gg/abc', 'https://github.com/outro/original', 'em breve', '', null]) assert.equal(await home({ homepage }), null, String(homepage))
+})

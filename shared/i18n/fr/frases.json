@@ -263,7 +263,6 @@
   "Entregue. Este projeto não tem publicação configurada.": "Livrée. Ce projet n'a pas de publication configurée.",
   "Envie até 10 anexos por mensagem.": "Envoyez jusqu'à 10 pièces jointes par message.",
   "Escolha RAM, CPU ou rede.": "Choisissez RAM, CPU ou réseau.",
-  "Escolha disco, dependências ou versões.": "Choisissez disque, dépendances ou versions.",
   "Escolha inválida para o endereço pela IA.": "Choix non valide pour l'adresse demandée par l'IA.",
   "Escolha um projeto.": "Choisissez un projet.",
   "Escolha uma hora que ainda não passou.": "Choisissez une heure qui n'est pas passée.",
@@ -1005,5 +1004,16 @@
   "O card #{{number}} já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.": "La carte #{{number}} vient déjà après celle-ci. La séquence tournerait en rond et aucune des deux ne commencerait.",
   "Vem depois do card #{{number}}.": "Vient après la carte #{{number}}.",
   "Saiu da sequência.": "Sortie de la séquence.",
-  "Card anterior": "Carte précédente"
+  "Card anterior": "Carte précédente",
+  "Escolha disco, dependências, versões ou publicações.": "Choisissez disque, dépendances, versions ou publications.",
+  "O domínio não existe no DNS.": "Le domaine n’existe pas dans le DNS.",
+  "Esta máquina não conseguiu sair para a internet.": "Cette machine n’a pas pu accéder à Internet.",
+  "O certificado HTTPS venceu.": "Le certificat HTTPS a expiré.",
+  "O certificado HTTPS não é válido.": "Le certificat HTTPS n’est pas valide.",
+  "O servidor recusou a conexão.": "Le serveur a refusé la connexion.",
+  "O servidor cortou a conexão sem responder.": "Le serveur a coupé la connexion sans répondre.",
+  "O servidor demorou demais para responder.": "Le serveur a mis trop de temps à répondre.",
+  "O endereço leva a uma rede particular, e o OTG não confere esses.": "L’adresse mène à un réseau privé, et OTG ne vérifie pas celles-ci.",
+  "O OTG só confere endereços comuns de http e https.": "OTG ne vérifie que les adresses http et https ordinaires.",
+  "O servidor respondeu com o erro {{status}}.": "Le serveur a répondu avec l’erreur {{status}}."
 }

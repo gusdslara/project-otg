@@ -263,7 +263,6 @@
   "Entregue. Este projeto não tem publicação configurada.": "Entregada. Este proyecto no tiene publicación configurada.",
   "Envie até 10 anexos por mensagem.": "Envía hasta 10 adjuntos por mensaje.",
   "Escolha RAM, CPU ou rede.": "Elige RAM, CPU o red.",
-  "Escolha disco, dependências ou versões.": "Elige disco, dependencias o versiones.",
   "Escolha inválida para o endereço pela IA.": "Opción no válida para la dirección pedida por la IA.",
   "Escolha um projeto.": "Elige un proyecto.",
   "Escolha uma hora que ainda não passou.": "Elige una hora que aún no haya pasado.",
@@ -1005,5 +1004,16 @@
   "O card #{{number}} já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.": "La tarjeta #{{number}} ya va después de esta. La secuencia daría la vuelta y ninguna de las dos empezaría.",
   "Vem depois do card #{{number}}.": "Va después de la tarjeta #{{number}}.",
   "Saiu da sequência.": "Salió de la secuencia.",
-  "Card anterior": "Tarjeta anterior"
+  "Card anterior": "Tarjeta anterior",
+  "Escolha disco, dependências, versões ou publicações.": "Elige disco, dependencias, versiones o publicaciones.",
+  "O domínio não existe no DNS.": "El dominio no existe en el DNS.",
+  "Esta máquina não conseguiu sair para a internet.": "Esta máquina no pudo salir a internet.",
+  "O certificado HTTPS venceu.": "El certificado HTTPS venció.",
+  "O certificado HTTPS não é válido.": "El certificado HTTPS no es válido.",
+  "O servidor recusou a conexão.": "El servidor rechazó la conexión.",
+  "O servidor cortou a conexão sem responder.": "El servidor cortó la conexión sin responder.",
+  "O servidor demorou demais para responder.": "El servidor tardó demasiado en responder.",
+  "O endereço leva a uma rede particular, e o OTG não confere esses.": "La dirección lleva a una red privada, y OTG no comprueba esas.",
+  "O OTG só confere endereços comuns de http e https.": "OTG solo comprueba direcciones comunes de http y https.",
+  "O servidor respondeu com o erro {{status}}.": "El servidor respondió con el error {{status}}."
 }
