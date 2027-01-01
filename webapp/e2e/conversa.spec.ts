@@ -78,11 +78,10 @@ test('modelo, esforço e modo ficam em um botão só no celular', async ({ page,
   test.skip(!isMobile, 'No computador o modo tem o próprio botão.')
   await login(page, '#/s/casa/s-relay')
   await page.getByRole('form', { name: 'Mensagem' }).getByRole('button', { name: /^Modelo: .+, modo / }).click()
-  const menu = page.getByRole('menu')
-  await expect(menu.getByText('Modelo do Claude', { exact: true })).toBeVisible()
-  await expect(menu.getByRole('group', { name: 'Esforço de Opus 5.6' })).toBeVisible()
-  await expect(menu.getByText('Modo de permissão', { exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
+  const sheet = page.getByRole('dialog', { name: 'Modelo, esforço e modo' })
+  for (const name of ['Modelo do Claude', 'Esforço de Opus 5.6', 'Modo de permissão']) await expect(sheet.getByRole('radiogroup', { name })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Usar esta escolha' }).click()
+  await expect(sheet).toBeHidden()
 })
 
 test('o vídeo diz antes de enviar o que chega ao agente, e colar e arrastar anexam', async ({ page }) => {

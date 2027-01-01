@@ -3,7 +3,7 @@
  * sem eles a escolha se reduziria a "Padrão", como se não houvesse outro. A lista do agente sempre ganha desta.
  * Do Claude vão os nomes curtos, que ele traduz para a versão de hoje e por isso não envelhecem.
  */
-export const KNOWN_MODELS: Record<string, { id: string; label: string }[]> = {
+export const KNOWN_MODELS: Record<string, { id: string; label: string; default?: boolean }[]> = {
   claude: [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }],
   antigravity: [{ id: 'gemini-4-neon', label: 'Gemini Neon' }, { id: 'gemini-4-helium', label: 'Gemini Helium' }],
   codex: [{ id: 'gpt-6-luna', label: 'GPT-6-Luna' }, { id: 'gpt-5.6-luna', label: 'GPT-5.6-Luna' }],

@@ -20,15 +20,17 @@ const chosen = (agent: AgentInfo, row: Session, choice = {}, running = false) =>
 it.each([['claude', 'haiku', []], ['antigravity', 'gemini-helium', ['low', 'high']], ['codex', 'gpt-a', ['low', 'medium']]])('%s: cada modelo oferece só os esforços que aceita', (agent, model, efforts) => {
   expect(effortsOf(of(agent), findModel(of(agent), model)).map(item => item.id)).toEqual(efforts)
 })
-it('sem lista do agente há só o padrão, e nenhum modelo inventado', () => {
-  for (const agent of resolveAgents(undefined)) { expect(agent.models.map(item => item.id)).toEqual(['default']); expect(agent.noModels).toBe(true) }
+it('sem lista do agente vêm os modelos conhecidos, e a tela sabe que não foi ele quem disse', () => {
+  for (const agent of resolveAgents(undefined)) { expect(agent.models.length).toBeGreaterThan(1); expect(agent.listing.from).toBe('known'); expect(agent.noModels).toBe(true) }
   expect(claude.noModels).toBeUndefined()
 })
 it('esforço que o modelo não aceita cai para o mais perto, sem subir', () => {
   expect(fitEffort(claude, findModel(claude, 'old'), 'max')).toBe('high')
   expect(fitEffort(claude, findModel(claude, 'haiku'), 'max')).toBe('')
   expect(newRun(of('codex'), { model: 'gpt-a' }).effort).toBe('medium')
-  expect(newRun(of('codex'), { model: 'sumiu', effort: 'high' })).toMatchObject({ model: { id: 'default' }, effort: 'high' })
+  expect(newRun(of('codex'), { model: 'sumiu', effort: 'high' })).toMatchObject({ model: { id: 'default' }, effort: 'high', gone: 'Sumiu' })
+  // Sem a lista do agente não há como saber que o modelo saiu: o lembrado continua valendo.
+  expect(newRun(resolveAgents(undefined)[1]!, { model: 'gemini-x', effort: 'high' })).toMatchObject({ model: { id: 'gemini-x', unlisted: true }, effort: 'high' })
 })
 it.each([['claude', used('claude-opus-5-6'), 'Opus 5.6'], ['antigravity', used('gemini-4-helium', 'high', 'Gemini Helium'), 'Gemini Helium'], ['codex', used('gpt-b'), 'GPT B']])('%s: a conversa abre com o modelo e o esforço da última resposta, em primeiro', (agent, last, label) => {
   const run = sessionRun(of(agent), talk({ external: true, used: last }), {}, false)

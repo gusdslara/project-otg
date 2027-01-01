@@ -436,5 +436,12 @@
   "Os arquivos ficam na máquina de quem compartilhou. Tente de novo mais tarde.": "Los archivos están en la máquina de quien los compartió. Inténtalo de nuevo más tarde.",
   "Não foi possível abrir o link": "No se pudo abrir el enlace",
   "Nada para ver ainda": "Nada que ver todavía",
-  "Esta conversa ainda não gerou arquivos.": "Esta conversación aún no generó archivos."
+  "Esta conversa ainda não gerou arquivos.": "Esta conversación aún no generó archivos.",
+  "Perguntando ao {{name}} quais modelos ele tem…": "Preguntando a {{name}} qué modelos tiene…",
+  "{{name}} ainda não disse quais modelos tem nesta máquina. Estes são os que o OTG conhece.": "{{name}} aún no dijo qué modelos tiene en esta máquina. Estos son los que OTG conoce.",
+  "{{name}} não respondeu agora. Esta é a lista dele de {{when}}.": "{{name}} no respondió ahora. Esta es su lista de {{when}}.",
+  "{{name}} não respondeu agora. Esta é a última lista dele.": "{{name}} no respondió ahora. Esta es su última lista.",
+  "Agente, modelo e esforço": "Agente, modelo y esfuerzo",
+  "Usar esta escolha": "Usar esta elección",
+  "{{old}} não está mais na lista do {{agent}}. Esta conversa vai com {{new}}.": "{{old}} ya no está en la lista de {{agent}}. Esta conversación va con {{new}}."
 }

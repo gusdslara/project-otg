@@ -99,10 +99,9 @@ it('agente sem login aparece desligado, com o motivo e o caminho para conectar',
   const onLeave = vi.fn()
   mount(<StartComposer pc="casa" onStarted={vi.fn()} onLeave={onLeave} />, '/', seed({ claude: false }))
   await userEvent.click(screen.getByRole('button', { name: /^Agente: / }))
-  const claude = await screen.findByRole('menuitemcheckbox', { name: /Claude Code/ })
-  expect(claude).toHaveAttribute('aria-disabled', 'true')
-  expect(claude).toHaveTextContent('Entre no Claude Code nesta máquina para usar.')
-  await userEvent.click(screen.getByRole('menuitem', { name: 'Conectar Claude' }))
+  await userEvent.click(await screen.findByRole('tab', { name: 'Claude Code (indisponível)' }))
+  expect(screen.getByRole('tabpanel')).toHaveTextContent('Entre no Claude Code nesta máquina para usar.')
+  await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Conectar Claude' }))
   expect(onLeave).toHaveBeenCalled()
 })
 it('quem não pode abrir conversa geral não vê essa escolha', async () => {

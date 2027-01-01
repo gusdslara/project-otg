@@ -40,6 +40,7 @@ import { chatPath, goBack } from '@/features/shell/nav'
 import { sharedToChat } from '@/features/shell/share'
 import { activityLabel, agentNames, resolveAgents, sendMode } from '@/lib/agents'
 import { errorText, request } from '@/lib/api'
+import { rememberRun } from '@/lib/lastRun'
 import { heard } from '@/lib/heard'
 import { msg, tr, useT } from '@/lib/i18n'
 import { createStore, useStore } from '@/lib/store'
@@ -58,7 +59,8 @@ import { followsEnd } from './follow'
 import { Markdown } from './Markdown'
 import { QueueList } from './QueueList'
 import { afterQueue, agentIn, changeNotices, nameOf, outgoing, queuedRun, sessionRun, strayed, type Pick } from './model'
-import { ModeMenu, RunMenu, RunNotice } from './RunMenu'
+import { ModeMenu, RunNotice } from './RunMenu'
+import { RunPicker } from './RunPicker'
 import { buildTimeline, withoutStopEcho } from './timeline'
 import { askForAgents, isBusy, type AgentPick } from './Agents'
 import { Team, useAgents } from './Team'
@@ -310,6 +312,8 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
       }
       const result = await bring(extra => request<{ queued?: boolean; session?: Session }>(device, 'message', { session: id, text, ...(now ? { now: true } : {}), ...(mode === 'take' ? { take: true } : {}), ...options, ...extra }))
       if (result.queued) setOptimistic(null)
+      // O que a pessoa usa aqui é também o que a próxima conversa nova com este agente oferece.
+      if (choice.model && run?.model) rememberRun(session.agent, { model: run.model.id, effort: run.effort })
       choices.set(map => { const next = new Map(map); next.delete(key); return next })
       void queries.invalidateQueries({ queryKey: ['session-usage', pc, id] })
       queries.setQueryData<SessionDetail>(keys.session(pc, id), d => d && { ...d, session: { ...d.session, ...(result.session && !result.queued ? { model: result.session.model, effort: result.session.effort } : {}) }, mode: runMode, running: d.running || !result.queued })
@@ -426,7 +430,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
                 controls={agent ? narrow => {
                   const onMode = (value: Mode) => choose({ mode: value })
                   return <>
-                    <RunMenu open={tool === 'run'} onOpen={open => setTool(open ? 'run' : null)} agent={agent} run={run!} onChange={pickRun} existing note={data.running ? t('Vale a partir da próxima mensagem.') : undefined} {...(narrow ? { mode: runMode, onMode } : {})} />
+                    <RunPicker pc={pc} open={tool === 'run'} onOpen={open => setTool(open ? 'run' : null)} agent={agent} run={run!} onRun={pickRun} existing note={data.running ? t('Vale a partir da próxima mensagem.') : undefined} {...(narrow ? { mode: runMode, onMode } : {})} />
                     {narrow ? null : <ModeMenu agent={agent} value={runMode} onChange={onMode} />}
                     <UsageMeter open={tool === 'context'} onOpen={open => setTool(open ? 'context' : null)} usage={data.usage} model={run!.base.model ? nameOf(run!.base.model) : t('Modelo não informado')} device={device} session={id} narrow={narrow} write={write && !offline && mode === 'message'}
                       compacting={data.activity?.phase === 'compacting' ? 'now' : data.queue.some(item => /^\/compact(\s|$)/.test(item.text)) ? 'queued' : null} />

@@ -3,8 +3,6 @@
   "{{agent}}: limite não informado": "{{agent}}: límite no informado",
   "{{model}} não aceita o esforço {{from}}: ficou em {{to}}.": "{{model}} no acepta el esfuerzo {{from}}: quedó en {{to}}.",
   "{{model}} não tem ajuste de esforço.": "{{model}} no tiene ajuste de esfuerzo.",
-  "{{name}} não informou quais modelos tem nesta máquina. O modelo mostrado continua valendo.": "{{name}} no informó qué modelos tiene en esta máquina. El modelo mostrado sigue valiendo.",
-  "{{name}} não informou quais modelos tem nesta máquina. Vale o padrão dele.": "{{name}} no informó qué modelos tiene en esta máquina. Se usa su modelo predeterminado.",
   "{{size}} de contexto": "{{size}} de contexto",
   "{{total}} tokens": "{{total}} tokens",
   "{{used}}, limite não informado": "{{used}}, límite no informado",

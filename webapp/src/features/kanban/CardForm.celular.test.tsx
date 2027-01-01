@@ -35,10 +35,14 @@ it('quem programa e quem revisa podem ser Claude Code, Antigravity ou Codex', as
     queries.setQueryData(keys.inventory('casa'), inventory({ agents: { claude: { capabilities }, antigravity: { capabilities }, codex: { capabilities } } }))
   })
   await userEvent.type(title(), 'Exportar a conversa')
-  const agentOf = (role: string) => within(screen.getByRole('group', { name: role })).getByRole('combobox', { name: 'Agente' })
+  const choose = async (role: string, agent: string) => {
+    await userEvent.click(within(screen.getByRole('group', { name: role })).getByRole('button', { name: /^Agente: / }))
+    await userEvent.click(screen.getByRole('tab', { name: agent }))
+    await userEvent.keyboard('{Escape}')
+  }
   for (const [coder, coderId, reviewer, reviewerId] of [['Claude Code', 'claude', 'Antigravity', 'antigravity'], ['Antigravity', 'antigravity', 'Codex', 'codex'], ['Codex', 'codex', 'Claude Code', 'claude']] as const) {
-    await userEvent.selectOptions(agentOf('Quem programa'), coder)
-    await userEvent.selectOptions(agentOf('Quem revisa'), reviewer)
+    await choose('Quem programa', coder)
+    await choose('Quem revisa', reviewer)
     await userEvent.click(screen.getByRole('button', { name: 'Criar card' }))
     expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ coder: expect.objectContaining({ agent: coderId }), reviewer: expect.objectContaining({ agent: reviewerId }) }))
   }

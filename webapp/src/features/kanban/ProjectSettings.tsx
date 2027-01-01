@@ -82,8 +82,10 @@ function SettingsForm({ project }: { project: KanbanProject }) {
         <Toggle label={t('Revisar sozinha')} hint={t('A revisora pega os cards em Pronto e faz o merge se aprovar.')} checked={form.autoReview ?? false} onChange={autoReview => set({ autoReview })} />
         <Toggle label={t('Publicar sozinha')} hint={t('Publica depois do merge. Desligado, espera o botão Publicar.')} checked={form.autoPublish ?? false} onChange={autoPublish => set({ autoPublish })} />
       </div>
-      <AgentPicker label={t('Quem programa')} role="coder" value={form.coder} onChange={coder => set({ coder })} host={project.host} repo={project.repo} fallback={t('Escolher')} />
-      <AgentPicker label={t('Quem revisa')} role="reviewer" value={form.reviewer} onChange={reviewer => set({ reviewer })} host={project.host} repo={project.repo} fallback={t('Escolher')} />
+      <div className="grid gap-3 sm:grid-cols-2">
+      <AgentPicker label={t('Quem programa')} role="coder" value={form.coder} onChange={coder => set({ coder })} host={project.host} repo={project.repo} />
+      <AgentPicker label={t('Quem revisa')} role="reviewer" value={form.reviewer} onChange={reviewer => set({ reviewer })} host={project.host} repo={project.repo} />
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t('Tentativas por card')}><Input type="number" min={1} max={10} value={form.maxAttempts ?? ''} placeholder="3" onChange={event => set({ maxAttempts: number(event.target.value) })} /></Field>
         <Field label={t('Minutos por tentativa')}><Input type="number" min={5} max={1440} value={form.maxMinutes ?? ''} placeholder="60" onChange={event => set({ maxMinutes: number(event.target.value) })} /></Field>

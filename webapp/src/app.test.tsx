@@ -235,7 +235,7 @@ describe('em outro idioma', () => {
   it('os controles do diálogo Nova também estão traduzidos', async () => {
     open('/nova?pc=casa&projeto=p1', { language: 'en' })
     const dialog = await screen.findByRole('dialog', { name: 'New session' })
-    for (const name of [/^Attach$/, /^Agent: Claude Code$/, /^Model: Default, effort High$/, /^Mode: Ask permission$/]) expect(within(dialog).getByRole('button', { name })).toBeInTheDocument()
+    for (const name of [/^Attach$/, /^Agent: Claude Code\. Model: Default, effort High$/, /^Mode: Ask permission$/]) expect(within(dialog).getByRole('button', { name })).toBeInTheDocument()
     expect(dialog.textContent + [...dialog.querySelectorAll('[aria-label]')].map(node => node.getAttribute('aria-label')).join()).not.toMatch(/[ãõç]|Anexar|Padrão|Modo|Escolher/)
     await userEvent.keyboard('{Escape}')
   })

@@ -12,6 +12,8 @@ export interface Run {
   models: Choice[]
   /** O que vale se nada for escolhido. */
   base: { model?: Choice; effort: string }
+  /** O modelo lembrado que o agente não tem mais: no lugar dele vai model. */
+  gone?: string
 }
 
 /** O modelo na lista do agente, também quando o histórico traz o nome inteiro e a lista tem um nome curto. */
@@ -41,11 +43,16 @@ export const agentInCards = (agent: AgentInfo, project: Project | undefined): Ag
   return { id: model.id, label: model.label, resolved: cards, ...(known?.efforts ? { efforts: known.efforts } : {}), ...(known?.contextWindow ? { contextWindow: known.contextWindow } : {}) }
 }), project)
 
-/** Em uma conversa nova: a escolha de agora, a guardada ou a do agente. */
+/**
+ * Em uma conversa nova: a escolha de agora, a guardada ou a do agente. Um modelo guardado que saiu da lista cai no padrão, e gone diz qual era.
+ * Enquanto o agente não disser a lista dele, o guardado continua valendo: não há como saber que saiu.
+ */
 export function newRun(agent: AgentInfo, wanted: Partial<Pick>): Run {
-  const model = agent.models.find(item => item.id === wanted.model) ?? agent.models.find(item => item.id === agent.defaultModel) ?? agent.models[0]
+  const found = findModel(agent, wanted.model), lost = !found && wanted.model ? { id: wanted.model, label: modelLabel(wanted.model), unlisted: true } : undefined
+  const kept = lost && agent.noModels ? lost : undefined
+  const model = found ?? kept ?? agent.models.find(item => item.id === agent.defaultModel) ?? agent.models[0]
   const effort = fitEffort(agent, model, wanted.effort)
-  return { model, effort, models: agent.models, base: { model, effort } }
+  return { model, effort, models: kept ? [kept, ...agent.models] : agent.models, base: { model, effort }, ...(lost && !kept ? { gone: lost.label } : {}) }
 }
 
 /**

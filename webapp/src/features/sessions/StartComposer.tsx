@@ -6,8 +6,9 @@ import { Hint, Tabs } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
 import { Address, MachineName, Origin } from '@/components/Origin'
 import { Composer } from '@/features/chat/Composer'
-import { agentIn, newRun, type Pick } from '@/features/chat/model'
-import { AgentMenu, ModeMenu, RunMenu } from '@/features/chat/RunMenu'
+import { agentIn, nameOf, newRun, type Pick } from '@/features/chat/model'
+import { ModeMenu } from '@/features/chat/RunMenu'
+import { RunPicker } from '@/features/chat/RunPicker'
 import { useCloudSend } from '@/features/cloud/data'
 import { isAway } from '@/features/cloud/moment'
 import { JobCard, useGiveBack } from '@/features/power/Jobs'
@@ -20,6 +21,7 @@ import { request } from '@/lib/api'
 import { agentChoice as choiceOf, initialAgent, resolveAgents, modesFor, usualMode } from '@/lib/agents'
 import type { HostReply, Task } from '@/lib/contract'
 import { heard } from '@/lib/heard'
+import { lastAgent, lastRun, rememberAgent, rememberRun } from '@/lib/lastRun'
 import { msg, useT } from '@/lib/i18n'
 import { commonNames } from '@/lib/sameProject'
 import { saved } from '@/lib/store'
@@ -115,7 +117,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, on: wanted
   const near = wantedPc && !wantedProject ? open.filter(p => p.pc === wantedPc) : open
   const missing = asked && { ...asked, pcName: '', available: false, reason: loading || !inventories.has(asked.pc) ? t('Carregando projetos…') : t('este projeto não está mais nesta máquina.') }
   const wanted = kind === 'general' ? undefined : asked ? find(everywhere, asked.pc + '|' + asked.id) ?? missing : find(projects, projectKey) ?? find(near, lastProject()) ?? homes(choiceAt(choices, lastProject())).find(p => near.includes(p)) ?? near.find(p => p.pc === pcFilter.get()) ?? near[0] ?? open[0] ?? projects[0]
-  const wish = agentChoice ?? saved.get('otg-agent') ?? 'claude'
+  const me = person.me?.user.id, wish = agentChoice ?? lastAgent(fleet.sessions, me)
   // O mesmo projeto pode estar em várias máquinas. Na escolhida ele abre onde está ou, se não está, é baixado antes.
   const choice = wanted && choiceAt(choices, keyOf(wanted))
   // A máquina dele não abre o projeto agora: vale outra que o tenha e, sem nenhuma, uma que possa baixá-lo. Quem já escrevia para uma que caiu não é levado.
@@ -138,7 +140,8 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, on: wanted
   const agents = resolveAgents(inventory)
   const found = agents.find(a => a.id === initialAgent(agents, wish))
   const agent = found && agentIn(found, cloning ? undefined : inventory?.projects.find(p => p.id === project?.id))
-  const run = agent && newRun(agent, { model: model ?? saved.get('otg-model/' + agent.id) ?? undefined, effort: effort ?? saved.get('otg-effort/' + agent.id) ?? undefined })
+  const last = agent && lastRun(agent.id, fleet.sessions, me)
+  const run = agent && newRun(agent, { model: model ?? last?.model, effort: effort ?? last?.effort })
   const pickedMode = modesFor(agent).find(m => m.id === chosenMode)?.id, mode = pickedMode ?? usualMode(agent)
   const ready = agent ? choiceOf(agent) : undefined
 
@@ -225,10 +228,10 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, on: wanted
       <Composer key={text ?? ''} draftKey={autoFocus ? 'otg-new-draft' : 'otg-quick-draft'} initialText={text} initialFiles={files} device={device} target={project && !cloning ? { project: project.id } : undefined} slash={slash} autoFocus={autoFocus} minRows={3} onReady={onReady} onFilled={setFilled}
         placeholder={general !== undefined ? t('Pedir algo: instalar, verificar, configurar…') : t('Descreva a tarefa, o erro ou a ideia…')} label={t('O que você quer fazer?')} sendLabel={t('Iniciar conversa')} sendWith="ctrl" blocked={blocked} note={capabilityNote(agent)} accepts={acceptsOf(agent, inventory)}
         controls={agent ? narrow => {
-          const choose = (pick: Pick) => { setModel(pick.model); setEffort(pick.effort || undefined); saved.set('otg-model/' + agent.id, pick.model); if (pick.effort) saved.set('otg-effort/' + agent.id, pick.effort) }
+          const choose = (pick: Pick) => { setModel(pick.model); setEffort(pick.effort || undefined); rememberRun(agent.id, pick) }
           return <>
-            <AgentMenu agents={agents} value={agent.id} small={narrow} onFix={fix} onChange={id => { setAgent(id); setModel(undefined); setEffort(undefined); saved.set('otg-agent', id) }} />
-            <RunMenu agent={agent} run={run!} onChange={choose} {...(narrow ? { mode, onMode: setMode, plain: true } : {})} />
+            <RunPicker pc={place} loading={place !== undefined && !inventory} agents={agents.map(choiceOf)} agent={agent} run={run!} onRun={choose} onFix={fix}
+              onAgent={id => { setAgent(id); setModel(undefined); setEffort(undefined); rememberAgent(id) }} {...(narrow ? { mode, onMode: setMode } : {})} />
             {narrow ? null : <ModeMenu agent={agent} value={mode} onChange={setMode} />}
           </>
         } : null}
@@ -251,6 +254,7 @@ export function StartComposer({ pc: wantedPc, project: wantedProject, on: wanted
           void queries.invalidateQueries({ queryKey: keys.inventory(device!.id) })
           onStarted(device!.id, result.session.id)
         }} />
+      {run?.gone && run.model && inventory ? <Hint role="status" data-gone-note>{t('{{old}} não está mais na lista do {{agent}}. Esta conversa vai com {{new}}.', { old: run.gone, agent: agent!.name, new: nameOf(run.model) })}</Hint> : null}
       <div className="flex flex-wrap items-center justify-between gap-x-3 empty:hidden">
         {general !== undefined ? <Hint>{t('Conversa geral: não vira card. Fica em Sessões, em Gerais.')}</Hint> : autoCard ? <Hint>{t('Vira card no Kanban.')}</Hint> : null}
         {inventory?.resources && agent ? <PriorityButton named label={t('Prioridade')} value={priority} onPick={value => setPriority(value ?? 'normal')} /> : null}

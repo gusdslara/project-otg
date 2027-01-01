@@ -79,16 +79,16 @@ const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 export function machineData(id: string, now = Date.now()): Row {
   const notebook = id === 'notebook'
   const agents = [
-    { id: 'claude', name: 'Claude Code', available: true, version: '2.3.1', switching: 'next', modelsReason: null, efforts: LEVELS,
+    { id: 'claude', name: 'Claude Code', available: true, version: '2.3.1', switching: 'next', modelsReason: null, listing: { from: 'agent', asking: false, at: now - 5 * MIN, error: null }, efforts: LEVELS,
       models: [{ id: 'default', label: 'Padrão', resolved: 'claude-opus-5-6', efforts: LEVELS, contextWindow: 1_000_000 }, { id: 'claude-opus-5-6', label: 'Opus 5.6', resolved: 'claude-opus-5-6', efforts: LEVELS, contextWindow: 1_000_000 }, { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', resolved: 'claude-sonnet-5-6', efforts: LEVELS, contextWindow: 1_000_000 },
         { id: 'claude-haiku-4-5', label: 'Haiku 4.5', resolved: 'claude-haiku-4-5', efforts: [], contextWindow: 200_000, more: true }, { id: 'claude-opus-4-6', label: 'Opus 4.6', resolved: 'claude-opus-4-6', efforts: ['low', 'medium', 'high', 'max'], contextWindow: 200_000, more: true }],
       commands: [{ name: 'compact', description: 'Resume o contexto' }, { name: 'review', description: 'Revisa o diff atual' }], capabilities: able(['default', 'acceptEdits', 'plan', 'auto'], ALL_FILES) },
-    { id: 'antigravity', name: 'Antigravity (AGY)', available: true, version: '1.4.0', switching: 'next', modelsReason: null, efforts: ['low', 'medium', 'high', 'xhigh'],
+    { id: 'antigravity', name: 'Antigravity (AGY)', available: true, version: '1.4.0', switching: 'next', modelsReason: null, listing: { from: 'agent', asking: false, at: now - 5 * MIN, error: null }, efforts: ['low', 'medium', 'high', 'xhigh'],
       models: [{ id: 'default', label: 'Padrão' }, { id: 'neon', label: 'Neon (Pro)', efforts: ['low', 'medium', 'high'], contextWindow: 512_000 }, { id: 'carbon', label: 'Carbon', efforts: ['low', 'high'], contextWindow: 512_000 }],
       capabilities: able(['default', 'acceptEdits', 'plan'], ALL_FILES) },
     // Em casa o Codex conversa, mas não programa cards; no notebook nem está instalado. Os dois casos aparecem desligados, com o motivo.
-    { id: 'codex', name: 'Codex', available: !notebook, version: notebook ? null : '0.9.2', switching: 'next', modelsReason: notebook ? 'Instale o Codex nesta máquina.' : null, efforts: ['low', 'medium', 'high'],
-      models: [{ id: 'default', label: 'Padrão' }, ...(notebook ? [] : [{ id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', default: true, contextWindow: 272_000 }])],
+    { id: 'codex', name: 'Codex', available: !notebook, version: notebook ? null : '0.9.2', switching: 'next', modelsReason: notebook ? 'Instale o Codex nesta máquina.' : null, listing: { from: notebook ? 'known' : 'agent', asking: false, at: notebook ? null : now - 5 * MIN, error: null }, efforts: ['low', 'medium', 'high'],
+      models: [{ id: 'default', label: 'Padrão' }, ...(notebook ? [{ id: 'gpt-6-luna', label: 'GPT-6-Luna' }] : [{ id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', default: true, contextWindow: 272_000 }])],
       capabilities: able(['default', 'plan'], ['image', 'file'], { coder: false, reviewer: false, reason: 'O isolamento do Codex não funciona nesta máquina, então ele não pode trabalhar sozinho em cards.' }, notebook ? 'Instale o Codex nesta máquina.' : null) },
   ]
   const settings = { codexPolicy: 'default', permissions: 'skip', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', sharpen: 'all', delivery: 'off', mend: 'off', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }

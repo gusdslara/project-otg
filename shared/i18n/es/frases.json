@@ -1005,5 +1005,9 @@
   "O card #{{number}} já vem depois deste. A sequência daria a volta e nenhum dos dois começaria.": "La tarjeta #{{number}} ya va después de esta. La secuencia daría la vuelta y ninguna de las dos empezaría.",
   "Vem depois do card #{{number}}.": "Va después de la tarjeta #{{number}}.",
   "Saiu da sequência.": "Salió de la secuencia.",
-  "Card anterior": "Tarjeta anterior"
+  "Card anterior": "Tarjeta anterior",
+  "O agente respondeu sem a lista de modelos.": "El agente respondió sin la lista de modelos.",
+  "O agente demorou demais para responder.": "El agente tardó demasiado en responder.",
+  "O agente não conseguiu dizer quais modelos tem.": "El agente no pudo decir qué modelos tiene.",
+  "Agente inválido.": "Agente no válido."
 }

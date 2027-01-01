@@ -1,3 +1,4 @@
+import type { ModelListing } from '../../../shared/models'
 import type table from '../../../shared/situations.json'
 import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
 import type { Aside, Review } from '../../../shared/slash'
@@ -99,8 +100,10 @@ export interface AgentInfo {
   id: AgentId; name: string; available: boolean; version: string; models: Choice[]; defaultModel: string; efforts: Choice[]; defaultEffort: string; commands: { name: string; description?: string }[]
   /** Ausente em máquina antiga, que não informa: aí valem as regras de reserva de lib/agents. */
   capabilities?: AgentCapabilities
-  /** O agente não disse quais modelos tem, então só há o padrão. */
+  /** O agente nunca disse quais modelos tem nesta máquina: os da lista são os que o OTG conhece. */
   noModels?: boolean
+  /** De onde veio a lista de modelos, e se a máquina ainda pergunta. */
+  listing: ModelListing
   /** none: o modelo de uma conversa que já existe não muda; só o de uma nova. */
   switching?: 'next' | 'none'
 }
