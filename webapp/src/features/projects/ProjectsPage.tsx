@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleAlert, CircleX, ExternalLink, FolderGit2, Hand, Plus, Search, SquareKanban, TriangleAlert } from 'lucide-react'
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Plate } from '@/components/Brand'
 import { Copy } from '@/components/Copy'
@@ -25,13 +25,15 @@ import { pcFilter, useFleet } from '@/live/hooks'
 import { useMachine, useMachines, useProjectUsage } from '@/live/machines'
 import { ProjectMenu } from './actions'
 import { addProject, canAdd } from './AddProject'
+import { AirState, ProductionMark, useProductions } from './ProductionMark'
+import { airs, tallyOf, type Air, type Production, type Tally } from './production'
 import { OpenProject, ProjectState, type ProjectView } from './ProjectRow'
 import { placeKey, useEveryProject, type Entry } from './useProjects'
 
 type Order = 'uso' | 'cpu' | 'disco' | 'rede' | 'avisos' | 'nome'
 const orders: { id: Order; label: string }[] = [{ id: 'uso', label: msg('RAM') }, { id: 'cpu', label: msg('CPU') }, { id: 'disco', label: msg('Disco') }, { id: 'rede', label: msg('Rede') }, { id: 'avisos', label: msg('Avisos') }, { id: 'nome', label: msg('Nome') }]
 type Group = 'air' | 'work' | 'idle' | 'unknown' | 'folders'
-const groups: { id: Group; label: string }[] = [{ id: 'air', label: msg('No ar') }, { id: 'work', label: msg('Em desenvolvimento') }, { id: 'idle', label: msg('Parados') }, { id: 'unknown', label: msg('Sem estado') }, { id: 'folders', label: msg('Pastas') }]
+const groups: { id: Group; label: string }[] = [{ id: 'air', label: msg('Em produção') }, { id: 'work', label: msg('Em desenvolvimento') }, { id: 'idle', label: msg('Parados') }, { id: 'unknown', label: msg('Sem estado') }, { id: 'folders', label: msg('Pastas') }]
 /** Colunas que só cabem a partir de 56rem. Abaixo disso o que elas dizem desce para dentro da linha, e a tabela é a mesma. */
 const WIDE = 'hidden @min-[56rem]:table-cell', NARROW = '@min-[56rem]:hidden'
 
@@ -41,14 +43,14 @@ const weights: Record<Exclude<Order, 'nome' | 'avisos'>, (entry: Entry) => numbe
   uso: entry => total(entry, usage => known(usage.ram)?.used), cpu: entry => total(entry, usage => known(usage.cpu)), disco: entry => total(entry, usage => known(usage.disk)?.total),
   rede: entry => total(entry, usage => { const net = known(usage.net); return net && net.down + net.up }),
 }
-/** Em que parte da lista ele entra. O que caiu na máquina que serve os sites conta como no ar: é lá que faz falta. */
-function groupOf(entry: Entry, deploys: Set<string>): Group {
+/** Em que parte da lista ele entra. Em produção é o que uma máquina publica ou o que o quadro diz ter endereço de produção, esteja no ar ou não. */
+function groupOf(entry: Entry, production: Production | undefined): Group {
   if (entry.root) return 'folders'
   const states = entry.places.map(place => place.state)
-  if (entry.places.some(place => place.state === 'live' || place.state === 'failed' && deploys.has(place.machine))) return 'air'
+  if (production) return 'air'
   return states.some(state => state === 'running' || state === 'failed') ? 'work' : states.some(state => state === 'stopped') ? 'idle' : 'unknown'
 }
-interface Notes { vulnerable: number; outdated: number; failed: boolean; gone?: string; you: number }
+interface Notes { vulnerable: number; outdated: number; failed: boolean; /** A última publicação não respondeu na conferência. */ silent: boolean; gone?: string; you: number }
 
 /** Todos os projetos das máquinas ao alcance: um por linha, mesmo o que está em duas. A seta abre no lugar; o nome abre ao lado. */
 export default function ProjectsPage() {
@@ -63,28 +65,29 @@ export default function ProjectsPage() {
   const board = useBoard()
   const place = params.get('maquina') ?? chosen
   const { entries, loading, failed } = useEveryProject(all, fleet)
-  const deploys = useMemo(() => new Set(all.filter(machine => machine.role === 'deploy').map(machine => machine.id)), [all])
+  const productions = useProductions(entries, all)
   const here = place ? entries.filter(entry => entry.places.some(item => item.machine === place)) : entries
   const machine = all.find(item => item.id === place), count = here.filter(entry => !entry.root).length
 
   const made = params.get('feito') ?? '', warned = params.get('aviso') === '1'
   const order = orders.find(item => item.id === params.get('ordem'))?.id ?? 'uso'
   const techs = [...new Map(here.flatMap(entry => entry.places.flatMap(item => item.stack ?? [])).map(tech => [tech.id, tech.name]))].sort((a, b) => a[1].localeCompare(b[1]))
-  const notesOf = (entry: Entry): Notes => {
+  const notesOf = (entry: Entry, production?: Production): Notes => {
     const ids = new Set(entry.places.map(item => item.id)), repos = new Set(entry.places.flatMap(item => item.repo ?? []))
     // As mesmas dependências nos dois lugares são um aviso só.
     const deps = entry.places.map(item => known(item.deps)), most = (of: 'vulnerable' | 'outdated') => Math.max(0, ...deps.map(item => item?.[of] ?? 0))
     const gone = entry.places.find(item => item.available === false)
-    return { vulnerable: most('vulnerable'), outdated: most('outdated'), failed: entry.places.some(item => item.state === 'failed'), gone: gone && (heard(gone.reason ?? '') || t('A pasta deste projeto não pode ser lida nesta máquina.')),
+    return { vulnerable: most('vulnerable'), outdated: most('outdated'), failed: entry.places.some(item => item.state === 'failed'), silent: production?.air === 'down' && production.by === 'check', gone: gone && (heard(gone.reason ?? '') || t('A pasta deste projeto não pode ser lida nesta máquina.')),
       you: tally(board.data?.cards.filter(card => ids.has(card.project.id) || card.project.repo && repos.has(card.project.repo)) ?? []).you }
   }
-  const alarm = (notes: Notes) => Number(notes.failed) * 1000 + Number(Boolean(notes.gone)) * 500 + notes.vulnerable * 10 + notes.you
+  const alarm = (notes: Notes) => Number(notes.failed || notes.silent) * 1000 + Number(Boolean(notes.gone)) * 500 + notes.vulnerable * 10 + notes.you
   const wanted = term.trim().toLocaleLowerCase()
-  const rows = here.map(entry => ({ entry, notes: notesOf(entry), group: groupOf(entry, deploys) }))
+  const rows = here.map(entry => { const production = productions.get(entry.key); return { entry, production, notes: notesOf(entry, production), group: groupOf(entry, production) } })
     .filter(({ entry, notes }) => (!wanted || entry.places.some(item => (entry.name + ' ' + item.name + ' ' + (item.repo ?? '')).toLocaleLowerCase().includes(wanted)))
       && (!made || entry.places.some(item => item.stack?.some(tech => tech.id === made))) && (!warned || alarm(notes) > 0))
     .sort((a, b) => (order === 'nome' ? 0 : order === 'avisos' ? alarm(b.notes) - alarm(a.notes) : weights[order](b.entry) - weights[order](a.entry)) || a.entry.name.localeCompare(b.entry.name))
   const filtering = Boolean(wanted || made || warned)
+  const sum = tallyOf(here.map(entry => ({ entry, production: productions.get(entry.key) })))
   const places = new Set(here.flatMap(entry => entry.places.map(item => item.machine)))
   const able = all.filter(item => canAdd(item) && (!place || item.id === place)), adders = able.length ? able : place ? [] : all.filter(canAdd)
   const clear = () => { setTerm(''); set('feito', null); set('aviso', null) }
@@ -123,8 +126,8 @@ export default function ProjectsPage() {
             const closed = (shut[group.id] ?? ((group.id === 'idle' || group.id === 'folders') && rows.some(row => row.group !== 'idle' && row.group !== 'folders'))) && !filtering
             return (
               <tbody key={group.id} data-group={group.id}>
-                <tr><th scope="rowgroup" colSpan={8} className="pb-1 pt-4 text-left font-normal"><h2><button type="button" aria-expanded={!closed} disabled={filtering} onClick={() => setShut({ ...shut, [group.id]: !closed })} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg pr-2 pointer-coarse:min-h-11"><ChevronRight aria-hidden className={cn('size-4 text-muted transition-transform', !closed && 'rotate-90')} />{t(group.label)}<span className="font-mono text-[0.8rem] font-normal text-muted">{list.length}</span></button></h2></th></tr>
-                {closed ? null : list.map(({ entry, notes }) => <Row key={entry.key} entry={entry} notes={notes} open={open === entry.key} toggle={() => setOpen(open === entry.key ? '' : entry.key)} />)}
+                <tr><th scope="rowgroup" colSpan={8} className="pb-1 pt-4 text-left font-normal"><h2 className="flex flex-wrap items-center gap-x-3"><button type="button" aria-expanded={!closed} disabled={filtering} onClick={() => setShut({ ...shut, [group.id]: !closed })} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg pr-2 pointer-coarse:min-h-11"><ChevronRight aria-hidden className={cn('size-4 text-muted transition-transform', !closed && 'rotate-90')} />{t(group.label)}<span className="font-mono text-[0.8rem] font-normal text-muted">{list.length}</span></button>{group.id === 'air' && !filtering ? <AirSummary sum={sum} /> : null}</h2></th></tr>
+                {closed ? null : list.map(({ entry, notes, production }) => <Row key={entry.key} entry={entry} notes={notes} production={production} open={open === entry.key} toggle={() => setOpen(open === entry.key ? '' : entry.key)} />)}
               </tbody>
             )
           })}
@@ -138,7 +141,7 @@ function Head({ by, order, set, right, children }: { by: Order; order: Order; se
   return <th scope="col" aria-sort={on ? by === 'nome' ? 'ascending' : 'descending' : undefined} className={cn('px-2 py-1 font-medium', right ? 'text-right' : 'text-left')}><button type="button" onClick={() => set('ordem', by === 'uso' ? null : by)} className={cn('inline-flex min-h-8 items-center gap-1 rounded hover:text-ink pointer-coarse:min-h-11 pointer-coarse:min-w-11', right && 'justify-end', on && 'text-ink')}>{children}{on ? <Icon className="size-3.5" aria-hidden /> : null}</button></th>
 }
 
-function Row({ entry, notes, open, toggle }: { entry: Entry; notes: Notes; open: boolean; toggle(): void }) {
+function Row({ entry, notes, production, open, toggle }: { entry: Entry; notes: Notes; production?: Production; open: boolean; toggle(): void }) {
   const t = useT()
   const location = useLocation()
   const panel = useId()
@@ -147,7 +150,7 @@ function Row({ entry, notes, open, toggle }: { entry: Entry; notes: Notes; open:
   const [seen, setSeen] = useState('')
   const shown = entry.places.find(place => placeKey(place) === seen) ?? main
   const { machines } = useMachines()
-  const urls = entry.places.flatMap(place => place.urls ?? []).map(url => safeUrl(url)).filter(url => url !== undefined), url = urls[0]
+  const urls = entry.places.flatMap(place => place.urls ?? []).map(url => safeUrl(url)).filter(url => url !== undefined), url = urls[0] ?? production?.url
   const stack = entry.places.find(place => place.stack?.length)?.stack?.[0]
   // Conversar é onde se programa; sem uma máquina dessas, em qualquer uma que deixe.
   const free = entry.places.filter(place => { const found = machines.find(item => item.id === place.machine); return found?.state === 'online' && found.can.includes('sessions.write') && place.available !== false })
@@ -161,8 +164,9 @@ function Row({ entry, notes, open, toggle }: { entry: Entry; notes: Notes; open:
           <div className="flex min-w-0 items-start gap-3">
             <Plate id={stack?.id ?? 'folder'} name={stack?.name ?? t('Projeto')} />
             <div className="grid min-w-0 flex-1 gap-1.5">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pointer-coarse:-mt-3"><Link {...sheetLink(location, 'projeto', placeKey(main))} className="hit min-w-0 rounded font-medium leading-snug [overflow-wrap:anywhere] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{entry.name}</Link>{main.state && online ? <ProjectState state={main.state} /> : null}</div>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 pointer-coarse:-mt-3"><Link {...sheetLink(location, 'projeto', placeKey(main))} className="hit min-w-0 rounded font-medium leading-snug [overflow-wrap:anywhere] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">{entry.name}</Link>{production ? <AirState production={production} /> : main.state && online ? <ProjectState state={main.state} /> : null}</div>
               {url ? <span className="flex min-w-0 pointer-coarse:mb-1.5 pointer-coarse:mt-2.5"><Copy value={url} className="font-mono text-[0.76rem] text-muted"><span className="min-w-0 truncate">{url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span></Copy></span> : main.repo ? <span className="truncate font-mono text-[0.76rem] text-muted">{main.repo}</span> : null}
+              {production ? <ProductionMark production={production} machines={machines} /> : null}
               <div className={cn('grid gap-1.5', NARROW)}>{entry.places.map(place => <div key={placeKey(place)} className="grid min-w-0 gap-0.5"><Where place={place} many={entry.places.length > 1} name={entry.name} /><Brief place={place} /></div>)}<Warnings notes={notes} /></div>
             </div>
           </div>
@@ -220,14 +224,21 @@ function Brief({ place }: { place: ProjectView }) {
 }
 function Warnings({ notes }: { notes: Notes }) {
   const t = useT()
-  if (!notes.failed && !notes.gone && !notes.vulnerable && !notes.outdated && !notes.you) return null
+  if (!notes.failed && !notes.silent && !notes.gone && !notes.vulnerable && !notes.outdated && !notes.you) return null
   return (
     <ul className="grid gap-0.5 text-[0.8rem] @max-[56rem]:flex @max-[56rem]:flex-wrap @max-[56rem]:gap-x-3">
       {notes.failed ? <li className="inline-flex items-center gap-1 font-medium text-danger"><CircleX className="size-3.5 shrink-0" aria-hidden />{t('um serviço caiu')}</li> : null}
+      {notes.silent ? <li className="inline-flex items-center gap-1 font-medium text-danger"><CircleX className="size-3.5 shrink-0" aria-hidden />{t('não respondeu depois da última publicação')}</li> : null}
       {notes.gone ? <li className="text-danger [overflow-wrap:anywhere]">{notes.gone}</li> : null}
       {notes.vulnerable ? <li className="inline-flex items-center gap-1 font-medium text-danger"><CircleAlert className="size-3.5 shrink-0" aria-hidden />{t('{{count}} vulneráveis', { count: notes.vulnerable })}</li> : null}
       {notes.you ? <li className="inline-flex items-center gap-1 text-warn"><Hand className="size-3.5 shrink-0" aria-hidden />{t('{{count}} precisam de você', { count: notes.you })}</li> : null}
       {notes.outdated ? <li className="text-muted">{t('{{count}} atrasadas', { count: notes.outdated })}</li> : null}
     </ul>
   )
+}
+/** Ao lado do título "Em produção": quantos respondem, quantos não, e de quantos não se sabe. */
+function AirSummary({ sum }: { sum: Tally }) {
+  const t = useT()
+  const parts: [Air, number][] = [['down', sum.down], ['stopped', sum.stopped], ['unknown', sum.unknown], ['up', sum.up]]
+  return <span data-summary className="flex flex-wrap items-center gap-x-3 text-[0.8rem] font-normal">{parts.filter(([, count]) => count).map(([air, count]) => <span key={air} data-tone={airs[air].tone} className={cn('whitespace-nowrap', air === 'down' ? 'font-medium text-tone-ink' : 'text-muted')}>{count} {t(airs[air].label)}</span>)}</span>
 }

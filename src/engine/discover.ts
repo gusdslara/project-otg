@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Data } from '../common.ts'
 import { webUrl } from '../kanban/domain.ts'
@@ -28,11 +28,25 @@ export function detectTest(dir: string): string | null {
   return null
 }
 
-/** Public address declared in the deploy manifest of the project. */
-export function manifestUrl(dir: string): string | null {
+/** What the manifest of a folder says: the address, null when it is not a host name, undefined without a manifest. */
+function manifestIn(dir: string): string | null | undefined {
   const manifest = json(join(dir, 'vps-deploy.json'))
-  const domain = manifest?.domain ?? (Array.isArray(manifest?.domains) ? manifest.domains.find((item: Data) => item && !item.skip)?.domain : undefined)
+  if (!manifest) return undefined
+  const domain = manifest.domain ?? (Array.isArray(manifest.domains) ? manifest.domains.find((item: Data) => item && !item.skip)?.domain : undefined)
   return typeof domain === 'string' && HOSTNAME.test(domain) ? 'https://' + domain.toLowerCase() + '/' : null
+}
+const SKIPPED = new Set(['node_modules', 'dist', 'build', 'target', 'vendor'])
+/**
+ * Public address declared in the deploy manifest of the project. A manifest at the root decides. Without one, the part that is
+ * published may be a folder of the project, such as api/ or server/: it counts when all the manifests found there say the same address.
+ */
+export function manifestUrl(dir: string): string | null {
+  const own = manifestIn(dir)
+  if (own !== undefined) return own
+  let folders: string[] = []
+  try { folders = readdirSync(dir, { withFileTypes: true }).filter(item => item.isDirectory() && !item.name.startsWith('.') && !SKIPPED.has(item.name)).slice(0, 80).map(item => join(dir, item.name)) } catch { /* A folder that cannot be read has no manifest to show. */ }
+  const found = new Set(folders.map(manifestIn).filter(url => url !== undefined))
+  return found.size === 1 ? [...found][0]! : null
 }
 
 export async function describe(project: LocalProject, git: Git, github: GitHub): Promise<Data> {

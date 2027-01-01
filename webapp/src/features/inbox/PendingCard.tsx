@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { CardLink } from '@/components/CardLink'
 import { MicButton } from '@/components/MicButton'
 import { SituationIcon } from '@/components/Situation'
-import { Expires } from '@/components/ui/basics'
+import { Expires, Select } from '@/components/ui/basics'
 import { Origin } from '@/components/Origin'
 import { Button, IconButton } from '@/components/ui/button'
 import { liveFor } from '@/features/auth/access'
@@ -164,7 +164,7 @@ function SchemaBody({ item, decide }: { item: Pending; decide(values: object): v
         const numeric = field.type === 'integer' || field.type === 'number'
         return (
           <label key={key} className="grid gap-1 text-sm">{field.title || key}
-            {choices.length ? <select className="field" name={key} required={required} defaultValue=""><option value="" />{choices.map(c => <option key={String(c)} value={String(c)}>{field.type === 'boolean' ? (c ? t('Sim') : t('Não')) : String(c)}</option>)}</select>
+            {choices.length ? <Select name={key} required={required} defaultValue=""><option value="" />{choices.map(c => <option key={String(c)} value={String(c)}>{field.type === 'boolean' ? (c ? t('Sim') : t('Não')) : String(c)}</option>)}</Select>
               : <input className="field" name={key} required={required} type={numeric ? 'number' : 'text'} step={field.type === 'number' ? 'any' : undefined} />}
           </label>
         )

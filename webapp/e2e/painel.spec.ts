@@ -279,3 +279,20 @@ test('sem achados de acessibilidade em 360, 390, 768, 1280 e 1440 px, no claro e
   }
   expect(found).toEqual([])
 })
+
+test('o Painel resume os projetos: o que está no ar e o que não está, cada um com o endereço, e o botão leva à lista inteira', async ({ page, isMobile }) => {
+  await login(page)
+  const summary = page.getByRole('region', { name: 'Resumo dos projetos' })
+  await expect(summary.locator('[data-counts]')).toHaveText(/1 fora do ar.*3 no ar/)
+  const rows = summary.locator('[data-part=air] [data-project]')
+  // O que caiu vem primeiro.
+  await expect(rows.first()).toContainText(/precos.*fora do ar.*precos\.exemplo\.com/)
+  await expect(rows.filter({ hasText: 'project-otg' })).toContainText(/no ar.*otg\.exemplo\.com\.br.*conferido/)
+  await expect(rows.filter({ hasText: 'project-otg' }).getByRole('link', { name: /Abrir project-otg$/ })).toHaveAttribute('href', 'https://otg.exemplo.com.br/')
+  const strip = page.getByRole('navigation', { name: 'Resumo do Painel' })
+  if (isMobile) await expect(strip).toBeHidden()
+  else await expect(strip.getByRole('link', { name: /Em produção/ })).toContainText('1 fora do ar')
+  await summary.getByRole('link', { name: 'Ver todos os projetos' }).click()
+  await expect(page).toHaveURL(/#\/projetos$/)
+  await expect(page.locator('[data-group=air]')).toBeVisible()
+})

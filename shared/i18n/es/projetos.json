@@ -171,5 +171,16 @@
   "É o mesmo projeto que…": "Es el mismo proyecto que…",
   "Preparar {{name}} e começar": "Preparar {{name}} y empezar",
   "Instalar as dependências": "Instalar las dependencias",
-  "Começar a conversa": "Empezar la conversación"
+  "Começar a conversa": "Empezar la conversación",
+  "Em produção": "En producción",
+  "segundo {{machine}}": "según {{machine}}",
+  "ninguém conferiu se responde": "nadie comprobó si responde",
+  "O OTG não sabe se este endereço responde: a máquina que o serve não conta, e nenhuma publicação foi conferida.": "OTG no sabe si esta dirección responde: la máquina que la sirve no lo informa, y ninguna publicación fue comprobada.",
+  "não respondeu depois da última publicação": "no respondió después de la última publicación",
+  "fora do ar": "fuera de línea",
+  "sem conferência": "sin comprobar",
+  "{{count}} fora do ar_one": "{{count}} fuera de línea",
+  "{{count}} fora do ar_other": "{{count}} fuera de línea",
+  "{{count}} no ar_one": "{{count}} en línea",
+  "{{count}} no ar_other": "{{count}} en línea"
 }

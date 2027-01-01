@@ -180,6 +180,15 @@ test('descoberta de testes e endereço do projeto', () => {
   assert.equal(manifest({ domain: 'App.Example.com' }), 'https://app.example.com/')
   assert.equal(manifest({ domains: [{ domain: 'velho.example.com', skip: true }, { domain: 'api.example.com' }] }), 'https://api.example.com/')
   assert.equal(manifest({ domain: 'a.com/../x' }), null)
+  // Sem manifesto na raiz, vale o da parte que é publicada (api/, server/), desde que não haja dois endereços.
+  rmSync(join(dir, 'vps-deploy.json'))
+  assert.equal(manifestUrl(dir), null)
+  const part = (name: string, domain: string) => { mkdirSync(join(dir, name), { recursive: true }); writeFileSync(join(dir, name, 'vps-deploy.json'), JSON.stringify({ domain })) }
+  part('api', 'api.example.com'); part('node_modules/outro', 'x.example.com'); part('.cache', 'y.example.com')
+  assert.equal(manifestUrl(dir), 'https://api.example.com/')
+  part('web', 'www.example.com')
+  assert.equal(manifestUrl(dir), null)
+  assert.equal(manifest({ domain: 'app.example.com' }), 'https://app.example.com/')
   rmSync(dir, { recursive: true })
 })
 
