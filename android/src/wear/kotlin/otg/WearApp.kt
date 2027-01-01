@@ -49,7 +49,8 @@ fun WearApp(model: WearModel, link: MutableStateFlow<String?>, phone: (String) -
         }
         when (path[0]) {
             "back" -> nav.popBackStack()
-            "home" -> nav.popBackStack("home", false)
+            // O relógio não tem a lista de avisos da máquina: a notificação já diz tudo.
+            "home", "alerts" -> nav.popBackStack("home", false)
             "speak" -> {
                 nav.popBackStack("home", false)
                 speak = true

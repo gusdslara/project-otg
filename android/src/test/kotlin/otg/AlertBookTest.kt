@@ -394,20 +394,71 @@ class AlertBookTest {
         assertEquals(0, book.counts.running)
     }
 
+    private fun low(free: String, mount: String = "/") = json(
+        "id" to "space:$mount", "level" to "danger", "value" to free,
+        "what" to json("text" to "Pouco espaço no disco {{mount}}: {{value}} livres.", "params" to json("mount" to mount, "value" to free)),
+    )
+
+    private fun alerts(vararg rows: JSONObject) = book.event(casa, json("type" to "machine.alerts", "alerts" to org.json.JSONArray(rows.toList())))
+
+    @Test
+    fun `pouco espaço toca uma vez, muda calado e sai quando o espaço volta`() {
+        assertEquals("os outros avisos da máquina ficam na tela", emptyList<Change>(), alerts(json("id" to "ram", "level" to "danger", "what" to json("text" to "RAM em 95%."))))
+        val alert = alerts(low("9,5 GB")).also { assertEquals(listOf("d/casa"), it.rang()) }.alert()
+        assertEquals(listOf("Casa · Pouco espaço", "Pouco espaço no disco /: 9,5 GB livres.", "otg://alerts/casa"), listOf(alert.title, alert.body, alert.link))
+        assertEquals(Channel.NEEDS, alert.channel)
+        restart()
+        assertEquals("a mesma medida não muda nada", emptyList<Change>(), alerts(low("9,5 GB")))
+        val less = alerts(low("3,0 GB"), low("8,0 GB", "/dados"))
+        assertEquals(emptyList<String>(), less.rang())
+        assertEquals("Pouco espaço no disco /: 3,0 GB livres.\nPouco espaço no disco /dados: 8,0 GB livres.", less.alert().body)
+        assertEquals(listOf("d/casa"), book.standing().map { it.tag })
+        assertEquals(listOf("d/casa"), alerts().canceled())
+        assertEquals(emptyList<Alert>(), book.standing())
+        assertEquals("de novo sem espaço é outra ocorrência", listOf("d/casa"), alerts(low("9,0 GB")).rang())
+        assertEquals(listOf("d/casa"), book.forget("casa").canceled())
+    }
+
+    @Test
+    fun `pouco espaço dispensado não volta enquanto durar`() {
+        book.hush(alerts(low("9,5 GB")).alert())
+        assertEquals(emptyList<Change>(), alerts(low("9,0 GB")))
+        restart()
+        assertEquals(emptyList<Change>(), alerts(low("8,0 GB")))
+        alerts()
+        assertEquals(listOf("d/casa"), alerts(low("9,0 GB")).rang())
+    }
+
+    @Test
+    fun `a leitura da máquina também avisa do espaço, e a de uma máquina antiga não o dá por resolvido`() {
+        fun read(vararg rows: JSONObject) = book.inventory(casa, snapshot(now).put("alerts", org.json.JSONArray(rows.toList())))
+        assertEquals(listOf("d/casa"), read(low("9,5 GB")).rang())
+        assertEquals(emptyList<Change>(), book.inventory(casa, snapshot(now)))
+        assertEquals(listOf("d/casa"), read().canceled())
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "en")
+    fun `em inglês, o aviso de espaço vem em inglês`() {
+        val alert = alerts(low("9,5 GB")).alert()
+        assertEquals("Casa · Low disk space", alert.title)
+        assertFalse(alert.body, "livres" in alert.body)
+    }
+
     @Test
     fun `toda rota que o app abre existe no console`() {
         val source = java.io.File("../webapp/src/app.tsx").readText()
         val routes = Regex("path: '([^']+)'").findAll(source).map { it.groupValues[1] }.filter { it != "*" }.toList()
         assertTrue(routes.toString(), "kanban/:card?" in routes)
         fun known(hash: String): Boolean {
-            val parts = hash.removePrefix("#/").split("/").filter { it.isNotEmpty() }
+            val parts = hash.removePrefix("#/").substringBefore("?").split("/").filter { it.isNotEmpty() }
             if (parts.isEmpty()) return true
             return routes.any { route ->
                 val names = route.split("/")
                 parts.size <= names.size && names.withIndex().all { (at, name) -> if (at < parts.size) name.startsWith(":") || name == parts[at] else name.endsWith("?") }
             }
         }
-        val hosts = mapOf("session" to listOf("casa", "s1"), "card" to listOf("c1"), "kanban" to emptyList(), "home" to emptyList(), "new" to emptyList(), "sessions" to emptyList())
+        val hosts = mapOf("session" to listOf("casa", "s1"), "card" to listOf("c1"), "alerts" to listOf("casa"), "kanban" to emptyList(), "home" to emptyList(), "new" to emptyList(), "sessions" to emptyList())
         for ((host, path) in hosts) {
             val hash = Links.hash("otg", host, path)!!
             assertTrue("$host abre $hash, que não é uma rota do console", known(hash))
@@ -422,6 +473,7 @@ class AlertBookTest {
         assertEquals("#/s/casa/s1", Links.hash("otg", "session", listOf("casa", "s1")))
         assertEquals("#/s/casa/s1", Links.hash("otg-session", "open", listOf("casa", "s1")))
         assertEquals("#/kanban/c1", Links.hash("otg", "card", listOf("c1")))
+        assertEquals("#/?lado=avisos:casa", Links.hash("otg", "alerts", listOf("casa")))
         assertEquals(null, Links.hash("otg", "card", listOf("../x")))
         assertEquals(null, Links.hash("https", "card", listOf("c1")))
     }

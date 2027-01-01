@@ -601,8 +601,8 @@ class OtgActivity : ComponentActivity() {
                 when {
                     hash != null -> {
                         pendingHash = hash
-                        // A conversa pode estar em outro servidor que não o aberto agora.
-                        if (screen != Screen.ALERTS && (link.host == "session" || link.scheme == "otg-session")) {
+                        // A conversa ou a máquina pode estar em outro servidor que não o aberto agora.
+                        if (screen != Screen.ALERTS && (link.host == "session" || link.host == "alerts" || link.scheme == "otg-session")) {
                             val target = machines.firstOrNull { it.id == link.pathSegments[0] }?.let(Origin::of)
                             if (target != null && console != null && console?.origin != target && !locked) return show(target)
                         }

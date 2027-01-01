@@ -2,7 +2,7 @@ import type table from '../../../shared/situations.json'
 import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
 import type { Aside, Review } from '../../../shared/slash'
 import type { SessionUsage, UsedModel } from '../../../shared/usage'
-import type { CardOrder, HostEventV3, LiveEvent, MachineInfo, QueueRun } from './contract'
+import type { CardOrder, HostEventV3, LiveEvent, MachineAlert, MachineInfo, QueueRun } from './contract'
 
 export type Json = Record<string, unknown>
 export type AgentId = 'claude' | 'codex' | 'antigravity' | (string & {})
@@ -118,6 +118,8 @@ export interface Inventory {
   capabilities?: PcCapabilities
   /** A folga da máquina e quantas conversas esperam a vez. */
   resources?: ResourcesBrief
+  /** Os avisos da máquina. Aqui a tela os lê de GET machine; quem usa este campo é o aplicativo Android. Uma máquina antiga não manda. */
+  alerts?: MachineAlert[]
   agents?: unknown; projects: Project[]; sessions: Session[]; pending: Pending[]
 }
 

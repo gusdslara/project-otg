@@ -17,6 +17,12 @@ export function alertsFor(who: Principal, alerts: MachineAlert[], pathOf: (proje
 }
 
 /**
+ * Whether this client knows the event. The Android app does not ask for the whole of version 3: the measures arrive every few seconds and would
+ * wake the phone for nothing. With alerts=1 it gets only the alerts of the machine.
+ */
+export const knows = (query: Record<string, string> | undefined, item: Data) => Number(query?.v) >= 3 || query?.alerts === '1' && item.type === 'machine.alerts'
+
+/**
  * The part of an event that this person may see, without the field that says whose it is. The relay and the host use the same function,
  * for what is told now and for what is told again after a reconnection.
  */

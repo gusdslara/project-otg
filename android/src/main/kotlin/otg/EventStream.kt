@@ -144,7 +144,7 @@ class EventStream(
 
     private suspend fun connect() = withContext(Dispatchers.IO) {
         val known = cursors.load()
-        val address = url() + if (known == null) "" else "?after=${known.seq}&epoch=${known.epoch}"
+        val address = url().let { base -> if (known == null) base else base + (if ('?' in base) "&" else "?") + "after=${known.seq}&epoch=${known.epoch}" }
         val request = Request.Builder().url(address).header("Accept", "text/event-stream").header("Authorization", "Bearer $token").build()
         val call = http.newBuilder().readTimeout(Api.SILENCE, TimeUnit.SECONDS).build().newCall(request)
         // Uma leitura bloqueada só acorda quando a conexão é fechada.

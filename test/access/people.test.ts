@@ -248,7 +248,7 @@ test('com um projeto só, nada do outro chega: inventário, busca, eventos retom
     assert.deepEqual((await a.call('GET', '/pc/casa/v1/search', undefined, dev, { query: { q: 'assunto comum' } })).body.items.map((item: Data) => item.session), [mine.id])
     assert.equal((await a.call('GET', '/pc/casa/v1/sessions/' + theirs.id, undefined, dev)).status, 404)
     const open = (token: string, query: Record<string, string>) => listen(() => a.call('GET', '/pc/casa/v1/events', undefined, token, { query }))
-    const old = await open(dev, { after: '0', epoch }), v3 = await open(dev, { after: '0', epoch, v: '3' }), whole = await open(admin, { after: '0', epoch, v: '3' })
+    const old = await open(dev, { after: '0', epoch }), v3 = await open(dev, { after: '0', epoch, v: '3' }), whole = await open(admin, { after: '0', epoch, v: '3' }), phone = await open(dev, { after: '0', epoch, alerts: '1' })
     await until(() => whole.items.some(item => item.session?.id === theirs.id))
     // Measures by project are cut for each person, alerts out of reach become a single line, and neither goes to an old app.
     app.host.context.publish('machine.alerts', { alerts: [{ id: 'a', level: 'warn', what: { text: 'Disco' } }, { id: 'b', level: 'danger', what: { text: 'Outro caiu' }, project: other.id }] })
@@ -270,7 +270,11 @@ test('com um projeto só, nada do outro chega: inventário, busca, eventos retom
     }, 5000)
     assert.deepEqual(await listed(dev), ['Disco', '1 aviso é de algo que você não alcança.'])
     assert.equal(old.items.some(item => String(item.type).startsWith('machine')), false)
-    for (const stream of [old, v3]) {
+    // The Android app gets the alerts, by the event and by the whole state, and none of the rest.
+    await until(() => phone.items.some(told))
+    assert.deepEqual([...new Set(phone.items.map(item => String(item.type)).filter(type => type.startsWith('machine')))], ['machine.alerts'])
+    assert.ok(Array.isArray((await a.call('GET', '/pc/casa/v1/inventory', undefined, dev)).body.alerts))
+    for (const stream of [old, v3, phone]) {
       assert.ok(stream.items.some(item => item.session?.id === mine.id))
       assert.doesNotMatch(JSON.stringify(stream.items), new RegExp(theirs.id + '|alheio|"scope"|Outro caiu'))
     }

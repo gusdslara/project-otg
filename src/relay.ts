@@ -22,7 +22,7 @@ import { SITUATIONS, type Situation } from './contract.ts'
 import type { Audience, Push } from './push.ts'
 import { joinRelayModules, RELAY_TABLE, relayModuleFactories, type RelayCall, type RelayContext, type RelayModule, type RelayModuleFactory } from './relay-modules.ts'
 import { accountBoard, BOARD_NEEDS_ALL, HOUR_MS, leavingDeploy, LOCKED_HERE, matchRoute, needsPassword, OLDER_HERE, operationRule, outdated, pairedOnly, requireCapability, ruleFor, unknownRoute } from './routes.ts'
-import { alertsFor, eventFor } from './scope.ts'
+import { alertsFor, eventFor, knows } from './scope.ts'
 import { createSecretBox, secondFactor } from './secret-box.ts'
 import type { Upgrade } from './upgrade.ts'
 import { brief } from './situation.ts'
@@ -1144,11 +1144,10 @@ export function createRelay(
       // Tell the machine right away that someone is watching, instead of on its next poll.
       if (machine.watchers === 1) machine.waiting?.()
     }
-    const v3 = Number(query?.v) >= PROTOCOL
     return eventStream(machine.hub, query, allowed, change, item => {
       const principal = reachOf(who, hostId)
       if (!principal || (String(item.type).startsWith('terminal') && !credentials.confirmation(who.hash).hour && !releasedIn(hostId, who.hash))) return false
-      return eventFor(principal, item, { v3, pathOf: pathOf(machine) }) ?? false
+      return eventFor(principal, item, { v3: knows(query, item), pathOf: pathOf(machine) }) ?? false
     }, watch(who, allowed, hostId))
   }
 

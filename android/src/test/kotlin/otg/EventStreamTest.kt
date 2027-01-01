@@ -62,8 +62,8 @@ class EventStreamTest {
     fun stop() = server.close()
 
     /** Roda o fluxo até `test` valer. Depois de `tries` pausas ele fica esperando, como em uma pausa longa. */
-    private fun follow(tries: Int = 0, test: () -> Boolean) = runBlocking {
-        val stream = EventStream(Api.shared, { server.address + "/events" }, "chave", cursors, feed, {
+    private fun follow(tries: Int = 0, path: String = "/events", test: () -> Boolean) = runBlocking {
+        val stream = EventStream(Api.shared, { server.address + path }, "chave", cursors, feed, {
             pauses += it
             if (pauses.size > tries) awaitCancellation()
         })
@@ -92,6 +92,14 @@ class EventStreamTest {
         assertEquals("/events?after=8&epoch=e1", server.calls.single().path)
         assertEquals(listOf("LIVE", "session:novo"), feed.log.toList())
         assertEquals(Cursor("e1", 9), cursors.saved)
+    }
+
+    @Test
+    fun `a retomada não desfaz o que o endereço já pedia`() {
+        cursors.saved = Cursor("e1", 8)
+        server.answer = { server.stream(hello("e1", 9), event(9, "novo")) }
+        follow(path = "/events?alerts=1") { "session:novo" in feed.log }
+        assertEquals("/events?alerts=1&after=8&epoch=e1", server.calls.single().path)
     }
 
     @Test

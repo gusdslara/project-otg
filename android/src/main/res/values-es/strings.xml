@@ -135,6 +135,7 @@
     <string name="remove">Quitar</string>
     <string name="remove_ask">¿Quitar %1$s?</string>
     <string name="send_failed">No se envió: %1$s</string>
+    <string name="low_space">Poco espacio</string>
     <string name="offline_since">Sin contacto desde %1$s.</string>
     <string name="expired">Sesión vencida. Entra de nuevo.</string>
     <string name="connected_some">Conectado a %1$d de %2$d máquinas</string>

@@ -123,7 +123,7 @@ Em **Ajustes** da máquina, **Terminar a entrega** vem em **Só quando eu pedir*
 
 ### Pouco espaço em disco
 
-Com **menos de 10 GB livres** em um disco de 40 GB ou mais, a máquina mostra um aviso crítico com quanto resta, seja qual for a porcentagem de uso. O painel também manda uma **notificação**, uma vez só, a quem pode ver a máquina e ligou as notificações no navegador. Ela sai quando o espaço volta ou alguém toca em **Está certo assim**. O aplicativo Android ainda não a recebe: nele, o aviso aparece só na tela.
+Com **menos de 10 GB livres** em um disco de 40 GB ou mais, a máquina mostra um aviso crítico com quanto resta, seja qual for a porcentagem de uso. Uma **notificação** chega uma vez só a quem pode ver a máquina: no navegador, para quem ligou as notificações, e no aplicativo do celular e do relógio. Ela sai quando o espaço volta ou alguém toca em **Está certo assim**. No aplicativo, tocar nela abre os avisos da máquina.
 
 ### Corrigir avisos sozinho
 

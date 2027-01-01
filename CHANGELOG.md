@@ -2,6 +2,16 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.21.0
+
+### Antes de atualizar
+
+- **Atualize o painel, as máquinas e o aplicativo**, no celular e no relógio. Com um deles na versão anterior, tudo continua funcionando, mas o aviso de espaço não chega ao aplicativo.
+
+### Novo
+
+- **O aviso de pouco espaço em disco chega ao celular e ao relógio.** Com menos de 10 GB livres, o aplicativo notifica uma vez, atualiza quanto resta sem tocar de novo e tira o aviso quando o espaço volta. Tocar nele no celular abre os avisos da máquina.
+
 ## 0.20.0
 
 ### Antes de atualizar

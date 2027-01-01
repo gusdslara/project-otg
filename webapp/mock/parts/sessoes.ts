@@ -5,7 +5,7 @@ import { legacy, sessionRow, type Row, type Situation } from '../data'
 import { append, attached, capabilities, history, inEffect, run, setQueue } from './conversa'
 import { asked, cardFrom, follow, sessionCard } from './kanban'
 import { mayReach } from './contas'
-import { infoOf } from './maquina'
+import { alertsOf, infoOf } from './maquina'
 import { brief } from './recursos'
 
 export const session = (pc: Pc, id: string): Row => { const row = pc.data.sessions.find((s: Row) => s.id === id); if (!row) throw new Fail(404, 'Sessão não encontrada.'); return row }
@@ -39,7 +39,7 @@ const visible = (pc: Pc, row: Row) => mayReach(pc.id, { project: row.project, ow
 const CHANGES = (body: Row): Row => ({ rename: { title: body.title }, archive: { archived: true }, unarchive: { archived: false }, pin: { pinned: true }, unpin: { pinned: false } })
 export const sessoes: Part = {
   host: {
-    'GET inventory': ({ pc }) => ({ ...(isOld(pc) ? {} : { protocol: pc.data.protocol, resources: brief(pc) }), machine: isOld(pc) ? pc.data.machine : { ...pc.data.machine, ...infoOf(pc) }, settings: { ...pc.data.settings, effective: inEffect(pc) }, agents: isOld(pc) ? pc.data.agents.map(bareAgent) : pc.data.agents, capabilities: capabilities(pc), projects: [...pc.data.projects.filter((item: Row) => mayReach(pc.id, { project: item.id })), ...(pc.data.sessions.some((row: Row) => row.kind === 'general' && visible(pc, row)) ? [{ id: 'geral', name: 'Conversa geral', repos: [], available: true, reason: null }] : [])],
+    'GET inventory': ({ pc }) => ({ ...(isOld(pc) ? {} : { protocol: pc.data.protocol, resources: brief(pc), alerts: alertsOf(pc) }), machine: isOld(pc) ? pc.data.machine : { ...pc.data.machine, ...infoOf(pc) }, settings: { ...pc.data.settings, effective: inEffect(pc) }, agents: isOld(pc) ? pc.data.agents.map(bareAgent) : pc.data.agents, capabilities: capabilities(pc), projects: [...pc.data.projects.filter((item: Row) => mayReach(pc.id, { project: item.id })), ...(pc.data.sessions.some((row: Row) => row.kind === 'general' && visible(pc, row)) ? [{ id: 'geral', name: 'Conversa geral', repos: [], available: true, reason: null }] : [])],
       pending: pc.data.pending.filter((item: Row) => visible(pc, session(pc, item.session))), sessions: pc.data.sessions.filter((row: Row) => visible(pc, row)).map((row: Row) => isOld(pc) ? bare(line(row)) : { ...line(row), askedAt: history(pc, row.id).findLast(m => m.role === 'user')?.at ?? null, ...(pc.data.usage?.[row.id] ? { usage: pc.data.usage[row.id] } : {}) }), sessionsTotal: pc.data.sessions.length + (pc.id === 'casa' ? 120 : 0), now: Date.now(), discovering: false }),
     'GET search': ({ pc, url }) => { const q = url.searchParams.get('q')!.toLowerCase(); return { items: pc.data.sessions.filter((s: Row) => visible(pc, s)).filter((s: Row) => s.title.toLowerCase().includes(q) || history(pc, s.id).some(m => m.text.toLowerCase().includes(q))).slice(0, 20)
       .map((s: Row) => ({ session: s.id, title: s.title, project: s.project, agent: s.agent, at: s.updated, snippet: history(pc, s.id).find(m => m.text.toLowerCase().includes(q))?.text.slice(0, 120) ?? '' })) } },
