@@ -51,6 +51,7 @@ Uso: sh instalar.sh --relay https://otg.exemplo.com --host vps-dev [opções]
   --code-stdin         lê o código de ativação da entrada, em uma linha
   --token-stdin        lê da entrada a credencial de uma máquina que já está no painel, no lugar do código
   --no-service         instala sem ligar
+  --no-open            com --local, não abre o navegador no fim
   --only-files         só baixa e confere a versão, sem trocar a que está em uso
   --yes                não pergunta nada; o que precisa de resposta fica no "não"
 FIM
@@ -59,7 +60,7 @@ FIM
 # ---------- opções ----------
 
 relay='' host='' name='' login='' helper='' agents='' package='' panel='' code='' token=''
-kit='' here=0
+kit='' here=0 quiet=0
 yes=0 service=1 only_files=0 code_stdin=0 token_stdin=0 version_asked=0
 SECRET='a credencial da máquina não vai na linha de comando nem em variável: ela apareceria na lista de processos ou no histórico. Mande-a em uma linha pela entrada, com --token-stdin.'
 new_dirs() { dirs=$(printf '%s\n%s' "$dirs" "$1"); }
@@ -69,7 +70,7 @@ options() {
   while [ "$#" -gt 0 ]; do
     case $1 in
       --help|-h) usage; exit 0 ;;
-      --local) here=1 ;;
+      --local) here=1 ;; --no-open) quiet=1 ;;
       --yes) yes=1 ;; --no-service) service=0 ;; --only-files) only_files=1 ;; --code-stdin) code_stdin=1 ;; --token-stdin) token_stdin=1 ;;
       --token|--token=*) fail "$SECRET" ;;
       --relay|--host|--id|--name|--dir|--login|--helper|--agents|--version|--package|--kit|--setup-relay)
@@ -416,6 +417,7 @@ setup() { # o programa que configura
   [ -z "$host" ] || set -- "$@" --id "$host"
   [ -z "$name" ] || set -- "$@" --name "$name"
   [ "$service" = 1 ] || set -- "$@" --no-service
+  [ "$here$quiet" != 11 ] || set -- "$@" --no-open
   old_ifs=$IFS; IFS='
 '
   for one in $dirs; do [ -z "$one" ] || set -- "$@" --dir "$one"; done

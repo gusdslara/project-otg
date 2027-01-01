@@ -1,4 +1,4 @@
-# Uma etiqueta v1.2.3 vira um rascunho de release com o que o instalador baixa. Quem mantém o projeto revisa e publica.
+# Uma etiqueta v1.2.3 vira um rascunho de release com o que o instalador baixa e os instaladores de cada sistema. Quem mantém o projeto revisa e publica.
 name: Release
 on:
   push:
@@ -10,8 +10,11 @@ jobs:
   conferir:
     uses: ./.github/workflows/ci.yml
 
+  instaladores:
+    uses: ./.github/workflows/instaladores.yml
+
   pacote:
-    needs: conferir
+    needs: [conferir, instaladores]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -23,7 +26,16 @@ jobs:
         with: { node-version: 24 }
       - name: A etiqueta é a versão do código
         run: test "v$(node scripts/versao.ts)" = "$GITHUB_REF_NAME"
-      - run: sh scripts/pacote.sh "$RUNNER_TEMP/saida"
+      # Os mesmos arquivos que acabaram de ser instalados e ligados em cada sistema, e não uma segunda montagem.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: '{base,instalador,linux-*,macos-*,windows-*}', path: '${{ runner.temp }}/saida', merge-multiple: true }
+      - name: Uma lista de somas para tudo
+        run: |
+          cp scripts/atualizar-pc.sh "$RUNNER_TEMP/saida/"
+          cd "$RUNNER_TEMP/saida"
+          sha256sum * >"$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" .
+          grep -q "^PACKAGE_SUM='$(awk -v name="project-otg-${GITHUB_REF_NAME#v}.tar.gz" '$2 == name { print $1 }' SHA256SUMS)'" instalar.sh
+          cat SHA256SUMS
       - name: Rascunho da release
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes "$RUNNER_TEMP"/saida/* scripts/atualizar-pc.sh
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes "$RUNNER_TEMP"/saida/*

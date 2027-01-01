@@ -1,14 +1,15 @@
 #!/bin/sh
 # Instala um pacote num contêiner limpo da distribuição dele e confere que o OTG liga e a primeira conta entra. Precisa de Docker.
-#   sh test/pacotes/prova.sh <pasta com os pacotes> debian|ubuntu|fedora|arch
+#   sh test/pacotes/prova.sh <pasta com os pacotes> debian|ubuntu|fedora|arch [x64|arm64]
 # As dependências vêm da distribuição; o OTG, depois disso, é preparado sem rede nenhuma.
 set -eu
 folder=$(CDPATH='' cd -- "$1" && pwd) here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+cpu=${3:-x64}
 case $2 in
-  debian) image=debian:13 file=$(ls "$folder"/*-linux-x64.deb) add='apt-get update -q >/dev/null && apt-get install -y -q' ;;
-  ubuntu) image=ubuntu:24.04 file=$(ls "$folder"/*-linux-x64.deb) add='apt-get update -q >/dev/null && apt-get install -y -q' ;;
-  fedora) image=fedora:latest file=$(ls "$folder"/*-linux-x64.rpm) add='dnf install -y -q' ;;
-  arch) image=archlinux:latest file=$(ls "$folder"/*-linux-x64.pkg.tar.zst) add='pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm' ;;
+  debian) image=debian:13 file=$(ls "$folder"/*-linux-"$cpu".deb) add='apt-get update -q >/dev/null && apt-get install -y -q' ;;
+  ubuntu) image=ubuntu:24.04 file=$(ls "$folder"/*-linux-"$cpu".deb) add='apt-get update -q >/dev/null && apt-get install -y -q' ;;
+  fedora) image=fedora:latest file=$(ls "$folder"/*-linux-"$cpu".rpm) add='dnf install -y -q' ;;
+  arch) image=archlinux:latest file=$(ls "$folder"/*-linux-"$cpu".pkg.tar.zst) add='pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm' ;;
   *) echo 'Diga debian, ubuntu, fedora ou arch.' >&2; exit 1 ;;
 esac
 box=otg-prova-$2-$$
