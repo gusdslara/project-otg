@@ -20,7 +20,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -50,6 +53,7 @@ class ServerService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private var process: Process? = null
+    @Volatile private var stopping = false
     private val box by lazy { Box(this) }
     private val awake by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "otg:servidor") }
     private val networks = object : ConnectivityManager.NetworkCallback() {
@@ -70,7 +74,8 @@ class ServerService : Service() {
         when (intent?.action) {
             STOP -> stop()
             UPDATE -> if (job?.isActive == true) scope.launch { update() }
-            else -> if (job?.isActive != true) job = scope.launch { keep() }
+            // Ligado de novo enquanto desliga: quem desliga cuida disso no fim.
+            else -> if (!stopping && job?.isActive != true) job = scope.launch { keep() }
         }
         return START_STICKY
     }
@@ -81,7 +86,9 @@ class ServerService : Service() {
         while (scope.isActive) {
             val began = System.currentTimeMillis()
             val failure = runCatching { attend() }.exceptionOrNull()
-            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            // Desligado pela pessoa: sair é o esperado, e nada liga de novo.
+            if (stopping) return
+            currentCoroutineContext().ensureActive()
             Log.w(TAG, "servidor saiu", failure)
             state.value = State.Failed(failure?.message ?: last.ifEmpty { tr(R.string.server_stopped) })
             if (System.currentTimeMillis() - began > 120_000) pause = 2000
@@ -134,12 +141,15 @@ class ServerService : Service() {
     private fun stop() {
         val running = job
         job = null
+        stopping = true
         scope.launch {
             // O banco fecha inteiro antes de o processo sair.
             runCatching { box.run("otg-caixa", "desligar").waitFor(80, TimeUnit.SECONDS) }
-            running?.cancel()
+            running?.cancelAndJoin()
             process?.destroy()
             state.value = State.Off
+            stopping = false
+            if (isWanted(this@ServerService)) { job = scope.launch { keep() }; return@launch }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

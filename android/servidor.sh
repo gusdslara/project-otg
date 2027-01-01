@@ -3,9 +3,9 @@
 #   bash android/servidor.sh <pasta com caixa-<versão>-<x64|arm64>.tar.gz> [arm64|x64] [--release]
 # A caixa sai de scripts/caixa.sh. x64 serve para o emulador.
 set -euo pipefail
-cd "$(dirname "$0")"
 [ "$#" -ge 1 ] || { echo 'Uso: bash android/servidor.sh <pasta com a caixa> [arm64|x64] [--release]' >&2; exit 2; }
 folder="$(cd "$1" && pwd)"; shift
+cd "$(dirname "$0")"
 cpu=arm64 type=debug
 for option in "$@"; do case "$option" in arm64|x64) cpu=$option ;; --release) type=release ;; *) echo "Opção desconhecida: $option" >&2; exit 2 ;; esac; done
 case $cpu in arm64) abi=arm64-v8a ;; x64) abi=x86_64 ;; esac

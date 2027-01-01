@@ -26,8 +26,9 @@ throw new Error('a máquina não apareceu no painel')
 FIM
 otg doctor
 say 'para e liga de novo'
-otg-host stop
+if command -v otg-host >/dev/null; then service() { otg-host "$1"; }; else service() { systemctl --user "$1" otg-host; }; fi
+service stop
 if ls "$HOME"/.local/share/project-otg/painel/banco/postmaster.pid 2>/dev/null; then echo 'o banco ficou aberto' >&2; exit 1; fi
-otg-host start
+service start
 for _ in $(seq 60); do if curl -fsS http://localhost:8787/health >/dev/null 2>&1; then say pronto; exit 0; fi; sleep 1; done
 echo 'não voltou depois de parar' >&2; exit 1

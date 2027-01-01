@@ -21,7 +21,7 @@ if ((Invoke-WebRequest -UseBasicParsing 'http://localhost:8787/health').StatusCo
 Write-Host '== o painel responde no Windows'
 
 $prova = (Wsl -d ProjectOTG --exec wslpath -a ((Join-Path $PSScriptRoot 'dentro.sh') -replace '\\', '/')) | Select-Object -Last 1
-Wsl -d ProjectOTG --cd '~' --exec sh $prova true
+cmd /c "wsl.exe -d ProjectOTG --cd ~ --exec sh $prova true 2>&1"
 if ($LASTEXITCODE -ne 0) { throw 'a prova de dentro falhou' }
 
 Start-Process (Join-Path $Pasta 'desinstalar.exe') -ArgumentList '/S', "_?=$Pasta" -Wait
