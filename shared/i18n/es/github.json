@@ -170,5 +170,6 @@
   "{{count}} issues esperando decisão_one": "{{count}} issue espera una decisión",
   "{{count}} issues esperando decisão_other": "{{count}} issues esperan una decisión",
   "Entrada: {{count}} issues esperando decisão_one": "Entrada: {{count}} issue espera una decisión",
-  "Entrada: {{count}} issues esperando decisão_other": "Entrada: {{count}} issues esperan una decisión"
+  "Entrada: {{count}} issues esperando decisão_other": "Entrada: {{count}} issues esperan una decisión",
+  "Sem escolher, quem analisa é o revisor do projeto.": "Si no eliges, analiza el revisor del proyecto."
 }

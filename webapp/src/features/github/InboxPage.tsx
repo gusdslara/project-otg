@@ -94,7 +94,7 @@ function AutoDialog({ projects, onClose }: { projects: InboxProject[]; onClose()
         <ul className="grid gap-4">{projects.map(project => (
           <li key={project.id} className="grid gap-3 border-t pt-4 first:border-t-0 first:pt-0">
             <Toggle label={projectText(project, projects)} hint={project.repo ?? undefined} checked={project.analyze} disabled={busy === project.id} onChange={analyze => change(project, { analyze })} />
-            {project.analyze ? <AgentPicker label={t('Quem analisa')} role="reviewer" host={project.host} repo={project.repo ?? undefined} value={project.agent as never} fallback={t('O revisor do projeto')} onChange={pick => change(project, { agent: pickBody(pick) })} /> : null}
+            {project.analyze ? <AgentPicker label={t('Quem analisa')} role="reviewer" host={project.host} repo={project.repo ?? undefined} value={project.agent as never} empty={{ text: t('O revisor do projeto'), hint: t('Sem escolher, quem analisa é o revisor do projeto.') }} onChange={pick => change(project, { agent: pickBody(pick) })} /> : null}
           </li>
         ))}</ul>
       </div>

@@ -170,5 +170,6 @@
   "{{count}} issues esperando decisão_one": "{{count}} issue attend une décision",
   "{{count}} issues esperando decisão_other": "{{count}} issues attendent une décision",
   "Entrada: {{count}} issues esperando decisão_one": "Boîte d'entrée : {{count}} issue attend une décision",
-  "Entrada: {{count}} issues esperando decisão_other": "Boîte d'entrée : {{count}} issues attendent une décision"
+  "Entrada: {{count}} issues esperando decisão_other": "Boîte d'entrée : {{count}} issues attendent une décision",
+  "Sem escolher, quem analisa é o revisor do projeto.": "Sans choix, c’est le relecteur du projet qui analyse."
 }

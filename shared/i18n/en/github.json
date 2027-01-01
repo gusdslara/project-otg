@@ -170,5 +170,6 @@
   "{{count}} issues esperando decisão_one": "{{count}} issue waiting for a decision",
   "{{count}} issues esperando decisão_other": "{{count}} issues waiting for a decision",
   "Entrada: {{count}} issues esperando decisão_one": "Inbox: {{count}} issue waiting for a decision",
-  "Entrada: {{count}} issues esperando decisão_other": "Inbox: {{count}} issues waiting for a decision"
+  "Entrada: {{count}} issues esperando decisão_other": "Inbox: {{count}} issues waiting for a decision",
+  "Sem escolher, quem analisa é o revisor do projeto.": "If you choose none, the project reviewer does the analysis."
 }
