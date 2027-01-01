@@ -1,6 +1,9 @@
 /** O primeiro uso e o tutorial, por pessoa, e a versão nova do OTG. Só tipos, e as rotas que vieram depois do contrato. */
 import type { Rule } from './contract.ts'
 
+/** O id de um passo, do guia ou do tutorial, e quantos cabem no progresso de uma pessoa. */
+export const STEP_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/, STEPS_MAX = 300
+
 /** O que já se fez do guia do primeiro uso. step: onde a pessoa estava. skipped: o que ela deixou para depois. */
 export interface FirstUse { state: 'pending' | 'done'; step: string | null; skipped: string[] }
 /** O tutorial em formato de curso. seen: os ids dos passos vistos, como a tela os declara. offered: o convite já apareceu. */

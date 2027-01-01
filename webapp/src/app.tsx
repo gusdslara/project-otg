@@ -30,6 +30,8 @@ const TerminalPage = lazy(() => import('@/features/terminal/TerminalPage'))
 const DesktopPage = lazy(() => import('@/features/desktop/DesktopPage'))
 const FinancePage = lazy(() => import('@/features/finance/FinancePage'))
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'))
+const StartPage = lazy(() => import('@/features/guide/StartPage'))
+const TutorialPage = lazy(() => import('@/features/guide/TutorialPage'))
 const SharedPage = lazy(() => import('@/features/shared/SharedPage'))
 
 /** #/s/<sessão>?pc=<id> vem do app; os endereços antigos não dizem a máquina, então procura em todas. */
@@ -97,6 +99,8 @@ export const routes: RouteObject[] = [{
     { path: 'terminal/:pc', element: <TerminalPage /> },
     { path: 'financeiro', element: <FinancePage /> },
     { path: 'ajustes/:secao?', element: <SettingsPage /> },
+    { path: 'comecar/:passo?', element: <StartPage /> },
+    { path: 'tutorial/:passo?', element: <TutorialPage /> },
     { path: 'pcs/:pc', element: <OldConnectLink /> },
     { path: 'servidores', element: <Moved to="/maquinas" /> },
     { path: 'mais', element: <Moved to="/ajustes" /> },

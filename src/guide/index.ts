@@ -1,11 +1,10 @@
-import type { GuideChange } from '../../shared/guide.ts'
+import { STEP_ID, STEPS_MAX, type GuideChange } from '../../shared/guide.ts'
 import { HttpError, object, reply, type Data } from '../common.ts'
 import type { RelayCall, RelayModule, RelayModuleFactory } from '../relay-modules.ts'
 import { createGuideStore } from './store.ts'
 
-const ID = /^[a-z0-9][a-z0-9.-]{0,63}$/, MAX = 300
-const word = (value: unknown, what: string): string => { if (typeof value !== 'string' || !ID.test(value)) throw new HttpError(400, what + ' inválido.'); return value }
-const words = (value: unknown, what: string): string[] => { if (!Array.isArray(value) || value.length > MAX) throw new HttpError(400, what + ' inválido.'); return [...new Set(value.map(item => word(item, what)))] }
+const word = (value: unknown, what: string): string => { if (typeof value !== 'string' || !STEP_ID.test(value)) throw new HttpError(400, what + ' inválido.'); return value }
+const words = (value: unknown, what: string): string[] => { if (!Array.isArray(value) || value.length > STEPS_MAX) throw new HttpError(400, what + ' inválido.'); return [...new Set(value.map(item => word(item, what)))] }
 const only = (data: Data, names: string[]) => { const other = Object.keys(data).find(name => !names.includes(name)); if (other) throw new HttpError(400, 'Campo desconhecido: ' + other.slice(0, 40)); return data }
 
 /** What came, checked. The ids are of the screen, which may be newer than this: they are only kept. */

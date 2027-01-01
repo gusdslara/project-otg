@@ -154,8 +154,8 @@ export default function KanbanPage() {
         <div className="ml-auto flex items-center gap-2">
           <IconButton icon={SlidersHorizontal} label={t('Ajustes do projeto')} variant="outline" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
-          <Button variant="primary" icon={Plus} className="max-sm:hidden" onClick={() => setParam('novo', '1')}>{t('Novo card')}</Button>
-          <IconButton variant="tonal" icon={Plus} label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
+          <Button variant="primary" icon={Plus} data-tutorial="kanban.novo" className="max-sm:hidden" onClick={() => setParam('novo', '1')}>{t('Novo card')}</Button>
+          <IconButton variant="tonal" icon={Plus} data-tutorial="kanban.novo" label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
         </div>
       </header>
       {controls.paused ? <p role="status" className="bg-warn-soft px-4 py-1.5 text-center text-sm">{controls.reason ? t('Automação parada: {{reason}}.', { reason: heard(controls.reason) }) : t('Automação parada.')} {t('Nenhum card novo começa até você retomar.')}</p> : null}
