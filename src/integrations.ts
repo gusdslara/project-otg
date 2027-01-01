@@ -6,6 +6,7 @@ import { placeOf, providerOf } from '../shared/forge.ts'
 import { HttpError, string, type Data } from './common.ts'
 import { gitlabRepo } from './forge/gitlab-hosts.ts'
 import { githubTracker, gitlabTracker } from './forge/trackers.ts'
+import { cliGraphql, createHub, isHub, ofProject } from './github/hub.ts'
 const exec = promisify(execFile)
 
 const remotePattern = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/
@@ -48,6 +49,22 @@ function failure(error: unknown): HttpError {
   return new HttpError(502, 'O GitHub recusou a operação.')
 }
 
+/** gh with what it asks for by its input, which never shows in the list of programs. It tells the output also when gh ends badly. */
+const ghInput = (token?: string) => (args: string[], input: string) => new Promise<{ out: string; err: string }>(resolve => {
+  const child = execFile('gh', args, { timeout: 20_000, maxBuffer: 16_000_000, env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_HOST: 'github.com', ...(token ? { GH_TOKEN: token } : {}) } },
+    (error, out, err) => resolve({ out, err: err || ((error as Data)?.code === 'ENOENT' ? 'gh auth login' : error?.killed ? 'timeout' : '') }))
+  child.stdin?.on('error', () => {})
+  child.stdin?.end(input)
+})
+
+/** The id of an issue says nothing of whose it is, so it is asked before anything is told or changed. */
+export async function onlyOf(hub: ReturnType<typeof createHub>, repos: string[], data: Data) {
+  const known = repos.map(repo => repo.toLowerCase()), refuse = () => { throw new HttpError(404, 'Esta issue não é deste projeto.') }
+  if (data.action === 'hub-inbox') { if (!Array.isArray(data.repos) || data.repos.some(repo => !known.includes(String(repo).toLowerCase()))) refuse(); return }
+  const { kind, repo } = await hub('hub-item', { id: data.id })
+  if (kind !== 'issue' || !known.includes(String(repo).toLowerCase())) refuse()
+}
+
 export async function github(cwd: string, data: Data, token?: string, account = false) {
   async function gh(args: string[]) {
     try {
@@ -56,6 +73,11 @@ export async function github(cwd: string, data: Data, token?: string, account = 
     } catch (error) { throw failure(error) }
   }
   const repos = account ? [] : await repositories(cwd)
+  if (isHub(data.action)) {
+    const hub = createHub(cliGraphql(ghInput(token)))
+    if (!account && ofProject(data.action)) await onlyOf(hub, repos, data)
+    return hub(data.action, data)
+  }
   const owner = data.owner === undefined ? '@me' : string(data.owner, 'Dono do quadro', 64)
   if (owner !== '@me' && !/^[\w.-]+$/.test(owner)) throw new HttpError(400, 'Dono do quadro inválido.')
 

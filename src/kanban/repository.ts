@@ -12,7 +12,7 @@ const fields = (kinds: Record<Kind, string>, renamed: Record<string, string> = {
 
 const CARD = fields({
   plain: 'id version title spec priority column stage flag flagReason hold holdKey projectId autoReview autoPublish attempt sessionHost sessionId reviewSession branch worktree url contentVersion runVersion round cycle released publishRequested position origin titleBy environment percent doing archivedBy situation situationText queued afterId',
-  json: 'acceptance approvals coder reviewer pr tests review deployment snapshot tasks signal docs',
+  json: 'acceptance approvals coder reviewer pr tests review deployment snapshot tasks signal docs source',
   date: 'createdAt updatedAt archivedAt leaseUntil retryAt situationAt',
   number: 'number costUsd fence',
 }, { column: 'board_column' })
@@ -168,6 +168,9 @@ export class Repository {
   async serializeOrder() {
     await this.query("select pg_advisory_xact_lock(hashtextextended('kanban-order:' || $1::text, 0))")
   }
+
+  /** Whether a card that did not begin waits for this one, so that concluding it or putting it away would let the other one go. */
+  async holds(id: string): Promise<boolean> { return (await this.followers([id])).length > 0 }
 
   /** Everything that comes before a card, put away or not, the nearest first. */
   async chain(id: string): Promise<{ id: string }[]> {

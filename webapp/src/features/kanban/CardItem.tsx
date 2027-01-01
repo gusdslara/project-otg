@@ -1,4 +1,5 @@
 import { SquareKanban } from 'lucide-react'
+import { Brand } from '@/components/Brand'
 import { cardPath } from '@/components/CardLink'
 import { Facts, ItemCard, Whence } from '@/components/ItemCard'
 import { WorkLine } from '@/components/Progress'
@@ -11,11 +12,12 @@ import { cardMachine, useCardState } from './away'
 
 export const CardPlate = () => <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-surface text-muted"><SquareKanban className="size-4.5" aria-hidden /></span>
 export function CardFacts({ card }: { card: Card }) {
+  const t = useT()
   return (
     <Facts>
       <span className="min-w-0 truncate font-medium text-ink">{card.project.name}</span>
       {card.branch ? <span className="min-w-0 truncate font-mono text-[0.76rem]">{card.branch}</span> : null}
-      <span className="shrink-0 font-mono text-[0.76rem]">#{card.number}</span>
+      <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[0.76rem]">{card.source ? <Brand id="github" title={t('Veio do GitHub')} className="size-3.5" /> : null}#{card.number}</span>
     </Facts>
   )
 }

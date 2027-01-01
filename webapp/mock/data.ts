@@ -248,7 +248,7 @@ export function cardRow(project: Row, number: number, now: number, change: Row):
   const row: Row = { id: uid(number), number, version: 1, title: '', spec: '', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, hold: null, position: number,
     project: { id: project.id, name: project.name, repo: project.repo, host: project.host, path: project.path }, coder: project.coder, reviewer: project.reviewer, automation: { review: project.autoReview, publish: project.autoPublish },
     inherits: { coder: true, reviewer: true, review: true, publish: true }, attempt: 0, maxAttempts: project.maxAttempts, session: null, reviewSession: null, origin: 'board', titleBy: 'user', environment: 'main', situationAt: now, stoppedBy: null,
-    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
+    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, source: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
   const percent = row.column === 'delivered' ? 100 : ['ideas', 'todo'].includes(row.column) ? 0 : STAGE_PERCENT[row.stage] ?? 0
   row.progress ??= { percent, done: row.acceptance.filter((item: Row) => item.done).length, total: row.acceptance.length, label: row.column === 'delivered' ? 'Concluído' : STAGE_LABEL[row.stage] ?? '' }
   return row
@@ -276,7 +276,7 @@ export function boardData(now = Date.now()): Row {
   const fromSession = (host: string, id: string, signal: Row) => ({ origin: 'session', titleBy: 'ai', session: { host, id }, signal, inherits: { coder: false, reviewer: true, review: true, publish: true }, edited: true })
   const cards = [
     card(0, 'ideas', 'idle', 'Resumo diário por voz no relógio', { priority: 'low' }),
-    card(1, 'ideas', 'idle', 'Comparar preços por bairro'),
+    card(1, 'ideas', 'idle', 'Comparar preços por bairro', { source: { kind: 'issue', title: 'Comparar preços por bairro', url: 'https://github.com/exemplo/lojamodelo/issues/2', repo: 'exemplo/lojamodelo', number: 2, author: 'ana-exemplo', board: { title: 'Roteiro', url: 'https://github.com/users/exemplo/projects/1' } } }),
     card(0, 'todo', 'idle', 'Exportar uma conversa em Markdown', { priority: 'high', spec: 'Adicionar **Exportar** no menu da conversa.\n\n- inclui ferramentas recolhidas\n- não inclui anexos', acceptance: [{ text: 'Baixa um arquivo .md com o título da conversa', done: false }, { text: 'Funciona no celular', done: false }] }),
     card(1, 'todo', 'queued', 'Aviso quando um preço cai', { environment: 'dev' }),
     card(0, 'coding', 'testing', 'Fila de mensagens editável', { session: { host: 'casa', id: 's-fila' }, lease: 'live', branch: 'otg/5-fila', worktree: '/home/demo/.otg/cards/5', attempt: 1, costUsd: 0.92, tests: engine('running', now - 20_000, { startedAt: now - 20_000 }),

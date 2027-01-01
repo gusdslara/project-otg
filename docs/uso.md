@@ -295,7 +295,7 @@ Com a conta conectada:
 - **Issues:** aparecem na mesma tela das do GitHub, e dá para criar e renomear.
 - **Kanban:** o card abre um MR, espera a pipeline, comenta a revisão e faz o merge. Se o projeto pede aprovação ou tem um passo manual, o card para e pede você. Depois de resolver, retome.
 
-O token vai só para o servidor dele e não aparece em tela, registro nem endereço. Os quadros de issues do GitLab não aparecem no OTG. Os detalhes estão em [GitLab no Project OTG](gitlab.md).
+O token vai só para o servidor dele e não aparece em tela, registro nem endereço. Os quadros de issues do GitLab não aparecem no OTG. Os detalhes estão em [GitLab no Project OTG](gitlab.md). Os quadros e as issues do GitHub estão em [GitHub Projects e issues](github.md).
 
 ## GitHub
 

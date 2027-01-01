@@ -1,0 +1,14 @@
+{
+  "{{count}} itens entraram no Kanban, parados até você liberar._one": "{{count}} item entrou no Kanban, parado até você liberar.",
+  "{{count}} itens entraram no Kanban, parados até você liberar._other": "{{count}} itens entraram no Kanban, parados até você liberar.",
+  "Trazer {{count}} itens para o Kanban_one": "Trazer {{count}} item para o Kanban",
+  "Trazer {{count}} itens para o Kanban_other": "Trazer {{count}} itens para o Kanban",
+  "O quadro tem mais de {{count}} itens. Aqui aparecem os primeiros._one": "O quadro tem mais de {{count}} item. Aqui aparecem os primeiros.",
+  "O quadro tem mais de {{count}} itens. Aqui aparecem os primeiros._other": "O quadro tem mais de {{count}} itens. Aqui aparecem os primeiros.",
+  "{{name}}, com {{count}} itens que vão antes para {{to}}_one": "{{name}}, com {{count}} item que vai antes para {{to}}",
+  "{{name}}, com {{count}} itens que vão antes para {{to}}_other": "{{name}}, com {{count}} itens que vão antes para {{to}}",
+  "{{count}} issues esperando decisão_one": "{{count}} issue esperando decisão",
+  "{{count}} issues esperando decisão_other": "{{count}} issues esperando decisão",
+  "Entrada: {{count}} issues esperando decisão_one": "Entrada: {{count}} issue esperando decisão",
+  "Entrada: {{count}} issues esperando decisão_other": "Entrada: {{count}} issues esperando decisão"
+}

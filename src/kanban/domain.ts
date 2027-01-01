@@ -2,6 +2,7 @@ import { isIP } from 'node:net'
 import { HttpError, object, string, type Data } from '../common.ts'
 import { SITUATIONS, type Check, type Progress, type Situation, type TestReport } from '../contract.ts'
 import { changeOf } from '../../shared/forge.ts'
+import type { CardSource } from '../../shared/github.ts'
 import { holdsNext, waitText, type CardBefore } from '../../shared/sequence.ts'
 import { savedCommand } from './command.ts'
 import { clip, mask } from './text.ts'
@@ -63,6 +64,8 @@ export type Card = {
   afterId: string | null
   fence: number; leaseUntil: number | null
   /** "session" cards follow a conversation the owner started; the engine never touches them. */
+  /** The issue, pull request or draft of GitHub this card was made from. */
+  source: CardSource | null
   origin: 'board' | 'session'; titleBy: 'auto' | 'ai' | 'user'; environment: 'main' | 'dev'
   /** Task list of the agent, highest percentage of this round and what the agent is doing. */
   tasks: Progress | null; percent: number | null; doing: string | null
@@ -478,7 +481,9 @@ export function move(before: Card, column: unknown, now: number): Change {
 /** Text and people as they are now; from here on edits do not reach the agents. */
 function snapshot(card: Card, project: Project) {
   card.snapshot = { title: card.title, spec: card.spec, acceptance: card.acceptance.map(item => item.text),
-    coder: card.coder ?? project.coder, reviewer: card.reviewer ?? project.reviewer }
+    coder: card.coder ?? project.coder, reviewer: card.reviewer ?? project.reviewer,
+    // Who works on it has to know that these are the words of somebody outside.
+    ...(card.source ? { source: { kind: card.source.kind, url: card.source.url, author: card.source.author } } : {}) }
   card.runVersion = card.contentVersion
 }
 
@@ -1081,6 +1086,7 @@ export function cardView(card: Card, base: Project, full: boolean, context: Cont
     progress: progressView(card, project), now: running ? line(state.text) : null, retryAt: card.retryAt,
     branch: card.branch, worktree: card.worktree, pr: card.pr, tests: earlier(card.tests?.state === 'running' && !running ? null : card.tests, again), review: earlier(card.review, again || card.review?.sha !== card.tests?.sha || (card.review?.state === 'rejected' && !card.flag)), deployment: card.deployment, docs: card.docs,
     check: card.origin === 'session' && card.signal?.situation === 'done' ? card.signal.check ?? null : null,
+    source: card.source ?? null,
     edited: card.origin === 'board' && ['coding', 'ready', 'review'].includes(card.column) && card.contentVersion !== card.runVersion,
     url: card.deployment?.url ?? card.url ?? project.url ?? project.detectedUrl, costUsd: card.costUsd, createdAt: card.createdAt, updatedAt: card.updatedAt,
   }

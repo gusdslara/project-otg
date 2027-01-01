@@ -12,14 +12,14 @@ import { useT } from '@/lib/i18n'
 import { saved } from '@/lib/store'
 import { useFleet } from '@/live/hooks'
 import { useMachines } from '@/live/machines'
-import { github } from './github'
+import { github } from '@/features/projects/github'
 
 interface GhBoard { id?: string; number: number; owner: string; title: string }
 interface GhCard { id: string; title: string; status?: string; repository?: string; content?: { url?: string; repository?: string; number?: number } }
 const repoOf = (item: GhCard) => String(item.content?.repository || item.repository || '').replace(/^https:\/\/github\.com\//, '')
 
-/** GitHub Projects da conta: o quadro que já existia, separado do Kanban em que a IA programa. */
-export default function GithubBoardPage() {
+/** Os quadros sem o painel com banco: perguntados direto à máquina, sem ligação com os cards. Com o banco, quem aparece é BoardPage. */
+export function PlainBoard() {
   const t = useT()
   const fleet = useFleet(true), { machines } = useMachines(), choices = choicesOf(fleet.projects)
   const [chosen, setChosen] = useState(() => saved.get('otg-board') ?? '')

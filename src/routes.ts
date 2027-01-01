@@ -1,5 +1,6 @@
 import { OPERATIONS, type Capability, type MachineRole, type OpRule, type Principal, type RouteRule, type Rule } from '../shared/contract.ts'
 import { HttpError, type Data, type Reply } from './common.ts'
+import { isHub, ofProject } from './github/hub.ts'
 
 /** The route tables of the contract, read the same way by the relay and by the host. */
 export type Match = { key: string; params: Record<string, string>; rule: RouteRule }
@@ -48,8 +49,8 @@ export function operationRule(op: unknown): OpRule | undefined {
   return typeof op === 'string' && Object.hasOwn(OPERATIONS, op) ? OPERATIONS[op as keyof typeof OPERATIONS] : undefined
 }
 
-/** Boards belong to the GitHub account of the machine and reach every repository of it, also when the request names a project. */
-export const accountBoard = (body: Data | undefined) => ['boards', 'cards', 'move', 'draft'].includes(String(body?.action))
+/** Boards belong to the GitHub account of the machine and reach every repository of it, also when the request names a project. The issues of a project are of the project. */
+export const accountBoard = (body: Data | undefined) => ['boards', 'cards', 'move', 'draft'].includes(String(body?.action)) || (isHub(body?.action) && !(body!.project !== undefined && ofProject(body!.action)))
 export const BOARD_NEEDS_ALL = 'Os quadros são da conta do GitHub desta máquina e pedem acesso à máquina inteira.'
 
 /** The reason a machine gives for what its host.json closes. The relay reads it, to refuse what would only fail there. */

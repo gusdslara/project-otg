@@ -160,6 +160,7 @@ export const screens: Screen[] = [
   { name: 'kanban filtrado', hash: '#/kanban?situacao=needs', open: async page => { await page.getByRole('button', { name: /^Filtros/ }).waitFor() } },
   // Um card que ainda dá para mover: no celular a coluna aberta é a que está em andamento, e ali quem move é a automação.
   { name: 'kanban: mover card', hash: '#/kanban', open: async page => {
+    await page.getByRole('article').first().waitFor()
     const column = page.getByRole('tablist', { name: 'Colunas' }).getByRole('tab', { name: /^A fazer/ })
     if (await column.isVisible()) await column.click()
     await page.getByRole('button', { name: /^Mover para… \(está em (Ideias|A fazer)\)/ }).first().click(); await menu(page).waitFor()
@@ -188,6 +189,12 @@ export const screens: Screen[] = [
   // O resto do console.
   { name: 'projetos', hash: '#/projetos', open: async page => { await heading('Projetos')(page); await page.getByRole('button', { name: 'Ações de project-otg' }).waitFor() } },
   { name: 'issues', hash: '#/projetos', open: async page => { await page.getByRole('button', { name: 'Ações de project-otg' }).click(); await page.getByRole('menuitem', { name: 'Issues' }).click(); await page.getByText('Terminal some ao girar o celular').waitFor() } },
+  { name: 'card que veio do GitHub', hash: card(2), open: async page => { await page.getByRole('link', { name: 'Abrir exemplo/lojamodelo #2 no GitHub' }).first().waitFor() } },
+  { name: 'colunas do quadro do GitHub', hash: '#/quadro', open: async page => { await page.getByRole('button', { name: 'Ligar as colunas' }).click(); await page.getByLabel('Todo no Kanban').waitFor() }, layer: dialog('Colunas do quadro') },
+  { name: 'quadro do GitHub sem permissão', hash: '#/quadro', open: async page => { await mock(page, 'github', { problem: 'scope' }); await page.reload(); await page.getByText('Falta autorizar os quadros do GitHub').waitFor() }, dirty: true },
+  { name: 'entrada de issues', hash: '#/entrada', open: async page => { await page.getByRole('link', { name: 'Publicar no hub de apps' }).waitFor() } },
+  sheetScreen('item do GitHub', '#/quadro?lado=github:exemplo/1/PVTI_12', 'Aconteceu no'),
+  sheetScreen('issue', '#/entrada?lado=issue:' + uid(901) + '/I_12', 'Aconteceu no'),
   { name: 'quadro do GitHub', hash: '#/quadro', open: async page => { await page.getByRole('button', { name: 'Mover Publicar no hub de apps' }).waitFor() } },
   // Máquinas, aba por aba, e o que ocupa a tela toda.
   { name: 'máquina: visão geral', hash: '#/maquinas/vps', open: async page => { await page.getByRole('region', { name: 'No ar e rodando' }).getByRole('listitem').first().waitFor() } },

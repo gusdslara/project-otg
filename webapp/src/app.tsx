@@ -24,7 +24,8 @@ const RoomPage = lazy(() => import('@/features/room/RoomPage'))
 const KanbanPage = lazy(() => import('@/features/kanban/KanbanPage'))
 const ProjectsPage = lazy(() => import('@/features/projects/ProjectsPage'))
 const IssuesPage = lazy(() => import('@/features/projects/IssuesPage'))
-const GithubBoardPage = lazy(() => import('@/features/projects/GithubBoardPage'))
+const BoardPage = lazy(() => import('@/features/github/BoardPage'))
+const InboxPage = lazy(() => import('@/features/github/InboxPage'))
 const MachinesPage = lazy(() => import('@/features/machines/MachinesPage'))
 const TerminalPage = lazy(() => import('@/features/terminal/TerminalPage'))
 const DesktopPage = lazy(() => import('@/features/desktop/DesktopPage'))
@@ -91,7 +92,8 @@ export const routes: RouteObject[] = [{
     { path: 'projetos', element: <ProjectsPage /> },
     { path: 'projetos/:pc/:id', element: <ProjectLink /> },
     { path: 'issues/:pc/:project', element: <IssuesPage /> },
-    { path: 'quadro', element: <GithubBoardPage /> },
+    { path: 'quadro', element: <BoardPage /> },
+    { path: 'entrada', element: <InboxPage /> },
     { path: 'maquinas/:pc?', element: <MachinesPage /> },
     { path: 'maquinas/:pc/tela', element: <DesktopPage /> },
     { path: 'terminal/:pc', element: <TerminalPage /> },

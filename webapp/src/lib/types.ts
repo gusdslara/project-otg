@@ -1,5 +1,6 @@
 import type { ModelListing } from '../../../shared/models'
 import type table from '../../../shared/situations.json'
+import type { CardSource } from '../../../shared/github'
 import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
 import type { Aside, Review } from '../../../shared/slash'
 import type { SessionUsage, UsedModel } from '../../../shared/usage'
@@ -222,6 +223,8 @@ export interface Card extends Partial<CardOrder> {
   check?: Check | null
   /** Quem parou um card interrompido; e quando o motor tenta de novo sozinho (limite de uso). */
   stoppedBy?: 'user' | 'other' | null; retryAt?: number | null; titleBy?: 'auto' | 'ai' | 'user'
+  /** De onde o card veio, quando veio do GitHub. Falta num relay antigo. */
+  source?: CardSource | null
 }
 export interface EvidenceImage { id: string; width: number; height: number; caption?: string | null; mime: string }
 export interface CardEvent {

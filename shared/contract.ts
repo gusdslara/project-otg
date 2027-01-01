@@ -333,7 +333,7 @@ export interface OpParams {
   'tool.remove': { tool: string; version?: string }
   'tool.default': { tool: string; version: string }
   /** key só existe com method "key" e é gravada no host. */
-  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string }
+  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string; /** Só no GitHub, entrando com a conta: pede também a permissão dos quadros do GitHub Projects. */ projects?: boolean }
   'agent.disconnect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; host?: string }
   'swap.create': { sizeMb: number }
   'swap.remove': Record<string, never>
@@ -597,7 +597,12 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
     terminal: { can: 'users.manage', elevate: 'hour', audit: true }, approve: added('users.manage', { elevate: 'fresh', audit: true, account: true }),
   } },
   'POST settings': onMachine('settings.manage'),
-  'POST github': { actions: { issues: view('cards.view'), boards: view('cards.view'), cards: view('cards.view'), create: view('cards.manage'), update: view('cards.manage'), move: view('cards.manage'), draft: view('cards.manage') } },
+  'POST github': { actions: { issues: view('cards.view'), boards: view('cards.view'), cards: view('cards.view'), create: view('cards.manage'), update: view('cards.manage'), move: view('cards.manage'), draft: view('cards.manage'),
+    // O que o relay pergunta pela conta desta máquina: os quadros, as issues e o que muda neles. As telas usam as rotas github do relay.
+    'hub-boards': added('cards.view'), 'hub-board': added('cards.view'), 'hub-item': added('cards.view'), 'hub-states': added('cards.view'), 'hub-inbox': added('cards.view'),
+    'hub-place': added('cards.manage'), 'hub-options': added('cards.manage'), 'hub-draft': added('cards.manage'), 'hub-reply': added('cards.manage'), 'hub-close': added('cards.manage'), 'hub-reopen': added('cards.manage'),
+    // A pré-análise de uma issue, só com leitura, no projeto de "project".
+    analyze: added('cards.manage'), analysis: added('cards.view'), 'analysis-stop': added('cards.manage') } },
   'POST git': { actions: {
     status: view('files.read'), diff: view('files.read'), log: view('files.read'), branches: view('files.read'),
     // Tudo o que muda a pasta do projeto muda o que a máquina roda depois: fecha com a mesma trava.

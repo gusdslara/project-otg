@@ -20,6 +20,7 @@ import { createDirectory } from './access/directory.ts'
 import { createMachines } from './access/machines.ts'
 import { financeModule } from './finance/index.ts'
 import { createFinanceStore } from './finance/store.ts'
+import { githubModule } from './github/index.ts'
 import { withNames } from './names/index.ts'
 import type { NamesLink } from './names/service.ts'
 import { routeUpgrades } from './upgrade.ts'
@@ -222,7 +223,7 @@ async function boot() {
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
       undefined,
       {
-        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names)], database,
+        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names), githubModule({ kanban: () => board?.(), ...(data.githubToken ? { token: string(data.githubToken, 'Token GitHub', 512) } : {}) })], database,
         devices: readSaved(devicesFile), onDevices: list => keep(devicesFile, list, 'a lista de aparelhos'),
         records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado das máquinas'),
         access: readSaved(accessFile), onAccess: list => keep(accessFile, list, 'os acessos'),

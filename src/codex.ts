@@ -188,6 +188,28 @@ export async function codexAside(cwd: string, thread: string, text: string, env:
   } finally { clearTimeout(timer); server.close() }
 }
 
+/** One request in a thread that Codex does not keep, which may only read, with no network and nobody to ask for more. */
+export async function codexReads(cwd: string, text: string, { env, signal, model, effort }: { env: NodeJS.ProcessEnv; signal: AbortSignal; model?: string | null; effort?: string | null }): Promise<string> {
+  const server = new AppServer(cwd, env), done = Promise.withResolvers<Data>(), cut = () => server.fail('A análise parou.')
+  signal.addEventListener('abort', cut, { once: true })
+  let answer = '', thread = ''
+  server.onRequest = async method => /requestApproval$/.test(method) ? { decision: 'decline' } : undefined
+  server.onNotice = (method, p) => {
+    if (p.threadId && p.threadId !== thread) return
+    if (method === 'item/completed' && p.item?.type === 'agentMessage') answer = String(p.item.text ?? '')
+    else if (method === 'turn/completed') done.resolve(p.turn ?? {})
+  }
+  try {
+    if (signal.aborted) cut()
+    await server.open()
+    thread = String((await server.call('thread/start', { cwd, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', ...(model ? { model } : {}), config: { mcp_servers: {}, ...(effort ? { model_reasoning_effort: effort } : {}) } })).thread?.id ?? '')
+    await server.call('turn/start', { threadId: thread, input: inputOf(text) })
+    const outcome = codexOutcome(await server.until(done.promise))
+    if (outcome.situation !== 'done') throw new Error(outcome.reason)
+    return answer.trim()
+  } finally { signal.removeEventListener('abort', cut); server.close() }
+}
+
 /** What "/review" asks for: what was not committed yet, a branch, a commit or, in words, anything. */
 export function reviewTarget(text: string): Data | undefined {
   const found = /^\/review(?:\s+([\s\S]*))?$/.exec(text.trim())
