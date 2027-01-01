@@ -15,6 +15,7 @@ import { cn, safeUrl } from '@/lib/utils'
 import { cardMachine, useCardState } from './away'
 import { TileActions } from './CardActions'
 import { columnLabel, holding, moveHint, moveTargets, orderMoves, ownUrl, placeOf, priorityLabel, proofOf, waitLine } from './model'
+import { changeOf } from '../../../../shared/forge'
 
 const orderIcon = { top: ArrowUpToLine, up: ArrowUp, down: ArrowDown }
 /** lane: a coluna inteira, quando a tela não deixa arrastar; o menu passa a mudar também a ordem. */
@@ -82,7 +83,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
           {card.docs?.state === 'missing' ? <span data-tone="warn" className={cn(mark, 'shrink-0 whitespace-nowrap font-medium text-tone-ink')}><FileWarning aria-hidden />{t('Sem documentação')}</span> : null}
           {card.environment === 'dev' ? <span className="rounded border px-1 font-mono text-[0.7rem]" title={t('Ambiente de dev')}>{card.environment}</span> : null}
           {card.priority !== 'normal' ? <span className={cn(mark, card.priority === 'high' && 'font-medium text-ink')}><Priority aria-hidden /><span className="sr-only">{t('Prioridade')}: </span>{t(priorityLabel[card.priority])}</span> : null}
-          {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />PR {card.pr.number}</a> : null}
+          {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />{changeOf(card.pr).label}</a> : null}
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(out, 'text-accent')}><ExternalLink aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
         </div>
         <span className="relative z-1 -mb-1.5 -mr-1.5 shrink-0"><MoveMenu card={card} onMove={onMove} lane={lane} trigger={<IconButton icon={ArrowRightLeft} label={t('Mover para… (está em {{column}})', { column: columnLabel(placeOf(card)) })} className="size-8" />} /></span>

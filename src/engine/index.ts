@@ -19,7 +19,8 @@ import { agentEnv, inside, protectedFiles, scriptsChanged, secretFile, secretVal
 import { coderTools, createCardMcp, docsTool, reviewerTools } from './mcp.ts'
 import { docsOf, docsText, saidNotNeeded } from './docs.ts'
 import { endTests, HOST_MARK, TEST_MARK } from '../orphans.ts'
-import type { AgentAbility, Api, Clock, Deployer, DevServers, GitHub, LocalProject, Published, PullRequest, Sessions } from './ports.ts'
+import { providerOf, wordsOf } from '../../shared/forge.ts'
+import type { AgentAbility, Api, Clock, Deployer, DevServers, Forge, LocalProject, Published, PullRequest, Sessions } from './ports.ts'
 import type { Publication } from './publication.ts'
 import { keepPrint, MAX_PRINTS, printFrom, sharePrints } from './prints.ts'
 import { runSteps, type Runner } from './process.ts'
@@ -31,7 +32,7 @@ export type EngineOptions = {
   api: Api
   sessions: Sessions
   git: Git
-  github: GitHub
+  forge: Forge
   deployer: Deployer
   diary: Diary
   /** Folders of this machine that may appear in the Kanban. Nothing outside this list is ever touched. */
@@ -45,7 +46,7 @@ export type EngineOptions = {
   capacity?: number
   tickMs?: number
   pollMs?: number
-  /** How long to wait for GitHub checks before asking for help. */
+  /** How long to wait for the checks of GitHub or GitLab before asking for help. */
   checksMs?: number
   health?: { tries: number; everyMs: number }
   /** After how long the card says that the publication is taking too long. Nothing ends it. */
@@ -114,7 +115,7 @@ const systemClock: Clock = {
 }
 
 export function createEngine(options: EngineOptions) {
-  const { api, sessions, git, github, deployer, diary } = options
+  const { api, sessions, git, forge, deployer, diary } = options
   const clock = options.clock ?? systemClock
   const runner = options.runner ?? runSteps
   const capacity = options.capacity ?? 3
@@ -185,13 +186,15 @@ export function createEngine(options: EngineOptions) {
   }
 
   const homepages = new Map<string, { at: number; url: Promise<string | null> }>()
-  const cached: GitHub = { ...github, homepage(repo) {
+  const cached: Forge = { ...forge, homepage(repo) {
     const saved = homepages.get(repo)
     if (saved && clock.now() - saved.at < 24 * 3_600_000) return saved.url
-    const url = github.homepage(repo).catch(() => null)
+    const url = forge.homepage(repo).catch(() => null)
     homepages.set(repo, { at: clock.now(), url })
     return url
   } }
+
+  const side = (run: Run) => wordsOf(providerOf(run.project.repo))
 
   async function register() {
     registered = clock.now()
@@ -206,7 +209,10 @@ export function createEngine(options: EngineOptions) {
     const projects: Data[] = []
     for (let i = 0; i < found.length; i += 6) projects.push(...await Promise.all(found.slice(i, i + 6).map(project => describe(project, git, cached))))
     abilities = await options.agents?.() ?? {}
-    const answer = await api.call('register', { projects, ...(options.agents ? { agents: abilities } : {}) })
+    const tell = (list: Data[]) => api.call('register', { projects: list, ...(options.agents ? { agents: abilities } : {}) })
+    let answer = await tell(projects)
+    // A relay from before GitLab refuses the whole list because of one of these names. The others cannot be left without their cards.
+    if (answer.status === 400 && /^Repositório inválido/.test(answer.body.error ?? '')) answer = await tell(projects.map(project => providerOf(project.repo) === 'gitlab' ? { ...project, repo: null } : project))
     if (answer.status >= 300) throw new Error('Registro de projetos recusado: ' + answer.body.error)
     ready = true
   }
@@ -254,7 +260,7 @@ export function createEngine(options: EngineOptions) {
     // Nobody heard of a folder that was still being made, so what is in it is only what git took out.
     const half = (path: string) => d.raising === path || (!d.turns && !run.card.worktree && !git.whole(path))
     if (d.worktree && existsSync(d.worktree) && !half(d.worktree)) return d.worktree
-    if (!run.project.repo) throw new Wait('other', 'O projeto não tem um repositório do GitHub em “origin”.')
+    if (!run.project.repo) throw new Wait('other', 'O projeto não tem um repositório do GitHub nem do GitLab em “origin”.')
     const branch = d.branch ?? run.card.branch ?? branchName('feature/' + run.card.number + '-' + slug(run.card.snapshot.title) + (run.card.cycle > 1 ? '-' + run.card.cycle : ''))
     const target = run.project.targetBranch
     const path = d.worktree ?? run.card.worktree ?? place(run)
@@ -270,7 +276,7 @@ export function createEngine(options: EngineOptions) {
     if (existsSync(path) && half(path)) await git.discard(base, path)
     if (!existsSync(path)) {
       const remote = local ? null : await git.remoteHead(base, branch)
-      if (remote && !mine) throw new Wait('other', 'Já existe uma branch ' + branch + ' no GitHub que não foi criada por este card.')
+      if (remote && !mine) throw new Wait('other', 'Já existe uma branch ' + branch + ' no ' + side(run).name + ' que não foi criada por este card.')
       if (remote) await git.fetch(base, branch)
       await raise(run, path, () => git.addWorktree(base, path, branch, local ? null : git.target(remote ? branch : target)))
     }
@@ -646,7 +652,7 @@ export function createEngine(options: EngineOptions) {
     return head
   }
 
-  /** A credential that reaches GitHub is leaked even if the PR is never merged, so this runs before the push. */
+  /** A credential that reaches GitHub or GitLab is leaked even if the PR is never merged, so this runs before the push. */
   async function leaks(run: Run, dir: string, head: string) {
     const base = git.target(run.project.targetBranch)
     const changes = (await git.changes(dir, base, head)).filter(item => item.status !== 'D')
@@ -740,13 +746,13 @@ export function createEngine(options: EngineOptions) {
     if (remote === head) return
     if (remote) {
       await git.fetch(dir, branch)
-      if (!await git.isAncestor(dir, remote, head)) throw new Wait('other', 'A branch ' + branch + ' tem no GitHub commits que não estão na pasta do card. Junte as duas e retome.')
+      if (!await git.isAncestor(dir, remote, head)) throw new Wait('other', 'A branch ' + branch + ' tem no ' + side(run).name + ' commits que não estão na pasta do card. Junte as duas e retome.')
     }
     await checkpoint(run)
     await git.push(dir, branch)
   }
 
-  // Text inside a PR would otherwise notify whoever has that login on GitHub.
+  // Text inside a PR or an MR would otherwise notify whoever has that login there.
   const quiet = (text: string) => clean(text).replace(/(^|[^\w])@(?=\w)/g, '$1@<!-- -->')
 
   async function openingPr(run: Run) {
@@ -755,22 +761,22 @@ export function createEngine(options: EngineOptions) {
     const { repo, targetBranch } = run.project
     const { snapshot, number } = run.card
     await push(run, dir)
-    const pr = await github.find(repo, run.diary.branch) ?? await github.create(repo, {
+    const pr = await forge.find(repo, run.diary.branch) ?? await forge.create(repo, {
       branch: run.diary.branch, base: targetBranch, title: '[OTG-' + number + '] ' + quiet(snapshot.title),
       body: [quiet(clip(snapshot.spec || snapshot.title, 6000)), '', '### Critérios de aceite', ...(snapshot.acceptance.length ? snapshot.acceptance.map((item: string) => '- ' + quiet(item)) : ['Nenhum informado.']),
         '', 'Testes: ' + quiet(run.card.tests.command) + ' em ' + run.card.tests.sha, ...(run.card.docs ? ['', quiet(docsText(run.card.docs))] : []), '', 'Aberto pelo Kanban do Project OTG.'].join('\n'),
     })
     await tell(run, { stage: 'waiting_review', patch: { pr: { number: pr.number, url: pr.url, state: 'open' } },
-      events: [note(run, 'pr:' + pr.number + ':' + run.card.attempt, 'system', 'pr', 'PR #' + pr.number + ' pronto para review.', { url: pr.url })] })
+      events: [note(run, 'pr:' + pr.number + ':' + run.card.attempt, 'system', 'pr', side(run).at + pr.number + ' pronto para review.', { url: pr.url })] })
   }
 
   async function reviewing(run: Run) {
     const d = run.diary
     const { repo, targetBranch } = run.project
     const target = git.target(targetBranch)
-    const pr = await github.get(repo, run.card.pr.number)
+    const pr = await forge.get(repo, run.card.pr.number)
     if (pr.state === 'merged') return merged(run, pr)
-    if (pr.state === 'closed') throw new Wait('other', 'O PR foi fechado no GitHub. Reabra o PR e retome.')
+    if (pr.state === 'closed') throw new Wait('other', 'O ' + side(run).pr + ' foi fechado no ' + side(run).name + '. Reabra o ' + side(run).pr + ' e retome.')
     const dir = await workspace(run)
     await verify(run, dir)
     if (await strayed(run, dir)) {
@@ -785,7 +791,7 @@ export function createEngine(options: EngineOptions) {
       await git.fetch(dir, d.branch)
       // Somebody added commits to the PR. They are welcome, but go through tests and review like any other.
       if (await git.isAncestor(dir, head, remote)) {
-        d.outside = 'Commits feitos por fora entraram no PR. Rodei os testes de novo.'
+        d.outside = 'Commits feitos por fora entraram no ' + side(run).pr + '. Rodei os testes de novo.'
         save(run)
         await git.fastForward(dir, remote)
         head = remote
@@ -814,7 +820,7 @@ export function createEngine(options: EngineOptions) {
     if (d.verdict?.sha !== head || d.verdict.round !== run.card.round) await review(run, head)
     const { state, summary, findings, at = '' } = d.verdict as Verdict & { at?: number }
     const written = [state === 'approved' ? 'Review aprovada.' : 'Review reprovada.', summary, ...findings.map((item, i) => (i + 1) + '. ' + item)].join('\n\n')
-    await github.comment(repo, pr.number, ['review', run.id, run.card.round, head, at].join(':'), quiet(written) + '\n\nCommit revisado: ' + head)
+    await forge.comment(repo, pr.number, ['review', run.id, run.card.round, head, at].join(':'), quiet(written) + '\n\nCommit revisado: ' + head)
     const patch = { review: { state, sha: head, at: clock.now(), summary: [summary, ...findings].join('\n') } }
     const events = [note(run, 'review:' + head + ':' + at, 'reviewer', 'review', written, { url: pr.url, important: state === 'rejected' })]
     if (state === 'rejected') return rework(run, 'A review reprovou a mudança.', reviewRejected(summary, findings), patch, events)
@@ -860,7 +866,7 @@ export function createEngine(options: EngineOptions) {
     const target = git.target(targetBranch)
     const started = clock.now()
     for (;;) {
-      const pr = await github.get(repo, run.card.pr.number)
+      const pr = await forge.get(repo, run.card.pr.number)
       if (pr.state === 'merged') return merged(run, pr)
       const sha = run.card.review?.sha
       const dir = await workspace(run)
@@ -868,19 +874,23 @@ export function createEngine(options: EngineOptions) {
       // Any new commit, on either side, sends the card back through tests and review.
       const current = sha && await git.isAncestor(dir, target, sha) && await git.remoteHead(dir, run.diary.branch) === sha
       if (pr.state === 'closed' || !current) return void await tell(run, { stage: 'reviewing' })
-      const lagging = pr.headSha !== sha || pr.mergeable !== 'yes'
-      if (pr.checks.state === 'failed' && !lagging) return rework(run, 'Verificações do GitHub falharam.', checksFailed(pr.checks.failed))
+      const here = pr.headSha === sha, lagging = !here || pr.mergeable !== 'yes'
+      if (pr.checks.state === 'failed' && (!lagging || (here && pr.blocked))) return rework(run, 'Verificações do ' + side(run).name + ' falharam.', checksFailed(side(run).name, pr.checks.failed))
+      // Nobody but a person presses these buttons. Once the owner takes the card back, this commit goes on.
+      const button = 'manual:' + sha
+      if (here && pr.blocked && pr.checks.state !== 'pending') throw new Wait('other', pr.blocked)
+      if (pr.checks.state === 'manual' && !lagging && !run.card.approvals.includes(button)) throw new Wait('other', 'A pipeline parou num passo manual no GitLab. Rode o passo lá se ele fizer falta, e retome para fazer o merge.', button)
       if (pr.checks.state === 'pending' || lagging) {
-        if (clock.now() - started > (options.checksMs ?? 45 * 60_000)) throw new Wait('other', 'O GitHub não liberou o PR a tempo (verificações pendentes ou PR não mesclável). Retome para esperar de novo.')
+        if (clock.now() - started > (options.checksMs ?? 45 * 60_000)) throw new Wait('other', 'O ' + side(run).name + ' não liberou o ' + side(run).pr + ' a tempo (verificações pendentes ou ' + side(run).pr + ' não mesclável). Retome para esperar de novo.')
         await clock.sleep(Math.max(pollMs, Math.min(15_000, pollMs * 5)), run.cancel.signal)
         continue
       }
       // The last look at the folder: whatever the owner changed while this waited goes along, tested and reviewed.
       if (await git.head(dir) !== sha || await strayed(run, dir)) return void await tell(run, { stage: 'reviewing' })
       await checkpoint(run)
-      await github.merge(repo, pr.number, sha)
-      const after = await github.get(repo, pr.number)
-      if (after.state !== 'merged') throw new Error('O GitHub ainda não confirmou o merge.')
+      await forge.merge(repo, pr.number, sha)
+      const after = await forge.get(repo, pr.number)
+      if (after.state !== 'merged') throw new Error('O ' + side(run).name + ' ainda não confirmou o merge.')
       return merged(run, after)
     }
   }
@@ -891,9 +901,9 @@ export function createEngine(options: EngineOptions) {
     await git.fetch(base, project.targetBranch)
     const sha = pr.mergeSha ?? await git.resolve(base, git.target(project.targetBranch))
     const reviewed = run.card.review?.sha
-    // The target can move in the instant between the last check and the merge; GitHub has no atomic guard for that.
+    // The target can move in the instant between the last check and the merge; neither GitHub nor GitLab has an atomic guard for that.
     const same = reviewed && await git.tree(base, sha).catch(() => '') === await git.tree(base, reviewed).catch(() => '-')
-    const events = [note(run, 'merge:' + pr.number, 'system', 'merge', 'PR #' + pr.number + ' mesclado em ' + project.targetBranch + '. Commit: ' + sha, { url: pr.url, important: true })]
+    const events = [note(run, 'merge:' + pr.number, 'system', 'merge', side(run).at + pr.number + ' mesclado em ' + project.targetBranch + '. Commit: ' + sha, { url: pr.url, important: true })]
     if (!same) events.push(note(run, 'race:' + pr.number, 'system', 'blocker', 'O conteúdo mesclado não é idêntico ao que foi testado e revisado: a branch de destino mudou no mesmo instante, ou o merge foi feito fora do Kanban. Confira antes de publicar.', { important: true }))
     run.diary.merged = sha
     save(run)
@@ -1106,7 +1116,7 @@ export function createEngine(options: EngineOptions) {
     if (closed) return
     swept ??= endTests(options.mark, diary.runs().flatMap(row => row.testing ? [row.testing] : [])).then(count => { if (count) report(new Error('Testes de uma execução anterior encerrados: ' + count + '.')) }, report)
     await swept
-    // Only the first registration holds the loop: a slow GitHub must not let the reservations expire.
+    // Only the first registration holds the loop: a slow GitHub or GitLab must not let the reservations expire.
     if (!ready) await register()
     else if (clock.now() - registered > 10 * 60_000) void register().catch(report)
     const lease = await api.call('lease', { cards: [...active.values()].map(run => ({ ...run.live, card: run.id, fence: run.fence })) })

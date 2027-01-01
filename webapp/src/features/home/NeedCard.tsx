@@ -21,6 +21,7 @@ import { useT } from '@/lib/i18n'
 import { situationInfo } from '@/lib/situations'
 import { safeUrl } from '@/lib/utils'
 import { useMachine } from '@/live/machines'
+import { changeOf } from '../../../../shared/forge'
 
 /**
  * O que espera a pessoa, no tamanho do Painel: o tipo, de onde é, uma linha do que se pede e até 3 respostas. O pedido completo
@@ -118,7 +119,7 @@ function Stopped({ item }: { item: Extract<InboxItem, { kind: 'session' }> }) {
         {view.text ? <p className="line-clamp-2 text-sm [overflow-wrap:anywhere]">{view.text}</p> : null}
         <Actions>
           {review && card ? <LinkButton size="sm" variant="primary" href={'#' + cardPath(card.id)}>{t('Abrir o card')}</LinkButton> : null}
-          {review && pr ? <LinkButton size="sm" variant="ghost" href={pr} target="_blank" rel="noopener noreferrer">{t('Abrir o PR')}</LinkButton> : null}
+          {review && pr && card?.pr ? <LinkButton size="sm" variant="ghost" href={pr} target="_blank" rel="noopener noreferrer">{changeOf(card.pr).kind === 'MR' ? t('Abrir o MR') : t('Abrir o PR')}</LinkButton> : null}
           {review ? <LinkButton size="sm" variant="ghost" href={'#' + chatPath(row.pc, row.id)}>{t('Abrir conversa')}</LinkButton>
             : <StopActions pc={row.pc} id={row.id} waits={Boolean(row.retry)} card={card?.origin === 'session' ? card : undefined} />}
         </Actions>
@@ -148,7 +149,7 @@ function Waiting({ item }: { item: Extract<InboxItem, { kind: 'card' }> }) {
         <Actions>
           {talk ? <StopActions pc={talk.host} id={talk.id} card={card} /> : enter ? chat : null}
           <Button size="sm" variant={address || enter ? 'ghost' : 'primary'} onClick={() => void navigate(cardPath(card.id))}>{t('Abrir o card')}</Button>
-          {pr ? <LinkButton size="sm" variant="ghost" href={pr} target="_blank" rel="noopener noreferrer">{t('Abrir o PR')}</LinkButton> : null}
+          {pr && card.pr ? <LinkButton size="sm" variant="ghost" href={pr} target="_blank" rel="noopener noreferrer">{changeOf(card.pr).kind === 'MR' ? t('Abrir o MR') : t('Abrir o PR')}</LinkButton> : null}
           {enter ? null : chat}
         </Actions>
       </div>

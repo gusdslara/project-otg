@@ -84,8 +84,8 @@ export const reviewRejected = (summary: string, findings: string[]) => [
   '', untrusted('achados da review', [summary, ...findings.map((item, i) => (i + 1) + '. ' + item)].join('\n')),
 ].join('\n')
 
-export const checksFailed = (names: string[]) => [
-  'Os testes locais passaram, mas verificações do GitHub falharam neste commit. Descubra a causa pela configuração do repositório e corrija.',
+export const checksFailed = (where: string, names: string[]) => [
+  'Os testes locais passaram, mas verificações do ' + where + ' falharam neste commit. Descubra a causa pela configuração do repositório e corrija.',
   '', untrusted('verificações com falha', names.join('\n')),
 ].join('\n')
 

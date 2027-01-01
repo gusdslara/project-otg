@@ -29,7 +29,7 @@ export async function scene(behave: Behave = soma, settings: Data = {}, extra: P
   const deployer: Deployer = { async publish({ sha, started }) { started(); published.push(sha); return { ok: web.ok, output: 'saida' } }, async healthy() { return web.healthy } }
   const failures: unknown[] = []
   const base: EngineOptions = {
-    api: localApi('casa', w.service.handleHost), sessions: agents.sessions, git: createGit({ env: remoteEnv, localEnv }), github: hub.github, deployer, diary,
+    api: localApi('casa', w.service.handleHost), sessions: agents.sessions, git: createGit({ env: remoteEnv, localEnv }), forge: hub.github, deployer, diary,
     projects: () => [{ path: repo.checkout, name: 'app', repo: 'dono/app' }], worktrees: join(root, 'cards'), mcpUrl: 'http://127.0.0.1:1/mcp',
     pollMs: 3, retryMs: 1, health: { tries: 2, everyMs: 1 }, onError: error => { failures.push(error) }, ...extra,
   }

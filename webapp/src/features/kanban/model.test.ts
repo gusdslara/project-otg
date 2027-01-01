@@ -155,6 +155,9 @@ describe('falar com a IA', () => {
   it('card mesclado não recebe mensagem para a IA; card de conversa entregue recebe', () => {
     expect(messageBlocked(card({ column: 'delivered' }))).toMatch(/crie outro card/)
     expect(messageBlocked(card({ column: 'review', pr: { number: 1, url: 'https://x.y', state: 'merged' } }))).toMatch(/crie outro card/)
+    const gitlab = { number: 1, url: 'https://gitlab.com/x/y/-/merge_requests/1', state: 'merged' as const }
+    expect(messageBlocked(card({ column: 'review', pr: gitlab }))).toMatch(/^O MR deste card/)
+    expect(moveBlocked(card({ column: 'review', pr: gitlab }), 'todo')).toMatch(/^O MR deste card/)
     expect(messageBlocked(card({ column: 'delivered', origin: 'session' }))).toBe('')
     expect(messageBlocked(card({ column: 'ready' }))).toBe('')
   })

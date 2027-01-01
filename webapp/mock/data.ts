@@ -96,7 +96,7 @@ export function machineData(id: string, now = Date.now()): Row {
   const ref = (n: number, title: string) => ({ id: uid(n), number: n, title })
   if (id === 'vps' || id === 'vazia') return {
     machine: { id, name: { vps: 'VPS de produção', vazia: 'Máquina nova' }[id] }, agents, settings: { ...settings, transcription: 'off', configured: [] }, localVoice: false, capabilities: { command: when(), terminal: when(), images: when(), cloneStart: when() },
-    projects: id === 'vazia' ? [] : [{ id: 'p-loja', name: 'lojamodelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['exemplo/precos'] }, { id: 'p-pagina', name: 'Página inicial', repos: [] }].map(project => ({ ...project, available: true, reason: null })),
+    projects: id === 'vazia' ? [] : [{ id: 'p-loja', name: 'lojamodelo', repos: ['exemplo/lojamodelo'] }, { id: 'p-api', name: 'API de preços', repos: ['gitlab.com/exemplo/loja/precos'] }, { id: 'p-pagina', name: 'Página inicial', repos: [] }].map(project => ({ ...project, available: true, reason: null })),
     // Uma conversa geral: sem projeto e sem card, só de quem a abriu.
     sessions: id === 'vazia' ? [] : [S({ id: 's-geral', kind: 'general', project: 'geral', agent: 'claude', title: 'Renovar o certificado do domínio', titleBy: 'ai', situation: 'done', situationText: 'O certificado vale até março.', updated: now - 27 * 60 * MIN, finished: now - 27 * 60 * MIN, answered: now - 27 * 60 * MIN, cwd: '/home/deploy' })],
     branches: {}, messages: { 's-geral': [{ sequence: 1, role: 'user', text: 'Confira se o certificado do domínio está para vencer.', at: now - 27 * 60 * MIN - 4 * MIN }, { sequence: 2, role: 'assistant', text: 'Renovei com o Caddy. O certificado vale até março.', at: now - 27 * 60 * MIN }] }, pending: [],
@@ -266,7 +266,7 @@ export function boardData(now = Date.now()): Row {
     { id: uid(903), name: 'site', repo: 'exemplo/site', host: 'notebook', path: '/home/demo/site', enabled: false, url: null, ...base },
     { id: uid(904), name: 'Robô de backup', repo: 'exemplo/backup', host: 'termux', path: '/data/data/com.termux/files/home/backup', enabled: true, url: null, ...base },
     // Entrou sozinho no quadro quando uma conversa deste projeto ganhou card.
-    { id: uid(905), name: 'API de preços', repo: 'exemplo/precos', host: 'casa', path: '/home/demo/dev/precos', enabled: false, url: null, ...base },
+    { id: uid(905), name: 'API de preços', repo: 'gitlab.com/exemplo/loja/precos', host: 'casa', path: '/home/demo/dev/precos', enabled: false, url: null, ...base },
   ]
   let number = 0
   const card = (project: number, column: string, stage: string, title: string, extra: Row = {}) => cardRow(projects[project]!, ++number, now, { column, stage, title, createdAt: now - 48 * 60 * MIN, updatedAt: now - number * 7 * MIN, situationAt: now - number * 7 * MIN, ...extra })
@@ -303,7 +303,7 @@ export function boardData(now = Date.now()): Row {
     card(2, 'coding', 'coding', 'Trocar a galeria da página inicial', { ...fromSession('notebook', 's-site', { situation: 'working', text: 'Executando bun run build' }), coder: { agent: 'antigravity', model: 'neon', effort: null }, costUsd: null, progress: { percent: 30, done: 1, total: 5, label: 'Montar a grade' } }),
     card(1, 'review', 'reviewing', 'Cupom de primeira compra', { lease: 'live', doing: 'Lendo o diff do PR', environment: 'dev', pr: pr(19), branch: 'otg/17-cupom', reviewSession: { host: 'casa', id: 's-antiga-0' }, attempt: 1, costUsd: 1.3, automation: { review: true, publish: false },
       tests: passed(66, '66 testes passaram em 19 s', now - 12 * MIN), acceptance: [{ text: 'O cupom vale só na primeira compra', done: true }] }),
-    card(4, 'coding', 'coding', 'Escolher o formato dos relatórios', { ...fromSession('casa', 's-perg', { situation: 'question', text: 'Pergunta: Formato do relatório?' }), coder: { agent: 'codex', model: null, effort: null }, progress: { percent: null, done: 0, total: 0, label: '' } }),
+    card(4, 'coding', 'coding', 'Escolher o formato dos relatórios', { pr: { number: 12, url: 'https://gitlab.com/exemplo/loja/precos/-/merge_requests/12', state: 'open' }, ...fromSession('casa', 's-perg', { situation: 'question', text: 'Pergunta: Formato do relatório?' }), coder: { agent: 'codex', model: null, effort: null }, progress: { percent: null, done: 0, total: 0, label: '' } }),
     // A IA disse que terminou, e a conferência achou o que ela deixou para trás.
     card(1, 'coding', 'coding', 'Corrigir o frete grátis no carrinho', { ...fromSession('casa', 's-antiga-1', { situation: 'done', text: 'Pronto, corrigido!' }), flag: 'needs_you', flagReason: 'Sem commit em lojamodelo: frete.ts, carrinho.tsx. Nenhum deploy foi visto depois da última mudança.', hold: 'other', costUsd: 0.31,
       check: { state: 'pending', items: ['Sem commit em lojamodelo: frete.ts, carrinho.tsx.', 'Nenhum deploy foi visto depois da última mudança.'], at: now - 4 * MIN }, progress: { percent: 90, done: 3, total: 3, label: 'Falta terminar' } }),

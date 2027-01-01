@@ -16,6 +16,8 @@ import type { Api, DevServers, Sessions } from './engine/ports.ts'
 import { commandDeployer } from './engine/process.ts'
 import type { Scope } from './engine/scope.ts'
 import { parseCommand } from './kanban/command.ts'
+import { createForge } from './forge/index.ts'
+import { createGitlab } from './forge/gitlab.ts'
 import { signedHosts } from './forge/gitlab-hosts.ts'
 import type { createHost, TurnExtras } from './host.ts'
 import { findRepositories, isFolder } from './repos.ts'
@@ -164,7 +166,7 @@ export async function startAutomation(host: Host, store: Store, config: Data, co
     api,
     agents: async () => Object.fromEntries((await detectAgents()).map(agent => [agent.id, agent.capabilities.cards])),
     sessions: createSessions(host, store, async cwd => join(await git.commonDir(cwd), '..')),
-    git, github: createGithubCli({ env: toolEnv(), token }), diary, worktrees, env, onError,
+    git, forge: createForge({ github: createGithubCli({ env: toolEnv(), token }), gitlab: createGitlab() }), diary, worktrees, env, onError,
     deployer: commandDeployer({ parse: parseCommand, folder: string(config.database, 'Banco local', 4096) + '.publicacoes', env: remote, secrets: secretValues(env), scope }), scope, mark: host.mark,
     projects: () => findRepositories(host.roots()).filter(({ cwd }) => !host.isHidden(cwd)).map(({ name, cwd }) => ({ name, path: cwd })),
     capacity: Number.isInteger(settings.capacity) ? Math.min(20, Math.max(1, settings.capacity)) : 3,

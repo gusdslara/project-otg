@@ -69,7 +69,7 @@ Copia o banco e a configuração antes de trocar a versão. Se a nova não se co
 ## Mais documentação
 
 - [Instalação, atualização e conserto](docs/instalacao.md)
-- [Uso: situações, permissões, terminal, voz, rede local e GitHub](docs/uso.md)
+- [Uso: situações, permissões, terminal, voz, rede local, GitHub e GitLab](docs/uso.md)
 - [Kanban](docs/kanban.md)
 - [Continuidade: o que volta sozinho depois de uma queda ou de um reinício](docs/continuidade.md)
 - [Nuvem: ligar, parar e reiniciar as máquinas pelo provedor](docs/nuvem.md)

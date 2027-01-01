@@ -27,7 +27,7 @@ test('queda antes ou depois de cada efeito: a retomada entrega sem duplicar nada
     }])) })
     engine = s.start({
       api: fragile(s.base.api, ['call']), git: fragile(s.base.git, ['addWorktree', 'commitAll', 'push', 'addDetached', 'removeWorktree']),
-      github: fragile(s.base.github, ['create', 'comment', 'merge']), sessions: fragile(s.base.sessions, ['start']), deployer: fragile(s.base.deployer, ['publish']),
+      forge: fragile(s.base.forge, ['create', 'comment', 'merge']), sessions: fragile(s.base.sessions, ['start']), deployer: fragile(s.base.deployer, ['publish']),
     })
     const { id } = await s.create(s.project.id)
     let final = await until(async () => { if (crashed) return true; await engine.tick(); const card = await s.card(id); return s.settled(card) && card }, 'queda ' + at)

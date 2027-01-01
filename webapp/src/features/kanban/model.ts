@@ -1,6 +1,7 @@
 import { heard } from '@/lib/heard'
 import { msg, tr } from '@/lib/i18n'
 import { cardSituation, needsYou } from '@/lib/situations'
+import { changeOf } from '../../../../shared/forge'
 import { holdsNext, waitText } from '../../../../shared/sequence'
 import type { Card, CardEvent, Column, CommentReply, KanbanProject, Situation, Stage } from '@/lib/types'
 
@@ -49,11 +50,13 @@ export function canMove(card: Pick<Card, 'column' | 'stage' | 'flag' | 'pr'>, to
 export const moveTargets = (card: Pick<Card, 'column' | 'stage' | 'flag' | 'pr'>) => columns.filter(c => c.id !== card.column && canMove(card, c.id))
 export const moveHint = (from: Column, to: Column) =>
   to === 'review' ? tr('Autoriza a revisão e o merge') : to === 'todo' && from !== 'ideas' ? tr('Refazer a tarefa') : to === 'todo' ? tr('A IA começa quando chegar a vez') : tr('Volta a ser rascunho')
+/** No GitLab o pedido de mudança é um MR. */
+const isMr = (card: Pick<Card, 'pr'>) => Boolean(card.pr && changeOf(card.pr).kind === 'MR')
 export function moveBlocked(card: Pick<Card, 'column' | 'stage' | 'flag' | 'pr'>, to: Column): string {
   if (to === 'coding' || to === 'ready' || to === 'delivered') return tr('{{column}} só recebe cards pela automação.', { column: columnLabel(to) })
   if (to === 'ideas') return tr('Pause o card antes de voltar para Ideias.')
   if (to === 'review' && card.flag) return tr('Resolva a pendência do card antes de mandar para Review.')
-  if (to === 'todo' && card.pr?.state === 'merged') return tr('O PR deste card já foi mesclado. Crie outro card para continuar.')
+  if (to === 'todo' && card.pr?.state === 'merged') return isMr(card) ? tr('O MR deste card já foi mesclado. Crie outro card para continuar.') : tr('O PR deste card já foi mesclado. Crie outro card para continuar.')
   return tr('Este card não pode ir de {{from}} para {{to}}.', { from: columnLabel(card.column), to: columnLabel(to) })
 }
 
@@ -195,7 +198,7 @@ export function progressFacts(card: Card): string[] {
 // ---------- falar com a IA ----------
 /** Por que uma mensagem não pode ir para a IA deste card; vazio quando pode. */
 export const messageBlocked = (card: Card) =>
-  card.origin !== 'session' && (card.column === 'delivered' || card.pr?.state === 'merged') ? tr('O PR deste card já foi mesclado: para pedir mudanças, crie outro card.') : ''
+  card.origin !== 'session' && (card.column === 'delivered' || card.pr?.state === 'merged') ? isMr(card) ? tr('O MR deste card já foi mesclado: para pedir mudanças, crie outro card.') : tr('O PR deste card já foi mesclado: para pedir mudanças, crie outro card.') : ''
 /** A resposta do relay sobre quando a IA vai ler o comentário. */
 export function deliveryText(reply: CommentReply, card: Card): string {
   if (reply.delivered === 'now') return card.origin === 'session' ? tr('Enviado para a conversa. A IA lê agora.') : tr('A IA recebeu agora.')

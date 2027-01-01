@@ -2,6 +2,20 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## Próxima
+
+### Antes de atualizar
+
+- **Atualize o painel e as máquinas.** A conta do GitLab entra pela máquina, e as telas são do painel. Com um deles na versão anterior, o que já funcionava continua igual, e o GitLab só aparece onde os dois estão atualizados. O aplicativo Android continua valendo como está.
+- **Para usar o GitLab**, instale o `glab` em Ferramentas e conecte a conta em **Ajustes → Contas e Drive**. Precisa do `glab` 1.124 ou mais novo.
+
+### Novo
+
+- **Conta do GitLab nas máquinas**, do gitlab.com ou de uma instância própria em https, uma por servidor. Entra pelo link ou com um token, e clone e push passam a usar essa conta.
+- **Projetos do GitLab.** Dá para listar e clonar os seus, inclusive dentro de vários grupos, e publicar no GitLab uma pasta que ainda não tem repositório.
+- **Issues do GitLab** na mesma tela das do GitHub.
+- **Kanban automático no GitLab.** O card abre o MR, espera a pipeline, comenta a revisão e faz o merge só do commit revisado. Falta de aprovação ou passo manual na pipeline param o card e pedem você.
+
 ## 0.21.0
 
 ### Antes de atualizar

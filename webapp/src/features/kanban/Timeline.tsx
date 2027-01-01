@@ -19,6 +19,7 @@ import { useVoicePc } from '@/live/hooks'
 import { useKanban } from './api'
 import { deliveryText, mergeEvidence, messageBlocked } from './model'
 import { isPicture, MAX_PICTURES } from './pictures'
+import { changeOf } from '../../../../shared/forge'
 
 const kinds: Record<string, { label: string; icon: LucideIcon; tone?: ToneName }> = {
   comment: { label: msg('Comentário'), icon: MessageSquareText }, plan: { label: msg('Plano'), icon: ListChecks }, decision: { label: msg('Decisão'), icon: Milestone },
@@ -115,7 +116,7 @@ export function Timeline({ card, events, field }: { card: Card; events: CardEven
             <div className="grid min-w-0 gap-1.5">
               <p className="flex min-h-7 flex-wrap items-center gap-x-2 text-xs text-muted">
                 <span className="inline-flex items-center gap-1 font-medium text-ink"><author.icon className="size-3.5" aria-hidden />{t(author.name)}</span>
-                <span>{t(kind.label)}</span><time dateTime={new Date(event.at).toISOString()} title={ago(event.at)}>{when(event.at)}</time>
+                <span>{event.kind === 'pr' && card.pr ? changeOf(card.pr).kind : t(kind.label)}</span><time dateTime={new Date(event.at).toISOString()} title={ago(event.at)}>{when(event.at)}</time>
               </p>
               {!event.text ? null : event.kind === 'tests' && event.author === 'system' ? <TestRun text={event.text} /> : <div className="text-sm"><Markdown text={event.author === 'system' ? heard(event.text) : event.text} /></div>}
               {event.images?.length && device ? <Gallery label={t('Prints de {{author}}, {{when}}', { author: t(author.name), when: when(event.at) })} images={event.images.map(image => evidenceImage(device, image))} /> : null}

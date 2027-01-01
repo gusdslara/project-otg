@@ -25,6 +25,8 @@ export const webOf = (repo: string | null | undefined): string | undefined => { 
 /** De onde outra máquina baixa. No GitLab vai o endereço inteiro, que também uma máquina de versão anterior entende. */
 export const cloneOf = (repo: string): string => { const place = placeOf(repo); return place?.provider === 'gitlab' ? webOf(repo) + '.git' : repo }
 
+/** As palavras de cada lado dentro de uma frase: "PR 41 no GitHub" e "MR !41 no GitLab". */
+export const wordsOf = (provider: Provider | undefined) => provider === 'gitlab' ? { name: 'GitLab', pr: 'MR', at: 'MR !' } : { name: 'GitHub', pr: 'PR', at: 'PR #' }
 /** Como cada um chama o pedido de mudança: "PR 41" no GitHub e "MR !41" no GitLab. */
 export const changeOf = ({ number, url }: { number: number; url?: string | null }): { provider: Provider; kind: 'PR' | 'MR'; label: string; short: string } =>
   /\/-\/merge_requests\/\d+/.test(url ?? '') ? { provider: 'gitlab', kind: 'MR', label: 'MR !' + number, short: '!' + number } : { provider: 'github', kind: 'PR', label: 'PR ' + number, short: '#' + number }

@@ -1,3 +1,4 @@
+import { placeOf } from '../../shared/forge.ts'
 import { digest, HttpError, id, object, reply, string, type Data, type Reply, type Request } from '../common.ts'
 import { act, advance, cardInput, cardView, checkDev, claim, claimable, Conflict, edit, ensureAgent, follow, inEnvironment, limited, live, message, move, observe, observedInput, order,
   projectAfter, projectInput, projectView, reportInput, sessionInput, spoke, uuid, webUrl, type Agent, type Card, type Change, type Context, type Entry, type Image } from './domain.ts'
@@ -425,7 +426,7 @@ export async function createKanban(options: KanbanOptions) {
         const item = object(raw)
         const folder = string(item.path, 'Pasta', 4096)
         if (!folder.startsWith('/')) throw new HttpError(400, 'Pasta inválida.')
-        if (item.repo && !/^[\w.-]+\/[\w.-]+$/.test(item.repo)) throw new HttpError(400, 'Repositório inválido.')
+        if (item.repo && !placeOf(item.repo)) throw new HttpError(400, 'Repositório inválido.')
         return { path: folder, name: string(item.name, 'Nome', 240), repo: item.repo || null, url: item.url ? webUrl(item.url) : null,
           testCommand: item.testCommand ? string(item.testCommand, 'Comando de teste', 2000) : null,
           targetBranch: projectInput({ targetBranch: item.targetBranch ?? 'main' }).targetBranch }

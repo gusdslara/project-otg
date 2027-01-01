@@ -84,3 +84,7 @@ it('em sequência, diz por qual card espera, o nome dele e por quê; concluído 
   // Com a automação desligada o motivo maior é ela: as duas coisas aparecem.
   expect(tile({ column: 'todo', situation: 'paused', situationText: 'A automação deste projeto está desligada.', after })).toHaveTextContent('A automação deste projeto está desligada.')
 })
+it('card do GitLab mostra o MR com o nome que ele tem lá', () => {
+  const url = 'https://git.exemplo.com/time/web/app/-/merge_requests/41'
+  expect(within(tile({ pr: { number: 41, url, state: 'open' } })).getByRole('link', { name: 'MR !41' })).toHaveAttribute('href', url)
+})
