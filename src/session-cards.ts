@@ -4,7 +4,7 @@ import type { CardRef, Check, SessionChange } from './contract.ts'
 import { pack } from './engine/prints.ts'
 import type { Api } from './engine/ports.ts'
 import { FINISH } from './delivery.ts'
-import { conclusion, factsOf, modelJudge, outside, workOf, type Judge, type Work } from './finish.ts'
+import { conclusion, factsOf, modelJudge, OLD_TESTS, outside, workOf, type Judge, type Work } from './finish.ts'
 import type { CardsMaker, ConversationTools, createHost } from './host.ts'
 import type { CardDraft } from '../shared/slash.ts'
 import { clip, mask, plainLinks } from './kanban/text.ts'
@@ -244,7 +244,9 @@ export function startSessionCards(options: Options) {
     let kept = works.get(id)
     if (works.size > 300) works.clear()
     if (kept?.key !== turn) works.set(id, kept = { key: turn, work: change.extern ? outside(change) : workOf(before => store.page(id, before, 400), cwd) })
-    return { work: kept.work, facts: await factsOf(kept.work, change, cwd, () => neighbours(id, kept.work.since)) }
+    // An old red run that the AI already explained, and a model accepted, is not asked about again at every request.
+    const seen = change.tests?.state === 'failed' && store.setting('testsSeen:' + id) === String(change.tests.at)
+    return { work: kept.work, facts: await factsOf(kept.work, seen ? { ...change, tests: null } : change, cwd, () => neighbours(id, kept.work.since)) }
   }
 
   /** Looks at what is really there when a turn ends, and tells the board. An answer about a turn that is no longer the last one is dropped. */
@@ -264,6 +266,7 @@ export function startSessionCards(options: Options) {
       const blind = facts.pending.length || verdict ? 0 : (before?.blind ?? 0) + 1
       const value = conclusion(facts, verdict, Date.now(), wentBack(id) > 0 || /\d+$/.exec(store.setting('delivery:' + id) ?? '')?.[0] === String(store.lastRequestOf(id)?.sequence))
       if (value.state !== 'complete' && !value.owner && (verdict || facts.pending.length) && goBack(id, turn, now, value.items)) return
+      if (value.state === 'complete' && facts.doubts.includes(OLD_TESTS) && change.tests) store.configure('testsSeen:' + id, String(change.tests.at))
       keep({ key: turn, facts: digest(JSON.stringify(facts)), blind, value })
     }).catch(error => {
       report(error)

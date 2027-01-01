@@ -170,7 +170,8 @@ Plataformas: W = web, A = Android, R = relógio (Wear OS), S = servidor (host e 
   - Situação: provado com uma Hostinger falsa.
 - [x] R119 (W) O uso dos agentes cabe em menos altura: um cartão por agente, lado a lado, com as contas dele em máquinas diferentes na mesma linha, e cada janela em uma linha com a hora de renovar.
 - [x] R120 (W) O bloco de uso começa recolhido em uma linha, com Claude, Antigravity (Gemini e Claude) e Codex; um toque abre os limites e os totais, e outro fecha. O Codex só aparece com a conta conectada.
+- [x] R121 (S) A conferência do fim não cobra o que já passou: teste que falhou em um pedido anterior volta para a IA uma vez e, explicado, não é cobrado de novo; mudar só teste ou documento depois de publicar não pede outro deploy; texto gravado por um comando não conta como rodada de testes. As conversas acham os compiladores da máquina (SDKMAN, Rust, Go) e o SDK do Android mesmo quando o serviço não os tem no PATH.
 - [ ] R45 (S W A R) Entrega: o que está pronto roda na main, no relay, neste PC e nos aparelhos do dono (depende do OK dele).
   - Situação: a 0.3.1 está no ar desde 25/12/2026. A versão 3 está no ar desde a 0.4.0. Faltam os apps nos aparelhos do dono.
 - [x] R44 (S W A R) Cada item acima tem teste automatizado que falha sem ele.
-  - Situação: 721 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.
+  - Situação: 726 provas em test/provas ligam cada requisito, em cada plataforma dele, a um teste que cai sem o comportamento; `node scripts/provas.ts` confere. R45 é dispensado, porque é a própria entrega.

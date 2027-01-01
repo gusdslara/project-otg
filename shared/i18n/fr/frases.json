@@ -576,6 +576,7 @@
   "Os testes falharam.": "Les tests ont échoué.",
   "Os testes passaram do tempo.": "Les tests ont dépassé le temps imparti.",
   "Os últimos testes falharam.": "Les derniers tests ont échoué.",
+  "Os testes falharam em um pedido anterior e não rodaram de novo.": "Les tests ont échoué lors d’une demande précédente et n’ont pas été relancés.",
   "PR #{{number}} mesclado em {{branch}}. Commit: {{commit}}": "PR #{{number}} fusionnée dans {{branch}}. Commit : {{commit}}",
   "PR #{{number}} pronto para review.": "PR #{{number}} prête pour la revue.",
   "Pacotes já instalados": "Paquets déjà installés",

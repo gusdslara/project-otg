@@ -66,6 +66,8 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     update({sessionUpdate:'tool_call_update',toolCallId:'f',status:'completed',content:[{type:'content',content:{type:'text',text:'Command running in background with ID: 1'}}]});
   }
   if (has('etapas')) update({sessionUpdate:'tool_call',toolCallId:'e',name:'update_steps',title:'Run update_steps',kind:'other',status:'completed',rawInput:{steps:[{status:'done',title:'Ler'},{status:'in_progress',title:'Escrever a tela'},{status:'pending',title:'Testar'},{status:'pending',title:'Revisar'}]}});
+  // "sem-testes": like an AI that answers about the tests without running them again.
+  if (has('testes') && fs.existsSync(${JSON.stringify(join(path, 'sem-testes'))})) { say('A falha é antiga, e o CI passou.'); return end(); }
   if (has('testes')) {
     update({sessionUpdate:'tool_call',toolCallId:'t',title:'Run bun test',kind:'execute',status:'pending',rawInput:{CommandLine:'bun test'}});
     update({sessionUpdate:'tool_call_update',toolCallId:'t',status:'completed',content:[{type:'content',content:{type:'text',text:' 12 pass\\n 0 fail\\nRan 12 tests across 2 files. [1.2s]'}}]});

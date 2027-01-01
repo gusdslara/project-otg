@@ -12,6 +12,9 @@ const SCRIPT = /^(?:(?:npm|pnpm|yarn|bun|deno)(?:\s+(?:run|run-script|task|-s|--
 const RUNNER = /^(?:(?:npx|bunx|pnpm(?:\s+(?:exec|dlx))?|yarn(?:\s+(?:exec|dlx))?|bun\s+x|uv\s+run|poetry\s+run|python3?\s+-m)\s+)?(?:vitest|jest|mocha|ava|pytest|unittest|playwright\s+test|cypress\s+run|phpunit|rspec)(?=\s|$)/
 const TOOL = /^(?:node\s+(?:\S+\s+)*?--test(?=\s|$)|go\s+test\b|cargo\s+(?:\+\S+\s+)?(?:test|nextest)\b|dotnet\s+test\b|(?:\.\/)?gradlew?\s.*?(?:\btest|Test|\bcheck)(?=\s|$|\b)|(?:\.\/)?mvnw?\s.*?\b(?:test|verify)\b|swift\s+test\b|flutter\s+test\b|(?:ba|z)?sh\s+\S*test\S*\.sh\b|\.\/\S*test\S*\.sh\b)/
 
+/** What a command writes into a file or hands to a program ("cat > x <<'EOF'") is text, not commands. */
+const spoken = (command: string) => command.replace(/<<-?\s*(["']?)([A-Za-z_]\w*)\1[^\n]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, '\n')
+
 const runsTests = (part: string) => {
   const text = part.trim().replace(/^(?:(?:[A-Za-z_]\w*=\S*|env|time|timeout\s+\S+|command)\s+)+/, '')
   return SCRIPT.test(text) || RUNNER.test(text) || TOOL.test(text)
@@ -19,7 +22,7 @@ const runsTests = (part: string) => {
 
 /** False when the exit code of the line may come from something else, as in "npm test | tail" and "npm test; ls". */
 function exitTells(command: string): boolean {
-  const parts = command.trim().split(/(&&|\|\||[;|\n]+)/)
+  const parts = spoken(command).trim().split(/(&&|\|\||[;|\n]+)/)
   for (let at = parts.findLastIndex((part, index) => index % 2 === 0 && runsTests(part)) + 1; at < parts.length; at += 2) {
     if (parts[at] !== '&&' && parts.slice(at + 1).some((part, index) => index % 2 === 0 && part.trim())) return false
   }
@@ -28,7 +31,7 @@ function exitTells(command: string): boolean {
 
 /** True when one of the commands of the line runs a test suite; "cat test.ts" and "grep test" do not. */
 export function isTestCommand(command: string): boolean {
-  return command.split(/&&|\|\||[;|\n]/).some(runsTests)
+  return spoken(command).split(/&&|\|\||[;|\n]/).some(runsTests)
 }
 
 type Reader = (text: string) => { passed: number; failed: number; skipped: number }[]

@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { readdirSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -191,6 +192,25 @@ export function toolSummary(name: string, input: Data = {}, cwd?: string): strin
   return (name + (text ? ': ' + text : '')).slice(0, 220)
 }
 
+/**
+ * The compilers a login shell would find, which a service does not: the ones of SDKMAN, Rust and Go, and the Android SDK. Only what is on
+ * the machine, and after what the PATH already has. Where the SDK is goes in the variables the Android tools read, unless they are already set.
+ */
+export function toolchains(env: NodeJS.ProcessEnv, home = homedir()): string[] {
+  const folder = (path: string) => { try { return statSync(path).isDirectory() } catch { return false } }
+  const sdkman = join(home, '.sdkman', 'candidates')
+  let candidates: string[] = []
+  try { candidates = readdirSync(sdkman).sort() } catch { /* No SDKMAN here. */ }
+  const sdk = [env.ANDROID_HOME, env.ANDROID_SDK_ROOT, join(home, 'Android', 'Sdk')].find(path => path && folder(path))
+  if (sdk) { env.ANDROID_HOME ||= sdk; env.ANDROID_SDK_ROOT ||= sdk }
+  const java = join(sdkman, 'java', 'current')
+  if (!env.JAVA_HOME && folder(join(java, 'bin'))) env.JAVA_HOME = java
+  return [
+    ...candidates.map(name => join(sdkman, name, 'current', 'bin')), join(home, '.cargo', 'bin'), '/usr/local/go/bin', join(home, 'go', 'bin'),
+    ...(sdk ? [join(sdk, 'platform-tools'), join(sdk, 'cmdline-tools', 'latest', 'bin')] : []),
+  ].filter(folder)
+}
+
 export function agentEnv(): NodeJS.ProcessEnv {
   // Supply provider login and ordinary CLI settings while removing OTG and interpreter credentials.
   const env = { ...process.env }
@@ -204,6 +224,7 @@ export function agentEnv(): NodeJS.ProcessEnv {
     // What the tools page installs through mise (src/tools).
     join(homedir(), '.local', 'share', 'mise', 'shims'),
     ...(env.PREFIX ? [join(env.PREFIX, 'bin')] : []),
+    ...toolchains(env),
   ]
   const parts = (env.PATH ?? '').split(delimiter).filter(Boolean)
   for (const bin of extraBins) {

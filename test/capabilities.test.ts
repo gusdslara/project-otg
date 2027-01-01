@@ -6,7 +6,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { agentEnv, clearAgentCache, detectAgents, extractSubagents } from '../src/agents.ts'
+import { agentEnv, clearAgentCache, detectAgents, extractSubagents, toolchains } from '../src/agents.ts'
 import type { Data, Request } from '../src/common.ts'
 import { createHost } from '../src/host.ts'
 import { Store } from '../src/store.ts'
@@ -120,6 +120,30 @@ echo "1.5.30"
 
 test('os agentes acham o que o mise instalou pela tela de ferramentas', () => {
   assert.ok(agentEnv().PATH!.split(delimiter).includes(join(homedir(), '.local', 'share', 'mise', 'shims')))
+})
+
+test('os agentes acham os compiladores da máquina e o SDK do Android, mesmo quando o serviço não os tem no PATH', () => {
+  const home = mkdtempSync(join(tmpdir(), 'otg-casa-'))
+  try {
+    const made = ['.sdkman/candidates/java/current/bin', '.sdkman/candidates/gradle/current/bin', '.cargo/bin', 'Android/Sdk/platform-tools', 'Android/Sdk/cmdline-tools/latest/bin'].map(path => join(home, path))
+    for (const path of made) mkdirSync(path, { recursive: true })
+    const real = process.env.HOME
+    process.env.HOME = home
+    try {
+      const agent = agentEnv(), path = agent.PATH!.split(delimiter)
+      for (const item of made) assert.ok(path.includes(item), 'no PATH do agente: ' + item)
+      assert.equal(agent.ANDROID_HOME, process.env.ANDROID_HOME || join(home, 'Android/Sdk'))
+    } finally { process.env.HOME = real }
+    const env: NodeJS.ProcessEnv = {}, found = toolchains(env, home)
+    for (const path of made) assert.ok(found.includes(path), path)
+    assert.ok(!found.includes(join(home, 'go', 'bin')), 'só o que existe')
+    assert.deepEqual([env.JAVA_HOME, env.ANDROID_HOME, env.ANDROID_SDK_ROOT], [join(home, '.sdkman/candidates/java/current'), join(home, 'Android/Sdk'), join(home, 'Android/Sdk')])
+    // What the machine already says is kept.
+    const other = join(home, '.cargo'), said: NodeJS.ProcessEnv = { JAVA_HOME: '/jdk', ANDROID_HOME: other }
+    assert.ok(toolchains(said, home).includes(join(home, '.cargo/bin')))
+    assert.deepEqual([said.JAVA_HOME, said.ANDROID_HOME, said.ANDROID_SDK_ROOT], ['/jdk', other, other])
+    assert.deepEqual(toolchains({}, join(home, 'vazia')).filter(path => path.startsWith(home)), [])
+  } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
 test('GET /v1/inventory inclui agents e POST /v1/start valida model e effort', async () => {

@@ -1874,6 +1874,46 @@
       "file": "src/setup-relay.ts",
       "remove": "account = old[0] ? await accounts.change(old[0].id, data) : await accounts.add(data)",
       "put": "account = await accounts.add(data)"
+    },
+    {
+      "req": "R121",
+      "test": "test/finish.test.ts",
+      "name": "teste que falhou antes do último pedido é dúvida, não pendência: pode ter passado onde a máquina não vê",
+      "file": "src/finish.ts",
+      "remove": "if (work.askedAt && change.tests.at < work.askedAt) facts",
+      "put": "if (work.askedAt < 0) facts"
+    },
+    {
+      "req": "R121",
+      "test": "test/finish.test.ts",
+      "name": "depois de publicar, mudar só teste ou documento não pede outro deploy",
+      "file": "src/finish.ts",
+      "remove": "return !files.length || files.some(file => !ASIDE.test(file))",
+      "put": "return true"
+    },
+    {
+      "req": "R121",
+      "test": "test/kanban/tests-report.test.ts",
+      "name": "o texto que um comando grava em um arquivo não é um comando de teste",
+      "file": "src/tests-report.ts",
+      "remove": "return spoken(command).split(",
+      "put": "return command.split("
+    },
+    {
+      "req": "R121",
+      "test": "test/capabilities.test.ts",
+      "name": "os agentes acham os compiladores da máquina e o SDK do Android, mesmo quando o serviço não os tem no PATH",
+      "file": "src/agents.ts",
+      "remove": "    ...toolchains(env),\n",
+      "put": ""
+    },
+    {
+      "req": "R121",
+      "test": "test/kanban/session-cards.test.ts",
+      "name": "teste vermelho de um pedido antigo volta para a IA uma vez só; explicado e aceito, não é perguntado a cada pedido",
+      "file": "src/session-cards.ts",
+      "remove": "const seen = change.tests?.state === 'failed' &&",
+      "put": "const seen = change.tests?.state === 'nunca' &&"
     }
   ]
 }

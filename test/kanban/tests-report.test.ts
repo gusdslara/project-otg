@@ -48,6 +48,15 @@ test('só comandos que rodam testes contam', () => {
   for (const command of ['cat a.test.ts', 'grep -r test src', 'git commit -m "npm test"', 'ls test', 'bun run build', 'echo test', 'npm install jest', 'rm -rf test']) assert.ok(!isTestCommand(command), command)
 })
 
+test('o texto que um comando grava em um arquivo não é um comando de teste', () => {
+  const script = "cat > /tmp/q.ts <<'EOF'\nif (/bun test|node .*--test/.test(x)) run()\nnode --test a.ts\nEOF\nbun /tmp/q.ts 2>&1 | tail"
+  assert.ok(!isTestCommand(script))
+  assert.equal(parseTests(script, '', null), null)
+  assert.ok(!isTestCommand('python3 - <<E\nnpm test\nE'))
+  assert.ok(isTestCommand("cat > a.txt <<-'FIM'\n\tnpm test\n\tFIM\nbun test"), 'o que vem depois do texto é comando')
+  assert.equal(parseTests('cat > a.txt <<E\nx\nE\nnpm test', 'ok', 0)?.state, 'passed')
+})
+
 test('veredito: no motor vale o código de saída; na conversa, um pipe não esconde a falha', () => {
   const [, output] = outputs[4]
   assert.equal(parseTests('cat x', output, 0), null)
