@@ -34,7 +34,7 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       - run: bun install --frozen-lockfile && bun run build
         working-directory: webapp
-      - run: bun run check
+      - run: bash scripts/vigia-testes.sh 600 bun run check
         env: { OTG_TEST_LOOPBACK: '1' }
       - run: bun audit --audit-level=high
 

@@ -66,7 +66,8 @@ test('respeita o nvm, o SDKMAN e o rustup que já existem, e mostra qual versão
   assert.deepEqual(found.java.versions!.map(item => [item.version, item.active, item.from, item.usedBy]), [['21.0.9-tem', true, 'SDKMAN', ['OTG']], ['17.0.1-tem', false, 'SDKMAN', []]])
   assert.deepEqual(found.rust.versions!.map(item => [item.version, item.active, item.from]), [['1.90.0', true, 'rustup']])
   assert.deepEqual(found.nodejs.actions, ['tool.install', 'tool.update', 'tool.remove', 'tool.default'])
-  assert.deepEqual([found.go.installed, found.go.actions], [false, ['tool.install']])
+  // Not Go: the one of the system (/usr/local/go) is seen from here too.
+  assert.deepEqual([found.deno.installed, found.deno.actions], [false, ['tool.install']])
   assert.deepEqual(found.claude.actions, ['tool.update', 'tool.remove', 'agent.connect'])
   // What came with the system says why there is nothing to do with it from here.
   assert.ok(found.git.actions.length === 0 && found.git.locked)
