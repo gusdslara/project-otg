@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { unsubscribePush } from '@/features/shell/push'
-import { ApiError, deadline, onUnauthorized, request } from '@/lib/api'
+import { ApiError, deadline, onUnauthorized, request, sessionExpired } from '@/lib/api'
 import { native, nativeSession, tell } from '@/lib/native'
 import { tr, msg } from '@/lib/i18n'
 import { createStore, drafts, saved } from '@/lib/store'
@@ -11,9 +11,13 @@ import { HostLive, KanbanLive } from '@/live/live'
 import { machinesKey } from '@/live/machines'
 import { clearVault, hasVault, saveVault, unlockVault } from './vault'
 
-export const queryClient = new QueryClient({
+const newClient = () => new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: true, networkMode: 'always' }, mutations: { networkMode: 'always' } },
 })
+/** A memória do que foi lido. Quem a usa fora do React lê sempre a de agora: o tutorial empresta outra (lend) enquanto mostra os exemplos. */
+export let queryClient = newClient()
+/** A memória em uso, para a raiz da tela: quando ela muda, a tela inteira é montada de novo sobre a outra. */
+export const memory = createStore({ client: queryClient, turn: 0 })
 
 export interface Access {
   ready: boolean; passwordLogin: boolean; devices: Device[]; adding: boolean; locked: boolean
@@ -36,7 +40,7 @@ const HANDOVER = 'otg-handover'
 /** Quem saiu sem conexão: o cookie do login não se apaga daqui, então a próxima abertura encerra em vez de retomar. */
 const LEFT = 'otg-left'
 
-const lives = new Map<string, HostLive>()
+let lives = new Map<string, HostLive>()
 let kanban: KanbanLive | undefined
 let kanbanToken = ''
 export const liveFor = (pc: string) => lives.get(pc)
@@ -60,8 +64,39 @@ function setDevices(devices: Device[]) {
   access.set(current => ({ ...current, devices, adding: false, notice: undefined }))
 }
 
+/**
+ * Empresta a tela ao tutorial: as máquinas dadas entram no lugar das de verdade, com uma memória só delas, e nada do que já foi lido se mistura.
+ * As conexões de verdade continuam de pé por trás. Devolve a função que desfaz tudo; o que o exemplo leu some com a memória dele.
+ */
+let giveBack: (() => void) | undefined
+export function lend(devices: Device[]): () => void {
+  giveBack?.()
+  const real = { client: queryClient, lives, kanban, kanbanToken, devices: access.get().devices }
+  const own = queryClient = newClient()
+  lives = new Map(); kanban = undefined; kanbanToken = ''
+  setDevices(devices)
+  memory.set(({ turn }) => ({ client: own, turn: turn + 1 }))
+  lent = real.devices
+  return giveBack = () => {
+    if (queryClient !== own) return
+    giveBack = lent = undefined
+    for (const live of lives.values()) live.close()
+    kanban?.close(); own.clear()
+    queryClient = real.client; lives = real.lives; kanban = real.kanban; kanbanToken = real.kanbanToken
+    access.set(current => ({ ...current, devices: real.devices }))
+    memory.set(({ turn }) => ({ client: real.client, turn: turn + 1 }))
+    // Uma credencial que venceu enquanto isso parou de tentar sozinha: a tela de entrada volta agora.
+    const ended = [...lives.values()].find(live => live.status.get().link === 'unauthorized')
+    if (ended) sessionExpired(ended.device); else nudge()
+  }
+}
+/** As máquinas de verdade, também com as de exemplo na tela. */
+let lent: Device[] | undefined
+export const ownDevices = () => lent ?? access.get().devices
+
 /** No app Android as credenciais vêm da ponte. */
 function fromApp() {
+  giveBack?.()
   const pcs = nativeSession()?.pcs ?? []
   if (pcs.length || access.get().devices.length) setDevices(pcs.map(pc => ({ ...pc, name: pc.name || pc.id })))
   access.set(current => ({ ...current, ready: true, notice: pcs.length ? undefined : msg('Nenhuma máquina pareada neste celular. Pareie uma nos ajustes do app.') }))

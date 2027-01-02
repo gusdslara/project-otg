@@ -1,4 +1,5 @@
 import type { HostEvent } from '@/lib/types'
+import { wire } from '@/lib/wire'
 import { parseSse } from './sse'
 
 export type LinkState = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'unsupported' | 'unauthorized'
@@ -97,7 +98,7 @@ export class EventLink {
       alive()
       // v=3 pede os eventos novos (medidas, tarefas, terminal). Um relay ou host antigo ignora o parâmetro.
       const query = '?v=3' + (this.seq === undefined ? '' : '&after=' + this.seq + (this.epoch ? '&epoch=' + encodeURIComponent(this.epoch) : ''))
-      const response = await fetch(this.options.url + query, {
+      const response = await wire(this.options.url + query, {
         headers: { Accept: 'text/event-stream', Authorization: 'Bearer ' + this.options.token }, signal: controller.signal, cache: 'no-store',
       })
       if (response.status === 401) return 'unauthorized'

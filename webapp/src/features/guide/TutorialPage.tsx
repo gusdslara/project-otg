@@ -13,6 +13,8 @@ import { usePerson } from '@/live/machines'
 import { useGuide, type Guide } from './api'
 import { courseFor, type Step } from './course'
 import { courseOf, type Course, type Standing } from './progress'
+import { entryOf, screensFor, taughtBy } from './spot/screens'
+import { returned } from './spot/tour'
 import { showStep } from './stage'
 
 const stepLink = (step: Step) => '/tutorial/' + step.id
@@ -33,6 +35,11 @@ const failed = (error: unknown) => toast(errorText(error), 'error')
 
 function Overview({ course, guide }: { course: Course; guide: Guide }) {
   const t = useT(), navigate = useNavigate(), { next, seen, total, done } = course, earned = course.modules.filter(item => item.done)
+  // As telas com destaque, na ordem; o passeio começa na primeira que ainda tem o que ensinar.
+  const person = usePerson(), modules = course.modules.map(item => item.module), tourButton = useRef<HTMLButtonElement>(null)
+  const screens = screensFor(person.may).filter(screen => entryOf(screen, modules)), known = new Set(guide.guide!.tutorial.seen)
+  const first = screens.find(screen => taughtBy(screen, modules).some(id => !known.has(id))) ?? screens[0]
+  useEffect(() => { void import('./demo/answer'); if (returned.get()) { returned.set(false); tourButton.current?.focus() } }, [])
   const restart = async () => { if (await confirmDialog(tr('Recomeçar o tutorial?'), tr('Os passos voltam a aparecer como não vistos. Nada mais muda.'), tr('Recomeçar'))) await guide.change({ tutorial: { restart: true } }).catch(failed) }
   return (
     <Page width="max-w-5xl" className="gap-6">
@@ -43,6 +50,7 @@ function Overview({ course, guide }: { course: Course; guide: Guide }) {
           <div className="min-w-0 flex-1 basis-52"><h2 className="font-semibold">{done ? t('Curso concluído') : seen ? t('Continue de onde parou') : t('Comece pelo começo')}</h2>
             <p className="text-sm text-muted">{done ? t('Você viu os {{count}} passos. Reveja qualquer um quando precisar.', { count: total }) : next ? t(next.title) + ' · ' + t('{{done}} de {{count}} passos', { done: seen, count: total }) : ''}</p></div>
           {next ? <Button variant="primary" icon={Play} onClick={() => void navigate(stepLink(next))}>{seen ? t('Continuar') : t('Começar')}</Button> : null}
+          {first ? <Button ref={tourButton} variant={next ? 'tonal' : 'primary'} icon={MonitorPlay} title={t('O fundo escurece e os botões principais de cada tela aparecem de uma vez, com dados de exemplo.')} onClick={() => showStep(entryOf(first, modules)!)}>{t('Conhecer as telas')}</Button> : null}
           {seen ? <Button variant="ghost" icon={RotateCcw} onClick={() => void restart()}>{t('Recomeçar')}</Button> : null}
         </div>
         <div className="grid gap-2 border-t pt-4"><h3 className="text-sm font-medium">{t('Conquistas')} <span className="font-normal tabular-nums text-muted">{earned.length}/{course.modules.length}</span></h3>
@@ -74,7 +82,7 @@ function StepList({ steps, seen, now }: { steps: readonly Step[]; seen: string[]
 function Lesson({ course, at, guide }: { course: Course; at: number; guide: Guide }) {
   const t = useT(), navigate = useNavigate(), { step, module } = course.steps[at]!, before = course.steps[at - 1]?.step, after = course.steps[at + 1]?.step, title = useRef<HTMLHeadingElement>(null)
   const { seen, last } = guide.guide!.tutorial, inside = module.steps.indexOf(step), known = seen.includes(step.id)
-  useEffect(() => { title.current?.focus({ preventScroll: true }) }, [])
+  useEffect(() => { returned.set(false); void import('./demo/answer'); title.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => { if (last !== step.id) void guide.change({ tutorial: { last: step.id } }).catch(() => {}) }, [step.id]) // eslint-disable-line react-hooks/exhaustive-deps -- só ao abrir a lição
   const learn = () => {
     const now = courseOf(course.modules.map(item => item.module), { seen: [...seen, step.id], last }), got = !known && now.modules.find(item => item.module.id === module.id)?.done

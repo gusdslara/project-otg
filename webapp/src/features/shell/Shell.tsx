@@ -12,6 +12,7 @@ import { useInbox } from '@/features/inbox/useInbox'
 import { useBoard } from '@/features/kanban/api'
 import { StopAll } from '@/features/kanban/StopAll'
 import { GuideHost } from '@/features/guide/GuideHost'
+import { example } from '@/features/guide/demo/state'
 import { Strip } from '@/features/power/Strip'
 import { newSession, NewSessionHost } from '@/features/sessions/NewSession'
 import { pendingBySession, sessionView } from '@/features/sessions/view'
@@ -261,7 +262,9 @@ export function Shell() {
   // O selo da Home e o do ícone do app contam todas as máquinas, mesmo com o filtro em uma só: um pedido nunca fica sem aviso.
   const inbox = useInbox(all)
   const attention = inbox.needs.length
-  useEffect(() => { tell('setBadge', attention ? String(attention) : '') }, [attention])
+  // Os pedidos de exemplo do tutorial não são de ninguém: o ícone do app não conta com eles.
+  const demo = useStore(example)
+  useEffect(() => { if (!demo) tell('setBadge', attention ? String(attention) : '') }, [attention, demo])
   const asked = useMemo(() => pendingBySession(fleet.pending), [fleet.pending])
   const asleep = useMemo(() => new Set(machines.filter(isAsleep).map(item => item.id)), [machines])
   const spoken = useLanguage()

@@ -32,6 +32,9 @@
   --danger-soft: light-dark(oklch(0.55 0.19 25 / 0.09), oklch(0.7 0.17 25 / 0.14));
   --add-soft: light-dark(oklch(0.7 0.14 155 / 0.16), oklch(0.7 0.14 155 / 0.16));
   --scroll: light-dark(oklch(0.8 0.012 170), oklch(0.42 0.02 195));
+  /* O destaque do tutorial (features/guide/spot): o véu sobre a tela e as linhas das legendas, claras nos dois temas porque o véu é sempre escuro. */
+  --spot-veil: oklch(0.13 0.01 200 / 0.72);
+  --spot-line: oklch(0.97 0.01 170);
   --lift: light-dark(oklch(0.3 0.02 200 / 0.14), oklch(0 0 0 / 0.4));
   --tok-key: light-dark(oklch(0.48 0.15 300), oklch(0.8 0.1 300));
   --tok-str: light-dark(oklch(0.47 0.11 150), oklch(0.83 0.11 150));
@@ -89,6 +92,8 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-add-soft: var(--add-soft);
+  --color-spot-veil: var(--spot-veil);
+  --color-spot-line: var(--spot-line);
   --color-part-1: var(--part-1);
   --color-part-2: var(--part-2);
   --color-part-3: var(--part-3);
@@ -106,12 +111,14 @@
   --animate-pop: pop 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
   --animate-sheet: sheet 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
   --animate-sweep: sweep 1.6s ease-in-out infinite;
+  --animate-fade: fade 0.18s ease-out;
 }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @keyframes pulse-dot { 50% { opacity: 0.35; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes copied { from, 45% { color: var(--accent); } }
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(0.985); } }
+@keyframes fade { from { opacity: 0; } }
 @keyframes sheet { from { opacity: 0; transform: translateY(24px); } }
 
 @layer base {
