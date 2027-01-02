@@ -7,7 +7,7 @@ import { test } from 'node:test'
 
 const PASSWORD = 'senha-falsa-do-teste', REPO = join(import.meta.dirname, '../..')
 /** The script in a repository of pretend: GitHub, the build and the check of the signature are small programs, and the key is made up. */
-function world({ draft = true, head = 'abc', signer = 'CN=Projeto', inside = 'nada demais' } = {}) {
+function world({ draft = true, head = 'abc', signer = 'CN=Projeto', inside = 'nada demais', box = 'caixa' } = {}) {
   const base = mkdtempSync(join(tmpdir(), 'otg-apk-')), bin = join(base, 'bin'), repo = join(base, 'repo'), release = join(base, 'release'), out = join(base, 'saida')
   for (const folder of [bin, join(repo, 'scripts'), join(repo, 'android'), release, join(base, 'sdk/build-tools/1')]) mkdirSync(folder, { recursive: true })
   const tool = (path: string, body: string) => writeFileSync(path, '#!/bin/bash\nset -e\n' + body + '\n', { mode: 0o755 })
@@ -20,7 +20,7 @@ function world({ draft = true, head = 'abc', signer = 'CN=Projeto', inside = 'na
 case "$1 $2" in
   'release view') echo ${draft} ;;
   'run view') echo ${head} ;;
-  'run download') echo caixa | gzip >"$(folder "$@")/caixa-1.2.3-arm64.tar.gz" ;;
+  'run download') { echo '${box}'; head -c 3000000 /dev/zero; } | gzip >"$(folder "$@")/caixa-1.2.3-arm64.tar.gz" ;;
   'release download') cp '${release}'/* "$(folder "$@")/" ;;
   'release upload') shift 3; for one in "$@"; do case $one in --*) ;; *) cp "$one" '${release}/' ;; esac; done ;;
 esac`)
@@ -48,6 +48,8 @@ for (const [what, options, reason] of [
   ['caixa de outro commit', { head: 'outro' }, /não é a da v1\.2\.3/],
   ['chave de teste', { signer: 'CN=Project OTG local debug' }, /chave de teste/],
   ['senha dentro do app', { inside: 'x ' + PASSWORD + ' y' }, /leva um dado/],
+  // Early in a big box: who unpacks it is still writing when the secret is found, and that failure must not hide it.
+  ['senha no começo da caixa', { box: PASSWORD }, /leva um dado/],
 ] as const) test('o APK do servidor não sai: ' + what, () => {
   const w = world(options)
   try {

@@ -30,7 +30,7 @@ case $said in *'CN=Project OTG local debug'*) echo 'Saiu com a chave de teste, e
 # Nada de quem compilou vai junto: nem a pasta pessoal, nem a máquina, nem o que está no arquivo da chave (senhas e endereços).
 { printf '%s\n' "$HOME/" "$(hostname)"; sed -n 's/^[[:space:]]*\(storePassword\|keyPassword\|updatesUrl\|defaultServer\|storeFile\)[[:space:]]*=[[:space:]]*//p' "$signing"; } | awk 'length($0) >= 6' | sort -u >"$work/proibido"
 mkdir "$work/dentro"; unzip -q "$built" -d "$work/dentro"
-if grep -raqFf "$work/proibido" "$work/dentro" || gzip -dc "$work/caixa-$version-$cpu.tar.gz" | grep -aqFf "$work/proibido"; then echo 'O APK leva um dado desta máquina ou da chave. Nada foi guardado.' >&2; exit 1; fi
+if grep -raqFf "$work/proibido" "$work/dentro" || gzip -dc "$work/caixa-$version-$cpu.tar.gz" | grep -aFf "$work/proibido" >/dev/null; then echo 'O APK leva um dado desta máquina ou da chave. Nada foi guardado.' >&2; exit 1; fi
 cp "$built" "$out/$name"; chmod 644 "$out/$name"
 echo "$said" | grep 'SHA-256 digest' | head -1
 (cd "$out" && sha256sum "$name")
