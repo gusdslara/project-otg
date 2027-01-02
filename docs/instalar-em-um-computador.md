@@ -60,7 +60,7 @@ No macOS o OTG não liga sozinho com o computador: abra **Project OTG** outra ve
 
 **Com o Termux**, da F-Droid: abra-o e rode `pkg install -y curl` e o comando de uma linha. Para não ser parado pelo sistema, tire o Termux da economia de bateria e use `termux-wake-lock`.
 
-**O app do servidor** (`project-otg-<versão>-android-servidor-arm64.apk`) traz tudo dentro dele, com o painel, e liga com um botão. É outro aplicativo, separado do app do OTG, para celulares de 64 bits com Android 11 ou mais novo. Baixe da página de versões, confira a soma e abra: o Android pede para permitir a instalação, porque ele não vem da Play Store. **É experimental:** foi provado só no emulador, não em aparelhos de verdade. Ele não se atualiza sozinho: a versão nova se instala por cima, pelo mesmo caminho, e os dados ficam. Para compilar o seu, veja [CONTRIBUTING.md](../CONTRIBUTING.md#publicar-uma-versão).
+**O app do servidor** (`project-otg-<versão>-android-servidor-arm64.apk`) traz tudo dentro dele, com o painel, e liga com um botão. É outro aplicativo, separado do app do OTG, para celulares de 64 bits com Android 11 ou mais novo. Baixe da página de versões, confira a soma e abra: o Android pede para permitir a instalação, porque ele não vem da Play Store. **É experimental:** foi provado só no emulador, não em aparelhos de verdade. Para atualizar, instale a versão nova por cima, pelo mesmo caminho: ao abrir, o app pergunta se troca o servidor, e os dados ficam. Para compilar o seu, veja [CONTRIBUTING.md](../CONTRIBUTING.md#publicar-uma-versão).
 
 Num celular o Android pode encerrar programas em segundo plano, mesmo com a notificação fixa. Serve para testar e para tarefas leves; para deixar a IA trabalhando, prefira um computador ou um servidor.
 
