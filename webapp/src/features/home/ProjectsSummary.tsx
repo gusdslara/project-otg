@@ -56,7 +56,7 @@ export function ProjectsSummary({ now, machines }: { now: ProjectsNow; machines:
     <section aria-label={t('Resumo dos projetos')} data-home="projects" className="grid gap-2.5">
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h3 className="flex min-w-0 items-center gap-2"><FolderGit2 className="size-4 text-muted" aria-hidden /><span className="truncate">{t('Projetos')}</span>{total ? <span className="font-mono text-[0.8rem] font-normal text-muted">{total}</span> : null}</h3>
-        <LinkButton size="sm" href="#/projetos" icon={FolderGit2}>{t('Ver todos os projetos')}</LinkButton>
+        <LinkButton size="sm" href="#/projetos" icon={FolderGit2} data-tutorial="painel.projetos">{t('Ver todos os projetos')}</LinkButton>
       </div>
       {failed.map(item => <Trouble key={item.pc} error={item.error} pc={item.pc} what={t('Não deu para ler os projetos de {{machine}}.', { machine: machines.find(machine => machine.id === item.pc)?.name ?? item.pc })} retry={item.retry} />)}
       {loading ? <Waiting count={1} className="h-24" /> : !total ? failed.length ? null : <Quiet>{t('Nenhum projeto nas máquinas ligadas.')}</Quiet> : <>

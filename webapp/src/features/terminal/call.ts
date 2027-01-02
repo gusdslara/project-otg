@@ -3,6 +3,7 @@ import { ApiError, needsPassword, request } from '@/lib/api'
 import { msg, tr } from '@/lib/i18n'
 import type { Device } from '@/lib/types'
 import { bytesToBase64, uuid } from '@/lib/utils'
+import { wire } from '@/lib/wire'
 
 export const WHY = msg('O terminal dá controle total da máquina.')
 const HOUR = 3_600_000, LIMIT = 8 * HOUR
@@ -78,6 +79,6 @@ export function outbox(device: Who, id: string) {
 }
 /** Esta tela deixa de decidir o tamanho do terminal. O navegador entrega o recado mesmo com a página fechando. */
 export function letGo(device: Who, id: string, screen: string) {
-  void fetch(device.prefix + '/v1/terminal', { method: 'POST', keepalive: true, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': uuid(), ...(device.token ? { Authorization: 'Bearer ' + device.token } : {}) },
+  void wire(device.prefix + '/v1/terminal', { method: 'POST', keepalive: true, headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'Idempotency-Key': uuid(), ...(device.token ? { Authorization: 'Bearer ' + device.token } : {}) },
     body: JSON.stringify({ action: 'resize', id, screen, leave: true }) }).catch(() => {})
 }

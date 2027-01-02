@@ -132,8 +132,8 @@ export function SessionsPage() {
     return (
       <section key={key} aria-label={label} className="grid min-w-0 gap-2">
         {fold ? <h2><button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left" onClick={() => groupOpen.set(map => new Map(map).set(key, !open))}><ChevronRight className={cn('size-4 shrink-0 text-muted transition-transform', open && 'rotate-90')} aria-hidden />{head}</button></h2>
-          : <h2 className="flex min-h-9 items-center gap-2 px-1">{head}</h2>}
-        {open ? <div className={cn('grid min-w-0 items-start gap-2', grid && '@min-[52rem]/page:grid-cols-2')}>{list.slice(0, limit)}</div> : null}
+          : <h2 data-tutorial="sessoes.grupo" className="flex min-h-9 items-center gap-2 px-1">{head}</h2>}
+        {open ? <div data-tutorial="sessoes.lista" className={cn('grid min-w-0 items-start gap-2', grid && '@min-[52rem]/page:grid-cols-2')}>{list.slice(0, limit)}</div> : null}
         {open && list.length > limit ? <Button variant="link" size="sm" className="ml-3 justify-self-start" onClick={() => groupLimit.set(map => new Map(map).set(key, limit + step))}>{t('Mostrar mais {{count}}', { count: Math.min(step, list.length - limit) })}</Button> : null}
       </section>
     )
@@ -176,15 +176,15 @@ export function SessionsPage() {
     <Page width="max-w-5xl" className="gap-5">
       <PageHead title={t('Sessões')} subtitle={fleet.loading && !total ? t('Carregando…') : [t('{{count}} conversas', { count: total }), place ? machineName(place) : t('{{count}} máquinas conectadas', { count: online })].join(' · ')}>
         {wide ? <><ListBoard value="lista" />
-          {canStart ? <Button variant="primary" icon={NewSessionIcon} onClick={() => newSession()}>{t('Nova sessão')}</Button> : null}</> : null}
+          {canStart ? <Button variant="primary" icon={NewSessionIcon} data-tutorial="sessoes.nova" onClick={() => newSession()}>{t('Nova sessão')}</Button> : null}</> : null}
       </PageHead>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-0 flex-1 lg:basis-64"><span className="sr-only">{t('Buscar sessão ou projeto')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+        <label data-tutorial="sessoes.busca" className="relative min-w-0 flex-1 lg:basis-64"><span className="sr-only">{t('Buscar sessão ou projeto')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input type="search" className="pl-9" placeholder={t('Buscar sessão ou projeto')} {...field} /></label>
         <ResourcesButton fleet={fleet} only={place || filtered || undefined} />
-        {wide ? null : <FilterSheet filters={filters} onClear={clear} />}
+        {wide ? null : <span data-tutorial="sessoes.filtros" className="contents"><FilterSheet filters={filters} onClear={clear} /></span>}
         {generals ? <Tabs label={t('Tipo')} className="max-sm:w-full" value={kind} onChange={value => { set('tipo', value); if (value === 'geral') set('projeto', '') }} items={[{ id: '', label: t('Tudo') }, { id: 'projeto', label: t('Projetos') }, { id: 'geral', label: t('Gerais') }]} /> : null}
-        {wide ? <div className="flex w-full flex-wrap gap-2"><FilterMenus filters={filters} />{narrowed ? <Button size="sm" variant="ghost" className="min-h-10" onClick={clear}>{t('Limpar filtros')}</Button> : null}</div> : null}
+        {wide ? <div className="flex w-full flex-wrap gap-2"><span data-tutorial="sessoes.filtros" className="flex flex-wrap gap-2"><FilterMenus filters={filters} /></span>{narrowed ? <Button size="sm" variant="ghost" className="min-h-10" onClick={clear}>{t('Limpar filtros')}</Button> : null}</div> : null}
       </div>
       <TightLine fleet={fleet} only={place || filtered || undefined} />
       <UsageBox pc={place || filtered || undefined} />

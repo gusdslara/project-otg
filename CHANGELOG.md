@@ -21,10 +21,11 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 - **Entrada de issues.** As issues dos seus repositórios esperam uma decisão antes de virar trabalho: virar card, responder, fechar ou ignorar. A IA pode dar uma opinião antes, sob pedido ou ligada por projeto: se é defeito, onde está no código, ou se a melhoria vale a pena. Ela só lê.
 - **Onde cada projeto está publicado.** Domínios, GitHub Pages, GitHub Releases, centrais de aplicativos e lojas, com versão, data e o que ficou atrasado em relação ao código. Abas separam web, celular, relógio, TV, computador, jogo e biblioteca.
 - **Um seletor só para agente, modelo e esforço**, igual na Nova sessão, na conversa, no Kanban e nos ajustes do projeto. Cada agente lembra o último que você usou, também em outro aparelho.
-- **Instalar sem clonar nada.** Pacotes para Debian, Ubuntu, Fedora, Arch, Windows e macOS, e um comando de uma linha para Linux, macOS e Termux. Cada um já traz o painel e o banco, e tudo roda na mesma máquina, sem domínio e sem Docker. No Windows e no macOS os instaladores ainda não são assinados: [o que aparece na tela](docs/instalar-em-um-computador.md).
+- **Instalar sem clonar nada.** Pacotes para Debian, Ubuntu, Fedora, Arch, Windows e macOS, e um comando de uma linha para Linux, macOS e Termux. Cada um já traz o painel e o banco, e tudo roda na mesma máquina, sem domínio e sem Docker. No Windows e no macOS os instaladores ainda não são assinados: [o que aparece na tela](docs/instalar-em-um-computador.md). Para Android há também um **aplicativo que já é o servidor**, sem Termux: é experimental, provado só no emulador.
 - **Primeiros passos**, na tela e no terminal (`otg guia`): onde o OTG roda, as IAs, GitHub e GitLab, e o primeiro projeto. Cada passo é conferido.
 - **Versão nova com o que mudou.** O painel avisa, mostra a lista e pergunta antes de instalar.
 - **Tutorial** em formato de curso, no menu da conta. Cada pessoa continua de onde parou.
+- **Conhecer as telas.** O tutorial escurece o fundo e mostra de uma vez os botões principais de Home, Sessões, Kanban, Máquinas e Projetos, cada um com a sua legenda. No celular eles ganham números, com a explicação em uma lista embaixo. A tela usa **dados de exemplo**, marcados como tal: nenhum botão é acionado, e ao sair volta tudo o que é seu.
 
 ### Melhor
 

@@ -5,8 +5,11 @@ import { Hint } from '@/components/ui/basics'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { useT } from '@/lib/i18n'
+import { useStore } from '@/lib/store'
 import { usePerson } from '@/live/machines'
 import { administers, useGuide } from './api'
+import { example } from './demo/state'
+import { SpotHost } from './spot/SpotHost'
 import { TourCard } from './TourCard'
 
 /**
@@ -14,13 +17,14 @@ import { TourCard } from './TourCard'
  * configurado, oferecer o tutorial. Um link que abriu outra tela (uma notificação, uma conversa) nunca é interrompido.
  */
 export function GuideHost() {
-  const { pathname, search } = useLocation(), navigate = useNavigate(), person = usePerson(), { guide, change } = useGuide(), led = useRef(false)
-  const home = pathname === '/' && !search, admin = administers(person), setting = guide?.firstUse.state === 'pending' && admin
+  const { pathname, search } = useLocation(), navigate = useNavigate(), person = usePerson(), { guide, change } = useGuide(), led = useRef(false), shown = useStore(example)
+  // Com os exemplos do tutorial na tela, o guia não chama para nada.
+  const home = pathname === '/' && !search && !shown, admin = administers(person), setting = guide?.firstUse.state === 'pending' && admin
   const lead = home && setting && guide.firstUse.step === null
   useEffect(() => { if (lead && !led.current) { led.current = true; void navigate('/comecar') } }, [lead, navigate])
   const offer = home && guide && !setting && !guide.tutorial.offered
   const answer = (go: boolean) => { void change({ tutorial: { offered: true } }).catch(() => {}); if (go) void navigate('/tutorial') }
-  return <><TourCard />{offer ? <Offer answer={answer} /> : null}</>
+  return <><TourCard /><SpotHost />{offer ? <Offer answer={answer} /> : null}</>
 }
 function Offer({ answer }: { answer(go: boolean): void }) {
   const t = useT()
