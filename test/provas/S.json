@@ -656,8 +656,8 @@
       "test": "test/install/instalar.test.ts",
       "name": "Termux: os pacotes vêm do pkg, sem sudo nem pergunta de root",
       "file": "scripts/instalar.sh",
-      "remove": "pkg install -y $missing;",
-      "put": "true;"
+      "remove": "pkg install -y $missing ||",
+      "put": "true ||"
     },
     {
       "req": "R60",
