@@ -215,11 +215,14 @@ export function toolchains(env: NodeJS.ProcessEnv, home = homedir()): string[] {
   ].filter(folder)
 }
 
+/** Inside an SSH session Antigravity keeps and looks for its login in another file, and says nobody signed in to whoever did it on the screen. */
+const SSH_MARKS = ['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY']
+
 export function agentEnv(): NodeJS.ProcessEnv {
   // Supply provider login and ordinary CLI settings while removing OTG and interpreter credentials.
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
-    if (key.startsWith('OTG_') || key === 'CLAUDECODE') delete env[key]
+    if (key.startsWith('OTG_') || key === 'CLAUDECODE' || SSH_MARKS.includes(key)) delete env[key]
   }
   const extraBins = [
     join(homedir(), '.local', 'bin'),

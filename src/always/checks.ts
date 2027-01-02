@@ -120,10 +120,11 @@ async function wifi(device: string): Promise<AlwaysCheck> {
 
 /** A login kept in the safe of the graphical session only opens after somebody enters. */
 async function agents(context: HostContext): Promise<AlwaysCheck[]> {
-  const home = homedir(), files: Record<string, { file: string; safe?: () => boolean }> = {
+  const home = homedir(), agy = join(home, '.gemini/antigravity-cli'), files: Record<string, { file: string; safe?: () => boolean }> = {
     claude: { file: join(process.env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), '.credentials.json'), safe: () => false },
     codex: { file: join(process.env.CODEX_HOME ?? join(home, '.codex'), 'auth.json'), safe: () => { try { return /^\s*cli_auth_credentials_store\s*=\s*"(keyring|auto)"/m.test(readFileSync(join(process.env.CODEX_HOME ?? join(home, '.codex'), 'config.toml'), 'utf8')) } catch { return false } } },
-    antigravity: { file: join(home, '.gemini/antigravity-cli/antigravity-oauth-token') },
+    // The newer versions write the second name.
+    antigravity: { file: ['antigravity-oauth-token', 'antigravity-oauth-token-unified'].map(name => join(agy, name)).find(existsSync) ?? join(agy, 'antigravity-oauth-token') },
   }
   const known = await Promise.all(Object.keys(files).map(id => toolsOf(context).find(id).catch(() => undefined))), signed = known.filter(found => found?.path && found.login?.state === 'ok')
   if (!signed.length) return []

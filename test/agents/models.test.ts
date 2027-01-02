@@ -121,3 +121,16 @@ test('a tela pede para tentar de novo, e a resposta diz de onde veio a lista', a
     assert.equal((await app.call('POST', 'agents', { action: 'models', agent: 'outro' })).status, 400)
   } finally { app.close(); clearAgentCache() }
 })
+
+test('o serviço iniciado por SSH usa o login do Antigravity feito na tela', () => machine({
+  // Like the real one: in an SSH session it looks for the login in another place, and does not find it.
+  agy: '[ "$1" = models ] || { echo 1.6; exit 0; }; [ -z "$SSH_CONNECTION$SSH_CLIENT$SSH_TTY" ] || { echo "Error: Please sign in to view available models." >&2; exit 1; }; printf "gemini-x-high\\tGemini X (High)\\n"',
+}, async () => {
+  const marks = { SSH_CONNECTION: '192.0.2.1 50000 192.0.2.2 22', SSH_CLIENT: '192.0.2.1 50000 22', SSH_TTY: '/dev/pts/9' }, before = Object.keys(marks).map(key => [key, process.env[key]] as const)
+  Object.assign(process.env, marks)
+  try {
+    assert.equal((await relist('antigravity')).from, 'agent')
+    const agy = of(await detectAgents(true), 'antigravity')
+    assert.deepEqual([agy.capabilities.ready, ids(agy)], [true, ['default', 'gemini-x']])
+  } finally { for (const [key, value] of before) if (value === undefined) delete process.env[key]; else process.env[key] = value }
+}))
