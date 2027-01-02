@@ -2,6 +2,12 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.23.2
+
+### Corrigido
+
+- **O login do Antigravity feito na tela vale também quando o OTG foi iniciado por SSH.** Antes, a máquina dizia que ninguém tinha entrado. O arquivo de login das versões novas do Antigravity também passou a ser reconhecido.
+
 ## 0.23.1
 
 ### Corrigido
