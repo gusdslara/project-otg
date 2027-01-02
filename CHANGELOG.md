@@ -34,6 +34,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 
 - **O microfone não para mais no meio do ditado.** Quando o navegador ou o Android fecham a escuta, ela volta e o texto continua. Ele só para sozinho depois de um minuto e meio sem nenhuma voz, com aviso 15 segundos antes, e qualquer palavra cancela. Um trecho que falha na transcrição fica guardado para tentar de novo, e no relógio a gravação não tem mais limite de um minuto.
 - **A lista de modelos não some mais.** A máquina guarda a última, pergunta de novo sozinha e, se faltar, mostra o motivo com **Tentar de novo**.
+- **Girar o celular não fecha mais o seletor de modelo** que estava aberto.
 - **"Sem conferência" em site que está no ar.** O endereço é conferido sozinho, tenha sido publicado pelo Kanban ou não, com a hora e, se falhou, o motivo.
 - **Repositório de outra pessoa e cópia (fork)** não aparecem mais em produção com o site do original.
 - **No painel em Docker**, uma versão nova que não sobe dá lugar à anterior, com o banco de antes.

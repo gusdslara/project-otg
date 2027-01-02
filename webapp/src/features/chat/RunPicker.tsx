@@ -143,8 +143,10 @@ export interface RunPickerProps extends Common {
  */
 export function RunPicker(props: RunPickerProps) {
   const { agent, run, agents = [], onAgent, onFix, none, field, note, mode, onMode, free } = props
-  const t = useT(), wide = useMedia('(min-width: 640px)'), [own, setOwn] = useState(false), [peek, setPeek] = useState<string>()
+  const t = useT(), roomy = useMedia('(min-width: 640px)'), [wide, setWide] = useState(roomy), [own, setOwn] = useState(false), [peek, setPeek] = useState<string>()
   const open = props.open ?? own
+  // Aberto, ele fica na forma em que abriu: trocar de folha para painel no meio, ao girar o celular, o fecharia na mão da pessoa.
+  if (!open && wide !== roomy) setWide(roomy)
   const turn = (next: boolean) => { setOwn(next); props.onOpen?.(next); if (!next) setPeek(undefined) }
   const several = agents.length > 1, all = mode !== undefined && onMode !== undefined
   // A aba de um agente que não pode ser usado só mostra o motivo: a escolha continua a de antes.
