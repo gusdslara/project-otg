@@ -154,7 +154,7 @@ export default function KanbanPage() {
         <IssuesPill />
         <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">{t('GitHub Projects')}</Link>
         <div className="ml-auto flex items-center gap-2">
-          <IconButton icon={SlidersHorizontal} label={t('Ajustes do projeto')} variant="outline" onClick={() => setParam('ajustes', project || '1')} />
+          <IconButton icon={SlidersHorizontal} label={t('Ajustes do projeto')} variant="outline" data-tutorial="kanban.ajustes" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
           <Button variant="primary" icon={Plus} data-tutorial="kanban.novo" className="max-sm:hidden" onClick={() => setParam('novo', '1')}>{t('Novo card')}</Button>
           <IconButton variant="tonal" icon={Plus} data-tutorial="kanban.novo" label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
@@ -172,7 +172,7 @@ export default function KanbanPage() {
         </nav>
         <div ref={lanes} className="hidden min-h-0 flex-1 snap-x scroll-px-3 gap-2 overflow-x-auto px-3 py-3 sm:flex lg:scroll-px-4 lg:px-4 min-[105rem]:overflow-x-hidden">{boardColumns.map(c => column(c.id, true))}</div>
         <div className="flex min-h-0 flex-1 flex-col sm:hidden">
-          <div ref={tabs} role="tablist" aria-label={t('Colunas')} className="flex shrink-0 gap-1 overflow-x-auto border-b px-2">
+          <div ref={tabs} role="tablist" aria-label={t('Colunas')} data-tutorial="kanban.colunas" className="flex shrink-0 gap-1 overflow-x-auto border-b px-2">
             {boardColumns.map(c => (
               <button key={c.id} type="button" role="tab" aria-selected={tab === c.id} onClick={() => mobileColumn.set(c.id)}
                 className={cn(jump, tab === c.id ? 'border-accent text-ink' : 'border-transparent text-muted')}>{t(c.label)}<Counts cards={byColumn(c.id)} /></button>
@@ -208,7 +208,7 @@ function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { i
   return (
     <section ref={setNodeRef} aria-label={t(info.label)} data-column={sortable ? id : undefined}
       className={cn('flex min-h-0 min-w-0 flex-col transition-opacity', sortable ? 'shrink-0 snap-start basis-[calc((100%-0.5rem)/2)] md:basis-[calc((100%-1rem)/3)] xl:basis-[calc((100%-2rem)/5)] min-[105rem]:shrink min-[105rem]:grow min-[105rem]:basis-0' : 'flex-1', refused && 'opacity-45')}>
-      {sortable ? <header className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{t(info.label)}</h2><Counts cards={cards} /></header> : null}
+      {sortable ? <header data-tutorial={'kanban.coluna kanban.coluna.' + id} className="flex min-h-9 items-center gap-2 px-1"><h2 className="truncate text-sm">{t(info.label)}</h2><Counts cards={cards} /></header> : null}
       <div ref={scroll} className={cn('grid min-h-24 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-y-auto overscroll-contain', sortable ? 'rounded-xl bg-side p-1.5' : 'p-3 pb-6', dragged && !refused && 'outline-1 outline-dashed outline-accent/60', isOver && !refused && 'bg-accent-soft')}>
         <SortableContext items={cards.map(c => c.id)} strategy={verticalListSortingStrategy} disabled={!sortable}>
           {cards.map(card => sortable ? <SortableCard key={card.id} card={card} onOpen={() => onOpen(card)} onMove={to => onMove(card, to)} /> : <CardTile key={card.id} card={card} lane={cards} onOpen={() => onOpen(card)} onMove={(to, before) => onMove(card, to, before)} />)}

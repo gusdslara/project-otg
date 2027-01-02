@@ -89,13 +89,13 @@ export function MachineActions({ machine, compact }: { machine: MachineView; com
   if (!all.length) return null
   if (compact) return <>{all.map(({ id, icon, label, tip, run, href }) => {
     const look = cn('pointer-fine:size-8', id === 'desktop' && '@max-[28rem]/machine:hidden')
-    return href ? <LinkButton key={id} size="icon" variant="ghost" icon={icon} aria-label={label} title={tip} href={href} className={look} />
-      : <IconButton key={id} variant={id === 'session' ? 'tonal' : 'ghost'} icon={icon} label={label} title={tip} onClick={run} className={look} />
+    return href ? <LinkButton key={id} size="icon" variant="ghost" icon={icon} aria-label={label} title={tip} href={href} data-tutorial={'acao.' + id} className={look} />
+      : <IconButton key={id} variant={id === 'session' ? 'tonal' : 'ghost'} icon={icon} label={label} title={tip} onClick={run} data-tutorial={'acao.' + id} className={look} />
   })}</>
   return <div data-actions className="flex gap-2 @max-[58rem]/page:grid @max-[58rem]/page:auto-cols-fr @max-[58rem]/page:grid-flow-col">{all.map(({ id, icon, label, tip, run, href }) => {
     const look = '@max-[30rem]/page:min-w-0 @max-[30rem]/page:shrink @max-[30rem]/page:flex-col @max-[30rem]/page:gap-1 @max-[30rem]/page:px-1 @max-[30rem]/page:py-2 @max-[30rem]/page:text-center @max-[30rem]/page:text-xs'
-    return href ? <LinkButton key={id} size="sm" icon={icon} title={tip} href={href} className={look}>{label}</LinkButton>
-      : <Button key={id} size="sm" variant={id === 'session' ? 'tonal' : 'outline'} icon={icon} title={tip} onClick={run} className={look}>{label}</Button>
+    return href ? <LinkButton key={id} size="sm" icon={icon} title={tip} href={href} data-tutorial={'acao.' + id} className={look}>{label}</LinkButton>
+      : <Button key={id} size="sm" variant={id === 'session' ? 'tonal' : 'outline'} icon={icon} title={tip} onClick={run} data-tutorial={'acao.' + id} className={look}>{label}</Button>
   })}</div>
 }
 
@@ -110,7 +110,7 @@ export function MachineMeters({ machine, wide, compact, ready = true }: { machin
   const reasons = missingReasons(metrics)
   return (
     <div className="grid gap-1">
-      <div className={cn('grid grid-cols-3 gap-x-1', compact ? '-mx-1.5 gap-y-1.5' : '-mx-1 gap-y-1.5', wide && '@min-[56rem]/page:grid-cols-6', compact && '@max-[16.5rem]/machine:grid-cols-2 @min-[36rem]/machine:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} compact={compact} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
+      <div data-tutorial="medidas" className={cn('grid grid-cols-3 gap-x-1', compact ? '-mx-1.5 gap-y-1.5' : '-mx-1 gap-y-1.5', wide && '@min-[56rem]/page:grid-cols-6', compact && '@max-[16.5rem]/machine:grid-cols-2 @min-[36rem]/machine:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} compact={compact} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
       {reasons.map(reason => <p key={reason} className="px-1 text-xs text-muted">{reason}</p>)}
       {late ? <p className="px-1 text-xs text-muted">{t('Medido {{when}}', { when: ago(metrics.at, now) })}</p> : null}
     </div>
@@ -123,7 +123,7 @@ export function MachineAlertLine({ machine }: { machine: MachineView }) {
   const [first, ...rest] = useAlerts(machine)
   if (!first) return null
   return (
-    <div role="group" aria-label={t('Aviso')} data-tone={first.level} className="flex min-w-0 items-start gap-2 text-[0.82rem] pointer-coarse:min-h-11 pointer-coarse:items-center"><AlertIcon level={first.level} />
+    <div role="group" aria-label={t('Aviso')} data-tutorial="maquina.aviso" data-tone={first.level} className="flex min-w-0 items-start gap-2 text-[0.82rem] pointer-coarse:min-h-11 pointer-coarse:items-center"><AlertIcon level={first.level} />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1"><p className="min-w-0">{said(first.what)}</p><RemedyAction machine={machine} fix={first.fix} />
         {rest.length ? <button type="button" className="hit text-[0.82rem] text-muted underline hover:text-ink" onClick={() => openSheet('avisos', machine.id)}>{t('e mais {{count}}', { count: rest.length })}</button>
           : machine.can.includes('machines.manage') ? <button type="button" className="hit text-[0.82rem] text-muted hover:text-ink hover:underline" onClick={() => dismissAlert(machine.id, first)}>{t('Está certo assim')}</button> : null}<AlertCareLine brief machine={machine} care={first.care} /></div>
@@ -192,7 +192,7 @@ export function MachineStrip({ machine, known, className }: { machine: MachineVi
     <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('@container/machine relative grid min-w-0 grow content-start gap-2 rounded-2xl border bg-side p-3 [&_.line-clamp-2]:line-clamp-none', className)}>
       <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5">
         <Plate className={cn('self-start pointer-coarse:mt-1.5', view && 'row-span-2')} id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
-        <h2 className="min-w-0 text-[0.92rem] leading-5"><Link to={machinePath(machine.id)} className="hit flex min-h-8 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="min-w-0">{machine.name}</span></Link></h2>
+        <h2 className="min-w-0 text-[0.92rem] leading-5"><Link to={machinePath(machine.id)} data-tutorial="maquina.abrir" className="hit flex min-h-8 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="min-w-0">{machine.name}</span></Link></h2>
         <div data-actions className="flex items-center self-start empty:hidden pointer-fine:gap-0.5">{online ? <MachineActions machine={machine} compact /> : null}<MachineMenu machine={machine} compact /></div>
         {/* Por baixo das ações também: o endereço e o custo ganham a largura toda, um embaixo do outro onde não cabem lado a lado. */}
         {view ? <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-3">

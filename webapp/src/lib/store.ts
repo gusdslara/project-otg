@@ -23,11 +23,14 @@ export function createStore<T>(initial: T): Store<T> {
 
 export const useStore = <T,>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get, store.get)
 
+/** Com as máquinas de exemplo do tutorial na tela, nada do que ela guardaria sozinha (a última máquina vista, um rascunho) fica neste navegador. */
+let held = false
+export const holdStorage = (on: boolean) => { held = on }
 /** localStorage/sessionStorage podem estar bloqueados; a tela funciona sem eles. */
 export const saved = {
   get(key: string): string | null { try { return localStorage.getItem(key) } catch { return null } },
-  set(key: string, value: string) { try { localStorage.setItem(key, value) } catch { /* sem armazenamento */ } },
-  remove(key: string) { try { localStorage.removeItem(key) } catch { /* sem armazenamento */ } },
+  set(key: string, value: string) { if (held) return; try { localStorage.setItem(key, value) } catch { /* sem armazenamento */ } },
+  remove(key: string) { if (held) return; try { localStorage.removeItem(key) } catch { /* sem armazenamento */ } },
 }
 /**
  * Rascunhos. O da mensagem de uma conversa (otg-draft/<pc>/<conversa>) é durável: fica no localStorage, sobrevive a fechar
@@ -51,6 +54,7 @@ export const drafts = {
     } catch { return '' }
   },
   set(key: string, value: string) {
+    if (held) return
     try {
       const store = durable(key) ? localStorage : sessionStorage
       if (value) store.setItem(key, value); else store.removeItem(key)

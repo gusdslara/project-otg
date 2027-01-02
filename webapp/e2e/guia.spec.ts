@@ -49,7 +49,7 @@ test('um link que abre outra tela não é interrompido pelo guia', async ({ page
   await expect(page).toHaveURL(/#\/sessoes$/)
 })
 
-test('o tutorial conta cada passo, mostra a tela de verdade e continua de onde parou', async ({ page }) => {
+test('o tutorial conta cada passo, mostra a tela e continua de onde parou', async ({ page, isMobile }) => {
   await mock(page, 'guide', { tutorial: { offered: false } })
   await login(page)
   await page.getByRole('dialog', { name: 'Quer conhecer o OTG?' }).getByRole('button', { name: 'Começar o tutorial' }).click()
@@ -57,14 +57,18 @@ test('o tutorial conta cada passo, mostra a tela de verdade e continua de onde p
   await expect(page.getByRole('heading', { name: 'Comece por aqui' })).toBeFocused()
   await page.getByRole('button', { name: 'Entendi, próximo' }).click()
   await expect(page.getByRole('heading', { name: 'O que espera você' })).toBeVisible()
+  // A Home tem destaque: "ver na tela" escurece o fundo, realça o alvo do passo e, ao sair, volta ao mesmo passo.
   await page.getByRole('button', { name: 'Ver na tela' }).click()
   await expect(page).toHaveURL(/#\/$/)
-  await expect(page.locator(card)).toContainText('O que espera você')
-  await page.locator(card).getByRole('button', { name: 'Próximo' }).click()
-  await expect(page.locator(card)).toContainText('Começar uma sessão')
-  await page.locator(card).getByRole('button', { name: 'Voltar ao curso' }).click()
-  await expect(page).toHaveURL(/#\/tutorial\/painel\.nova$/)
+  const spot = page.locator('[data-spotlight=painel][data-ready]')
+  await expect(spot).toBeVisible()
   await expect(page.locator(card)).toHaveCount(0)
+  await expect(spot.locator('[data-note="painel.espera"]')).toHaveAttribute(isMobile ? 'aria-pressed' : 'data-lit', 'true')
+  await spot.getByRole('button', { name: 'Sair do tutorial' }).click()
+  await expect(page).toHaveURL(/#\/tutorial\/painel\.espera$/)
+  await expect(spot).toHaveCount(0)
+  await page.getByRole('button', { name: 'Entendi, próximo' }).click()
+  await expect(page).toHaveURL(/#\/tutorial\/painel\.nova$/)
   await page.reload()
   await page.getByRole('link', { name: 'Todos os módulos' }).click()
   await expect(page.locator('[data-module=painel]')).toContainText('2/4')
@@ -74,6 +78,17 @@ test('o tutorial conta cada passo, mostra a tela de verdade e continua de onde p
   await expect(page.getByText('Conquista: Visão geral')).toBeVisible()
   await page.getByRole('link', { name: 'Todos os módulos' }).click()
   await expect(page.locator('[data-badge=painel]')).toHaveAttribute('data-earned', 'true')
+})
+
+test('um passo de uma tela sem destaque abre a tela de verdade, com o cartão do passo embaixo', async ({ page }) => {
+  await login(page, '#/tutorial/sessoes.agentes')
+  await page.getByRole('button', { name: 'Ver na tela' }).click()
+  await expect(page).toHaveURL(/#\/escritorio$/)
+  await expect(page.locator(card)).toContainText('Quem está trabalhando agora')
+  await expect(page.locator('[data-spotlight]')).toHaveCount(0)
+  await page.locator(card).getByRole('button', { name: 'Voltar ao curso' }).click()
+  await expect(page).toHaveURL(/#\/tutorial\/sessoes\.agentes$/)
+  await expect(page.locator(card)).toHaveCount(0)
 })
 
 test('terminar o curso comemora, e recomeçar pergunta antes', async ({ page }) => {

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Empty, Skeletons } from '@/components/ui/basics'
 import { useStore } from '@/lib/store'
 import { useFleet } from '@/live/hooks'
-import { access, loadAccess } from '@/features/auth/access'
+import { access, loadAccess, memory } from '@/features/auth/access'
 import { AuthPage } from '@/features/auth/AuthPage'
 import '@/features/auth/elevate'
 import { HomePage } from '@/features/home/HomePage'
@@ -114,7 +114,7 @@ const router = createHashRouter(routes)
 const onHash = (listener: () => void) => { addEventListener('hashchange', listener); return () => removeEventListener('hashchange', listener) }
 
 export function App() {
-  const state = useStore(access)
+  const state = useStore(access), { turn } = useStore(memory)
   // Um link público abre sem conta, e sem carregar nada do console: nem as máquinas de quem por acaso já entrou neste navegador.
   // Lê só o endereço do link: o console não se desenha de novo a cada troca de tela.
   const shared = useSyncExternalStore(onHash, () => sharedToken(location.hash) ?? '')
@@ -124,7 +124,8 @@ export function App() {
   const inside = state.devices.length > 0 && !state.adding
   return (
     <>
-      {inside ? <Suspense><RouterProvider router={router} /></Suspense> : <AuthPage />}
+      {/* As telas nascem de novo quando a memória troca: nada lido das máquinas de verdade aparece entre os exemplos do tutorial, nem o contrário. */}
+      {inside ? <Suspense key={turn}><RouterProvider router={router} /></Suspense> : <AuthPage />}
       <Dialogs />
       <Toasts />
     </>
