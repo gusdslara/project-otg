@@ -1,0 +1,32 @@
+<resources>
+    <string name="server_app_name">OTG Servidor</string>
+    <string name="server_channel">Servidor ligado</string>
+    <string name="server_organization">Minha casa</string>
+    <string name="server_welcome">O servidor do Project OTG, no seu celular</string>
+    <string name="server_about_runs">Ele roda aqui mesmo: as sessões, os projetos e os agentes de IA ficam neste aparelho. Só este aparelho abre o painel.</string>
+    <string name="server_about_space">Precisa de 2,5 GB livres e Android 11 ou mais novo. Um aparelho com 6 GB de memória ou mais trabalha com folga.</string>
+    <string name="server_about_battery">Com o servidor ligado a bateria dura menos. Você o desliga quando quiser, pela notificação.</string>
+    <string name="server_begin">Instalar e ligar</string>
+    <string name="server_unpacking">Abrindo os arquivos: %1$d%%</string>
+    <string name="server_first">Preparando o servidor</string>
+    <string name="server_starting">Ligando o servidor</string>
+    <string name="server_once">Só na primeira vez, e leva alguns minutos. Pode deixar o app em segundo plano.</string>
+    <string name="server_on">O servidor está ligado</string>
+    <string name="server_off">O servidor está desligado</string>
+    <string name="server_failed">O servidor parou. Ele tenta de novo sozinho.</string>
+    <string name="server_stopped">O servidor saiu sem dizer o motivo.</string>
+    <string name="server_no_space">Falta espaço: o servidor precisa de 2,5 GB livres.</string>
+    <string name="server_battery">O Android desliga o que trabalha com a tela apagada. Tire o OTG da economia de bateria para os agentes não pararem no meio.</string>
+    <string name="server_battery_allow">Tirar da economia de bateria</string>
+    <string name="server_account">Crie a sua conta</string>
+    <string name="server_account_about">É a conta de quem administra este servidor. Ela fica só neste aparelho.</string>
+    <string name="server_name">Seu nome</string>
+    <string name="server_user">E-mail ou usuário</string>
+    <string name="server_password_rule">12 caracteres ou mais.</string>
+    <string name="server_create">Criar e entrar</string>
+    <string name="server_stop">Desligar o servidor</string>
+    <string name="server_start">Ligar o servidor</string>
+    <string name="server_newer">O app trouxe a versão %1$s do servidor, e a em uso é a %2$s.</string>
+    <string name="server_update">Atualizar o servidor</string>
+    <string name="server_killed">Se ele parar sozinho no Android 12 ou mais novo, abra as Opções do desenvolvedor e ligue “Desativar restrições de processos filhos”.</string>
+</resources>

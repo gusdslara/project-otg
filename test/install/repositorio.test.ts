@@ -24,6 +24,7 @@ const SERVICES = [
   'apps.googleusercontent.com', 'rclone.org',
   // code, packages and what they know of each version
   'github.com', 'githubusercontent.com', 'nodejs.org', 'npmjs.org', 'yarnpkg.com', 'pypi.org', 'python.org', 'pythonhosted.org', 'crates.io', 'rubygems.org', 'packagist.org', 'pub.dev', 'dartlang.org', 'golang.org',
+  'postgresql.org', 'debian.org', 'samba.org',
   'apache.org', 'maven.org', 'gradle.org', 'spring.io', 'sonatype.org', 'sonatype.com', 'jitpack.io', 'nuget.org', 'sdkman.io', 'docker.io', 'docker.com', 'deps.dev', 'osv.dev', 'endoflife.date', 'hex.pm', 'bun.sh', 'bun.com',
   // where apps and libraries are published, and what people write as the site of a repository
   'itch.io', 'npmjs.com', 'discord.gg', 'exemplo.github.io',
@@ -35,7 +36,7 @@ const SERVICES = [
   'portainer.io', 'ubuntu.com', 'readthedocs.io', 'google.github.io', 'jdx.dev', 'i18next.com', 'lingui.dev', 'about.google',
 ]
 /** Where this project lives is the only address of the author, and only where somebody has to download or read it. */
-const HOME = ['scripts/instalar.sh', 'README.md', 'SECURITY.md', 'docs/instalacao.md', 'webapp/src/features/settings/AboutSection.tsx']
+const HOME = ['scripts/instalar.sh', 'README.md', 'SECURITY.md', 'docs/instalacao.md', 'docs/instalar-em-um-computador.md', 'webapp/src/features/guide/UpdateNotice.tsx']
 /** android/ has its own list, checked by its build. The rest is binary, generated or a list of passwords. */
 const SKIP = /^android\/|(^|\/)bun\.lock$|common-passwords|\.(png|svg|ico|jpe?g|webp|woff2?|jar|gz|wav|onnx)$/
 

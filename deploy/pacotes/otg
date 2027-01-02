@@ -1,0 +1,33 @@
+#!/bin/sh
+# O comando otg dos pacotes do sistema. O pacote só traz os arquivos: quem usa é cada pessoa, na própria conta, em ~/.local/share/otg.
+set -eu
+KIT=${OTG_KIT:-/usr/lib/project-otg/kit.tar.xz}
+[ -f "$KIT" ] || KIT=/usr/local/lib/project-otg/kit.tar.xz
+own=${HOME:?}/.local/bin/otg now=$HOME/.local/share/otg/atual/VERSAO
+version=$(cat "${KIT%/*}/VERSAO")
+
+if [ "$(id -u)" = 0 ]; then echo 'O OTG não roda como root. Entre com o seu usuário de sempre e rode: otg' >&2; exit 1; fi
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+from_kit() {
+  work=$(mktemp -d "${TMPDIR:-/tmp}/otg-kit.XXXXXX")
+  trap 'rm -rf "$work"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
+  tar -xJf "$KIT" -C "$work"
+  sh "$work/kit/instalar.sh" --kit "$work/kit" "$@"
+  rm -rf "$work"; trap - EXIT INT TERM HUP
+}
+
+if [ -x "$own" ] && [ -f "$now" ]; then
+  have=$(cat "$now")
+  if [ "${1-}" = atualizar ]; then
+    shift
+    if newer "$version" "$have"; then from_kit "$@"; exit; fi
+  elif newer "$version" "$have" && [ -t 1 ]; then echo "O pacote desta máquina traz a versão $version, e a sua conta usa a $have. Para trocar: otg atualizar"; fi
+  exec "$own" "$@"
+fi
+case ${1-} in
+  ''|iniciar) [ "$#" = 0 ] || shift; from_kit --local "$@" ;;
+  # As mesmas opções do instalador: --relay e --host ligam esta máquina a um painel que já existe.
+  instalar) shift; from_kit "$@" ;;
+  versao|--version) echo "$version" ;;
+  *) echo 'O OTG ainda não foi preparado na sua conta. Rode: otg' >&2; exit 1 ;;
+esac

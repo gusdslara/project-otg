@@ -15,7 +15,7 @@ import { HttpError, object, type Data } from './common.ts'
 import { appFolder } from './setup.ts'
 
 /** Asks on the screen. What is secret is not written back. */
-function screen() {
+export function screen() {
   let quiet = false
   const output = new Writable({ write(chunk, _encoding, done) { if (!quiet) process.stdout.write(chunk); done() } })
   const lines = createInterface({ input: process.stdin, output, terminal: true })
@@ -34,7 +34,7 @@ function screen() {
 }
 
 /** Organization, name, user or e-mail, and password: what the first account needs. */
-async function firstAccount(send: (account: Data) => Promise<string | undefined>) {
+export async function firstAccount(send: (account: Data) => Promise<string | undefined>) {
   const { ask, secret, close } = screen()
   const must = async (text: string) => { for (;;) { const said = await ask(text); if (said) return said } }
   try {
@@ -138,6 +138,26 @@ function save(path: string, content: string) {
   writeFileSync(path + '.tmp', content, { mode: 0o600 }); chmodSync(path + '.tmp', 0o600); renameSync(path + '.tmp', path)
 }
 
+type Docker = (command: string[], options?: { input?: string | Buffer; quiet?: boolean; into?: number }) => { ok: boolean; out: string; wrong?: string }
+/**
+ * Puts back the version that was in use: its image, its folder and the database as it was. The new one may already have changed the tables, and the
+ * old one would not open them. The copy is restored beside the database in use and only then takes its place. Returns what stopped it.
+ */
+function goBack(docker: Docker, image: string, { dump, state }: { dump: string; state: string }): string | undefined {
+  const sql = (text: string) => `psql -v ON_ERROR_STOP=1 -qd postgres -c "${text}"`
+  const steps: [string, () => boolean][] = [
+    ['parar a versão nova', () => docker(['compose', 'stop', 'relay']).ok],
+    ['ligar o banco', () => docker(['compose', 'up', '-d', '--no-build', '--wait', 'db', 'backup']).ok],
+    ['restaurar o banco', () => docker(['compose', 'exec', '-T', 'backup', 'sh', '-ec', `dropdb --if-exists --force otg_volta; createdb otg_volta; pg_restore --exit-on-error -d otg_volta ${dump}; dropdb --if-exists --force otg_nova; ${sql("select pg_terminate_backend(pid) from pg_stat_activity where datname = 'otg'")}; ${sql('alter database otg rename to otg_nova')}; ${sql('alter database otg_volta rename to otg')}`], { quiet: true }).ok],
+    ['restaurar a pasta do painel', () => docker(['compose', 'run', '--rm', '-T', '--no-deps', '--entrypoint', 'tar', 'relay', '-C', '/var/lib/otg', '-xf', '-'], { input: readFileSync(state), quiet: true }).ok],
+    ['recuperar a imagem de antes', () => docker(['tag', image + ':antes', image], { quiet: true }).ok],
+    ['ligar a versão de antes', () => docker(['compose', 'up', '-d', '--no-build', '--wait']).ok],
+  ]
+  for (const [what, step] of steps) if (!step()) return what
+  // The database of the version that did not start: nobody used it.
+  docker(['compose', 'exec', '-T', 'backup', 'dropdb', '--if-exists', '--force', 'otg_nova'], { quiet: true })
+}
+
 export async function runSetupRelay(args: string[]) {
   if (args.includes('--help')) return console.log(RELAY_HELP)
   const given: Record<string, string> = {}
@@ -152,7 +172,7 @@ export async function runSetupRelay(args: string[]) {
   if (!domain || !/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(domain)) throw new Error('Diga o domínio do painel, como --domain otg.exemplo.com.')
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw new Error('Porta inválida.')
 
-  const docker = (command: string[], { input, quiet = false, into }: { input?: string; quiet?: boolean; into?: number } = {}) => {
+  const docker = (command: string[], { input, quiet = false, into }: { input?: string | Buffer; quiet?: boolean; into?: number } = {}) => {
     const { status, stdout, stderr } = spawnSync('docker', command, { cwd: existsSync(folder) ? folder : undefined, input, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', into ?? (quiet ? 'pipe' : 'inherit'), quiet ? 'pipe' : 'inherit'], maxBuffer: 1 << 26 })
     return { ok: status === 0, out: String(stdout ?? '').trim(), wrong: String(stderr ?? '').trim().split('\n').at(-1) }
   }
@@ -179,6 +199,7 @@ export async function runSetupRelay(args: string[]) {
   // The service inside runs as user 1000 and refuses a file that others could read.
   if (statSync(relayFile).uid !== 1000) try { chownSync(relayFile, 1000, 1000) } catch { throw new Error(`O painel roda como o usuário 1000, que precisa ser o dono da configuração. Rode: sudo chown 1000:1000 ${relayFile}  e depois este comando de novo.`) }
 
+  let copy: { dump: string; state: string } | undefined
   // Nothing is replaced yet: the configuration that was in use has to stay in use.
   const stop = (reason: string) => { if (before !== undefined) save(envFile, before); return new Error(reason) }
   const running = docker(['compose', 'ps', '-q', 'db'], { quiet: true })
@@ -193,13 +214,33 @@ export async function runSetupRelay(args: string[]) {
     try { if (file === undefined || !docker(['compose', 'exec', '-T', 'relay', 'sh', '-c', STATE], { into: file }).ok) { rmSync(state, { force: true }); throw stop('A cópia do banco falhou. Nada foi trocado.') } }
     finally { if (file !== undefined) closeSync(file) }
     copyFileSync(relayFile, join(folder, 'backups', 'antes-' + stamp + '-relay.json'))
+    copy = { dump: base + '.dump', state }
     console.log('Cópia de antes em ' + join(folder, 'backups', 'antes-' + stamp + '.dump') + '. A chave do cofre não vai nela: guarde-a em outro lugar, como docs/instalacao.md explica.')
   }
   if (!docker(['network', 'inspect', network], { quiet: true }).ok && !docker(['network', 'create', network], { quiet: true }).ok) throw stop('Não consegui criar a rede ' + network + ' no Docker.')
   console.log('Construindo e ligando o painel. Na primeira vez leva alguns minutos.')
+  // The image of the version in use gets a name of its own: building gives the one it has to the new version, and Docker may drop an image without a name.
+  const serving = copy ? docker(['compose', 'ps', '-q', 'relay'], { quiet: true }).out.split('\n')[0] : '', image = serving ? docker(['inspect', '--format', '{{.Image}}', serving], { quiet: true }).out : ''
+  const name = next.COMPOSE_PROJECT_NAME + '-relay', kept = Boolean(image) && docker(['tag', image, name + ':antes'], { quiet: true }).ok
+  if (!docker(['compose', 'build']).ok) {
+    if (copy) throw stop('A versão nova não foi construída. Nada foi trocado: o painel continua no ar como estava. O motivo está acima.')
+    throw new Error('O painel não foi construído. O motivo está acima; corrija e rode este comando de novo.')
+  }
   // From here on what is in the containers is the new version, even if it does not start: the installer no longer goes back alone.
-  if (process.env.OTG_SWITCHED_FILE) writeFileSync(process.env.OTG_SWITCHED_FILE, '')
-  if (!docker(['compose', 'up', '-d', '--build', '--wait']).ok) throw new Error('O painel não ligou na versão nova. Se já havia um aqui, o que está no ar pode ser o de antes. O motivo está acima; corrija e rode este comando de novo.')
+  const switched = process.env.OTG_SWITCHED_FILE
+  if (switched) writeFileSync(switched, '')
+  if (!docker(['compose', 'up', '-d', '--wait']).ok) {
+    const failed = 'O painel não ligou na versão nova.'
+    docker(['compose', 'logs', '--tail', '30', 'relay'])
+    if (!copy || !before || !kept) throw new Error(failed + ' O motivo está acima; corrija e rode este comando de novo.')
+    console.log(failed + ' Voltando para a de antes, com o banco de antes.')
+    save(envFile, before)
+    const wrong = goBack(docker, name, copy)
+    if (wrong) throw new Error(`${failed} A volta também parou: ${wrong}. A cópia de antes está em ${join(folder, 'backups')}, e docs/instalacao.md explica como restaurar.`)
+    if (switched) rmSync(switched, { force: true })
+    throw new Error(failed + ' A versão de antes voltou ao ar, com o banco de antes. O motivo está acima.')
+  }
+  if (kept) docker(['rmi', name + ':antes'], { quiet: true })
   const inside = (command: string[], input?: string) => docker(['compose', 'exec', '-T', 'relay', 'node', 'src/main.ts', 'setup', 'admin', ...command], { quiet: true, input })
   if (inside(['--state']).out === 'pending') {
     if (process.stdin.isTTY) {

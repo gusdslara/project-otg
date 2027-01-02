@@ -228,11 +228,27 @@ android {
     productFlavors {
         create("phone") { dimension = "device" }
         create("wear") { dimension = "device" }
+        // O servidor no próprio aparelho. As telas são as do telefone; a caixa e o proot vêm de build/servidor, montados por servidor.sh.
+        create("server") {
+            dimension = "device"
+            applicationId = "otg.project.server"
+            ndk { abiFilters += System.getenv("OTG_SERVER_ABI") ?: "arm64-v8a" }
+        }
     }
+    sourceSets.named("server") {
+        kotlin.directories += "src/phone/kotlin"
+        res.directories += "src/phone/res"
+        assets.directories += setOf("src/phone/assets", "build/servidor/assets")
+        jniLibs.directories += "build/servidor/jniLibs"
+    }
+    // Lida direto de dentro do APK, sem uma segunda cópia no aparelho.
+    androidResources { noCompress += "bin" }
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
     packaging {
+        // O proot é um programa, e o Android só deixa rodar o que o instalador pôs na pasta de bibliotecas.
+        if (System.getenv("OTG_SERVER_ABI") != null) jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/versions/9/OSGI-INF/MANIFEST.MF")
     }
 }
@@ -260,6 +276,8 @@ dependencies {
 
     "phoneImplementation"(libs.compose.material3)
     "phoneImplementation"(libs.webkit)
+    "serverImplementation"(libs.compose.material3)
+    "serverImplementation"(libs.webkit)
 
     "wearImplementation"(libs.wear.compose.material3)
     "wearImplementation"(libs.wear.compose.foundation)

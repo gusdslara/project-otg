@@ -1,0 +1,8 @@
+<!-- O servidor deste app responde só neste aparelho, sem certificado. Para qualquer outro endereço continua valendo só HTTPS. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false"/>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

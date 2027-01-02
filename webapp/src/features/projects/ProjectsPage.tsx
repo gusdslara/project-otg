@@ -110,7 +110,7 @@ export default function ProjectsPage() {
       <PageHead title={t('Projetos')} subtitle={count ? places.size > 1 ? t('{{projects}} em {{machines}}', { projects: t('{{count}} projetos', { count }), machines: t('{{count}} máquinas', { count: places.size }) }) : t('{{count}} projetos', { count }) : undefined}>
         <div className="lg:hidden"><PcFilter fleet={fleet} /></div>{params.get('maquina') ? <Button size="sm" onClick={() => set('maquina', '')}>{t('Ver todas as máquinas')}</Button> : null}
         <LinkButton href="#/quadro" variant="ghost" icon={SquareKanban}>{t('GitHub Projects')}</LinkButton>
-        {adders.length ? <Button variant="primary" icon={Plus} aria-label={t('Adicionar projeto')} onClick={() => void addProject(adders, 'clone', place)}>{t('Projeto')}</Button> : null}
+        {adders.length ? <Button variant="primary" icon={Plus} data-tutorial="projetos.adicionar" aria-label={t('Adicionar projeto')} onClick={() => void addProject(adders, 'clone', place)}>{t('Projeto')}</Button> : null}
       </PageHead>
       {here.length || filtering ? <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 basis-60 max-sm:basis-48"><span className="sr-only">{t('Buscar projeto ou repositório')}</span><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /><Input type="search" className="pl-9" placeholder={t('Buscar projeto ou repositório')} value={term} onChange={event => setTerm(event.target.value)} /></label>

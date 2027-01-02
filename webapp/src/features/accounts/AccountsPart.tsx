@@ -24,19 +24,19 @@ export function AccountsPart() {
   return <>
     <Section title={t('IAs, GitHub e GitLab')} icon={KeyRound}>
       <Hint>{t('Entre pelo navegador deste aparelho, em qualquer máquina. A conta fica guardada só nela.')}</Hint>
-      {shown.length ? <ul className="divide-y border-y">{shown.map(machine => <MachineAccounts key={machine.id} machine={machine} />)}</ul> : <Empty icon={KeyRound} title={t('Nenhuma máquina para conectar contas')} />}
+      {shown.length ? <ul className="divide-y border-y" data-tutorial="contas.ias">{shown.map(machine => <MachineAccounts key={machine.id} machine={machine} />)}</ul> : <Empty icon={KeyRound} title={t('Nenhuma máquina para conectar contas')} />}
     </Section>
     {person.me && !person.me.limited && person.role === 'admin' ? <DriveSection /> : null}
   </>
 }
 
-function MachineAccounts({ machine }: { machine: MachineView }) {
+export function MachineAccounts({ machine, only }: { machine: MachineView; /** Só estas contas: o guia mostra uma parte de cada vez. */ only?: readonly AgentId[] }) {
   const t = useT(), { data, error } = useTools(machine.id), held = heldBy(machine), lock = opsLock(machine)
   return (
     <li className="grid gap-x-6 gap-y-2 py-3 sm:grid-cols-[10rem_minmax(0,1fr)]" aria-label={machine.name}>
       <span className="pt-1.5 text-sm font-medium"><MachineName machine={machine} /></span>
       {held || error ? <Hint className="py-1.5">{held ?? errorText(error)}</Hint> : !data ? <Hint className="py-1.5" aria-busy>{t('Lendo as contas…')}</Hint>
-        : <ul className="grid">{ACCOUNTS.map(({ id, name }) => { const tool = data.items.find(item => item.id === id); return tool ? <AccountRow key={id} name={name} tool={forMe(tool, machine)} machine={machine} lock={lock} /> : null })}</ul>}
+        : <ul className="grid">{ACCOUNTS.filter(item => !only || only.includes(item.id)).map(({ id, name }) => { const tool = data.items.find(item => item.id === id); return tool ? <AccountRow key={id} name={name} tool={forMe(tool, machine)} machine={machine} lock={lock} /> : null })}</ul>}
     </li>
   )
 }

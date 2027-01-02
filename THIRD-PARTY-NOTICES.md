@@ -14,6 +14,18 @@ As bibliotecas do console (React, Radix, xterm.js, dockview, uPlot, noVNC, Lucid
 
 Os logos de tecnologias vêm do [simple-icons](https://github.com/simple-icons/simple-icons) (CC0-1.0), que entra no build. Alguns têm licença própria, como os do Android, Angular, Debian, Git, PHP e Rust: a lista, com a licença e a origem de cada um, sai em `licencas.txt`.
 
+## Dentro dos instaladores completos
+
+O código destes programas não está no repositório. Os pacotes `.deb`, `.rpm` e do Arch, o `.pkg`, o `.exe` e o app do servidor para Android os levam prontos, cada um como programa à parte. Os roteiros em `scripts/` e `android/servidor/` dizem a versão exata e de onde ela vem.
+
+| O que | Onde | Licença |
+| --- | --- | --- |
+| [Node.js](https://github.com/nodejs/node) | todos | MIT, Copyright Node.js contributors, e as das partes dele, no arquivo `LICENSE` da pasta `node` |
+| [PostgreSQL](https://www.postgresql.org/about/licence/), pelo pacote [embedded-postgres](https://github.com/leinelissen/embedded-postgres) | todos | PostgreSQL License, Copyright (c) 1996-2026, The PostgreSQL Global Development Group |
+| [Debian](https://www.debian.org/legal/licenses/) | `.exe` e app do servidor | a de cada pacote, em `/usr/share/doc/<pacote>/copyright` dentro da caixa; o código está em [snapshot.debian.org](https://snapshot.debian.org/) |
+| [proot](https://github.com/termux/proot), da versão do Termux | app do servidor | [GPL-2.0-or-later](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html), Copyright (C) 2015 STMicroelectronics |
+| [talloc](https://talloc.samba.org/), dentro do proot | app do servidor | [LGPL-3.0-or-later](https://www.gnu.org/licenses/lgpl-3.0.html), Copyright (C) Andrew Tridgell e Stefan Metzmacher |
+
 ## Baixado por scripts/install-voice.sh
 
 Nada disto vem no pacote do OTG. O roteiro baixa direto de quem publica, sem mudar os arquivos.

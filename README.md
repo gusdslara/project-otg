@@ -26,7 +26,15 @@ O **painel** é um serviço em Docker, com Postgres, num servidor com um domíni
 
 ## Instalar
 
-O passo a passo completo, do servidor vazio à primeira sessão, está em **[docs/instalacao.md](docs/instalacao.md)**. Em resumo:
+**Num computador só**, sem domínio nem Docker: baixe o instalador do seu sistema na [página de versões](https://github.com/gusdslara/project-otg/releases/latest) ou, no Linux, no macOS e no Termux, rode:
+
+```bash
+curl -fsSL https://github.com/gusdslara/project-otg/releases/latest/download/instalar.sh | sh -s -- --local
+```
+
+O que cada sistema pede, e os avisos que aparecem, está em **[docs/instalar-em-um-computador.md](docs/instalar-em-um-computador.md)**.
+
+**Com um servidor e um domínio**, para juntar várias máquinas e abrir de qualquer lugar: o passo a passo completo, do servidor vazio à primeira sessão, está em **[docs/instalacao.md](docs/instalacao.md)**. Em resumo:
 
 1. **O painel**, no servidor para onde `otg.exemplo.com` aponta, com Docker instalado:
 

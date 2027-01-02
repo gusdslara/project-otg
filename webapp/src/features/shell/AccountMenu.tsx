@@ -1,4 +1,4 @@
-import { Command, Keyboard, Languages, LogOut, MoonStar, Repeat, Settings, SlidersHorizontal, SquareKanban, SunMoon, Sun, type LucideIcon } from 'lucide-react'
+import { Command, GraduationCap, Keyboard, Languages, LogOut, MoonStar, Repeat, Settings, SlidersHorizontal, SquareKanban, SunMoon, Sun, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Menu, MenuItem, MenuLabel, MenuSeparator, MenuSub } from '@/components/ui/menu'
@@ -58,6 +58,7 @@ export function AccountMenu({ trigger, align = 'end', label, children }: { trigg
       <MenuSub icon={SunMoon} label={t('Tema')} hint={t(themes.find(item => item.id === theme)!.label)}>{themes.map(item => <MenuItem key={item.id} icon={item.icon} checked={item.id === theme} onSelect={() => setTheme(item.id)}>{t(item.label)}</MenuItem>)}</MenuSub>
       {person.may('tests.run') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/quadro')}>{t('GitHub Projects')}</MenuItem> : null}
       {person.may('sessions.write') ? <MenuItem icon={Command} onSelect={() => openCommand()}>{t('Comando rápido')}</MenuItem> : null}
+      {person.me && !person.me.limited ? <MenuItem icon={GraduationCap} onSelect={() => void navigate('/tutorial')}>{t('Tutorial')}</MenuItem> : null}
       {children ? null : <MenuItem icon={Keyboard} onSelect={showShortcuts}>{t('Atalhos do teclado')}</MenuItem>}
       {typeof app?.settings === 'function' ? <MenuItem icon={SlidersHorizontal} onSelect={() => app.settings!()}>{t('Ajustes deste aparelho')}</MenuItem> : null}
       {passwordLogin && !app && device && liveFor(device.id) ? <>

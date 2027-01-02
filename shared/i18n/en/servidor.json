@@ -457,5 +457,9 @@
   "O código de pareamento tem 6 números.": "The pairing code has 6 digits.",
   "Escolha 1 hora, 8 horas ou até desligar.": "Choose 1 hour, 8 hours or until turned off.",
   "O aparelho foi desligado agora. Tente de novo.": "The device was just disconnected. Try again.",
-  "Só quem ligou este aparelho ou um administrador o desliga.": "Only whoever connected this device or an administrator can disconnect it."
+  "Só quem ligou este aparelho ou um administrador o desliga.": "Only whoever connected this device or an administrator can disconnect it.",
+  "Campo desconhecido: {{field}}": "Unknown field: {{field}}",
+  "Estado inválido.": "Invalid state.",
+  "Progresso inválido.": "Invalid progress.",
+  "O progresso do guia fica no Postgres. Configure o banco do painel para usar isto.": "The guide's progress is kept in Postgres. Set up the panel's database to use this."
 }

@@ -33,6 +33,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 usage() {
   cat <<'FIM'
 Uso: sh instalar.sh --relay https://otg.exemplo.com --host vps-dev [opções]
+     sh instalar.sh --local                              tudo nesta máquina: painel, banco e máquina, sem domínio
      sh instalar.sh --setup-relay otg.exemplo.com        instala o painel neste servidor
 
   --relay <endereço>   endereço do seu painel, com https://
@@ -45,10 +46,12 @@ Uso: sh instalar.sh --relay https://otg.exemplo.com --host vps-dev [opções]
                        com as operações travadas no host.json, full vira read
   --agents <lista>     instala também: claude, codex, antigravity (separados por vírgula)
   --version <versão>   outra versão que não a deste arquivo, ou "latest"
+  --kit <pasta>        instala do que um pacote .deb, .rpm, .pkg ou parecido trouxe, sem baixar nada
   --package <arquivo>  usa um pacote já baixado; o SHA256SUMS precisa estar na mesma pasta
   --code-stdin         lê o código de ativação da entrada, em uma linha
   --token-stdin        lê da entrada a credencial de uma máquina que já está no painel, no lugar do código
   --no-service         instala sem ligar
+  --no-open            com --local, não abre o navegador no fim
   --only-files         só baixa e confere a versão, sem trocar a que está em uso
   --yes                não pergunta nada; o que precisa de resposta fica no "não"
 FIM
@@ -57,6 +60,7 @@ FIM
 # ---------- opções ----------
 
 relay='' host='' name='' login='' helper='' agents='' package='' panel='' code='' token=''
+kit='' here=0 quiet=0
 yes=0 service=1 only_files=0 code_stdin=0 token_stdin=0 version_asked=0
 SECRET='a credencial da máquina não vai na linha de comando nem em variável: ela apareceria na lista de processos ou no histórico. Mande-a em uma linha pela entrada, com --token-stdin.'
 new_dirs() { dirs=$(printf '%s\n%s' "$dirs" "$1"); }
@@ -66,13 +70,14 @@ options() {
   while [ "$#" -gt 0 ]; do
     case $1 in
       --help|-h) usage; exit 0 ;;
+      --local) here=1 ;; --no-open) quiet=1 ;;
       --yes) yes=1 ;; --no-service) service=0 ;; --only-files) only_files=1 ;; --code-stdin) code_stdin=1 ;; --token-stdin) token_stdin=1 ;;
       --token|--token=*) fail "$SECRET" ;;
-      --relay|--host|--id|--name|--dir|--login|--helper|--agents|--version|--package|--setup-relay)
+      --relay|--host|--id|--name|--dir|--login|--helper|--agents|--version|--package|--kit|--setup-relay)
         [ "$#" -ge 2 ] || fail "faltou o valor de $1."
         case $1 in
           --relay) relay=${2%/} ;; --host|--id) host=$2 ;; --name) name=$2 ;; --login) login=$2 ;; --helper) helper=$2 ;; --agents) agents=$2 ;;
-          --version) VERSION=${2#v}; version_asked=1 ;; --package) package=$2 ;; --setup-relay) panel=$2 ;;
+          --version) VERSION=${2#v}; version_asked=1 ;; --package) package=$2 ;; --kit) kit=${2%/} ;; --setup-relay) panel=$2 ;;
           --dir) new_dirs "$2" ;;
         esac
         shift ;;
@@ -94,6 +99,7 @@ options() {
   # Com estas opções a entrada é só o segredo: ninguém está ali para responder.
   [ "$code_stdin$token_stdin" = 00 ] || yes=1
   [ "$only_files" = 0 ] || yes=1
+  if [ "$here" = 1 ] && [ -n "$relay$host$login$panel$code$token" ]; then fail '--local põe o painel nesta máquina: não leva endereço, id, código nem --login.'; fi
   if [ -n "$panel" ]; then
     case $panel in *[!a-z0-9.-]*|.*|*.|-*) fail 'escreva só o domínio do painel, como otg.exemplo.com.' ;; *.*) ;; *) fail 'escreva o domínio do painel, como otg.exemplo.com.' ;; esac
     return
@@ -155,7 +161,13 @@ check() { # arquivo, soma esperada
   [ "${#2}" -eq 64 ] && [ "$(sum_of "$1")" = "$2" ] || fail "o arquivo baixado não é o que foi publicado (${1##*/}): a soma não confere. Nada foi alterado."
 }
 
+from_kit() { # o pacote do sistema já conferiu os arquivos dele: a soma é a da assinatura ou a da release
+  VERSION=$(cat "$kit/app/VERSAO" 2>/dev/null) || fail "esta pasta não é de um pacote do Project OTG: $kit"
+  fresh=$kit/app
+  [ "$(cat "$kit/SISTEMA" 2>/dev/null)" = "$os-$arch$libc" ] || fail "este pacote é de outro sistema ($(cat "$kit/SISTEMA" 2>/dev/null)); aqui é $os-$arch$libc."
+}
 fetch_package() {
+  if [ -n "$kit" ]; then from_kit; return 0; fi
   from="https://github.com/$REPO/releases/download/v$VERSION"
   if [ -n "$package" ]; then
     [ -f "$package" ] || fail "não achei o pacote $package."
@@ -193,6 +205,7 @@ find_node() {
 }
 node_sum() { printf '%s' "$NODE_SUMS" | awk -v kind="$1" '$2 == kind { print $1 }'; }
 fetch_node() {
+  [ -z "$kit" ] || return 0
   kind=$os-$arch$libc file=node-v$NODE_VERSION-$os-$arch$libc.tar.gz
   download "https://nodejs.org/dist/v$NODE_VERSION/$file" "$work/$file" || fail 'o Node.js não baixou inteiro. Nada foi alterado.'
   check "$work/$file" "$(node_sum "$kind")"
@@ -212,7 +225,7 @@ as_login() { as_root runuser -u "$login" -- env -i HOME="$home" USER="$login" LO
 
 required() { # Quem já está cadastrada sabe o endereço, o id e a credencial.
   config=${HOME:?}/.config/project-otg/host.json
-  if [ "$theirs" = 1 ] || { [ -z "$login" ] && [ -f "$config" ]; }; then return 0; fi
+  if [ "$here" = 1 ] || [ "$theirs" = 1 ] || { [ -z "$login" ] && [ -f "$config" ]; }; then return 0; fi
   [ -n "$relay" ] || fail 'faltou o endereço do painel, em --relay.'
   [ -n "$host" ] || fail 'faltou o id da máquina, em --host. É o que você cadastrou no painel.'
 }
@@ -243,17 +256,18 @@ ops_closed() { # As operações estão travadas no host.json deste usuário? Uma
 plan() {
   say "Project OTG $VERSION nesta máquina"
   say "  Sistema: $system ($os-$arch$libc), usuário $user$([ "$systemd" = 0 ] || printf ', systemd')$([ "$docker" = 0 ] || printf ', Docker')"
-  if [ -n "$panel" ]; then say "  Painel novo: https://$panel"; elif [ -n "$relay" ]; then say "  Painel: $relay, como $host"; fi
+  if [ -n "$panel" ]; then say "  Painel novo: https://$panel"; elif [ "$here" = 1 ]; then say '  Tudo aqui: o painel, o banco e a máquina, em http://localhost:8787'; elif [ -n "$relay" ]; then say "  Painel: $relay, como $host"; fi
   say 'O que vai ser feito:'
-  say '  - baixar o pacote desta versão e conferir a soma'
+  if [ -n "$kit" ]; then say '  - usar os arquivos que o pacote já trouxe, sem baixar nada'; else say '  - baixar o pacote desta versão e conferir a soma'; fi
   if [ "$theirs" = 1 ]; then
     say "  - usar o OTG que já existe no usuário $login: atualizar, se for outra versão, e ajustar o que você pediu"
   elif [ -n "$login" ]; then
     say "  - criar o usuário Linux $login, sem sudo e fora do grupo docker, e instalar o OTG só nele"
   else
-    if [ "$need_node" = 1 ]; then if [ "$termux" = 1 ]; then say '  - instalar o nodejs do Termux'; else say "  - baixar o Node.js $NODE_VERSION oficial para $base e conferir a soma"; fi; else say "  - usar o Node.js que já existe ($node)"; fi
+    if [ "$need_node" = 1 ]; then if [ "$termux" = 1 ]; then say '  - instalar o nodejs do Termux'; elif [ -n "$kit" ]; then say "  - instalar o Node.js $NODE_VERSION em $base"; else say "  - baixar o Node.js $NODE_VERSION oficial para $base e conferir a soma"; fi; else say "  - usar o Node.js que já existe ($node)"; fi
     say "  - instalar em $base e criar o comando otg"
     if [ -z "$panel" ] && [ -f "$config" ]; then say '  - se for outra versão: guardar uma cópia do banco, trocar, conferir a conexão e voltar sozinho se ela falhar'; fi
+    if [ "$here" = 1 ]; then say '  - preparar o banco do painel (Postgres), que só responde nesta máquina'; fi
     if [ -n "$panel" ]; then say '  - preparar o painel com Docker: banco, painel e, se as portas 80 e 443 estiverem livres, o Caddy'
     elif [ "$service" = 1 ]; then
       if [ "$systemd" = 1 ]; then say '  - ligar como serviço deste usuário, que começa com a máquina'; else say '  - ligar em segundo plano, pelo comando otg-host'; fi
@@ -334,14 +348,14 @@ dependencies() { # pasta; no Termux e sem glibc o SDK do Claude não roda
 place_node() {
   if [ "$termux" = 1 ]; then
     missing=''
-    have git || missing="$missing git"; have tmux || missing="$missing tmux"; [ "$need_node" = 0 ] || missing="$missing nodejs"
+    have git || missing="$missing git"; have tmux || missing="$missing tmux"; [ "$here" = 0 ] || have initdb || missing="$missing postgresql"; [ "$need_node" = 0 ] || missing="$missing nodejs"
     # shellcheck disable=SC2086
     [ -z "$missing" ] || { say "Instalando no Termux:$missing"; pkg install -y $missing; }
     [ "$need_node" = 0 ] || find_node || fail 'o nodejs do Termux é mais antigo que o 24. Rode "pkg upgrade" e tente de novo.'
   elif [ "$need_node" = 1 ]; then
     mkdir -p "$base"
     rm -rf "$base/.node.novo"; mkdir "$base/.node.novo"
-    tar -xzf "$work/$file" -C "$base/.node.novo" --strip-components=1
+    if [ -n "$kit" ]; then cp -R "$kit/node/." "$base/.node.novo/"; else tar -xzf "$work/$file" -C "$base/.node.novo" --strip-components=1; fi
     rm -rf "$base/node-v$NODE_VERSION"; mv "$base/.node.novo" "$base/node-v$NODE_VERSION"
     ln -sfn "node-v$NODE_VERSION" "$base/node"
     node=$base/node/bin/node
@@ -351,12 +365,17 @@ place_node() {
 place_files() {
   mkdir -p "$base/versoes"
   target=$base/versoes/$VERSION
+  # O Postgres tem versão própria e fica fora da pasta da versão: ele não troca quando o OTG troca.
+  if [ -n "$kit" ]; then
+    for one in "$kit"/postgres/*; do
+      if [ -d "$one" ] && [ ! -d "$base/postgres/${one##*/}" ]; then mkdir -p "$base/postgres"; rm -rf "$base/postgres/.novo"; cp -R "$one" "$base/postgres/.novo"; mv "$base/postgres/.novo" "$base/postgres/${one##*/}"; fi
+    done
+  fi
   # A que está em uso não é mexida: se for a mesma, fica como está.
   if [ -f "$target/VERSAO" ] && [ -d "$target/node_modules" ]; then return 0; fi
   staging=$base/versoes/.novo-$$
   rm -rf "$staging"; cp -R "$fresh" "$staging"
-  say 'Instalando as dependências…'
-  dependencies "$staging"
+  if [ -z "$kit" ]; then say 'Instalando as dependências…'; dependencies "$staging"; fi
   rm -rf "$target"; mv "$staging" "$target"; staging=''
 }
 
@@ -391,12 +410,15 @@ keep_running() { # Sem isto o serviço para quando a pessoa sai da máquina.
 
 # O código entra pela entrada do setup: nunca é argumento nem variável de ambiente dele.
 setup() { # o programa que configura
-  set -- "$1/src/main.ts" setup --app-dir "$app" --node "$node"
+  if [ "$here" = 1 ]; then set -- "$1/src/main.ts" setup local --app-dir "$app" --node "$node"; else
+  set -- "$1/src/main.ts" setup --app-dir "$app" --node "$node"; fi
   [ -z "$helper" ] || set -- "$@" --helper "$helper"
   [ -z "$relay" ] || set -- "$@" --relay "$relay"
   [ -z "$host" ] || set -- "$@" --id "$host"
   [ -z "$name" ] || set -- "$@" --name "$name"
   [ "$service" = 1 ] || set -- "$@" --no-service
+  # Com alguém no terminal, quem abre o navegador é o guia, no fim.
+  [ "$here" = 0 ] || [ "$quiet$asks" = 00 ] || set -- "$@" --no-open
   old_ifs=$IFS; IFS='
 '
   for one in $dirs; do [ -z "$one" ] || set -- "$@" --dir "$one"; done
@@ -501,10 +523,11 @@ path_hint() { case ":$PATH:" in *":$bin:"*) ;; *) say "Para usar o comando otg n
 main() {
   options "$@"
   look
-  for one in curl tar awk sed; do have "$one" || fail "falta o programa $one. Instale-o e rode de novo."; done
+  for one in $([ -n "$kit" ] || echo curl) tar awk sed; do have "$one" || fail "falta o programa $one. Instale-o e rode de novo."; done
   have sha256sum || have shasum || have openssl || fail 'falta o sha256sum para conferir o que for baixado.'
   config=${HOME:?}/.config/project-otg/host.json theirs=0
   if [ "$only_files" = 0 ] && [ -z "$panel" ]; then
+    if [ "$uid" = 0 ] && [ "$here" = 1 ] && [ "$termux" = 0 ]; then fail 'o OTG e o banco dele não rodam como root. Entre com o seu usuário de sempre e rode de novo. Nada foi alterado.'; fi
     if [ "$uid" = 0 ] && [ -z "$login" ] && [ "$termux" = 0 ] && [ ! -f "$config" ]; then
       say 'O OTG não roda como root: os agentes de IA teriam a máquina inteira. Ele tem um usuário Linux só dele.'
       ask 'Nome desse usuário, criado agora se ainda não existir [projectotg]:' || fail 'como root, diga o usuário do OTG com --login projectotg.'
@@ -520,7 +543,7 @@ main() {
   if [ "$only_files" = 0 ]; then
     plan
     if [ "$asks" = 1 ]; then ask 'Continuar? [S/n]'; case $answer in [nN]*) say 'Nada foi alterado.'; exit 0 ;; esac; fi
-    [ -n "$panel" ] || need_code
+    [ -n "$panel" ] || [ "$here" = 1 ] || need_code
   fi
 
   work=$(mktemp -d) staging='' before='' switched='' target='' app=$base/atual upgraded=0 configured=0
@@ -559,7 +582,8 @@ main() {
   [ -z "$agents" ] || "$bin/otg" agents $(printf %s "$agents" | tr ',' ' ') </dev/null || say 'Aviso: um dos agentes não instalou. Dá para instalar pelo painel, em Ferramentas.'
   if [ "$service" = 1 ]; then "$bin/otg" doctor || fail 'o OTG foi instalado, mas a conferência acima achou um problema.'; fi
   path_hint
-  say 'Pronto. Esta máquina aparece no painel em instantes.'
+  if [ "$here" = 1 ] && [ "$asks$quiet$service" = 101 ]; then "$bin/otg" guia <&3 || say 'O guia parou. Para continuar: otg guia'
+  elif [ "$here" = 1 ]; then say 'Pronto. Para abrir o painel: otg abrir'; else say 'Pronto. Esta máquina aparece no painel em instantes. Para conectar as IAs e o GitHub por aqui: otg guia'; fi
 }
 
 install_panel() { # O painel tem o próprio link: uma máquina do OTG neste mesmo usuário fica na versão dela.

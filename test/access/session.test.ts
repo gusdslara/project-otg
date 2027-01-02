@@ -131,3 +131,16 @@ test('R110: a credencial do aplicativo é só do que a pessoa alcança, e o apar
     assert.equal((await w.call('POST', '/v1/device', { name: 'X' }, 'por-codigo')).status, 403)
   } finally { await w.close() }
 })
+
+test('no painel que só esta máquina abre, o Safari recebe um cookie que ele aceita em http://localhost; fora dali, nunca', { skip }, async () => {
+  const w = await world(), site = await panel(w), safari = 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', here = { host: 'localhost:8787', origin: 'http://localhost:8787', 'sec-fetch-site': 'same-origin' }
+  const login = (headers: Record<string, string>) => site.post('/v1/login', { password: PASSWORD }, { proto: 'http', headers })
+  try {
+    const entered = await login({ ...here, 'user-agent': safari })
+    assert.match(entered.set!, /^otg-local=[\w-]{43}; Path=\/; HttpOnly; SameSite=Strict$/)
+    assert.ok((await site.post('/v1/session', {}, { proto: 'http', headers: { ...here, 'user-agent': safari }, cookie: entered.cookie })).body.token)
+    // The others take the secure one from localhost, and an address of the network gets none of this.
+    assert.doesNotMatch((await login({ ...here, 'user-agent': safari.replace('Version/26.0', 'Chrome/150.0') })).set ?? '', /^otg-local/)
+    assert.equal((await login({ host: 'painel.exemplo.com', origin: 'http://painel.exemplo.com', 'sec-fetch-site': 'same-origin', 'user-agent': safari })).set, undefined)
+  } finally { await site.close(); await w.close() }
+})

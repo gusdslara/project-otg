@@ -1,0 +1,4 @@
+# Um clone feito no Windows troca o fim das linhas, e o sh não roda o arquivo trocado.
+*.sh text eol=lf
+/deploy/pacotes/otg text eol=lf
+/deploy/caixa/* text eol=lf

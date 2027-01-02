@@ -66,7 +66,7 @@ function Everyone({ machines, loading, add }: { machines: MachineView[]; loading
   return (
     <Page width="max-w-[104rem]" className="gap-4 max-sm:gap-3">
       <PageHead title={t('Máquinas')} subtitle={loading ? t('Carregando…') : t('{{online}} de {{count}} conectadas', { online: machines.filter(machine => machine.state === 'online').length, count: machines.length })}>
-        {add ? <Button variant="primary" icon={Plus} onClick={() => openSheet('nova-maquina')}>{t('Adicionar máquina')}</Button> : null}
+        {add ? <Button variant="primary" data-tutorial="maquinas.adicionar" icon={Plus} onClick={() => openSheet('nova-maquina')}>{t('Adicionar máquina')}</Button> : null}
       </PageHead>
       <Astray />
       {loading ? <Skeletons /> : <MachineGrid machines={machines} fleet={fleet} />}

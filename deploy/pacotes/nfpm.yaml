@@ -1,0 +1,33 @@
+# .deb, .rpm e pacote do Arch, com as mesmas coisas dentro. Quem monta: scripts/pacotes-linux.sh
+name: project-otg
+arch: ${OTG_ARCH}
+platform: linux
+version: ${OTG_VERSION}
+version_schema: semver
+section: devel
+priority: optional
+maintainer: Project OTG <noreply@github.com>
+description: |
+  Project OTG: agentes de IA nas suas máquinas, pelo navegador e pelo celular.
+  Depois de instalar, rode "otg" com o seu usuário de sempre.
+license: AGPL-3.0-only
+homepage: https://github.com/${OTG_REPO}
+depends: [bash, tar, curl, git, ca-certificates]
+recommends: [tmux]
+contents:
+  - { src: "${OTG_WORK}/kit.tar.xz", dst: /usr/lib/project-otg/kit.tar.xz, file_info: { mode: 0644 }, expand: true }
+  - { src: "${OTG_WORK}/VERSAO", dst: /usr/lib/project-otg/VERSAO, file_info: { mode: 0644 }, expand: true }
+  - { src: deploy/pacotes/otg, dst: /usr/bin/otg, file_info: { mode: 0755 } }
+  - { src: deploy/pacotes/project-otg.desktop, dst: /usr/share/applications/project-otg.desktop, file_info: { mode: 0644 } }
+  - { src: webapp/public/icon-512.png, dst: /usr/share/icons/hicolor/512x512/apps/project-otg.png, file_info: { mode: 0644 } }
+  - { src: webapp/public/favicon.svg, dst: /usr/share/icons/hicolor/scalable/apps/project-otg.svg, file_info: { mode: 0644 } }
+  - { src: LICENSE, dst: /usr/share/doc/project-otg/LICENSE, file_info: { mode: 0644 } }
+  - { src: THIRD-PARTY-NOTICES.md, dst: /usr/share/doc/project-otg/THIRD-PARTY-NOTICES.md, file_info: { mode: 0644 } }
+overrides:
+  deb: { depends: [bash, tar, xz-utils, curl, git, ca-certificates, procps] }
+  rpm: { depends: [bash, tar, xz, curl, git, ca-certificates, procps-ng] }
+  archlinux: { depends: [bash, tar, xz, curl, git, ca-certificates, procps-ng] }
+# O kit já vem comprimido.
+deb: { compression: gzip }
+rpm: { compression: gzip }
+archlinux: { packager: Project OTG <noreply@github.com> }
