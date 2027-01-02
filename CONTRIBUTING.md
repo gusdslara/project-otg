@@ -59,11 +59,17 @@ Nunca troque um arquivo de uma versão publicada: os painéis que já a instalar
 
 Os instaladores de cada sistema saem junto. `.github/workflows/instaladores.yml` monta cada um, instala no sistema dele (Debian, Ubuntu, Fedora, Arch, Windows e macOS), cria a primeira conta e só então a versão os leva. Para provar um em casa, com Docker: `sh test/pacotes/prova.sh <pasta com os pacotes> debian`.
 
-O app do servidor para Android não sai por aí, porque a chave de assinatura não fica no GitHub. Com ela na máquina, monte a caixa (num computador ARM, ou pegue a que o GitHub já montou) e o app, que herda a assinatura dos outros:
+O app do servidor para Android não sai por aí, porque a chave de assinatura não fica no GitHub. Com ela na máquina, e a versão ainda em rascunho, um comando pega a caixa que o GitHub montou e provou, compila, assina, confere e anexa o APK, com a soma dele em `SHA256SUMS`:
+
+```bash
+bash scripts/apk-servidor.sh <número da execução da release> <pasta de saída> --anexar
+```
+
+Para compilar o seu, sem a chave do projeto (sai com uma de teste), monte a caixa num computador ARM e o app:
 
 ```bash
 sh scripts/caixa.sh <pasta com o .deb de arm64> arm64
-bash android/servidor.sh <a mesma pasta> arm64 --release
+bash android/servidor.sh <a mesma pasta> arm64
 ```
 
 ## Licença

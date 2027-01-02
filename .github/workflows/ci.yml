@@ -29,7 +29,7 @@ jobs:
         run: |
           for file in scripts/instalar.sh scripts/install-host.sh scripts/otg-admin scripts/pacote.sh; do sh -n "$file"; done
           for file in scripts/*.sh; do bash -n "$file"; done
-          shellcheck --severity=error scripts/instalar.sh scripts/pacote.sh scripts/atualizar-pc.sh scripts/caixa.sh scripts/pacotes-linux.sh scripts/windows.sh scripts/macos.sh deploy/pacotes/otg deploy/caixa/otg-caixa test/pacotes/prova.sh test/pacotes/dentro.sh
+          shellcheck --severity=error scripts/instalar.sh scripts/pacote.sh scripts/atualizar-pc.sh scripts/caixa.sh scripts/pacotes-linux.sh scripts/windows.sh scripts/macos.sh scripts/apk-servidor.sh deploy/pacotes/otg deploy/caixa/otg-caixa test/pacotes/prova.sh test/pacotes/dentro.sh
       # A voz e as miniaturas usam o ffmpeg, e um teste abre o console compilado.
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       - run: bun install --frozen-lockfile && bun run build
