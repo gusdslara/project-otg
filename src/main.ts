@@ -1,3 +1,4 @@
+import './system/node-path.ts'
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { X509Certificate } from 'node:crypto'

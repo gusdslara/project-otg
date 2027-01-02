@@ -58,7 +58,14 @@ test('sem systemd e sem root: liga pelo otg-host, e o Node.js vem conferido para
   assert.doesNotMatch(asked(host), /^sudo /m)
 }))
 
+test('Termux: quando o servidor de pacotes dele recusa, o instalador para e diz como trocar de servidor', () => world({ termux: true, node: false }, async (host, relay, args) => {
+  host.tool('pkg', 'echo "429  Too Many Requests" >&2; exit 100')
+  const { code, out } = await host.install([...args, '--code-stdin'], { input: await relay.code() + '\n' })
+  assert.notEqual(code, 0); assert.match(out, /termux-change-repo/); assert.ok(!existsSync(join(host.home, '.config/project-otg/host.json')))
+}))
 test('Termux: os pacotes vêm do pkg, sem sudo nem pergunta de root', () => world({ termux: true, node: false }, async (host, relay, args) => {
+  // Every Termux has this folder, even without the program that reads it: who keeps the OTG is otg-host, and the check has to see it there.
+  mkdirSync(join(host.base, 'usr/var/service'), { recursive: true })
   const { code, out } = await host.install([...args, '--code-stdin'], { input: await relay.code() + '\n' })
   assert.equal(code, 0, out)
   assert.match(out, /Android com Termux/)

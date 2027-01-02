@@ -6,15 +6,14 @@ import { createGuideStore } from '../../src/guide/store.ts'
 import { addUser, world } from '../access/world.ts'
 import { database, skip, startPostgres, stopCluster } from '../kanban/support.ts'
 
-/** pool.end() answers before its connections are closed, and the database stopping right after would still talk to them. */
-const ended = (pool: pg.Pool) => new Promise<void>(resolve => {
-  let open = pool.totalCount
-  pool.on('remove', () => { if (--open === 0) resolve() })
-  void pool.end().then(() => { if (open <= 0) resolve() })
-})
-
 await startPostgres()
 after(stopCluster)
+/** pool.end() does not wait for its connections to leave, and the server of the test, which stops next, ends the ones still there with an error. */
+async function leave(pool: pg.Pool) {
+  let left = pool.totalCount
+  const gone = new Promise<void>(done => { if (!left) done(); pool.on('remove', () => { if (!--left) done() }) })
+  await pool.end(); await gone
+}
 
 test('o que chega do navegador é conferido antes de virar progresso', () => {
   assert.deepEqual(guideChange({ tutorial: { see: ['painel.avisos', 'painel.avisos'], last: 'painel.avisos' } }), { tutorial: { see: ['painel.avisos'], last: 'painel.avisos' } })
@@ -32,7 +31,7 @@ describe('no banco', { skip }, () => {
       const young = await addUser(w.directory!, 'dev', { name: 'Bia' })
       assert.equal((await store.of(old)).firstUse.state, 'done')
       assert.equal((await store.of(young)).firstUse.state, 'pending')
-    } finally { await w.close(); await ended(pool) }
+    } finally { await w.close(); await leave(pool) }
   })
 
   test('cada pessoa tem o próprio progresso, e duas abas ao mesmo tempo não perdem o da outra', async () => {
@@ -51,6 +50,6 @@ describe('no banco', { skip }, () => {
       assert.ok(done.tutorial.finishedAt)
       const again = await store.change('ana', { tutorial: { restart: true } })
       assert.deepEqual([again.tutorial.seen, again.tutorial.last, again.tutorial.finishedAt, again.tutorial.offered, again.firstUse.step], [[], null, null, true, 'ai'])
-    } finally { await ended(pool) }
+    } finally { await leave(pool) }
   })
 })

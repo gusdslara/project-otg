@@ -520,7 +520,9 @@ export function renderTermuxBoot({ prefix, runner, services }: { prefix: string;
 # Liga o Project OTG quando o celular liga. Precisa do app Termux:Boot, da mesma loja do Termux, aberto uma vez.
 PREFIX="${prefix}"; PATH="$PREFIX/bin:$PATH"; export PREFIX PATH
 command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock
-${services ? 'OTG_PARTIDA=1; export OTG_PARTIDA\n. "$PREFIX/etc/profile.d/start-services.sh"' : `exec bash "${runner}" partida`}
+${services ? `# A pasta dos serviços existe em todo Termux; quem cuida deles, só com o pacote termux-services.
+if [ -r "$PREFIX/etc/profile.d/start-services.sh" ]; then OTG_PARTIDA=1; export OTG_PARTIDA; . "$PREFIX/etc/profile.d/start-services.sh"; exit; fi
+` : ''}exec bash "${runner}" partida
 `
 }
 export const termuxBootIn = (home: string) => join(home, '.termux', 'boot', 'otg-host.sh')
