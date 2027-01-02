@@ -25,6 +25,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 - **Primeiros passos**, na tela e no terminal (`otg guia`): onde o OTG roda, as IAs, GitHub e GitLab, e o primeiro projeto. Cada passo é conferido.
 - **Versão nova com o que mudou.** O painel avisa, mostra a lista e pergunta antes de instalar.
 - **Tutorial** em formato de curso, no menu da conta. Cada pessoa continua de onde parou.
+- **Conhecer as telas.** O tutorial escurece o fundo e mostra de uma vez os botões principais de Home, Sessões, Kanban, Máquinas e Projetos, cada um com a sua legenda. No celular eles ganham números, com a explicação em uma lista embaixo. A tela usa **dados de exemplo**, marcados como tal: nenhum botão é acionado, e ao sair volta tudo o que é seu.
 
 ### Melhor
 
