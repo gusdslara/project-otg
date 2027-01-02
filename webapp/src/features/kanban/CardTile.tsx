@@ -64,7 +64,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const talk = useInventory(card.session?.host).data?.sessions.find(item => item.id === card.session?.id)
   const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
-    <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
+    <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} data-tutorial={overlay ? undefined : 'kanban.card'} {...props}
       className={cn('@container group relative grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border bg-surface p-2.5 transition-colors hover:border-line-strong', (info.needsYou || situation === 'error') && 'border-tone/70', dragging && 'opacity-35', overlay && 'rotate-1 border-accent shadow-lift')}>
       <div className="flex min-w-0 items-center gap-1.5">
         {/* O estado fica sozinho na linha: com o número ao lado, "Interrompida" e "Sem conexão" eram cortados nas seis colunas de 1280 a 1440 px. */}

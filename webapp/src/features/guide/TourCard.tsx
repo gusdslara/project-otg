@@ -8,6 +8,7 @@ import { usePerson } from '@/live/machines'
 import { useGuide } from './api'
 import { courseFor } from './course'
 import { courseOf } from './progress'
+import { screenOf } from './spot/screens'
 import { endTour, showStep, tour } from './stage'
 
 /** O passo do tutorial por cima da tela de que ele fala. Não cobre nem trava nada: a pessoa usa a tela enquanto lê. */
@@ -15,7 +16,8 @@ export function TourCard() {
   const t = useT(), navigate = useNavigate(), { pathname } = useLocation(), { step } = useStore(tour), person = usePerson(), { guide, change } = useGuide()
   const inCourse = pathname.startsWith('/tutorial')
   useEffect(() => { if (inCourse) endTour() }, [inCourse])
-  if (!step || inCourse) return null
+  // A tela que tem destaque (spot/) mostra tudo de uma vez, no lugar deste cartão.
+  if (!step || inCourse || screenOf(step.route)) return null
   const { steps } = courseOf(courseFor(person.may), guide?.tutorial ?? { seen: [], last: null }), at = steps.findIndex(item => item.step.id === step.id), next = steps[at + 1]?.step
   const back = () => { endTour(); void navigate('/tutorial/' + step.id) }
   const forward = () => {

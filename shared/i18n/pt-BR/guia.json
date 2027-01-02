@@ -2,5 +2,7 @@
   "Você viu os {{count}} passos. Reveja qualquer um quando precisar._one": "Você viu o {{count}} passo. Reveja quando precisar.",
   "Você viu os {{count}} passos. Reveja qualquer um quando precisar._other": "Você viu os {{count}} passos. Reveja qualquer um quando precisar.",
   "{{done}} de {{count}} passos_one": "{{done}} de {{count}} passo",
-  "{{done}} de {{count}} passos_other": "{{done}} de {{count}} passos"
+  "{{done}} de {{count}} passos_other": "{{done}} de {{count}} passos",
+  "{{count}} fora da vista: rolar até lá_one": "{{count}} fora da vista: rolar até lá",
+  "{{count}} fora da vista: rolar até lá_other": "{{count}} fora da vista: rolar até lá"
 }

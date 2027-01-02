@@ -3,6 +3,7 @@ import { heard, said } from './heard'
 import { tr } from './i18n'
 import type { Device } from './types'
 import { uuid } from './utils'
+import { wire } from './wire'
 
 export class ApiError extends Error {
   status: number
@@ -73,7 +74,7 @@ async function once<T>(device: Pick<Device, 'prefix' | 'token'>, path: string, b
   const send = async () => {
     const limit = deadline(options.timeout ?? 26_000, options.signal)
     try {
-      return await fetch(device.prefix + '/v1/' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: limit.signal })
+      return await wire(device.prefix + '/v1/' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: limit.signal })
     } catch (error) {
       if (options.signal?.aborted) throw error
       return undefined
