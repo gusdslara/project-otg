@@ -50,6 +50,12 @@ O **endereço público para os lançamentos**, se alguém o ligar em **Ajustes �
 
 O **link público dos arquivos gerados** de uma conversa, e só depois que alguém com permissão de escrever nela o liga. O endereço traz um segredo de 256 bits, guardado cifrado no banco do painel. Quem o tem lê a lista de gerados daquela conversa e baixa só o que está nela: nenhuma mensagem, nenhum outro arquivo da pasta, nada de outra conversa. A leitura é feita na máquina em nome de quem compartilhou, cortada para leitura, então o link acaba quando essa pessoa perde o acesso, e desligá-lo apaga o endereço. Quem erra endereços seguidos espera. Trate o link como o próprio arquivo: quem o recebe pode repassá-lo.
 
+## Quando uma máquina pede trabalho a outra
+
+Um pedido dividido em frentes pode mandar uma delas para outra máquina. O pedido passa pelo painel, que confere a cada uso o acesso de **quem falou** com aquela conversa, e só serve para abrir, ver, pausar e parar frentes. Quando o login dessa pessoa termina, nada novo começa em outra máquina.
+
+Mesmo assim, quem controla uma máquina em que um administrador conversa pode usar esse caminho para abrir frentes nas outras dele, e uma frente comanda um agente com o usuário da máquina de destino. Trate o acesso a uma máquina como acesso às que o dono dela alcança, ou desligue **Mandar pedidos novos para outra máquina** nos recursos dela.
+
 ## O que sai da sua rede
 
 O que o OTG manda à internet vai por HTTPS. Quem recebe vê, como em qualquer acesso, o endereço IP de onde ele veio.

@@ -2,6 +2,43 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.23.0
+
+### Antes de atualizar
+
+- **Atualize o painel, todas as máquinas e o aplicativo.** Quase tudo aqui é metade do painel e metade da máquina. Uma frente só vai para outra máquina se as duas e o painel estiverem nesta versão; se faltar uma, a tela diz qual. O ditado do relógio só melhora com o aplicativo novo.
+- **O painel acrescenta tabelas ao ligar**, sozinho. A máquina também.
+- **O OTG passa a visitar os endereços públicos dos seus projetos** de tempos em tempos, para dizer se estão no ar. Para desligar: `"published": false` no `host.json` e `"watchSites": false` na configuração do painel.
+- **Para ver os quadros do GitHub Projects**, abra **GitHub Projects** e use **Autorizar**. O login comum não pede essa permissão.
+- **Quem controla uma máquina em que um administrador conversa consegue abrir frentes nas outras dele.** Leia [o que isso significa](SECURITY.md#quando-uma-máquina-pede-trabalho-a-outra) e, se não quiser, desligue **Mandar pedidos novos para outra máquina** nos recursos dela.
+
+### Novo
+
+- **Um pedido, vários agentes.** Peça um trabalho grande e a IA o divide em frentes, cada uma com conversa, card e branch próprios. Umas andam juntas, outras esperam, e no fim a conversa que dividiu é chamada com o resultado de todas para juntar e testar.
+- **Em mais de uma máquina.** Diga onde cada frente trabalha, ou deixe o OTG levar para outra quando esta estiver cheia. A conversa avisa o que ainda não foi enviado ao repositório.
+- **Quem espera quem, à vista.** Na conversa, na lista, na barra lateral e no Kanban: o que cada frente faz, onde, e por quais ela espera. Dali você pausa, para, tenta de novo e muda a ordem. Se uma falha, quem dependia dela espera a sua decisão.
+- **GitHub Projects ligado ao Kanban.** Veja o quadro da conta, traga itens como cards e escolha que coluna de lá corresponde a cada uma daqui. Depois de confirmar, mover de um lado move do outro. O que vem do GitHub entra parado: nada começa até você liberar.
+- **Entrada de issues.** As issues dos seus repositórios esperam uma decisão antes de virar trabalho: virar card, responder, fechar ou ignorar. A IA pode dar uma opinião antes, sob pedido ou ligada por projeto: se é defeito, onde está no código, ou se a melhoria vale a pena. Ela só lê.
+- **Onde cada projeto está publicado.** Domínios, GitHub Pages, GitHub Releases, centrais de aplicativos e lojas, com versão, data e o que ficou atrasado em relação ao código. Abas separam web, celular, relógio, TV, computador, jogo e biblioteca.
+- **Um seletor só para agente, modelo e esforço**, igual na Nova sessão, na conversa, no Kanban e nos ajustes do projeto. Cada agente lembra o último que você usou, também em outro aparelho.
+- **Instalar sem clonar nada.** Pacotes para Debian, Ubuntu, Fedora, Arch, Windows e macOS, e um comando de uma linha para Linux, macOS e Termux. Cada um já traz o painel e o banco, e tudo roda na mesma máquina, sem domínio e sem Docker. No Windows e no macOS os instaladores ainda não são assinados: [o que aparece na tela](docs/instalar-em-um-computador.md).
+- **Primeiros passos**, na tela e no terminal (`otg guia`): onde o OTG roda, as IAs, GitHub e GitLab, e o primeiro projeto. Cada passo é conferido.
+- **Versão nova com o que mudou.** O painel avisa, mostra a lista e pergunta antes de instalar.
+- **Tutorial** em formato de curso, no menu da conta. Cada pessoa continua de onde parou.
+
+### Melhor
+
+- **Cartão da máquina.** Nova sessão, pedir algo e terminal ficam na altura do nome. Copiar o endereço responde no próprio lugar, sem empurrar nem quebrar a linha. No celular, cada máquina ocupa a largura da tela. As seis medidas ficaram alinhadas, e os discos avisam com ícone, não só com cor.
+
+### Corrigido
+
+- **O microfone não para mais no meio do ditado.** Quando o navegador ou o Android fecham a escuta, ela volta e o texto continua. Ele só para sozinho depois de um minuto e meio sem nenhuma voz, com aviso 15 segundos antes, e qualquer palavra cancela. Um trecho que falha na transcrição fica guardado para tentar de novo, e no relógio a gravação não tem mais limite de um minuto.
+- **A lista de modelos não some mais.** A máquina guarda a última, pergunta de novo sozinha e, se faltar, mostra o motivo com **Tentar de novo**.
+- **"Sem conferência" em site que está no ar.** O endereço é conferido sozinho, tenha sido publicado pelo Kanban ou não, com a hora e, se falhou, o motivo.
+- **Repositório de outra pessoa e cópia (fork)** não aparecem mais em produção com o site do original.
+- **No painel em Docker**, uma versão nova que não sobe dá lugar à anterior, com o banco de antes.
+- **Sem systemd**, fechar o terminal em que o OTG foi ligado não o derruba mais. **No Termux**, ele volta com o celular também sem o `termux-services`.
+
 ## 0.22.1
 
 ### Antes de atualizar
