@@ -250,15 +250,18 @@ test('porta guardada ocupada: o aparelho ganha outra, e a lista mostra a nova', 
 })
 
 test('com as 100 portas ocupadas a recusa é clara, e uma que vaga já serve', async t => {
-  const a = await scene(t), taken = await Promise.all(Array.from({ length: LAST_PORT - FIRST_PORT + 1 }, (_, index) => hold(FIRST_PORT + index)))
+  const a = await scene(t)
+  // A port that another program already holds is as taken as the others. The ones held here are let go even when the test fails: open, they would hang the file and refuse the tests after it.
+  const taken = (await Promise.allSettled(Array.from({ length: LAST_PORT - FIRST_PORT + 1 }, (_, index) => hold(FIRST_PORT + index)))).flatMap(one => one.status === 'fulfilled' ? [one.value] : [])
   t.after(() => { for (const server of taken) server.close() })
   for (const body of [{ action: 'open', hours: 1, ...ONE }, { action: 'pair', code: '123456', ...ONE }]) {
     const answer = await a.ask(body)
     assert.deepEqual([answer.status, answer.body.error], [409, 'Não há porta livre para mais um aparelho nesta máquina (de 25500 a 25599). Desligue um e tente de novo.'])
   }
   assert.deepEqual([await a.list(), a.adb.calls], [[], []])
-  await new Promise(done => taken.pop()!.close(done))
-  assert.equal(portOf((await a.connected()).device), LAST_PORT)
+  const freed = taken.pop()!, { port } = freed.address() as AddressInfo
+  await new Promise(done => freed.close(done))
+  assert.equal(portOf((await a.connected()).device), port)
 })
 
 test('get-state diferente de "device" não vira Conectado: o canal fecha com o motivo no idioma da pessoa, e o aparelho espera dentro do prazo', async t => {

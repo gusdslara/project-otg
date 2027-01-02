@@ -77,7 +77,8 @@ describe('ciclo da parada sozinha', { skip }, () => {
     const seen = (await f.see('casa'))!
     assert.deepEqual([seen.power.stoppedBy.kind, seen.power.idle], ['idle', undefined])
     // It is off because the OTG turned it off: nobody hears that it left the air.
-    assert.equal(f.context.told('casa')?.state !== 'online', true)
+    // The provider says so a moment before the panel sees the connection fall.
+    await until(() => f.context.told('casa')?.state !== 'online', 'o painel ver que ela saiu', 15_000)
     // A long way with it off asks for nothing.
     time.state.passed += 300 * MIN; await f.seen()
     assert.deepEqual([stops() - before, starts()], [1, starts()])
