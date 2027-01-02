@@ -25,6 +25,7 @@ const uid = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '
 const card = (n: number) => '#/kanban/' + uid(n)
 const dialog = (name?: string | RegExp) => (page: Page) => name ? page.getByRole('dialog', { name }) : page.getByRole('dialog').last()
 const menu = (page: Page) => page.getByRole('menu')
+const spotlight = (id: string) => (page: Page) => page.locator(`[data-spotlight="${id}"][data-ready]`)
 const mock = (page: Page, action: string, data: object = {}) => page.request.post('/__mock/' + action, { data })
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Mensagem', exact: true })
 const chatMenu = async (page: Page) => { await page.getByRole('button', { name: 'Ações da conversa' }).first().click(); await menu(page).waitFor() }
@@ -241,6 +242,9 @@ export const screens: Screen[] = [
   { name: 'ajustes: aparelhos', hash: '#/ajustes/maquinas', dirty: true, open: async page => { await elevate(page); await page.getByRole('listitem').filter({ hasText: 'Celular S23' }).waitFor() } },
   { name: 'ajustes: usuários', hash: '#/ajustes/usuarios', open: async page => { await page.locator('main').getByText('Caio Reis').first().waitFor() } },
   { name: 'ajustes: sair', hash: '#/ajustes', open: async page => { await page.getByRole('button', { name: 'Sair', exact: true }).click(); await page.getByRole('dialog', { name: 'Sair do OTG?' }).waitFor() }, layer: dialog('Sair do OTG?') },
+  // O destaque do tutorial: o fundo escuro, os recortes, as legendas (ou a lista numerada, no celular) e o cabeçalho, sobre dados de exemplo.
+  { name: 'tutorial: destaque da Home', hash: '#/tutorial', open: async page => { await page.getByRole('button', { name: 'Conhecer as telas' }).click(); await spotlight('painel')(page).waitFor() }, layer: spotlight('painel') },
+  ...(['sessoes.lista', 'kanban.quadro', 'maquinas.lista', 'projetos.lista'] as const).map((step): Screen => { const id = step.split('.')[0]!; return { name: 'tutorial: destaque de ' + id, hash: '#/tutorial/' + step, open: async page => { await page.getByRole('button', { name: 'Ver na tela' }).click(); await spotlight(id)(page).waitFor() }, layer: spotlight(id) } }),
 ]
 
 export async function login(page: Page) {

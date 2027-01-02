@@ -45,7 +45,6 @@ export const SCREENS: readonly Screen[] = [
     { target: 'maquinas.adicionar', label: msg('Conectar outra máquina com um comando'), step: 'maquinas.adicionar' },
     { target: 'maquina.abrir', label: msg('Abrir a máquina: ferramentas, segurança, rede e ajustes'), step: 'maquinas.ferramentas' },
     { target: 'acao.session', label: msg('Nova sessão nesta máquina') },
-    { target: 'acao.ask', label: msg('Pedir algo à IA direto no servidor') },
     { target: 'acao.terminal', label: msg('Abrir o terminal desta máquina'), step: 'terminal.abrir' },
     { target: 'medidas', label: msg('As medidas de agora: um toque abre o histórico'), step: 'maquinas.medidas' },
     { target: 'maquina.aviso', label: msg('Um aviso, com o que fazer'), step: 'maquinas.medidas' },
