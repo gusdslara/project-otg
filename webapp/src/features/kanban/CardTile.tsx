@@ -77,7 +77,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
       {started && !(proof && proof !== 'checking') && (percent !== null || working) ? (
         <WorkLine working={working} progress={card.progress} tone={info.tone} label={t('Progresso do card {{number}}', { number: card.number })} />
       ) : null}
-      {machine ? <Origin pc={machine} still={Boolean(card.session)} className="relative z-1" /> : null}
+      {machine ? <Origin pc={machine} still={Boolean(card.session)} className={cn('relative z-1', !card.session && 'pointer-coarse:my-1.5')} /> : null}
       {talk?.front && card.session ? <OriginLink pc={card.session.host} origin={talk.front.origin} className="relative z-1 text-xs text-muted" /> : null}
       {talk?.team && card.session ? <TeamBadge pc={card.session.host} lead={talk} team={talk.team} /> : null}
       {card.tests ? <TestsChip tests={card.tests} short /> : null}
