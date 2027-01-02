@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PlanLimit } from '../../shared/usage.ts'
 import { agentEnv, claudeSdk, type AgentModelOption } from '../agents.ts'
+import { saveList } from '../model-lists.ts'
 import { codexDefault, codexRateLimits, probeCodex } from '../codex.ts'
 import type { Data } from '../common.ts'
 
@@ -17,8 +18,9 @@ const timeOf = (value: unknown) => { const at = new Date(String(value ?? '')).ge
 
 // ---- Claude Code: everything comes from its own SDK, from a process that receives no message and so spends nothing.
 
-export type ClaudeProbe = Plan & { at: number; models: (AgentModelOption & { more?: boolean })[]; windows: Map<string, number> }
-const PROBE_LIMIT = 15_000
+export type ClaudeProbe = Plan & { at: number; models: (AgentModelOption & { more?: boolean })[]; windows: Map<string, number>; /** When the models were said. */ listedAt?: number; /** The last question ended without a list; the models are of an earlier one. */ failed?: boolean }
+/** A machine that has just started takes long to open the program: what is counted in vain here is a screen without models. */
+const PROBE_LIMIT = 45_000, WINDOWS_LIMIT = 7_500
 let claude: { value?: ClaudeProbe; pending?: Promise<ClaudeProbe> } = {}
 
 /** The models as the picker of Claude Code lists them. */
@@ -64,7 +66,7 @@ async function silent<T>(cwd: string, settingSources: string[], limit: number, w
 }
 const inUse = async (query: Data): Promise<string | undefined> => { const { model } = await query.getContextUsage({ detail: 'summary' }); return typeof model === 'string' && model ? model : undefined }
 
-async function askClaude(): Promise<ClaudeProbe> {
+async function askClaude(onModels: (probe: ClaudeProbe) => void): Promise<ClaudeProbe> {
   const started = Date.now()
   const probe: ClaudeProbe = { at: started, models: [], windows: new Map(), limits: null, why: 'O Claude Code não informou os limites agora.' }
   await silent(tmpdir(), ['user'], PROBE_LIMIT, async query => {
@@ -75,10 +77,12 @@ async function askClaude(): Promise<ClaudeProbe> {
       const { efforts: _efforts, ...rest } = usual, efforts = probe.models.find(item => item !== usual && item.resolved === model)?.efforts
       probe.models[probe.models.indexOf(usual)] = { ...rest, resolved: model, ...(usual.resolved ? { cards: usual.resolved } : {}), ...(efforts ? { efforts } : {}) }
     }
+    // The rest takes seconds more, and nobody should wait for it to choose a model.
+    if (probe.models.length) { probe.listedAt = Date.now(); onModels(probe) }
     try { probe.limits = null; Object.assign(probe, { why: undefined }, claudeLimits(await query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?.({ skipBehaviors: true }))) } catch { probe.why = 'O Claude Code não informou os limites agora.' }
     // The window of each model is only told for the model in use, so each one is put in use for a moment.
     for (const { id } of probe.models) {
-      if (Date.now() - started > PROBE_LIMIT / 2) break
+      if (Date.now() - started > WINDOWS_LIMIT) break
       await query.setModel(id)
       const { model, rawMaxTokens } = await query.getContextUsage({ detail: 'summary' })
       if (typeof model === 'string' && rawMaxTokens > 0) probe.windows.set(model, rawMaxTokens)
@@ -123,11 +127,16 @@ export function ownDefaults(cwd: string): string[] {
 export function claudeKnown(maxAge?: number): { value?: ClaudeProbe; pending?: Promise<ClaudeProbe> } {
   // Without a list, asks again soon: the owner may be signing in or installing right now.
   const age = claude.value ? Date.now() - claude.value.at : Infinity
-  if (maxAge !== undefined && !claude.pending && age > (claude.value?.models.length ? maxAge : Math.min(maxAge, 60_000))) {
-    claude.pending = askClaude().then(value => {
+  if (maxAge !== undefined && !claude.pending && age > (claude.value?.models.length && !claude.value.failed ? maxAge : Math.min(maxAge, 60_000))) {
+    const asked = claude
+    asked.pending = askClaude(probe => {
+      saveList('claude', probe.models)
+      asked.value = { ...probe, limits: asked.value?.limits ?? null, why: asked.value?.why, windows: asked.value?.windows ?? probe.windows }
+    }).then(value => {
       // An answer cut by a slow machine does not erase the list already known.
-      claude = { value: value.models.length || !claude.value ? value : { ...claude.value, at: value.at } }
-      return claude.value!
+      const next = value.models.length ? value : { ...asked.value ?? value, at: value.at, failed: true }
+      if (claude === asked) claude = { value: next }
+      return next
     })
   }
   return claude

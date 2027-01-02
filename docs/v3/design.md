@@ -110,7 +110,7 @@ Regra de encurtar, na ordem:
 
 | Situação | O que mostra |
 |---|---|
-| Tocar no endereço | copia `devops@203.0.113.10`; aviso "Copiado" junto ao texto |
+| Tocar no endereço | copia `devops@203.0.113.10`; o ícone de copiar vira o de certo e o texto pisca em verde, **sem mudar medida nenhuma**. "Copiado" só é dito ao leitor de tela (`aria-live`) |
 | Menu da máquina | Copiar só o IP · Copiar `ssh devops@203.0.113.10` |
 | Ajuste "Ocultar endereços" ligado | `devops@•••`; copiar continua funcionando |
 | Perfil sem `machines.view` | só o nome |
@@ -219,14 +219,14 @@ Dependências   [!] 2 vulneráveis (1 alta)  7 atrasadas   Pedir a correção
 
 ### 4.6 Bloco de máquina: `F/machines/MachineBlock.tsx`
 
-No Painel o bloco são duas peças. `MachineStrip`, no topo: uma linha por máquina (até 90 px no computador), com ícone, nome, endereço, custo, seis medidas compactas (`<Meter compact>`, em % onde há total) e os atalhos só com ícone e dica; aviso, tarefa e linha da volta entram embaixo só quando existem. Em tela estreita, as abas escolhem uma máquina por vez. `MachineWork`, depois de "Precisa de você": as duas listas do papel. O sistema, o tempo ligada e os botões com nome ficam na página da máquina. O esboço abaixo é o dela.
+No Painel o bloco são duas peças. `MachineStrip`, no topo: um cartão por máquina, em grade (um por linha no celular, dois a partir de 42rem, três ou quatro no computador). O nome e as ações ficam na mesma altura: as ações só com ícone e dica, à direita, 44 px no toque; a Área de trabalho sai da fileira e fica só no menu quando o cartão tem menos de 28rem. Embaixo, o endereço numa linha só (encurtado onde não cabe) e o custo; depois, na largura toda, as seis medidas compactas (`<Meter compact>`, em % onde há total), com as barras na mesma altura; aviso, tarefa e linha da volta entram só quando existem. `MachineWork`, depois de "Precisa de você": as duas listas do papel. O sistema, o tempo ligada e os botões com nome ficam na página da máquina, à direita do nome ou, abaixo de 58rem, numa fileira só embaixo dele. O esboço abaixo é o dela.
 
 Ordem fixa: cabeçalho, ações, medidas, **um** aviso, listas.
 
 ~~~
-[Ubuntu]  vps-dev  [</> Desenvolvimento]                 [...]
-          Ubuntu 24.04 · ligada há 14 dias  devops@203.0.113.10 [copiar]
-[+ Sessão] [Pedir algo] [Terminal]
+[Ubuntu]  vps-dev  [</> Desenvolvimento]   [+ Sessão] [Pedir algo] [Terminal] [...]
+          Ubuntu 24.04 · ligada há 14 dias
+          devops@203.0.113.10 [copiar]  R$ 89,90 por mês
 -------------------------------------------------------------
 Carga | CPU | RAM | Swap | Disco | Rede
 -------------------------------------------------------------
@@ -292,7 +292,8 @@ Pedir algo: instalar, verificar, configurar...  [Geral em vps-dev v] [Claude v] 
 |---|---|
 | **Destino** (`TargetPicker`) | menu com busca, por máquina: "Conversa geral" primeiro, depois os projetos. Máquina sem conexão aparece desligada, com o motivo. Lembra o último destino, separado para geral e projeto |
 | Aviso do destino | "Conversa geral: não vira card. Fica em Sessões, Gerais." |
-| **Agente** | logo e nome; sem login, o menu mostra "Conectar" |
+| **Agente, modelo e esforço** | um botão só (`F/chat/RunPicker.tsx`): agentes em abas, modelos e esforço do escolhido embaixo. Painel no computador, folha no celular. Sem login, a aba traz o motivo e "Conectar". Cada agente lembra o último modelo e esforço |
+| Lista de modelos | nunca fica só com "Padrão": carregando, a última lista boa ou a conhecida, com o motivo e "Tentar de novo" |
 | **Anexar** | Foto ou vídeo · Câmera (toque) · Arquivo · Gravar áudio · Colar · Arquivo do projeto (`@`) |
 | **Ditar** | vira texto no campo. "Gravar áudio" anexa o som. São nomes diferentes de propósito |
 | Colar e arrastar | imagem, vídeo, áudio e arquivo, em qualquer ponto do Painel ou da conversa |
@@ -647,7 +648,7 @@ As seis colunas e as regras de hoje ficam (`F/kanban/model.ts`). Muda o cartão:
 | Onde [</> vps-dev · LojaModelo v]  |  | Onde [ </> vps-dev  devops@203.0.113.10 · LojaModelo     v]  |
 |      devops@203.0.113.10           |  | (O que vamos fazer?                                       )  |
 | (O que vamos fazer?              ) |  | (                                                         )  |
-| (                                ) |  | ([clip][mic] [Cl Claude v] [Opus · Alto v] [Pedir v]    [>]) |
+| (                                ) |  | ([clip][mic] [Cl Claude · Opus · Alto v] [Pedir v]      [>]) |
 | ([+] [mic] [Cl Opus · Alto v] [>]) |  | Vira card no Kanban. [Não criar card desta vez]              |
 | Vira card no Kanban.               |  +--------------------------------------------------------------+
 +------------------------------------+  | Ou abrir: [Terminal em vps-dev] [Novo card]                  |
@@ -663,7 +664,7 @@ As seis colunas e as regras de hoje ficam (`F/kanban/model.ts`). Muda o cartão:
 | [ Projeto | Geral ]    Onde [ </> vps-dev  devops@203.0.113.10 · LojaModelo                       v] |
 | (O que vamos fazer? Descreva a tarefa, bug ou feature                                              ) |
 | (                                                                                                  ) |
-| ([clip] [mic] [Cl Claude v] [Opus · Alto v] [Pedir permissão v]                                 [>]) |
+| ([clip] [mic] [Cl Claude · Opus · Alto v] [Pedir permissão v]                                   [>]) |
 | Vira card no Kanban. [Não criar card desta vez]         Ou abrir: [Terminal em vps-dev] [Novo card]  |
 +------------------------------------------------------------------------------------------------------+
 ~~~

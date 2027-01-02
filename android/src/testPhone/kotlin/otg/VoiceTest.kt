@@ -19,7 +19,11 @@ import java.util.concurrent.TimeUnit
 class VoiceTest {
     private val log = mutableListOf<String>()
     private var allow: ((Boolean) -> Unit)? = null
-    private val voice = Voice(context, { allow = it }) { id, state, text -> log += "$id ${state.id} $text".trim() }
+    private var last: Voice.More? = null
+    private val voice = Voice(context, { allow = it }) { id, state, text, more ->
+        log += "$id ${state.id} $text".trim()
+        last = more
+    }
 
     @Before
     fun install() {
@@ -70,6 +74,7 @@ class VoiceTest {
         recognizer().triggerOnPartialResults(heard("crie um card"))
         voice.start("m-2")
         assertEquals("m-1 final crie um card", log.last())
+        assertEquals("a página pode retomar na volta", Dictation.Ended.AWAY, last?.ended)
         allow!!(true)
         voice.stop("m-1")
         voice.close()

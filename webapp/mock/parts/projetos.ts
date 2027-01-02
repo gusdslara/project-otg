@@ -3,6 +3,7 @@ import { Fail, type Part, type Pc, sleep, STEP, world } from '../core'
 import { type Row } from '../data'
 import { mayReach } from './contas'
 import { startTask, unitsOf } from './maquina'
+import { checkAgain } from './publicados'
 import { begin } from './sessoes'
 
 export function githubCall(data: Row): Row {
@@ -54,7 +55,7 @@ export const projetos: Part = {
   host: {
     'GET projects': ({ pc }) => ({ items: infos(pc) }),
     'GET projects/:id': ({ pc, id }) => ({ project: detail(pc, id) }),
-    'POST projects': ({ pc, body }) => {
+    'POST projects': async ({ pc, body }) => {
       if (body.action === 'gitlab') {
         const all = [['gitlab.com/exemplo/web/vitrine', 'Site da vitrine', 1], ['gitlab.com/exemplo/web/painel', 'Painel interno', 3], ['gitlab.com/ana.exemplo/anotacoes', '', 12], ['git.exemplo.com/time/estoque', 'Controle de estoque', 20]] as const
         const items = all.filter(([repo]) => (!body.host || repo.startsWith(body.host + '/')) && repo.includes(String(body.search ?? '').toLowerCase())).map(([repo, description, days]) => ({ repo, ...(description ? { description } : {}), at: Date.now() - days * 86_400_000 }))
@@ -81,7 +82,8 @@ export const projetos: Part = {
         return { project: now(pc, project) }
       }
       const project = one(pc, body.project)
-      if (body.action === 'refresh') void measure(pc, project.id, body.what)
+      if (body.action === 'refresh' && body.what === 'published') await checkAgain(pc, project.id)
+      else if (body.action === 'refresh') void measure(pc, project.id, body.what)
       if (body.action === 'remove') { pc.data.infos = pc.data.infos.filter((info: Row) => info.id !== project.id); pc.data.projects = pc.data.projects.filter((item: Row) => item.id !== project.id); pc.hub.publish('projects', {}); return {} }
       if (body.action === 'link') { const own = pc.data.infos.find((info: Row) => info.id === project.id); own.links = body.other === null ? own.links.filter((item: Row) => item.machine !== body.machine) : [...own.links, { machine: body.machine, project: body.other, manual: true }]; pc.hub.publish('projects', {}) }
       return { project: one(pc, project.id) }

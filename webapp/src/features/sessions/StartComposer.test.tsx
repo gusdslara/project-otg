@@ -20,12 +20,12 @@ it('começa a conversa com o projeto, o agente, o modelo e o esforço escolhidos
   await userEvent.click(screen.getByRole('combobox', { name: 'Projeto' }))
   await userEvent.click(screen.getByRole('option', { name: 'Relay' }))
   await userEvent.click(screen.getByRole('button', { name: /^Agente: / }))
-  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Antigravity/ }))
-  await userEvent.click(await screen.findByRole('button', { name: /^Modelo: / }))
-  // O menu continua aberto, com os esforços que o modelo aceita dentro dele.
-  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Carbon/ }))
-  expect(within(screen.getByRole('group', { name: 'Esforço de Carbon' })).getAllByRole('menuitemcheckbox').map(item => item.textContent)).toEqual(['Low', 'High'])
-  await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Low' }))
+  await userEvent.click(await screen.findByRole('tab', { name: /^Antigravity/ }))
+  // O mesmo painel troca o agente, o modelo e o esforço, sem fechar.
+  await userEvent.click(await screen.findByRole('radio', { name: /^Carbon/ }))
+  expect(within(screen.getByRole('radiogroup', { name: 'Esforço de Carbon' })).getAllByRole('radio').map(item => item.textContent)).toEqual(['Low', 'High'])
+  await userEvent.click(await screen.findByRole('radio', { name: 'Low' }))
+  await userEvent.keyboard('{Escape}')
   await userEvent.type(await screen.findByRole('textbox', { name: 'O que você quer fazer?' }), 'Crie a página de preços')
   await userEvent.click(screen.getByRole('button', { name: 'Iniciar conversa' }))
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith('casa', 'nova'))

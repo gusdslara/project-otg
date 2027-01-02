@@ -1,7 +1,7 @@
 // Sessões: a lista de cada máquina, começar, retomar, arquivar e responder pedidos.
 import { beside, priced } from './comandos'
 import { Fail, type Part, type Pc, Reply, isOld, world } from '../core'
-import { legacy, sessionRow, type Row, type Situation } from '../data'
+import { legacy, machineData, sessionRow, type Row, type Situation } from '../data'
 import { append, attached, capabilities, history, inEffect, run, setQueue } from './conversa'
 import { asked, cardFrom, follow, sessionCard } from './kanban'
 import { mayReach } from './contas'
@@ -32,15 +32,23 @@ export function begin(pc: Pc, body: Row, source?: Row): Reply {
   return new Reply(201, { session: line(row) })
 }
 /** O 0.3.1 não diz de quem é a conversa nem se ela é geral. */
-const bare = (row: Row): Row => { for (const field of ['kind', 'owner', 'used', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent']) delete row[field]; return row }
+const bare = (row: Row): Row => { for (const field of ['kind', 'owner', 'used', 'retry', 'silentSince', 'askedAt', 'openAt', 'dismissed', 'priority', 'ownPriority', 'hold', 'pausing', 'parent', 'team', 'front']) delete row[field]; return row }
 /** O 0.3.1 lista os modelos sem dizer o que cada um aceita. */
-const bareAgent = ({ switching: _switching, modelsReason: _reason, ...agent }: Row): Row => ({ ...agent, models: agent.models.map(({ id, label }: Row) => ({ id, label })) })
+const bareAgent = ({ switching: _switching, modelsReason: _reason, listing: _listing, ...agent }: Row): Row => ({ ...agent, models: agent.models.map(({ id, label }: Row) => ({ id, label })) })
 const visible = (pc: Pc, row: Row) => mayReach(pc.id, { project: row.project, owner: row.owner, general: row.kind === 'general' })
 const CHANGES = (body: Row): Row => ({ rename: { title: body.title }, archive: { archived: true }, unarchive: { archived: false }, pin: { pinned: true }, unpin: { pinned: false } })
 export const sessoes: Part = {
   host: {
     'GET inventory': ({ pc }) => ({ ...(isOld(pc) ? {} : { protocol: pc.data.protocol, resources: brief(pc), alerts: alertsOf(pc) }), machine: isOld(pc) ? pc.data.machine : { ...pc.data.machine, ...infoOf(pc) }, settings: { ...pc.data.settings, effective: inEffect(pc) }, agents: isOld(pc) ? pc.data.agents.map(bareAgent) : pc.data.agents, capabilities: capabilities(pc), projects: [...pc.data.projects.filter((item: Row) => mayReach(pc.id, { project: item.id })), ...(pc.data.sessions.some((row: Row) => row.kind === 'general' && visible(pc, row)) ? [{ id: 'geral', name: 'Conversa geral', repos: [], available: true, reason: null }] : [])],
       pending: pc.data.pending.filter((item: Row) => visible(pc, session(pc, item.session))), sessions: pc.data.sessions.filter((row: Row) => visible(pc, row)).map((row: Row) => isOld(pc) ? bare(line(row)) : { ...line(row), askedAt: history(pc, row.id).findLast(m => m.role === 'user')?.at ?? null, ...(pc.data.usage?.[row.id] ? { usage: pc.data.usage[row.id] } : {}) }), sessionsTotal: pc.data.sessions.length + (pc.id === 'casa' ? 120 : 0), now: Date.now(), discovering: false }),
+    // Perguntar de novo ao agente: aqui a lista de verdade sempre volta.
+    'POST agents': ({ pc, body }) => {
+      const agent = pc.data.agents.find((item: Row) => item.id === body.agent), fresh = machineData(pc.id).agents.find((item: Row) => item.id === body.agent)
+      if (isOld(pc)) throw new Fail(404, 'Operação desconhecida.')
+      if (body.action !== 'models' || !agent) throw new Fail(400, 'Agente inválido.')
+      if (fresh.available) Object.assign(agent, { models: fresh.models, modelsReason: fresh.modelsReason, listing: { ...fresh.listing, at: Date.now() } })
+      return { agent: agent.id, listing: agent.listing }
+    },
     'GET search': ({ pc, url }) => { const q = url.searchParams.get('q')!.toLowerCase(); return { items: pc.data.sessions.filter((s: Row) => visible(pc, s)).filter((s: Row) => s.title.toLowerCase().includes(q) || history(pc, s.id).some(m => m.text.toLowerCase().includes(q))).slice(0, 20)
       .map((s: Row) => ({ session: s.id, title: s.title, project: s.project, agent: s.agent, at: s.updated, snippet: history(pc, s.id).find(m => m.text.toLowerCase().includes(q))?.text.slice(0, 120) ?? '' })) } },
     'POST start': ({ pc, body }) => { priced(body.agent, body); return begin(pc, body) },
@@ -116,5 +124,7 @@ export const sessoes: Part = {
     pending: (body, pc) => { pc.data.pending.push(body.pending); pc.hub.publish('pending', { pending: body.pending }); asked(pc, body.pending.session) },
     // {pc, session, change}: muda uma conversa como a máquina faria (situation, progress, tests...), e o card dela acompanha.
     session: (body, pc) => { const row = session(pc, body.session); if (body.change.situation) situate(pc, row, body.change.situation, body.change.situationText ?? row.situationText, body.change); else touch(pc, row, body.change) },
+    // {pc, agent, listing}: a lista de modelos não veio do agente. Com from known, só chega o Padrão e o que a máquina conhece dele.
+    models: (body, pc) => { const agent = pc.data.agents.find((item: Row) => item.id === body.agent); Object.assign(agent, { listing: { at: null, error: null, asking: false, ...body.listing }, ...(body.listing.from === 'known' ? { models: [{ id: 'default', label: 'Padrão' }], modelsReason: 'O agente não informou quais modelos tem.' } : {}) }) },
   },
 }

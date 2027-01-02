@@ -60,7 +60,7 @@ test('conversa geral: começa na máquina escolhida, não vira card sozinha e vi
   await dialog.getByRole('button', { name: 'Iniciar conversa' }).click()
   await expect(page).toHaveURL(/#\/s\/vps\/s-/)
   const [body] = await sent(page, '/start')
-  expect(body).toMatchObject({ kind: 'general', agent: 'claude', text: 'Confira se há swap' })
+  expect(body).toMatchObject({ kind: 'general', agent: 'antigravity', text: 'Confira se há swap' })
   expect(body).not.toHaveProperty('project')
   await expect(page.getByRole('log')).toContainText('Recebi: Confira se há swap')
   // A origem no topo diz a máquina e que não há card.

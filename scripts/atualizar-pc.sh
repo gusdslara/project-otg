@@ -43,7 +43,7 @@ main() {
     kind=otg-host written="$runner"
     code="$(value REPO_DIR)"; config="$(value CONFIG_PATH)"; logfile="$(value LOG_FILE)"
     if [ -d "${PREFIX:-/usr}/var/service/otg-host" ] && command -v sv >/dev/null; then
-      service() { if [ "$1" = stop ]; then sv down otg-host; else sv up otg-host; fi; }
+      service() { if [ "$1" = stop ]; then sv -w 80 stop otg-host; else sv up otg-host; fi; }
       log() { sv status otg-host 2>/dev/null | grep '^run' >/dev/null && echo 'PC conectado ao intermediador (não conferido aqui; veja na tela)'; }
     else
       service() { otg-host "$1"; }
@@ -93,6 +93,11 @@ main() {
   keep() { # guarda a configuração, os bancos e a versão em uso
     ( umask 077; mkdir "$1" "$1/dados"; cp -a "$(dirname "$config")" "$1/config"
       for item in "$state"/*.sqlite "$state"/*.sqlite-* "$state"/*.db "$state"/*.db-* "$database"*; do if [ -f "$item" ]; then cp -a "$item" "$1/dados/"; fi; done
+      # Com tudo na mesma máquina, o painel e o banco dele vão junto. O serviço só para depois de o banco fechar.
+      if [ -d "$state/painel" ]; then
+        if [ -f "$state/painel/banco/postmaster.pid" ]; then echo 'Erro: o banco do painel ainda está aberto, e copiá-lo assim o estragaria.' >&2; exit 1; fi
+        cp -a "$state/painel" "$1/painel"
+      fi
       if [ -f "$written" ]; then cp -a "$written" "$1/servico"; fi
       echo "$before" >"$1/versao" )
   }
@@ -106,6 +111,7 @@ main() {
       case "$name" in *-wal|*-shm) ;; *) if [ -f "$item" ]; then rm -f "$state/$name" "$state/$name-wal" "$state/$name-shm"; fi ;; esac
     done
     saved "$1" | while IFS= read -r item; do if [ -f "$item" ]; then cp -a "$item" "$state/"; fi; done
+    if [ -d "$1/painel" ]; then rm -rf "$state/.painel.volta"; cp -a "$1/painel" "$state/.painel.volta"; rm -rf "$state/painel"; mv "$state/.painel.volta" "$state/painel"; fi
     if [ -f "$1/config/$(basename "$config")" ]; then cp -a "$1/config/$(basename "$config")" "$config"; fi
   }
   online() {

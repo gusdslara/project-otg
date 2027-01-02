@@ -7,8 +7,11 @@ import { TestsChip } from '@/components/TestsChip'
 import { IconButton } from '@/components/ui/button'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { agentNames } from '@/lib/agents'
+import { SourceLink } from '@/features/github/parts'
 import { heard } from '@/lib/heard'
 import { useT } from '@/lib/i18n'
+import { useInventory } from '@/live/hooks'
+import { OriginLink, TeamBadge } from '@/features/team/TeamBoard'
 import { percentOf } from '@/lib/situations'
 import type { Card, Column } from '@/lib/types'
 import { cn, safeUrl } from '@/lib/utils'
@@ -57,6 +60,8 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
   const reviewing = card.stage === 'reviewing'
   const machine = cardMachine(card)
   const agent = (reviewing ? card.reviewer : card.coder)?.agent
+  // As frentes de um trabalho dividido são de conversas: a do card diz o que dividiu ou de qual trabalho ela é.
+  const talk = useInventory(card.session?.host).data?.sessions.find(item => item.id === card.session?.id)
   const Priority = card.priority === 'high' ? ChevronsUp : ChevronsDown
   return (
     <article aria-label={'#' + card.number + ' ' + card.title} data-tone={info.tone} data-card={card.number} {...props}
@@ -72,7 +77,9 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
       {started && !(proof && proof !== 'checking') && (percent !== null || working) ? (
         <WorkLine working={working} progress={card.progress} tone={info.tone} label={t('Progresso do card {{number}}', { number: card.number })} />
       ) : null}
-      {machine ? <Origin pc={machine} still={Boolean(card.session)} className="relative z-1" /> : null}
+      {machine ? <Origin pc={machine} still={Boolean(card.session)} className={cn('relative z-1', !card.session && 'pointer-coarse:my-1.5')} /> : null}
+      {talk?.front && card.session ? <OriginLink pc={card.session.host} origin={talk.front.origin} className="relative z-1 text-xs text-muted" /> : null}
+      {talk?.team && card.session ? <TeamBadge pc={card.session.host} lead={talk} team={talk.team} /> : null}
       {card.tests ? <TestsChip tests={card.tests} short /> : null}
       <div className="flex min-w-0 items-end gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-muted">
@@ -83,6 +90,7 @@ export function CardTile({ card, onOpen, onMove, lane, handle, dragging, overlay
           {card.docs?.state === 'missing' ? <span data-tone="warn" className={cn(mark, 'shrink-0 whitespace-nowrap font-medium text-tone-ink')}><FileWarning aria-hidden />{t('Sem documentação')}</span> : null}
           {card.environment === 'dev' ? <span className="rounded border px-1 font-mono text-[0.7rem]" title={t('Ambiente de dev')}>{card.environment}</span> : null}
           {card.priority !== 'normal' ? <span className={cn(mark, card.priority === 'high' && 'font-medium text-ink')}><Priority aria-hidden /><span className="sr-only">{t('Prioridade')}: </span>{t(priorityLabel[card.priority])}</span> : null}
+          {card.source ? <SourceLink source={card.source} className="shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" /> : null}
           {card.pr && pr ? <a href={pr} target="_blank" rel="noopener noreferrer" className={cn(out, 'shrink-0 whitespace-nowrap hover:text-ink')}><GitPullRequest aria-hidden />{changeOf(card.pr).label}</a> : null}
           {url ? <a href={url} target="_blank" rel="noopener noreferrer" className={cn(out, 'text-accent')}><ExternalLink aria-hidden /><span className="truncate">{new URL(url).host}</span></a> : null}
         </div>

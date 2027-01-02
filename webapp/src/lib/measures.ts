@@ -10,6 +10,8 @@ export type Level = 'muted' | 'warn' | 'danger'
 /** Uma medida pronta para desenhar. value "–" é "não sei", nunca zero. */
 export interface Reading {
   label: string; value: string; unit?: string
+  /** "+1": há outro disco além do mais cheio, que é o mostrado. */
+  more?: string
   /** 0 a 100, para a barra. */
   percent?: number
   tone: Level
@@ -60,7 +62,7 @@ export function reading(kind: Measure, metrics: Partial<Metrics> | undefined, li
       const disk = fullest(disks)
       if (!disk) return missing
       const text = share(disk.used, disk.total)
-      return { label, value: text.value, unit: text.unit + (disks.length > 1 ? ' +' + (disks.length - 1) : ''), percent: clamp(part(disk.used, disk.total)), tone: levelOf(part(disk.used, disk.total), limits?.disk) }
+      return { label, value: text.value, unit: text.unit, ...(disks.length > 1 ? { more: '+' + (disks.length - 1) } : {}), percent: clamp(part(disk.used, disk.total)), tone: levelOf(part(disk.used, disk.total), limits?.disk) }
     }
     case 'net': {
       const net = known(metrics?.net)
@@ -71,7 +73,7 @@ export function reading(kind: Measure, metrics: Partial<Metrics> | undefined, li
 /** O nome acessível: "Disco: 171 de 194 GB, 88%, atenção". */
 export function spoken(item: Reading): string {
   const said = item.down !== undefined ? tr('recebendo {{down}} MB/s, enviando {{up}} MB/s', { down: item.down, up: item.up })
-    : [[item.value === '–' ? '' : item.value, item.unit].filter(Boolean).join(' '), item.percent !== undefined && !item.value.endsWith('%') ? percent(item.percent) : '', item.note].filter(Boolean).join(', ')
+    : [[item.value === '–' ? '' : item.value, item.unit, item.more].filter(Boolean).join(' '), item.percent !== undefined && !item.value.endsWith('%') ? percent(item.percent) : '', item.note].filter(Boolean).join(', ')
   return item.label + ': ' + said + (item.tone === 'warn' ? ', ' + tr('atenção') : item.tone === 'danger' ? ', ' + tr('crítico') : '')
 }
 /** O nível de uma máquina inteira: o pior entre as medidas. */

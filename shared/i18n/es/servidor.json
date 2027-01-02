@@ -457,5 +457,9 @@
   "O código de pareamento tem 6 números.": "El código de emparejamiento tiene 6 números.",
   "Escolha 1 hora, 8 horas ou até desligar.": "Elige 1 hora, 8 horas o hasta desconectar.",
   "O aparelho foi desligado agora. Tente de novo.": "El aparato se acaba de desconectar. Inténtalo de nuevo.",
-  "Só quem ligou este aparelho ou um administrador o desliga.": "Solo quien conectó este aparato o un administrador puede desconectarlo."
+  "Só quem ligou este aparelho ou um administrador o desliga.": "Solo quien conectó este aparato o un administrador puede desconectarlo.",
+  "Campo desconhecido: {{field}}": "Campo desconocido: {{field}}",
+  "Estado inválido.": "Estado no válido.",
+  "Progresso inválido.": "Progreso no válido.",
+  "O progresso do guia fica no Postgres. Configure o banco do painel para usar isto.": "El progreso de la guía se guarda en Postgres. Configura la base de datos del panel para usar esto."
 }

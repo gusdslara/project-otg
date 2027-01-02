@@ -11,6 +11,7 @@ import { awayLabel, isAsleep } from '@/features/cloud/moment'
 import { useInbox } from '@/features/inbox/useInbox'
 import { useBoard } from '@/features/kanban/api'
 import { StopAll } from '@/features/kanban/StopAll'
+import { GuideHost } from '@/features/guide/GuideHost'
 import { Strip } from '@/features/power/Strip'
 import { newSession, NewSessionHost } from '@/features/sessions/NewSession'
 import { pendingBySession, sessionView } from '@/features/sessions/view'
@@ -151,10 +152,10 @@ function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; coun
       </div>
       <div className={cn('grid gap-1.5 pt-2.5', narrow ? 'justify-items-center' : 'px-2')}>
         <PcFilter fleet={fleet} bare={narrow} />
-        {narrow ? <><IconButton icon={Search} label={t('Buscar')} onClick={() => paletteOpen.set(true)} />{canStart ? <IconButton icon={NewSessionIcon} variant="primary" label={t('Nova')} onClick={() => newSession()} /> : null}</> : (
+        {narrow ? <><IconButton icon={Search} label={t('Buscar')} data-tutorial="busca" onClick={() => paletteOpen.set(true)} />{canStart ? <IconButton icon={NewSessionIcon} data-tutorial="nova" variant="primary" label={t('Nova')} onClick={() => newSession()} /> : null}</> : (
           <div className="flex gap-1.5 px-1">
-            <Button size="sm" className="min-w-0 flex-1 justify-start font-normal text-muted" icon={Search} onClick={() => paletteOpen.set(true)}><span className="flex h-5 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 overflow-hidden leading-5"><span>{t('Buscar')}</span><kbd className="font-mono text-[0.7rem] leading-5">Ctrl K</kbd></span></Button>
-            {canStart ? <Button size="sm" variant="primary" icon={NewSessionIcon} onClick={() => newSession()}>{t('Nova')}</Button> : null}
+            <Button size="sm" data-tutorial="busca" className="min-w-0 flex-1 justify-start font-normal text-muted" icon={Search} onClick={() => paletteOpen.set(true)}><span className="flex h-5 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 overflow-hidden leading-5"><span>{t('Buscar')}</span><kbd className="font-mono text-[0.7rem] leading-5">Ctrl K</kbd></span></Button>
+            {canStart ? <Button size="sm" variant="primary" data-tutorial="nova" icon={NewSessionIcon} onClick={() => newSession()}>{t('Nova')}</Button> : null}
           </div>
         )}
       </div>
@@ -162,7 +163,7 @@ function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; coun
         {items.map(({ to, label, icon: Icon }) => {
           const extra = counts[to]
           return (
-            <Link key={to} to={to} aria-current={section === to ? 'page' : undefined} title={narrow ? [t(label), extra?.said].filter(Boolean).join(' · ') : undefined}
+            <Link key={to} to={to} data-tutorial={menuTarget(label)} aria-current={section === to ? 'page' : undefined} title={narrow ? [t(label), extra?.said].filter(Boolean).join(' · ') : undefined}
               className={cn('relative flex min-h-9 items-center gap-2.5 rounded-lg text-sm font-medium text-muted pointer-coarse:min-h-11 transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink', narrow ? 'w-11 justify-center' : 'px-2.5')}>
               <Icon className="size-4 shrink-0" aria-hidden /><span className={narrow ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{t(label)}</span>
               {!extra ? null : extra.tone === 'plain' ? <span className={narrow ? 'sr-only' : 'shrink-0 text-xs font-normal text-muted'}>{extra.said}</span>
@@ -183,6 +184,9 @@ function Sidebar({ fleet, counts, talks, canStart, focus }: { fleet: Fleet; coun
   )
 }
 
+/** O nome do item do menu para o tutorial: menu.sessoes, menu.maquinas… */
+const menuTarget = (label: string) => 'menu.' + label.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
 interface Count { said: string; count?: number; tone: 'warn' | 'plain' | 'alarm' }
 type Counts = Partial<Record<Section, Count>>
 
@@ -196,7 +200,7 @@ function BottomBar({ counts }: { counts: Counts }) {
   const items = useNavItems().filter(item => barItems.includes(item.to)), section = sectionOf(pathname)
   return !items.length ? null : (
     <nav aria-label={t('Seções')} className="grid shrink-0 auto-cols-fr grid-flow-col border-t bg-side pb-[env(safe-area-inset-bottom)] lg:hidden">
-      {items.map(({ to, label, icon: Icon }) => <Link key={to} to={to} aria-current={section === to ? 'page' : undefined} className="relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5"><Icon aria-hidden /><span className="max-w-full truncate">{t(label)}</span>{mark(counts[to])}</Link>)}
+      {items.map(({ to, label, icon: Icon }) => <Link key={to} to={to} data-tutorial={menuTarget(label)} aria-current={section === to ? 'page' : undefined} className="relative grid min-h-14 min-w-0 content-center justify-items-center gap-0.5 px-0.5 text-[0.7rem] font-medium text-muted aria-[current=page]:text-accent [&_svg]:size-5"><Icon aria-hidden /><span className="max-w-full truncate">{t(label)}</span>{mark(counts[to])}</Link>)}
     </nav>
   )
 }
@@ -208,7 +212,7 @@ function MoreMenu({ counts }: { counts: Counts }) {
   const { pathname } = useLocation()
   const rest = useNavItems().filter(item => !barItems.includes(item.to)).sort((a, b) => Number(b.to === '/maquinas') - Number(a.to === '/maquinas')), section = sectionOf(pathname)
   return (
-    <AccountMenu label={t('Mais opções')} trigger={<button type="button" aria-current={rest.some(item => item.to === section) ? 'page' : undefined} className="tap relative grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><Ellipsis aria-hidden /><span className="sr-only">{t('Mais opções')}</span>{mark(rest.map(item => counts[item.to]).find(extra => extra && extra.tone !== 'plain'))}</button>}>
+    <AccountMenu label={t('Mais opções')} trigger={<button type="button" data-tutorial="busca menu.maquinas menu.projetos" aria-current={rest.some(item => item.to === section) ? 'page' : undefined} className="tap relative grid size-11 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=page]:text-accent [&_svg]:size-5"><Ellipsis aria-hidden /><span className="sr-only">{t('Mais opções')}</span>{mark(rest.map(item => counts[item.to]).find(extra => extra && extra.tone !== 'plain'))}</button>}>
       {rest.map(({ to, label, icon }) => <MenuItem key={to} icon={icon} checked={to === section ? true : undefined} hint={counts[to]?.said} onSelect={() => void navigate(to)}>{to === '/maquinas' ? t('Todas as máquinas') : t(label)}</MenuItem>)}
       <MenuItem icon={Search} onSelect={() => paletteOpen.set(true)}>{t('Buscar')}</MenuItem>
       <MenuSeparator />
@@ -288,6 +292,7 @@ export function Shell() {
       <Palette go={path => void navigate(path)} />
       <NewSessionHost />
       <CommandHost />
+      <GuideHost />
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { Trouble, Waiting } from '@/features/machines/state'
 import { AirState, useProductionNote, useProductions } from '@/features/projects/ProductionMark'
 import { airOrder, airs, tallyOf, type Air, type Production, type Tally } from '@/features/projects/production'
 import { ProjectState } from '@/features/projects/ProjectRow'
+import type { Publication } from '@/features/projects/published'
 import { placeKey, useEveryProject, type Entry } from '@/features/projects/useProjects'
 import { sheetLink } from '@/features/shell/sheets'
 import { useT } from '@/lib/i18n'
@@ -16,7 +17,7 @@ import type { Fleet } from '@/live/hooks'
 import type { MachineView } from '@/live/machines'
 
 const LIMIT = 6
-interface Row { entry: Entry; production?: Production }
+interface Row { entry: Entry; production?: Production; publication?: Publication }
 export interface ProjectsNow { rows: Row[]; sum: Tally; total: number; loading: boolean; failed: { pc: string; error: unknown; retry(): unknown }[] }
 
 /** Os projetos das máquinas do Painel: o que está em produção (primeiro o que pede atenção) e o que roda em desenvolvimento. Os parados só entram na conta. */
@@ -24,9 +25,9 @@ export function useProjectsNow(machines: MachineView[], fleet: Fleet): ProjectsN
   const { entries, loading, failed } = useEveryProject(machines, fleet)
   const productions = useProductions(entries, machines)
   return useMemo(() => {
-    const all = entries.filter(entry => !entry.root).map(entry => ({ entry, production: productions.get(entry.key) }))
+    const all = entries.filter(entry => !entry.root).map(entry => ({ entry, ...productions.get(entry.key) }))
     const weight = ({ entry, production }: Row) => production ? airOrder[production.air] : entry.places.some(place => place.state === 'failed') ? 4 : 5
-    const rows = all.filter(({ entry, production }) => production || entry.places.some(place => place.state === 'running' || place.state === 'failed')).sort((a, b) => weight(a) - weight(b) || a.entry.name.localeCompare(b.entry.name))
+    const rows = all.filter(({ entry, production, publication }) => production || publication?.owner !== 'third' && entry.places.some(place => place.state === 'running' || place.state === 'failed')).sort((a, b) => weight(a) - weight(b) || a.entry.name.localeCompare(b.entry.name))
     // A que outra parte do Painel tentou ler sem poder (desligada, ou com um OTG antigo) não é uma falha daqui.
     const able = (pc: string) => machines.some(machine => machine.id === pc && machine.state === 'online' && !machine.outdated)
     return { rows, sum: tallyOf(all), total: all.length, loading: loading && !entries.length, failed: failed.filter(item => able(item.pc)) }
@@ -38,7 +39,9 @@ function Counts({ sum }: { sum: Tally }) {
   const t = useT()
   const parts: { id: string; tone: string; text: string; count: number }[] = [
     ...(['down', 'stopped', 'unknown', 'up'] as Air[]).map(air => ({ id: air, tone: airs[air].tone, count: sum[air], text: air === 'up' ? t('{{count}} no ar', { count: sum.up }) : air === 'down' ? t('{{count}} fora do ar', { count: sum.down }) : air === 'stopped' ? t('{{count}} parados em produção', { count: sum.stopped }) : t('{{count}} sem conferência', { count: sum.unknown }) })),
+    { id: 'published', tone: 'ok', count: sum.published, text: t('{{count}} publicados para baixar', { count: sum.published }) },
     { id: 'working', tone: 'busy', count: sum.working, text: t('{{count}} rodando em desenvolvimento', { count: sum.working }) }, { id: 'idle', tone: 'muted', count: sum.idle, text: t('{{count}} parados', { count: sum.idle }) },
+    { id: 'third', tone: 'muted', count: sum.third, text: t('{{count}} de terceiros', { count: sum.third }) },
   ]
   return <p data-counts className="flex flex-wrap gap-x-4 gap-y-0.5 text-[0.82rem] text-muted">{parts.filter(part => part.count).map(part => <span key={part.id} data-tone={part.tone} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap', part.id === 'down' && 'font-medium text-tone-ink')}><span aria-hidden className="size-2 shrink-0 rounded-full bg-tone" />{part.text}</span>)}</p>
 }
@@ -71,7 +74,7 @@ export function ProjectsSummary({ now, machines }: { now: ProjectsNow; machines:
                   </span>
                   <span className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-x-4 gap-y-0.5 text-[0.8rem] text-muted">
                     {production?.url ? <a href={production.url} target="_blank" rel="noopener noreferrer" className="hit inline-flex min-w-0 items-center gap-1 font-mono text-[0.76rem] hover:text-ink hover:underline pointer-coarse:min-h-11"><span className="truncate">{address}</span><ExternalLink className="size-3.5 shrink-0" aria-hidden /><span className="sr-only">{t('Abrir {{name}}', { name: entry.name })}</span></a> : null}
-                    {production && (production.by === 'check' || !production.machine) ? <span className="min-w-0">{note(production, machines)}</span> : machine ? <MachineName machine={machine} className="min-w-0 shrink" /> : null}
+                    {production && (production.by === 'check' || production.by === 'site' || !production.machine) ? <span className="min-w-0">{note(production, machines)}</span> : machine ? <MachineName machine={machine} className="min-w-0 shrink" /> : null}
                   </span>
                 </li>
               )
@@ -96,10 +99,10 @@ export function Overview({ needs, running, today, online, machines, sum }: { nee
   ]
   return (
     <nav aria-label={t('Resumo da Home')} className="hidden gap-2 @min-[44rem]/page:grid @min-[44rem]/page:grid-cols-5">{items.map(({ id, to, icon: Icon, tone, value, label, note }) => (
-      <Link key={id} to={to} data-overview={id} data-tone={tone} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-xl border bg-surface px-3 py-2 transition-colors hover:border-line-strong">
-        <Icon className="row-span-2 size-4 text-tone" aria-hidden />
+      <Link key={id} to={to} data-overview={id} data-tone={tone} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-2.5 rounded-xl border bg-surface px-3 py-2 @max-[56rem]/page:gap-x-2 @max-[56rem]/page:px-2.5 transition-colors hover:border-line-strong">
+        <Icon className="size-4 text-tone" aria-hidden />
         <span className="flex min-w-0 items-baseline gap-2"><strong className="text-lg font-semibold leading-tight tabular-nums">{value}</strong>{note ? <span className={cn('truncate text-xs', tone === 'danger' ? 'font-medium text-tone-ink' : 'text-muted')}>{note}</span> : null}</span>
-        <span className="truncate text-xs text-muted">{label}</span>
+        <span className="col-start-2 text-xs leading-tight text-muted">{label}</span>
       </Link>
     ))}</nav>
   )

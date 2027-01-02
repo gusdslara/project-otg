@@ -107,9 +107,12 @@ function originOf(req: IncomingMessage, secure: boolean): { origin?: string } {
 const COOKIE = '__Host-otg'
 /** Where it is read. Everywhere else a credential comes in Authorization, so a request another site makes the browser send opens nothing. */
 const RESUMES = ['/v1/session', '/v1/logout']
-const keptIn = (cookie = '') => cookie.split(';').map(part => part.trim()).find(part => part.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1)
+/** Safari takes no secure cookie from http://localhost, where a panel that serves only its own machine answers. Every other browser does. */
+const PLAIN = 'otg-local'
+const keptIn = (cookie = '', name = COOKIE) => cookie.split(';').map(part => part.trim()).find(part => part.startsWith(name + '='))?.slice(name.length + 1)
+const plainHere = (req: IncomingMessage, secure: boolean) => !secure && /^(localhost|127\.0\.0\.1)(:|$)/.test(String(req.headers.host)) && /^(?!.*(chrome|chromium|crios|android)).*safari/i.test(String(req.headers['user-agent']))
 /** Scripts do not read it, and it ends with the browser or with the login, whichever comes first. */
-const cookieOf = (value: string) => `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict${value ? '' : '; Max-Age=0'}`
+const cookieOf = (value: string, plain = false) => `${plain ? PLAIN : COOKIE}=${value}; Path=/; ${plain ? '' : 'Secure; '}HttpOnly; SameSite=Strict${value ? '' : '; Max-Age=0'}`
 
 /** The browser says where a request came from, and a page cannot change it. An old browser only sends the origin. */
 function fromPage(req: IncomingMessage, origin: string | undefined, secure: boolean): boolean {
@@ -215,7 +218,7 @@ export function serve(
       const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
       const gone = new AbortController()
       res.once('close', () => gone.abort())
-      const from = originOf(req, secure), page = fromPage(req, from.origin, secure), kept = page && RESUMES.includes(path) ? keptIn(req.headers.cookie) : undefined
+      const from = originOf(req, secure), page = fromPage(req, from.origin, secure), kept = page && RESUMES.includes(path) ? keptIn(req.headers.cookie, plainHere(req, secure) ? PLAIN : COOKIE) : undefined
       result = await handler({
         method: req.method ?? 'GET',
         path,
@@ -234,7 +237,7 @@ export function serve(
       result = errorReply(error)
     }
     if (res.destroyed) return
-    if (result.keep !== undefined) res.setHeader('Set-Cookie', cookieOf(result.keep))
+    if (result.keep !== undefined) res.setHeader('Set-Cookie', cookieOf(result.keep, plainHere(req, secure)))
     if (result.stream) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
       const closed = new AbortController()

@@ -1,3 +1,4 @@
+import './system/node-path.ts'
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { X509Certificate } from 'node:crypto'
@@ -14,26 +15,31 @@ import { createKanban } from './kanban/index.ts'
 import { mask } from './kanban/text.ts'
 import { kanbanNotices } from './kanban-routes.ts'
 import { connectRelay, createRelay } from './relay.ts'
+import { teamPanel } from './team/panel.ts'
 import { createWearPhoneRelay, WEARPHONE_PATH } from './wearphone-relay.ts'
 import { createAudit } from './access/audit.ts'
 import { createDirectory } from './access/directory.ts'
 import { createMachines } from './access/machines.ts'
 import { financeModule } from './finance/index.ts'
 import { createFinanceStore } from './finance/store.ts'
+import { githubModule } from './github/index.ts'
 import { withNames } from './names/index.ts'
 import type { NamesLink } from './names/service.ts'
+import { updatesModule } from './updates/index.ts'
 import { routeUpgrades } from './upgrade.ts'
 import { Store } from './store.ts'
 import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
 import { installAgents, runSetup } from './setup.ts'
 import { runSetupAdmin, runSetupHostinger, runSetupRelay } from './setup-relay.ts'
+import { isLocal, keepPanel, openPanel, runOpen, runSetupLocal } from './local/index.ts'
+import { runGuide } from './guide/terminal.ts'
 import { runDoctor } from './doctor.ts'
 import { runDev } from './dev/cli.ts'
 import { runHold } from './power/cli.ts'
 import { endingsIn, startWatchdog, watchdogRules } from './watchdog.ts'
 
 process.umask(0o077)
-const [mode, file] = process.argv.slice(2)
+let [mode, file] = process.argv.slice(2)
 
 function config() {
   const path = string(file, 'Arquivo de configuração', 4096)
@@ -158,7 +164,11 @@ function writeHostHash(hostId: string, hash: string): boolean {
 
 async function boot() {
   if (mode === 'host-token') return registerHostToken()
-  if (mode === 'setup') return file === 'relay' ? runSetupRelay(process.argv.slice(4)) : file === 'admin' ? runSetupAdmin(process.argv.slice(4)) : file === 'hostinger' ? runSetupHostinger(process.argv.slice(4)) : runSetup(process.argv.slice(3))
+  if (mode === 'setup') return file === 'local' ? runSetupLocal(process.argv.slice(4)) : file === 'relay' ? runSetupRelay(process.argv.slice(4)) : file === 'admin' ? runSetupAdmin(process.argv.slice(4)) : file === 'hostinger' ? runSetupHostinger(process.argv.slice(4)) : runSetup(process.argv.slice(3))
+  // With nothing after it, otg is for who just wants to use it: the first steps, and the panel once they are done.
+  if (mode === 'guia' || (!mode && process.stdin.isTTY)) return runGuide(mode ? process.argv.slice(3) : ['--uma-vez'])
+  if (mode === 'versao' || mode === '--version') return console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
+  if (mode === 'abrir') return runOpen(process.argv.slice(3))
   if (mode === 'doctor') return runDoctor(process.argv.slice(3))
   if (mode === 'dev') return runDev(process.argv.slice(3))
   if (mode === 'manter-ligada') return runHold(process.argv.slice(3))
@@ -174,9 +184,17 @@ async function boot() {
     if (failed.length) throw new Error('Não instalou: ' + failed.join(', ') + '.')
     return
   }
-  if (!['host', 'relay', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: node src/main.ts host|relay|setup|doctor|dev|manter-ligada|travas|agents|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
+  if (!['host', 'relay', 'painel', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
+    console.log('Uso: node src/main.ts host|relay|setup|guia|abrir|versao|doctor|dev|manter-ligada|travas|agents|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
     return
+  }
+  const own = mode === 'painel' ? await openPanel(string(file, 'Pasta do painel', 4096)) : undefined
+  if (own) {
+    mode = 'relay'; file = own.file
+    // The service of the machine opened it, and it ends with it, however that one ends.
+    let ending: Promise<void> | undefined
+    const end = () => { ending ??= own.close().finally(() => process.exit(0)) }
+    for (const signal of ['SIGTERM', 'SIGINT', 'disconnect'] as const) process.once(signal, end)
   }
   const data = config()
   // Something forgotten in the background is written down; it does not take every session and every machine with it.
@@ -194,6 +212,7 @@ async function boot() {
     const board = databaseUrl ? await openLater(() => createKanban({
       databaseUrl: string(databaseUrl, 'Banco do Kanban', 2048),
       names: () => names.port?.(), askName: input => names.ask?.(input), domains: (machine, ask) => names.domains?.(machine, ask), addressByAi: async (project, mode, by) => { if (!names.settle) throw new HttpError(503, 'O caderno de nomes ainda não abriu. Tente de novo em um minuto.'); await names.settle(project, mode, by) },
+      watchSites: data.watchSites !== false,
       onError: error => console.error('Kanban:', error instanceof Error ? (error as Data).code ?? error.name : 'erro desconhecido'),
     }), kanban => { if (push) void kanbanNotices(kanban, push).catch(error => console.error('Avisos do Kanban:', told(error))) }) : undefined
     names.kanban = () => board?.()
@@ -222,7 +241,7 @@ async function boot() {
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
       undefined,
       {
-        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names)], database,
+        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names), githubModule({ kanban: () => board?.(), ...(data.githubToken ? { token: string(data.githubToken, 'Token GitHub', 512) } : {}) }), updatesModule({ stateDir: process.env.OTG_STATE_DIR, here: own && Object.keys(object(data.hosts))[0], off: data.versions === false })], database, apart: data.frontsAcross === false,
         devices: readSaved(devicesFile), onDevices: list => keep(devicesFile, list, 'a lista de aparelhos'),
         records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado das máquinas'),
         access: readSaved(accessFile), onAccess: list => keep(accessFile, list, 'os acessos'),
@@ -287,7 +306,7 @@ async function boot() {
   bodyLimit = host.bodyLimit
   host.newest.start()
   console.log('Serviço OTG disponível.')
-  const cancel = new AbortController()
+  const cancel = new AbortController(), panel = isLocal(data) ? keepPanel(data.painel) : undefined
   let announce: ReturnType<typeof spawn> | undefined
   if (data.localUrl && data.advertiseLan === true) {
     announce = spawn('avahi-publish-service', [data.id, '_projectotg._tcp', String(options.port)], { stdio: 'ignore' })
@@ -298,6 +317,7 @@ async function boot() {
       { hub: host.hub, watch: host.setRemoteWatch, terminals: () => store.terminalHashes(), name: typeof data.name === 'string' ? data.name : undefined, resync: host.resync,
         info: host.pollInfo, answered: host.relayAnswered })
       .catch(error => console.error('Intermediador:', told(error)))
+    host.automation.onPanel(teamPanel(data.relay.url, id(data.id), data.relay.token))
   }
   // The conversations work without the automation of cards.
   const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => typeof project?.cwd === 'string' && isAbsolute(project.cwd))
@@ -313,7 +333,9 @@ async function boot() {
       host.close()
       announce?.kill()
       server.close()
-      setTimeout(() => process.exit(0), 750).unref()
+      // Who stops the service may copy the database of the panel right after.
+      if (panel) void panel.stop().finally(() => process.exit(0))
+      else setTimeout(() => process.exit(0), 750).unref()
     })
   }
 }

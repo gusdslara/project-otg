@@ -87,7 +87,8 @@ test('a sequência cabe e não tem achado de acessibilidade em 360 px e no compu
   for (const width of isMobile ? [360] : [1440]) {
     await page.setViewportSize({ width, height: 900 })
     for (const [name, hash, ready] of screens) {
-      await go(page, '#/ajustes'); await go(page, hash); await ready()
+      // Espera chegar em Ajustes: dois endereços no mesmo instante montam a tela seguinte duas vezes.
+      await go(page, '#/ajustes'); await expect(page.getByRole('heading', { name: 'Aparência' })).toBeVisible(); await go(page, hash); await ready()
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
         await page.evaluate(() => window.otgA11y.settled())

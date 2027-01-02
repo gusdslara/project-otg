@@ -1,0 +1,126 @@
+import { expect, login, mock, test } from './helpers'
+
+const card = '[data-tour]'
+
+test('quem acabou de criar o OTG é levado aos primeiros passos, e cada passo confere de verdade', async ({ page }) => {
+  await mock(page, 'guide', { pending: true })
+  await login(page)
+  await expect(page).toHaveURL(/#\/comecar\/onde$/)
+  await expect(page.getByRole('heading', { name: 'Onde ele vai rodar' })).toBeFocused()
+  await expect(page.locator('[data-done="true"]')).toContainText('Conferido:')
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await expect(page.getByRole('heading', { name: 'Conectar as IAs' })).toBeVisible()
+  await expect(page.getByText('o essencial', { exact: true })).toBeVisible()
+  await expect(page.locator('[data-account=claude]').first()).toBeVisible()
+  await expect(page.locator('[data-account=github]')).toHaveCount(0)
+  // Fechar no meio não perde o lugar: a Home chama de volta, no mesmo passo.
+  await page.goto('/#/')
+  await page.getByRole('region', { name: 'Primeiros passos' }).getByRole('link', { name: 'Continuar' }).click()
+  await expect(page).toHaveURL(/#\/comecar\/ias$/)
+  await page.getByRole('button', { name: /Voltar$/ }).click()
+  await expect(page).toHaveURL(/#\/comecar\/onde$/)
+  await page.goto('/#/comecar/projeto')
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await expect(page).toHaveURL(/#\/comecar\/pronto$/)
+  // Chegar ao fim conclui: a Home não insiste mais, e oferece o tutorial uma vez.
+  await page.getByRole('button', { name: 'Ir para a Home' }).click()
+  await page.getByRole('dialog', { name: 'Quer conhecer o OTG?' }).getByRole('button', { name: 'Agora não' }).click()
+  await expect(page.getByRole('region', { name: 'Primeiros passos' })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('com tudo desligado, os passos dizem o que falta e deixam pular', async ({ page }) => {
+  await mock(page, 'guide', { firstUse: { state: 'pending', step: 'ias', skipped: [] } })
+  for (const pc of ['casa', 'vps', 'notebook']) await mock(page, 'online', { pc, online: false })
+  await login(page, '#/comecar/ias')
+  await expect(page.getByText('Primeiro conecte uma máquina: é nela que isto acontece.')).toBeVisible()
+  await expect(page.locator('[data-done="false"]')).toBeVisible()
+  for (const next of ['codigo', 'projeto', 'pronto']) { await page.getByRole('button', { name: 'Pular este passo' }).click(); await expect(page).toHaveURL(new RegExp('#/comecar/' + next + '$')) }
+  await page.getByRole('button', { name: 'Fazer agora: Conectar as IAs' }).click()
+  await expect(page).toHaveURL(/#\/comecar\/ias$/)
+})
+
+test('um link que abre outra tela não é interrompido pelo guia', async ({ page }) => {
+  await mock(page, 'guide', { pending: true })
+  await login(page, '#/sessoes')
+  await expect(page.getByRole('heading', { name: 'Sessões' }).first()).toBeVisible()
+  await expect(page).toHaveURL(/#\/sessoes$/)
+})
+
+test('o tutorial conta cada passo, mostra a tela de verdade e continua de onde parou', async ({ page }) => {
+  await mock(page, 'guide', { tutorial: { offered: false } })
+  await login(page)
+  await page.getByRole('dialog', { name: 'Quer conhecer o OTG?' }).getByRole('button', { name: 'Começar o tutorial' }).click()
+  await page.getByRole('region', { name: 'Seu progresso' }).getByRole('button', { name: 'Começar', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Comece por aqui' })).toBeFocused()
+  await page.getByRole('button', { name: 'Entendi, próximo' }).click()
+  await expect(page.getByRole('heading', { name: 'O que espera você' })).toBeVisible()
+  await page.getByRole('button', { name: 'Ver na tela' }).click()
+  await expect(page).toHaveURL(/#\/$/)
+  await expect(page.locator(card)).toContainText('O que espera você')
+  await page.locator(card).getByRole('button', { name: 'Próximo' }).click()
+  await expect(page.locator(card)).toContainText('Começar uma sessão')
+  await page.locator(card).getByRole('button', { name: 'Voltar ao curso' }).click()
+  await expect(page).toHaveURL(/#\/tutorial\/painel\.nova$/)
+  await expect(page.locator(card)).toHaveCount(0)
+  await page.reload()
+  await page.getByRole('link', { name: 'Todos os módulos' }).click()
+  await expect(page.locator('[data-module=painel]')).toContainText('2/4')
+  await page.getByRole('region', { name: 'Seu progresso' }).getByRole('button', { name: 'Continuar' }).click()
+  await page.getByRole('button', { name: 'Entendi, próximo' }).click()
+  await page.getByRole('button', { name: 'Entendi, próximo' }).click()
+  await expect(page.getByText('Conquista: Visão geral')).toBeVisible()
+  await page.getByRole('link', { name: 'Todos os módulos' }).click()
+  await expect(page.locator('[data-badge=painel]')).toHaveAttribute('data-earned', 'true')
+})
+
+test('terminar o curso comemora, e recomeçar pergunta antes', async ({ page }) => {
+  await login(page, '#/tutorial')
+  await expect(page.locator('[data-module]').last()).toBeVisible()
+  const ids = await page.locator('[data-module] a').evaluateAll(links => links.map(link => (link as HTMLAnchorElement).hash.split('/').at(-1)!))
+  await mock(page, 'guide', { tutorial: { seen: ids.slice(0, -1) } })
+  await page.goto('/#/tutorial/' + ids.at(-1)); await page.reload()
+  await page.getByRole('button', { name: 'Concluir' }).click()
+  await expect(page.getByRole('heading', { name: 'Curso concluído' })).toBeVisible()
+  await page.getByRole('button', { name: 'Recomeçar' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Recomeçar' }).click()
+  await expect(page.getByRole('heading', { name: 'Comece pelo começo' })).toBeVisible()
+})
+
+test('o tutorial está sempre no menu da conta', async ({ page, isMobile }) => {
+  await login(page)
+  await page.getByRole('button', { name: isMobile ? 'Mais opções' : /^Conta:/ }).click()
+  await page.getByRole('menuitem', { name: 'Tutorial' }).click()
+  await expect(page).toHaveURL(/#\/tutorial$/)
+})
+
+test('uma versão nova mostra o que mudou e só é instalada se a pessoa pedir', async ({ page }) => {
+  await mock(page, 'updates', { published: true, how: 'machine', machine: 'casa' })
+  await login(page)
+  const notice = page.getByRole('region', { name: 'O OTG 0.23.0 saiu' })
+  await notice.getByRole('button', { name: 'Ver o que mudou' }).click()
+  const dialog = page.getByRole('dialog', { name: 'OTG 0.23.0' })
+  await expect(dialog).toContainText('Instaladores prontos')
+  await dialog.getByRole('button', { name: 'Atualizar agora' }).click()
+  // Ainda falta confirmar, com o que vai rodar à vista.
+  await expect(page.getByRole('dialog')).toContainText('Guardar uma cópia, trocar a versão e conferir')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click()
+  expect((await mock(page, 'log')).items!.filter(item => item.path.endsWith('ops') && item.body.action === 'start')).toEqual([])
+  await notice.getByRole('button', { name: 'Ver o que mudou' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Agora não' }).click()
+  await expect(notice).toHaveCount(0)
+  // Adiar não esconde de quem vai procurar.
+  await page.goto('/#/ajustes/sobre')
+  await expect(page.getByText('tem a 0.23.0').first()).toBeVisible()
+})
+
+test('o painel em Docker mostra o comando, e procurar agora diz quando não há nada', async ({ page }) => {
+  await login(page, '#/ajustes/sobre')
+  await page.getByRole('button', { name: 'Procurar agora' }).click()
+  await expect(page.getByText('O painel já está na versão mais nova.')).toBeVisible()
+  await mock(page, 'updates', { published: true, how: 'docker' })
+  await page.getByRole('button', { name: 'Procurar agora' }).click()
+  await expect(page.getByLabel('Comando de atualização')).toContainText('--setup-relay 127.0.0.1')
+})

@@ -1,6 +1,10 @@
+import type { ModelListing } from '../../../shared/models'
 import type table from '../../../shared/situations.json'
+import type { CardSource } from '../../../shared/github'
+import type { SiteCheck } from '../../../shared/published'
 import type { Hold, HoldWhy, Priority, ResourcesBrief } from '../../../shared/resources'
 import type { Aside, Review } from '../../../shared/slash'
+import type { FrontOrigin, TeamView } from '../../../shared/team'
 import type { SessionUsage, UsedModel } from '../../../shared/usage'
 import type { CardOrder, HostEventV3, LiveEvent, MachineAlert, MachineInfo, QueueRun } from './contract'
 
@@ -77,6 +81,8 @@ export interface Session {
   priority?: Priority; ownPriority?: Priority | null; hold?: Hold | null; /** Vai pausar no fim do passo. */ pausing?: HoldWhy | null
   /** A conversa que abriu esta, para outra frente do mesmo trabalho. */
   parent?: string | null
+  /** O trabalho que esta conversa dividiu em frentes, e de qual trabalho ela é uma. A conversa que dividiu pode estar em outra máquina. */
+  team?: TeamView | null; front?: { id: string; team: string; title: string; branch: string | null; origin: FrontOrigin } | null
   /** Aberta agora no terminal da máquina, na CLI. tty: qual terminal, quando dá para saber. Ali é que se escreve nela. */
   openAt?: { tty: string | null } | null
 }
@@ -99,8 +105,10 @@ export interface AgentInfo {
   id: AgentId; name: string; available: boolean; version: string; models: Choice[]; defaultModel: string; efforts: Choice[]; defaultEffort: string; commands: { name: string; description?: string }[]
   /** Ausente em máquina antiga, que não informa: aí valem as regras de reserva de lib/agents. */
   capabilities?: AgentCapabilities
-  /** O agente não disse quais modelos tem, então só há o padrão. */
+  /** O agente nunca disse quais modelos tem nesta máquina: os da lista são os que o OTG conhece. */
   noModels?: boolean
+  /** De onde veio a lista de modelos, e se a máquina ainda pergunta. */
+  listing: ModelListing
   /** none: o modelo de uma conversa que já existe não muda; só o de uma nova. */
   switching?: 'next' | 'none'
 }
@@ -219,6 +227,8 @@ export interface Card extends Partial<CardOrder> {
   check?: Check | null
   /** Quem parou um card interrompido; e quando o motor tenta de novo sozinho (limite de uso). */
   stoppedBy?: 'user' | 'other' | null; retryAt?: number | null; titleBy?: 'auto' | 'ai' | 'user'
+  /** De onde o card veio, quando veio do GitHub. Falta num relay antigo. */
+  source?: CardSource | null
 }
 export interface EvidenceImage { id: string; width: number; height: number; caption?: string | null; mime: string }
 export interface CardEvent {
@@ -239,6 +249,8 @@ export interface KanbanProject extends CardProject {
   enabled?: boolean; targetBranch?: string; testCommand?: string | null; deployCommand?: string | null; url?: string | null; urlDetected?: boolean; detectedTestCommand?: string | null; available?: boolean; pausedReason?: string | null
   autoStart?: boolean; autoReview?: boolean; autoPublish?: boolean; coder?: AgentPick; reviewer?: AgentPick
   maxAttempts?: number; maxMinutes?: number; budgetUsd?: number | null; failures?: number
+  /** Se o endereço de produção respondeu na última conferência do painel. Um relay antigo não manda o campo. */
+  check?: SiteCheck
   /** 'card': cada card traz a documentação do que mudou. Um relay antigo não manda o campo. */
   docs?: 'card' | 'off'
   /** Ambiente de dev: desligado por padrão; ligado, o card nasce e faz merge na branch de dev. */

@@ -121,7 +121,7 @@ export function reduceBoard(board: Board, event: HostEvent): Board {
   if (event.type === 'controls') return { ...board, controls: { ...board.controls, ...event.controls } }
   if (event.type === 'project') {
     const known = board.projects.some(p => p.id === event.project.id)
-    return { ...board, projects: known ? board.projects.map(p => p.id === event.project.id ? { ...p, ...event.project } : p) : [...board.projects, event.project] }
+    return { ...board, projects: known ? board.projects.map(p => p.id === event.project.id ? { ...p, ...('url' in event.project && event.project.url !== p.url ? { check: undefined } : {}), ...event.project } : p) : [...board.projects, event.project] }
   }
   if (event.type === 'card.live') {
     const index = board.cards.findIndex(card => card.id === event.card)

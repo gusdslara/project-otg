@@ -3,6 +3,8 @@
 // mock/contract.test.ts compara as respostas daqui com as do servidor de verdade; mock/rotas.test.ts confere que nenhuma rota do contrato ficou de fora.
 import { join, normalize } from 'node:path'
 import { FINANCE_ROUTES } from '../../shared/finance.ts'
+import { GITHUB_ROUTES } from '../../shared/github.ts'
+import { GUIDE_ROUTES } from '../../shared/guide.ts'
 import { POWER_ROUTES } from '../../shared/power.ts'
 import { SHARE_ROUTES } from '../../shared/share.ts'
 import { STORAGE_ROUTES } from '../../shared/storage.ts'
@@ -17,14 +19,18 @@ import { dev } from './parts/dev'
 import { energia } from './parts/energia'
 import { ferramentas } from './parts/ferramentas'
 import { financeiro } from './parts/financeiro'
+import { quadrosGithub } from './parts/github'
+import { guia } from './parts/guia'
 import { instalar, useMaker } from './parts/instalar'
 import { kanban, kanbans } from './parts/kanban'
 import { maquina } from './parts/maquina'
 import { nuvem } from './parts/nuvem'
 import { beat, painel } from './parts/painel'
 import { projetos } from './parts/projetos'
+import { publicados } from './parts/publicados'
 import { servidor } from './parts/servidor'
 import { sempre } from './parts/sempre'
+import { equipe } from './parts/equipe'
 import { recursos } from './parts/recursos'
 import { sessoes } from './parts/sessoes'
 import { tela } from './parts/tela'
@@ -36,9 +42,9 @@ const DIST = process.argv.includes('--dist')
 const PORT = Number(process.env.OTG_MOCK_PORT ?? 4871)
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
-const parts: Part[] = [casca, painel, sessoes, conversa, kanbans, projetos, maquina, ferramentas, terminais, tela, contas, instalar, servidor, financeiro, nuvem, dev, energia, sempre, recursos, drive, compartilhar]
+const parts: Part[] = [casca, painel, sessoes, conversa, kanbans, projetos, publicados, maquina, ferramentas, terminais, tela, contas, instalar, servidor, financeiro, nuvem, dev, energia, sempre, recursos, equipe, drive, compartilhar, quadrosGithub, guia]
 /** O contrato congelado e o que veio depois dele, como no relay. */
-const RELAY_TABLE: Record<string, Rule> = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...STORAGE_ROUTES, ...SHARE_ROUTES }
+const RELAY_TABLE: Record<string, Rule> = { ...RELAY_ROUTES, ...FINANCE_ROUTES, ...POWER_ROUTES, ...STORAGE_ROUTES, ...SHARE_ROUTES, ...GITHUB_ROUTES, ...GUIDE_ROUTES }
 const merge = (pick: 'host' | 'relay') => Object.assign({}, ...parts.map(part => part[pick] ?? {})) as Record<string, Handler>
 export const hostRoutes = merge('host'), relayRoutes = merge('relay')
 const controls = Object.assign({}, ...parts.map(part => part.control ?? {})) as NonNullable<Part['control']>

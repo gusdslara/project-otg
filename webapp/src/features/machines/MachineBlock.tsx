@@ -1,6 +1,6 @@
 import { ArrowRight, FileUp, Monitor, Sparkles, SquareTerminal } from 'lucide-react'
 import { useState, type DragEvent, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { Plate } from '@/components/Brand'
 import { Meter } from '@/components/Meter'
 import { Address, MachineGlyph, machineRoles } from '@/components/Origin'
@@ -36,7 +36,7 @@ import type { Fleet } from '@/live/hooks'
 import type { MachineView } from '@/live/machines'
 import { useProjectInfos } from '@/live/reads'
 import { AlertCareLine, AlertIcon, RemedyAction } from './AlertItem'
-import { MachineMenu } from './MachineMenu'
+import { hasScreen, MachineMenu } from './MachineMenu'
 import { dismissAlert, useAlerts } from './alerts'
 import { missingReasons, Trouble, Waiting } from './state'
 import { LATE, useMachineClock, useNowMetrics, useUnitsNow } from './trail'
@@ -51,43 +51,52 @@ export const ListHead = ({ title, count, to, more, icon }: { title: string; coun
 )
 export const Quiet = ({ children }: { children: ReactNode }) => <p className="text-sm text-muted">{children}</p>
 
-/** Quem é a máquina: sistema, papel, há quanto tempo está ligada e o endereço. Em tela estreita o endereço passa por baixo dos botões, para caber inteiro. */
+/** Quem é a máquina: sistema, papel, há quanto tempo está ligada, o endereço e o custo. As ações ficam na altura do nome; em tela estreita, numa linha só delas, embaixo. */
 export function MachineHead({ machine, title, menu = true }: { machine: MachineView; title?: ReactNode; menu?: boolean }) {
   const t = useT()
   const now = useMachineClock(machine.id, 60)
   const role = machineRoles[machine.role] ?? machineRoles.other
   const system = [machine.os ? machine.os.name + (machine.os.version ? ' ' + machine.os.version : '') : '', machine.state === 'online' && machine.bootedAt ? t('ligada há {{time}}', { time: since(machine.bootedAt, now) }) : ''].filter(Boolean).join(' · ')
   return (
-    <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5">
-      <Plate big className="row-span-2" id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
-      {/* No toque, a área de copiar o endereço é maior que o desenho. Sem a linha do sistema no meio, ou com ela curta ao lado (máquina fora do ar), a altura mínima a tira de baixo dos botões. */}
-      <div className={cn('flex min-w-0 flex-wrap content-start items-center gap-x-2.5 gap-y-1', !system && 'max-sm:pointer-coarse:min-h-14', machine.state !== 'online' && 'sm:pointer-coarse:min-h-14')}>{title ?? <h2 className="min-w-0"><Link to={machinePath(machine.id)} className="hit hover:underline">{machine.name}</Link></h2>}<span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8rem] text-muted"><MachineGlyph machine={machine} className="size-3.5" aria-hidden />{t(role.label)}</span></div>
-      <div className="sm:row-span-2">{menu ? <MachineMenu machine={machine} /> : null}</div>
-      <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.8rem] text-muted sm:col-span-1">{system ? <span className="max-sm:basis-full">{system}</span> : null}<Address machine={machine} /></div>
+    <header className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-3">
+      <Plate big id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
+      <div className="grid min-w-0 flex-1 gap-y-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">{title ?? <h2 className="min-w-0"><Link to={machinePath(machine.id)} className="hit hover:underline">{machine.name}</Link></h2>}<span className="inline-flex shrink-0 items-center gap-1.5 text-[0.8rem] text-muted"><MachineGlyph machine={machine} className="size-3.5" aria-hidden />{t(role.label)}</span></div>
+        {system ? <p className="text-[0.8rem] text-muted">{system}</p> : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 text-[0.8rem] text-muted"><span className="flex min-h-6 min-w-0 max-w-full items-center empty:hidden pointer-coarse:min-h-11"><Address machine={machine} /></span><MachineCost pc={machine.id} className="pointer-fine:min-h-6" /></div>
+      </div>
+      {machine.state === 'online' ? <div className="empty:hidden @max-[58rem]/page:order-last @max-[58rem]/page:basis-full"><MachineActions machine={machine} /></div> : null}
+      {menu ? <MachineMenu machine={machine} /> : null}
     </header>
   )
 }
 
-/** compact: só os ícones, no cartão da máquina no Painel. As três ações mais curtas: começar uma sessão, pedir algo e abrir o terminal. Só aparece o que a pessoa pode ali; com a máquina parando ou parada, nenhuma. */
+/**
+ * As ações de uma máquina: começar uma sessão, pedir algo a uma IA, abrir o terminal e a área de trabalho. Só aparece o que a pessoa pode ali; com a máquina parando ou parada, nenhuma.
+ * compact: só os ícones, numa linha, para a altura do nome no cartão; a dica diz o que cada um faz. Onde o cartão é estreito, a área de trabalho fica só no menu ao lado.
+ * Na página, com o nome escrito; em tela estreita viram uma fileira só, com o nome embaixo do ícone.
+ */
 export function MachineActions({ machine, compact }: { machine: MachineView; compact?: boolean }) {
   const t = useT()
-  const navigate = useNavigate()
   const can = (capability: MachineView['can'][number]) => machine.can.includes(capability)
   if (isAway(machine)) return null
-  const screen = can('desktop.open') && machine.features?.desktop?.ready, terminal = can('terminal.open') && !machine.outdated
-  if (compact) return <>
-    {can('sessions.write') ? <IconButton icon={NewSessionIcon} variant="tonal" label={t('Sessão')} onClick={() => newSession({ pc: machine.id })} /> : null}
-    {mayAsk(machine) ? <IconButton icon={Sparkles} label={t('Pedir algo')} onClick={() => newSession({ pc: machine.id, general: true })} /> : null}
-    {terminal ? <LinkButton size="icon" variant="ghost" icon={SquareTerminal} aria-label={t('Terminal')} title={t('Terminal')} href={'#' + terminalPath(machine.id)} /> : null}
-    {screen ? <IconButton icon={Monitor} label={t('Área de trabalho')} onClick={() => void navigate(machinePath(machine.id) + '/tela')} /> : null}
-  </>
-  const buttons = [
-    can('sessions.write') ? <Button key="session" size="sm" variant="tonal" icon={NewSessionIcon} onClick={() => newSession({ pc: machine.id })}>{t('Sessão')}</Button> : null,
-    mayAsk(machine) ? <Button key="ask" size="sm" icon={Sparkles} onClick={() => newSession({ pc: machine.id, general: true })}>{t('Pedir algo')}</Button> : null,
-    terminal ? <LinkButton key="terminal" size="sm" icon={SquareTerminal} href={'#' + terminalPath(machine.id)}>{t('Terminal')}</LinkButton> : null,
-    screen ? <Button key="desktop" size="sm" icon={Monitor} onClick={() => void navigate(machinePath(machine.id) + '/tela')}>{t('Área de trabalho')}</Button> : null,
-  ].filter(Boolean)
-  return buttons.length ? <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>*:last-child:nth-child(odd)]:max-sm:col-span-2">{buttons}</div> : null
+  const all = [
+    can('sessions.write') ? { id: 'session', icon: NewSessionIcon, label: t('Sessão'), tip: t('Nova sessão nesta máquina'), run: () => newSession({ pc: machine.id }) } : null,
+    mayAsk(machine) ? { id: 'ask', icon: Sparkles, label: t('Pedir algo'), tip: t('Pedir algo a uma IA nesta máquina'), run: () => newSession({ pc: machine.id, general: true }) } : null,
+    can('terminal.open') && !machine.outdated ? { id: 'terminal', icon: SquareTerminal, label: t('Terminal'), tip: t('Abrir o terminal desta máquina'), href: '#' + terminalPath(machine.id) } : null,
+    hasScreen(machine) ? { id: 'desktop', icon: Monitor, label: t('Área de trabalho'), tip: t('Abrir a área de trabalho desta máquina'), href: '#' + machinePath(machine.id) + '/tela' } : null,
+  ].filter(item => item !== null)
+  if (!all.length) return null
+  if (compact) return <>{all.map(({ id, icon, label, tip, run, href }) => {
+    const look = cn('pointer-fine:size-8', id === 'desktop' && '@max-[28rem]/machine:hidden')
+    return href ? <LinkButton key={id} size="icon" variant="ghost" icon={icon} aria-label={label} title={tip} href={href} className={look} />
+      : <IconButton key={id} variant={id === 'session' ? 'tonal' : 'ghost'} icon={icon} label={label} title={tip} onClick={run} className={look} />
+  })}</>
+  return <div data-actions className="flex gap-2 @max-[58rem]/page:grid @max-[58rem]/page:auto-cols-fr @max-[58rem]/page:grid-flow-col">{all.map(({ id, icon, label, tip, run, href }) => {
+    const look = '@max-[30rem]/page:min-w-0 @max-[30rem]/page:shrink @max-[30rem]/page:flex-col @max-[30rem]/page:gap-1 @max-[30rem]/page:px-1 @max-[30rem]/page:py-2 @max-[30rem]/page:text-center @max-[30rem]/page:text-xs'
+    return href ? <LinkButton key={id} size="sm" icon={icon} title={tip} href={href} className={look}>{label}</LinkButton>
+      : <Button key={id} size="sm" variant={id === 'session' ? 'tonal' : 'outline'} icon={icon} title={tip} onClick={run} className={look}>{label}</Button>
+  })}</div>
 }
 
 /** As seis medidas. Passados 15 s sem leitura nova, pelo relógio da máquina, diz de quando elas são; a que falta diz por quê. ready: já se sabe que a máquina é v3. */
@@ -96,12 +105,12 @@ export function MachineMeters({ machine, wide, compact, ready = true }: { machin
   const { metrics, loading, error, retry } = useNowMetrics(machine, ready)
   const now = useMachineClock(machine.id, 5)
   if (machine.features?.metrics.ready === false && !metrics) return <Quiet>{heard(machine.features.metrics.reason ?? '') || t('Só terminal nesta máquina: este sistema não deixa o OTG medir.')}</Quiet>
-  if (!metrics) return error && !loading ? <Trouble error={error} pc={machine.id} what={t('Não deu para ler as medidas.')} retry={retry} /> : <Waiting count={1} className={compact ? 'h-32' : wide ? 'h-16' : 'h-32'} />
+  if (!metrics) return error && !loading ? <Trouble error={error} pc={machine.id} what={t('Não deu para ler as medidas.')} retry={retry} /> : <Waiting count={1} className={compact ? 'h-26 @min-[36rem]/machine:h-13' : wide ? 'h-38 @min-[56rem]/page:h-18' : 'h-38'} />
   const late = now - metrics.at > LATE
   const reasons = missingReasons(metrics)
   return (
     <div className="grid gap-1">
-      <div className={cn('grid grid-cols-3 gap-x-1', compact ? 'gap-y-1' : '-mx-1 gap-y-1.5', wide && '@min-[56rem]/page:grid-cols-6', compact && '@max-[16.5rem]/machine:grid-cols-2 @min-[48rem]/machine:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} compact={compact} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
+      <div className={cn('grid grid-cols-3 gap-x-1', compact ? '-mx-1.5 gap-y-1.5' : '-mx-1 gap-y-1.5', wide && '@min-[56rem]/page:grid-cols-6', compact && '@max-[16.5rem]/machine:grid-cols-2 @min-[36rem]/machine:grid-cols-6')}>{MEASURES.map(kind => <Meter key={kind} compact={compact} kind={kind} metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', machine.id + '/' + kind)} />)}</div>
       {reasons.map(reason => <p key={reason} className="px-1 text-xs text-muted">{reason}</p>)}
       {late ? <p className="px-1 text-xs text-muted">{t('Medido {{when}}', { when: ago(metrics.at, now) })}</p> : null}
     </div>
@@ -162,16 +171,16 @@ function useDrop(machine: MachineView) {
 }
 const Dropping = () => { const t = useT(); return <p className="pointer-events-none absolute inset-0.5 z-10 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-accent bg-accent-soft text-sm font-medium"><FileUp className="size-5" aria-hidden />{t('Solte para pedir algo com este arquivo')}</p> }
 
-/** Colunas da grade pela quantidade: duas no celular, três ou quatro onde cada cartão ainda tem uns 18rem. O que sobra na última fileira cresce até o fim dela, sem buraco. */
-const columns = (count: number) => count === 1 ? 'basis-full' : cn('basis-[calc(50%-0.5rem)]', (count === 3 || count > 4) && '@min-[61rem]/page:basis-[calc(33.333%-0.55rem)]', (count === 4 || count > 6) && '@min-[82rem]/page:basis-[calc(25%-0.6rem)]')
+/** Colunas da grade pela quantidade: uma no celular, duas, três ou quatro onde cada cartão ainda tem uns 18rem. O que sobra na última fileira cresce até o fim dela, sem buraco. */
+const columns = (count: number) => cn('basis-full', count > 1 && '@min-[42rem]/page:basis-[calc(50%-0.5rem)]', (count === 3 || count > 4) && '@min-[61rem]/page:basis-[calc(33.333%-0.55rem)]', (count === 4 || count > 6) && '@min-[82rem]/page:basis-[calc(25%-0.6rem)]')
 /** Os cartões das máquinas, no Painel e em "Máquinas". Uma só ocupa a largura toda. */
 export function MachineGrid({ machines, fleet }: { machines: MachineView[]; fleet: Fleet }) {
   const t = useT()
-  return <section aria-label={t('Máquinas')} className="flex flex-wrap gap-2 sm:gap-3">{machines.map(machine => <MachineStrip key={machine.id} machine={machine} known={fleet.inventories.has(machine.id)} className={columns(machines.length)} />)}</section>
+  return <section aria-label={t('Máquinas')} className="flex flex-wrap gap-3">{machines.map(machine => <MachineStrip key={machine.id} machine={machine} known={fleet.inventories.has(machine.id)} className={columns(machines.length)} />)}</section>
 }
 /**
- * O cartão de uma máquina: quem é, o endereço e o custo; os atalhos e as seis medidas, ou o que falta para tê-las; embaixo, só quando há, o aviso. O resto dela mora na página da máquina. Sem machines.view, só o nome.
- * Nada nele é cortado: o que não cabe quebra a linha. O desenho segue a largura do próprio cartão: até 16.5rem (dois por linha no celular) o nome fica em cima e as medidas em 2x3; de 24rem em diante os atalhos vão para a esquerda das medidas.
+ * O cartão de uma máquina: o nome com as ações na mesma altura; o endereço e o custo; as seis medidas na largura toda, ou o que falta para tê-las; embaixo, só quando há, o aviso. O resto dela mora na página da máquina. Sem machines.view, só o nome.
+ * O desenho segue a largura do próprio cartão. O nome comprido quebra a linha ao lado das ações; o endereço fica numa linha só, encurtado onde não cabe, e copiar leva o inteiro.
  */
 export function MachineStrip({ machine, known, className }: { machine: MachineView; /** O inventário já disse que ela é v3: antes disso nada é pedido, senão uma 0.3.1 responderia que não sabe. */ known: boolean; className?: string }) {
   const t = useT()
@@ -180,22 +189,18 @@ export function MachineStrip({ machine, known, className }: { machine: MachineVi
   const role = machineRoles[machine.role] ?? machineRoles.other
   const measured = view && online && !machine.outdated && !isAway(machine)
   return (
-    <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('@container/machine relative grid min-w-0 grow content-start gap-2 rounded-2xl border bg-side p-3 max-sm:gap-1.5 max-sm:p-2 [&_.line-clamp-2]:line-clamp-none', className)}>
-      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 @max-[16.5rem]/machine:gap-x-2">
-        <Plate className={cn('row-span-2 self-start pointer-coarse:mt-1.5', view && '@max-[16.5rem]/machine:row-span-1 @max-[16.5rem]/machine:row-start-2')} id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
-        <h2 className={cn('flex min-w-0 items-center gap-1.5 text-[0.92rem] leading-5', view && '@max-[16.5rem]/machine:col-span-2 @max-[16.5rem]/machine:col-start-1 @max-[16.5rem]/machine:row-start-1')}><Link to={machinePath(machine.id)} className="hit flex min-h-6 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="min-w-0">{machine.name}</span></Link><MachineGlyph machine={machine} className="size-3.5 shrink-0 text-muted" role="img" aria-label={t(role.label)} /></h2>
-        <div className="empty:hidden pointer-fine:-my-1"><MachineMenu machine={machine} /></div>
-        {/* Por baixo do menu também: o endereço e o custo ganham a largura toda, um embaixo do outro onde não cabem lado a lado. */}
-        <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 @max-[16.5rem]/machine:contents">
-          <span className="flex min-w-0 items-center empty:hidden pointer-fine:min-h-6 pointer-coarse:min-h-11 @max-[16.5rem]/machine:col-span-2 @max-[16.5rem]/machine:col-start-2 @max-[16.5rem]/machine:row-start-2"><Address machine={machine} whole /></span>
-          <MachineCost pc={machine.id} className="pointer-fine:min-h-6 @max-[16.5rem]/machine:col-span-3 @max-[16.5rem]/machine:col-start-1" />
-        </div>
+    <article aria-label={machine.name} data-machine={machine.id} {...area} className={cn('@container/machine relative grid min-w-0 grow content-start gap-2 rounded-2xl border bg-side p-3 [&_.line-clamp-2]:line-clamp-none', className)}>
+      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5">
+        <Plate className={cn('self-start pointer-coarse:mt-1.5', view && 'row-span-2')} id={machine.os?.id ?? (machine.role === 'phone' ? 'android' : 'linux')} name={machine.os?.name} />
+        <h2 className="min-w-0 text-[0.92rem] leading-5"><Link to={machinePath(machine.id)} className="hit flex min-h-8 min-w-0 items-center hover:underline pointer-coarse:min-h-11"><span className="min-w-0">{machine.name}</span></Link></h2>
+        <div data-actions className="flex items-center self-start empty:hidden pointer-fine:gap-0.5">{online ? <MachineActions machine={machine} compact /> : null}<MachineMenu machine={machine} compact /></div>
+        {/* Por baixo das ações também: o endereço e o custo ganham a largura toda, um embaixo do outro onde não cabem lado a lado. */}
+        {view ? <div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-3">
+          <span className="flex min-h-6 min-w-0 max-w-full items-center gap-1.5 text-muted pointer-coarse:min-h-11"><MachineGlyph machine={machine} className="size-3.5 shrink-0" role="img" aria-label={t(role.label)} /><Address machine={machine} /></span>
+          <MachineCost pc={machine.id} className="pointer-fine:min-h-6" />
+        </div> : null}
       </div>
-      {/* Os atalhos vêm antes das medidas: à esquerda, em duas linhas; no cartão estreito, por cima delas. */}
-      <div className="flex min-w-0 flex-col gap-1.5 empty:hidden @min-[24rem]/machine:flex-row @min-[24rem]/machine:items-center @min-[24rem]/machine:gap-3">
-        {online ? <div data-actions className="flex gap-1 empty:hidden @max-[24rem]/machine:[&>*]:flex-1 @max-[16.5rem]/machine:grid @max-[16.5rem]/machine:grid-cols-2 @max-[16.5rem]/machine:[&>*]:w-full @max-[16.5rem]/machine:[&>:last-child:nth-child(odd)]:col-span-2 @min-[24rem]/machine:grid @min-[24rem]/machine:shrink-0 @min-[24rem]/machine:grid-flow-col @min-[24rem]/machine:grid-cols-none @min-[24rem]/machine:grid-rows-2 @min-[48rem]/machine:grid-rows-1 @min-[24rem]/machine:[&>:only-child]:row-span-full"><MachineActions machine={machine} compact /></div> : null}
-        <div className="grid min-w-0 flex-1 gap-1.5 empty:hidden [&_button]:max-w-full [&>[role=status]]:bg-transparent [&>[role=status]]:p-0"><MachineGap machine={machine} />{measured ? <MachineMeters machine={machine} ready={known} compact /> : null}</div>
-      </div>
+      <div className="grid min-w-0 gap-1.5 empty:hidden [&_button]:max-w-full [&>[role=status]]:bg-transparent [&>[role=status]]:p-0"><MachineGap machine={machine} />{measured ? <MachineMeters machine={machine} ready={known} compact /> : null}</div>
       <div className="grid min-w-0 gap-1.5 empty:hidden [&_a]:max-w-full [&_button]:max-w-full">
         <WakePanel machine={machine} />
         {measured ? <><Holding machine={machine} /><ReturnLine machine={machine} /><MachineAlertLine machine={machine} />{known ? <RunningTasks pc={machine.id} /> : null}</> : null}

@@ -12,13 +12,14 @@ let browser: Browser | undefined
 export async function closeBrowser() { await browser?.close(); browser = undefined }
 
 export interface Microphone { page: Page; seconds: number; asked: string[] }
-/** Um navegador cujo microfone toca uma fala, uma vez, depois de um instante de silêncio. Sem nome, o microfone fica mudo. */
-export async function microphone(name?: string): Promise<Microphone> {
+/** Um navegador cujo microfone toca uma fala, uma vez, depois de um instante de silêncio. Sem nome, o microfone fica mudo. then: outra fala depois de uma pausa, em segundos. */
+export async function microphone(name?: string, then?: { pause: number; name: string }): Promise<Microphone> {
   await closeBrowser()
   const folder = test.info().outputPath('microfone')
   mkdirSync(folder, { recursive: true })
   const file = join(folder, 'fala.wav')
-  ffmpeg(...(name ? ['-i', speech(name), '-af', 'adelay=1500'] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '3']), '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', file)
+  if (name && then) ffmpeg('-i', speech(name), '-i', speech(then.name), '-filter_complex', `[0]adelay=1500,apad=pad_dur=${then.pause}[a];[1]anull[b];[a][b]concat=n=2:v=0:a=1`, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', file)
+  else ffmpeg(...(name ? ['-i', speech(name), '-af', 'adelay=1500'] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '3']), '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', file)
   const seconds = (readFileSync(file).length - 44) / 96_000
   browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-file-for-fake-audio-capture=' + file + '%noloop'] })
   const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, locale: 'pt-BR', viewport: { width: 1360, height: 860 }, serviceWorkers: 'block', permissions: ['microphone'] })

@@ -15,7 +15,7 @@ const known = (text: string) => text in words || heard(text) !== text
 /** Onde o simulador fala pelo servidor: text('…'), new Fail(400, '…') e os campos que o servidor preenche com uma frase dele. */
 const CALLS = /^(text|Fail)$/, FIELDS = /^(what|reason|locked|blocked|flagReason|now)$/
 /** O que não é frase do servidor: o que a pessoa ou a IA escreveu, nomes, e a resposta de quem usa o simulador errado. */
-const OTHERS = new Set(['Falta Idempotency-Key.', 'Os avisos do navegador não estão configurados.', 'O console novo deve usar full=1.', 'Falha simulada na parte.', 'Claude Code, Codex', '/home/demo/.local/share/project-otg/otg-node'])
+const OTHERS = new Set(['Falta Idempotency-Key.', 'Os avisos do navegador não estão configurados.', 'O console novo deve usar full=1.', 'Falha simulada na parte.', 'Claude Code, Codex', 'completed', '/home/demo/.local/share/project-otg/otg-node'])
 
 /** Os textos que uma expressão pode dar, com um nome qualquer no lugar do que só se sabe na hora. */
 function forms(node: ts.Node | undefined): string[] {

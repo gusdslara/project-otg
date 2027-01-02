@@ -436,5 +436,12 @@
   "Os arquivos ficam na máquina de quem compartilhou. Tente de novo mais tarde.": "Les fichiers restent sur la machine de la personne qui les a partagés. Réessayez plus tard.",
   "Não foi possível abrir o link": "Impossible d’ouvrir le lien",
   "Nada para ver ainda": "Rien à voir pour l’instant",
-  "Esta conversa ainda não gerou arquivos.": "Cette conversation n’a pas encore généré de fichiers."
+  "Esta conversa ainda não gerou arquivos.": "Cette conversation n’a pas encore généré de fichiers.",
+  "Perguntando ao {{name}} quais modelos ele tem…": "Demande à {{name}} quels modèles il a…",
+  "{{name}} ainda não disse quais modelos tem nesta máquina. Estes são os que o OTG conhece.": "{{name}} n'a pas encore dit quels modèles il a sur cette machine. Voici ceux qu'OTG connaît.",
+  "{{name}} não respondeu agora. Esta é a lista dele de {{when}}.": "{{name}} n'a pas répondu. Voici sa liste de {{when}}.",
+  "{{name}} não respondeu agora. Esta é a última lista dele.": "{{name}} n'a pas répondu. Voici sa dernière liste.",
+  "Agente, modelo e esforço": "Agent, modèle et effort",
+  "Usar esta escolha": "Utiliser ce choix",
+  "{{old}} não está mais na lista do {{agent}}. Esta conversa vai com {{new}}.": "{{old}} n'est plus dans la liste de {{agent}}. Cette conversation part avec {{new}}."
 }

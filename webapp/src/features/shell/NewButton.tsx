@@ -8,5 +8,5 @@ import { NewSessionIcon } from './nav'
 /** Nova sessão no canto direito do topo, em toda tela do celular, também na conversa, no terminal e na área de trabalho. No computador ela está na barra lateral. */
 export function NewButton({ className }: { className?: string }) {
   const t = useT(), person = usePerson()
-  return person.may('sessions.write') ? <IconButton icon={NewSessionIcon} variant="primary" label={t('Nova')} className={cn('shrink-0 lg:hidden', className)} onClick={() => newSession()} /> : null
+  return person.may('sessions.write') ? <IconButton data-tutorial="nova" icon={NewSessionIcon} variant="primary" label={t('Nova')} className={cn('shrink-0 lg:hidden', className)} onClick={() => newSession()} /> : null
 }

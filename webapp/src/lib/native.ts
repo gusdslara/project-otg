@@ -9,13 +9,26 @@ export interface OtgNative {
   /** Ditado do Android; o texto volta por window.otgDictation com o mesmo id. Falta em versões antigas do app. */
   dictate?(id: string): void
   stopDictation?(id: string): void
+  /** Mantém a tela acesa enquanto alguém fala: a WebView não tem o pedido do navegador. Falta em versões antigas do app. */
+  awake?(on: boolean): void
   /** Abre a página de entrada por cima do app e recebe, no lugar do computador, o endereço para onde ela volta: ele chega por window.otgReturned. Falta em versões antigas do app. */
   signIn?(url: string): void
   /** Abre os ajustes do app (avisos, som, vibração). Falta em versões antigas do app. */
   settings?(): void
 }
 /** unavailable: o reconhecedor do aparelho falta, não responde ou não tem português, e nada foi ouvido. */
-export interface DictationEvent { id: string; state: 'listening' | 'partial' | 'final' | 'error' | 'unavailable'; text?: string }
+export interface DictationEvent {
+  id: string; state: 'listening' | 'partial' | 'final' | 'error' | 'unavailable'
+  /** O que foi ouvido; com listening, um aviso para a tela; com error e unavailable, o motivo. */
+  text?: string
+  /** Este app religa o reconhecedor sozinho e só para no silêncio longo. Falta nos que encerram na primeira pausa. */
+  steady?: boolean
+  /** Quantas letras do começo do texto não mudam mais. */
+  settled?: number
+  /** Por que um final veio sem ninguém pedir: silêncio longo, app fora da frente ou o reconhecedor que não voltou (why diz o motivo). */
+  ended?: 'silence' | 'away' | 'failed'
+  why?: string
+}
 declare global {
   interface Window {
     OtgNative?: OtgNative
@@ -29,7 +42,7 @@ declare global {
   }
 }
 export const native = (): OtgNative | undefined => window.OtgNative
-type Told = 'expired' | 'openExternal' | 'haptic' | 'setBadge' | 'dictate' | 'stopDictation' | 'signIn'
+type Told = 'expired' | 'openExternal' | 'haptic' | 'setBadge' | 'dictate' | 'stopDictation' | 'signIn' | 'awake'
 /** A ponte tem este método? Um app antigo pode não ter os mais novos. */
 export const can = (method: Told) => typeof (native() as Record<string, unknown> | undefined)?.[method] === 'function'
 /** Um método que falte numa versão antiga do app não pode derrubar o console. */

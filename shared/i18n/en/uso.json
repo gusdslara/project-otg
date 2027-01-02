@@ -3,8 +3,6 @@
   "{{agent}}: limite não informado": "{{agent}}: limit not reported",
   "{{model}} não aceita o esforço {{from}}: ficou em {{to}}.": "{{model}} does not take {{from}} effort: now {{to}}.",
   "{{model}} não tem ajuste de esforço.": "{{model}} has no effort setting.",
-  "{{name}} não informou quais modelos tem nesta máquina. O modelo mostrado continua valendo.": "{{name}} did not report which models it has on this machine. The model shown still applies.",
-  "{{name}} não informou quais modelos tem nesta máquina. Vale o padrão dele.": "{{name}} did not report which models it has on this machine. Its default is used.",
   "{{size}} de contexto": "{{size}} context",
   "{{total}} tokens": "{{total}} tokens",
   "{{used}}, limite não informado": "{{used}}, limit not reported",

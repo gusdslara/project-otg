@@ -1,5 +1,6 @@
-import { Archive, ArchiveRestore, ChevronDown, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, PackageCheck, ScanSearch, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FolderOutput, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronDown, ArrowDown, ArrowLeft, AudioLines, Undo2, BookOpenText, Bot, Bug, MessageCircleQuestionMark, PackageCheck, ScanSearch, CircleAlert, Clock3, Copy, Ellipsis, FileDiff, Files, FolderOutput, FoldVertical, GitFork, ListChecks, LoaderCircle, MessageSquareText, Mic, PanelRight, Pause, Pencil, Pin, PinOff, Sparkles, Split, Square, SquareKanban, SquareTerminal, Wrench, X, UsersRound } from 'lucide-react'
 import type { Aside } from '../../../../shared/slash'
+import { teamLine } from '@/features/team/look'
 import { lazy, memo, Suspense, useCallback, use, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -40,6 +41,7 @@ import { chatPath, goBack } from '@/features/shell/nav'
 import { sharedToChat } from '@/features/shell/share'
 import { activityLabel, agentNames, resolveAgents, sendMode } from '@/lib/agents'
 import { errorText, request } from '@/lib/api'
+import { rememberRun } from '@/lib/lastRun'
 import { heard } from '@/lib/heard'
 import { msg, tr, useT } from '@/lib/i18n'
 import { createStore, useStore } from '@/lib/store'
@@ -58,7 +60,8 @@ import { followsEnd } from './follow'
 import { Markdown } from './Markdown'
 import { QueueList } from './QueueList'
 import { afterQueue, agentIn, changeNotices, nameOf, outgoing, queuedRun, sessionRun, strayed, type Pick } from './model'
-import { ModeMenu, RunMenu, RunNotice } from './RunMenu'
+import { ModeMenu, RunNotice } from './RunMenu'
+import { RunPicker } from './RunPicker'
 import { buildTimeline, withoutStopEcho } from './timeline'
 import { askForAgents, isBusy, type AgentPick } from './Agents'
 import { Team, useAgents } from './Team'
@@ -215,7 +218,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
   const cardId = shown.cardRef?.id ?? onBoard?.id ?? linked.card
   const progress = sessionProgress(linked, onBoard, Boolean(board))
   // A máquina diz o estado de cada subagente; sem isso (agente que não guarda, máquina sem conexão), vale o que a conversa mostra.
-  const made = data.messages.filter(message => message.tool?.kind === 'agent'), opened = inventory?.sessions.filter(item => item.parent === id && !item.archived) ?? []
+  const made = data.messages.filter(message => message.tool?.kind === 'agent'), fronts = shown.team?.fronts ?? [], opened = inventory?.sessions.filter(item => item.parent === id && !item.archived && !fronts.some(front => front.session === item.id)) ?? []
   const inner = Math.max(made.length, session.subagentsCount ?? 0, session.subagents?.length ?? 0), agents = useAgents(pc, device, id, data.running, inner > 0 && !offline)
   const active = agents.items.length ? agents.items.filter(isBusy).length : data.running ? made.filter(message => message.tool!.state === 'running').length : 0
   const helpers = { total: opened.length + Math.max(inner, agents.items.length), busy: opened.filter(item => sessionView(item).situation === 'working').length + active }
@@ -310,6 +313,8 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
       }
       const result = await bring(extra => request<{ queued?: boolean; session?: Session }>(device, 'message', { session: id, text, ...(now ? { now: true } : {}), ...(mode === 'take' ? { take: true } : {}), ...options, ...extra }))
       if (result.queued) setOptimistic(null)
+      // O que a pessoa usa aqui é também o que a próxima conversa nova com este agente oferece.
+      if (choice.model && run?.model) rememberRun(session.agent, { model: run.model.id, effort: run.effort })
       choices.set(map => { const next = new Map(map); next.delete(key); return next })
       void queries.invalidateQueries({ queryKey: ['session-usage', pc, id] })
       queries.setQueryData<SessionDetail>(keys.session(pc, id), d => d && { ...d, session: { ...d.session, ...(result.session && !result.queued ? { model: result.session.model, effort: result.session.effort } : {}) }, mode: runMode, running: d.running || !result.queued })
@@ -395,8 +400,8 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
         {bare ? null : <NewButton />}
         {several ? <IconButton icon={X} label={t('Fechar conversa')} onClick={onClose} /> : null}
       </header>
-      <div className={cn('shrink-0', reading && 'max-lg:hidden')}><Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} team={open => <Team id={open} pc={pc} agents={agents} known={session.subagents ?? []} opened={opened} onPick={pick => { setHelper(pick); setPanel('agents') }} />} /></div>
-      {bare ? null : <Branches pc={pc} parent={shown.parent} />}
+      <div className={cn('shrink-0', reading && 'max-lg:hidden')}><Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} team={open => <Team id={open} pc={pc} agents={agents} known={session.subagents ?? []} lead={shown} opened={opened} onPick={pick => { setHelper(pick); setPanel('agents') }} />} /></div>
+      {bare ? null : <Branches pc={pc} parent={shown.parent} front={shown.front} />}
       <div className="relative flex min-h-0 flex-1">
         {/* Na tela estreita o painel cobre a conversa: o que ficou por baixo sai do teclado e do leitor de tela. */}
         <div className={cn('flex min-w-0 flex-1 flex-col', panel && '@max-3xl:invisible')}>
@@ -426,7 +431,7 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
                 controls={agent ? narrow => {
                   const onMode = (value: Mode) => choose({ mode: value })
                   return <>
-                    <RunMenu open={tool === 'run'} onOpen={open => setTool(open ? 'run' : null)} agent={agent} run={run!} onChange={pickRun} existing note={data.running ? t('Vale a partir da próxima mensagem.') : undefined} {...(narrow ? { mode: runMode, onMode } : {})} />
+                    <RunPicker pc={pc} open={tool === 'run'} onOpen={open => setTool(open ? 'run' : null)} agent={agent} run={run!} onRun={pickRun} existing note={data.running ? t('Vale a partir da próxima mensagem.') : undefined} {...(narrow ? { mode: runMode, onMode } : {})} />
                     {narrow ? null : <ModeMenu agent={agent} value={runMode} onChange={onMode} />}
                     <UsageMeter open={tool === 'context'} onOpen={open => setTool(open ? 'context' : null)} usage={data.usage} model={run!.base.model ? nameOf(run!.base.model) : t('Modelo não informado')} device={device} session={id} narrow={narrow} write={write && !offline && mode === 'message'}
                       compacting={data.activity?.phase === 'compacting' ? 'now' : data.queue.some(item => /^\/compact(\s|$)/.test(item.text)) ? 'queued' : null} />
@@ -450,9 +455,9 @@ function Conversation({ pc, id, device, data, failure, several, bare, onClose, o
  */
 function Progress({ view, session, card, shown, helpers, team }: { view: SessionView; session: Session; card?: CardRef; shown: ShownProgress; helpers: { total: number; busy: number }; /** O que o botão de subagentes abre; recebe o id que o botão anuncia. */ team(id: string): ReactNode }) {
   const t = useT(), [open, setOpen] = useState(false), region = useId()
-  const working = view.situation === 'working'
+  const working = view.situation === 'working', line = session.team ? teamLine(session.team) : ''
   const progress = shown.progress && (working || shown.percent !== null || shown.tasks) ? shown.progress : null
-  if (!progress && !session.tests && !card && !helpers.total) return null
+  if (!progress && !session.tests && !card && !helpers.total && !line) return null
   return (
     <>
     <section aria-label={t('Andamento')} className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 short:flex-nowrap short:py-1 lg:px-4">
@@ -461,10 +466,10 @@ function Progress({ view, session, card, shown, helpers, team }: { view: Session
         {progressSaid(shown, true) || progress.label ? <p className="truncate text-xs text-muted">{[progressSaid(shown, true), progress.label].filter(Boolean).join(' · ')}</p> : null}
       </div> : null}
       <TestsChip tests={session.tests} />
-      {helpers.total ? <button type="button" aria-label={helpers.busy ? t('{{busy}} de {{total}} subagentes trabalhando', helpers) : undefined} aria-expanded={open} aria-controls={open ? region : undefined} onClick={() => setOpen(!open)} className="hit inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium hover:bg-surface-2 pointer-coarse:min-h-11 short:pointer-coarse:min-h-7"><Bot className={cn('size-3.5 shrink-0', helpers.busy ? 'text-busy' : 'text-muted')} aria-hidden />{helpers.busy ? <><span className="truncate @lg:hidden">{t('{{busy}}/{{total}} subagentes', helpers)}</span><span className="hidden truncate @lg:inline">{t('{{busy}} de {{total}} subagentes trabalhando', helpers)}</span></> : <span className="truncate">{t('{{count}} subagentes', { count: helpers.total })}</span>}<ChevronDown className={cn('size-3.5 shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden /></button> : null}
+      {line ? <button type="button" aria-expanded={open} aria-controls={open ? region : undefined} onClick={() => setOpen(!open)} className="hit inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded-lg border px-2 py-0.5 text-left text-xs font-medium hover:bg-surface-2 pointer-coarse:min-h-11"><UsersRound className="size-3.5 shrink-0 text-muted" aria-hidden /><span className="min-w-0">{[line, helpers.total ? t('{{count}} subagentes', { count: helpers.total }) : ''].filter(Boolean).join(' · ')}</span><ChevronDown className={cn('size-3.5 shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden /></button> : helpers.total ? <button type="button" aria-label={helpers.busy ? t('{{busy}} de {{total}} subagentes trabalhando', helpers) : undefined} aria-expanded={open} aria-controls={open ? region : undefined} onClick={() => setOpen(!open)} className="hit inline-flex min-h-7 min-w-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium hover:bg-surface-2 pointer-coarse:min-h-11 short:pointer-coarse:min-h-7"><Bot className={cn('size-3.5 shrink-0', helpers.busy ? 'text-busy' : 'text-muted')} aria-hidden />{helpers.busy ? <><span className="truncate @lg:hidden">{t('{{busy}}/{{total}} subagentes', helpers)}</span><span className="hidden truncate @lg:inline">{t('{{busy}} de {{total}} subagentes trabalhando', helpers)}</span></> : <span className="truncate">{t('{{count}} subagentes', { count: helpers.total })}</span>}<ChevronDown className={cn('size-3.5 shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden /></button> : null}
       <CardLink card={card} compact className="ml-auto @lg:hidden" /><CardLink card={card} className="ml-auto hidden max-w-80 @lg:inline-flex" />
     </section>
-    {open && helpers.total ? team(region) : null}
+    {open && (helpers.total || line) ? team(region) : null}
     </>
   )
 }

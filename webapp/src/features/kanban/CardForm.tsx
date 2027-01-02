@@ -107,8 +107,10 @@ export function CardForm({ card, projects, cards = [], project: initialProject, 
         <Button size="sm" variant="ghost" icon={Plus} className="justify-self-start" onClick={() => setAcceptance(list => [...list, { text: '', done: false, key: Math.max(-1, ...list.map(a => a.key)) + 1 }])}>{t('Adicionar critério')}</Button>
       </fieldset>
       {follows ? null : <>
-        <AgentPicker label={t('Quem programa')} role="coder" value={coder} onChange={setCoder} host={host} repo={chosen?.repo} fallback={t('Padrão do projeto')} />
-        <AgentPicker label={t('Quem revisa')} role="reviewer" value={reviewer} onChange={setReviewer} host={host} repo={chosen?.repo} fallback={t('Padrão do projeto')} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <AgentPicker label={t('Quem programa')} role="coder" value={coder} onChange={setCoder} host={host} repo={chosen?.repo} inherits />
+          <AgentPicker label={t('Quem revisa')} role="reviewer" value={reviewer} onChange={setReviewer} host={host} repo={chosen?.repo} inherits />
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('Review e merge')}><Select value={String(review)} onChange={event => setReview(choice(event.target.value))}><option value="null">{t('Padrão do projeto') + (chosen ? ' (' + (chosen.autoReview ? t('automático') : t('espera você')) + ')' : '')}</option><option value="true">{t('Automático, ao chegar em Pronto')}</option><option value="false">{t('Só quando eu mover para Review')}</option></Select></Field>
           <Field label={t('Publicação')}><Select value={String(publish)} onChange={event => setPublish(choice(event.target.value))}><option value="null">{t('Padrão do projeto') + (chosen ? ' (' + (chosen.autoPublish ? t('automática') : t('espera você')) + ')' : '')}</option><option value="true">{t('Automática, depois do merge')}</option><option value="false">{t('Só quando eu mandar publicar')}</option></Select></Field>

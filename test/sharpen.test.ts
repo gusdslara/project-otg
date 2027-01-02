@@ -25,6 +25,14 @@ test('o pedido vai inteiro e na frente; comando de barra, resposta curta e texto
   assert.equal(go(ASKED, { mode: 'voice' }), ASKED); assert.match(go(ASKED, { mode: 'voice', how: 'voice' }), spoken)
 })
 
+test('só um pedido que parece ter várias frentes ouve falar em dividir, também com a skill da pessoa', () => {
+  const cwd = temporaryFolder('afiar-'), go = (text: string, fronts = true) => sharpen(text, { mode: 'all', cwd, home: cwd, fronts })
+  for (const text of [ASKED, 'muda a cor do botão e confere no celular', 'o agente parou na tela de paralelogramos']) assert.doesNotMatch(go(text), /split_work/, text)
+  for (const text of ['faz a tela em paralelo com a api', 'abre três agentes para isso aqui', 'manda uma parte para outra máquina', ASKED + ' e mais'.repeat(120)]) { assert.match(go(text), /split_work/, text); assert.doesNotMatch(go(text, false), /split_work/) }
+  mkdirSync(join(cwd, '.claude/skills/afiar'), { recursive: true }); writeFileSync(join(cwd, '.claude/skills/afiar/SKILL.md'), 'Do projeto.')
+  assert.match(go('faz a tela em paralelo com a api'), /Do projeto\.[^]*split_work/)
+})
+
 test('a skill afiar da pessoa vale no lugar da do OTG, e a do projeto vem antes da dela', () => {
   const home = temporaryFolder('afiar-'), cwd = temporaryFolder('afiar-')
   const put = (root: string, place: string, body: string) => { mkdirSync(join(root, place, 'afiar'), { recursive: true }); writeFileSync(join(root, place, 'afiar/SKILL.md'), '---\nname: afiar\ndescription: x\n---\n' + body) }

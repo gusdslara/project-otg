@@ -208,7 +208,7 @@
       "test": "webapp/src/components/MicButton.test.tsx",
       "name": "dita no cursor sem apagar o que estava escrito, mostra o parcial e deixa o cursor depois do texto",
       "file": "webapp/src/components/MicButton.tsx",
-      "remove": "onPartial: text => write(text, false),",
+      "remove": "onPartial: (text, fixed) => write(text, false, fixed),",
       "put": "onPartial: () => {},"
     },
     {
@@ -216,7 +216,7 @@
       "test": "webapp/src/features/chat/Composer.test.tsx",
       "name": "enviar com o ditado ouvindo encerra a escuta: a fala que chega depois não volta ao campo nem é enviada de novo",
       "file": "webapp/src/features/chat/Composer.tsx",
-      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className=\"has-[[data-state=idle]]:shrink-0\" />",
+      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className=\"has-[[data-state=idle]:not([data-note])]:shrink-0\" />",
       "put": ""
     },
     {
@@ -263,8 +263,8 @@
       "req": "R06",
       "test": "webapp/src/lib/dictation.test.ts",
       "name": "envia o áudio, pede POST /v1/transcribe com o anexo e entrega o texto",
-      "file": "webapp/src/lib/dictation.ts",
-      "remove": "handlers.onFinal(text)",
+      "file": "webapp/src/lib/longRecording.ts",
+      "remove": "if (text) handlers.onFinal(text, text.length)",
       "put": ""
     },
     {
@@ -607,17 +607,17 @@
       "req": "R14",
       "test": "webapp/src/features/kanban/CardForm.test.tsx",
       "name": "quem não pode programar ou revisar aparece desligado na escolha, com o motivo que o PC deu",
-      "file": "webapp/src/features/kanban/AgentPicker.tsx",
-      "remove": "disabled={!c.enabled}>",
-      "put": "disabled={false}>"
+      "file": "webapp/src/features/chat/RunPicker.tsx",
+      "remove": "name: item.enabled ? item.agent.name : t('{{name}} (indisponível)', { name: item.agent.name })",
+      "put": "name: item.agent.name"
     },
     {
       "req": "R14",
       "test": "webapp/src/features/kanban/CardForm.test.tsx",
       "name": "quem não pode programar ou revisar aparece desligado na escolha, com o motivo que o PC deu",
-      "file": "webapp/src/features/kanban/AgentPicker.tsx",
-      "remove": ": {heard(c.reason ?? '')}</li>",
-      "put": "</li>"
+      "file": "webapp/src/features/chat/RunPicker.tsx",
+      "remove": "<p>{off.reason}</p>",
+      "put": "<p></p>"
     },
     {
       "req": "R15",
@@ -1568,7 +1568,7 @@
       "test": "webapp/e2e/recursos.spec.ts",
       "name": "um pedido da fila que é de outra frente vira sub-sessão, ligada à conversa de onde saiu",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "{bare ? null : <Branches pc={pc} parent={shown.parent} />}",
+      "remove": "{bare ? null : <Branches pc={pc} parent={shown.parent} front={shown.front} />}",
       "put": ""
     },
     {

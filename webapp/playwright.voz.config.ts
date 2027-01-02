@@ -17,5 +17,5 @@ export default defineConfig({
   use: { baseURL: 'http://127.0.0.1:' + port },
   webServer: { command: 'node e2e/real/server.ts', url: 'http://127.0.0.1:' + port + '/health', timeout: 90_000, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 }, stdout: 'pipe',
     // O Claude Code é o instalado, mas fala com o servidor de mentira do teste, que guarda o que chegaria ao modelo. Nenhuma conta é usada.
-    env: { OTG_REAL_PORT: String(port), HOME: join(temporary, 'home'), TMPDIR: temporary, OTG_VOICE_DIR: engine, OTG_REAL_QUESTION: 'Qual banco usar?', ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + claude, ANTHROPIC_API_KEY: 'chave-de-mentira', CLAUDE_CONFIG_DIR: join(temporary, 'home/.claude') } },
+    env: { OTG_REAL_PORT: String(port), /* Uma máquina ocupada seguraria a conversa na fila. */ OTG_RESOURCES: 'off', HOME: join(temporary, 'home'), TMPDIR: temporary, OTG_VOICE_DIR: engine, OTG_REAL_QUESTION: 'Qual banco usar?', ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + claude, ANTHROPIC_API_KEY: 'chave-de-mentira', CLAUDE_CONFIG_DIR: join(temporary, 'home/.claude') } },
 })

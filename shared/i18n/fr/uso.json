@@ -3,8 +3,6 @@
   "{{agent}}: limite não informado": "{{agent}} : limite non indiquée",
   "{{model}} não aceita o esforço {{from}}: ficou em {{to}}.": "{{model}} n'accepte pas l'effort {{from}} : réglé sur {{to}}.",
   "{{model}} não tem ajuste de esforço.": "{{model}} n'a pas de réglage d'effort.",
-  "{{name}} não informou quais modelos tem nesta máquina. O modelo mostrado continua valendo.": "{{name}} n'a pas indiqué quels modèles il a sur cette machine. Le modèle affiché reste valable.",
-  "{{name}} não informou quais modelos tem nesta máquina. Vale o padrão dele.": "{{name}} n'a pas indiqué ses modèles sur cette machine. Son modèle par défaut est utilisé.",
   "{{size}} de contexto": "{{size}} de contexte",
   "{{total}} tokens": "{{total}} jetons",
   "{{used}}, limite não informado": "{{used}}, limite non indiquée",

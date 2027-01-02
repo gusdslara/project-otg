@@ -8,10 +8,13 @@
 import type { AlwaysFix, AlwaysReport } from './always.ts'
 import type { CloudAccount, CloudAccountInput, CloudAccountPatch, CloudFound, CloudIdentity, CloudLinkInput, CloudLog, CloudSnapshot } from './cloud.ts'
 import type { DevInput, DevReply, DevReport, NamesPlan, NamesPlanInput, NamesReport } from './dev.ts'
+import type { ModelsAsked } from './models.ts'
 import type { LastSeen, PowerHoldInput, PowerPlan, PowerPlanInput, PowerReport, PowerRuleInput, PowerRunInput, PowerView, WakeInput, WakeJob } from './power.ts'
+import type { Published } from './published.ts'
 import type { ResourcesBrief, ResourcesInput, ResourcesReport } from './resources.ts'
 import type { CardBefore, CardRelease } from './sequence.ts'
 import type { CardDraft } from './slash.ts'
+import type { TeamInput, TeamView } from './team.ts'
 import type { CancelStop, PrepareStop, StopReply, WorkInfo, WorkReport } from './work.ts'
 
 /** Um host sem "protocol" é 0.3.1 ou mais antigo. */
@@ -184,7 +187,8 @@ export interface MachineInfo {
   sshPort?: number
   os: { id: string; name: string; version?: string; arch: string }
   cores?: number; bootedAt?: number
-  otg: { version: string; protocol: number; latest?: string }
+  /** teams: recebe e acompanha frentes de outras máquinas. Ausente: uma versão de antes disso. */
+  otg: { version: string; protocol: number; latest?: string; teams?: 1 }
   /** Outro OTG na mesma máquina, com outro usuário Linux: a tela junta no mesmo bloco. */
   parent?: string
   limits: AlertLimits
@@ -287,6 +291,8 @@ export interface ProjectInfo {
   stack: Tech[]; usage: ProjectUsage
   deps: Known<{ vulnerable: number; worst?: Severity; outdated: number }>
   units: Unit[]; canTest: boolean
+  /** O que é, de quem é e onde está publicado. Falta em máquina com OTG antigo e enquanto a primeira leitura não termina. */
+  published?: Published
   /** Os outros lugares do mesmo projeto. manual: ligado à mão em "É o mesmo projeto que…". */
   links: { machine: string; project: string; manual?: boolean }[]
 }
@@ -332,7 +338,7 @@ export interface OpParams {
   'tool.remove': { tool: string; version?: string }
   'tool.default': { tool: string; version: string }
   /** key só existe com method "key" e é gravada no host. */
-  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string }
+  'agent.connect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; method: 'account' | 'key'; key?: string; /** Só no GitLab: o servidor. Sem ele, gitlab.com. */ host?: string; /** Só no GitHub, entrando com a conta: pede também a permissão dos quadros do GitHub Projects. */ projects?: boolean }
   'agent.disconnect': { agent: 'claude' | 'codex' | 'antigravity' | 'github' | 'gitlab'; host?: string }
   'swap.create': { sizeMb: number }
   'swap.remove': Record<string, never>
@@ -585,6 +591,10 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
   'POST session': view('sessions.write'),
   'GET resources': added('sessions.view'),
   'POST resources': { actions: { priority: added('sessions.write'), pause: added('sessions.write'), continue: added('sessions.write'), rules: added('machines.manage', { audit: true }) } },
+  // Perguntar de novo a um agente quais modelos ele tem. Não muda nada na máquina.
+  'POST agents': { actions: { models: added('sessions.write') } },
+  /** As frentes de um pedido dividido. Ver shared/team.ts. */
+  'POST team': added('sessions.write'),
   'POST command': view('sessions.write'),
   'POST transcribe': view('sessions.write'),
   'POST voice': view('sessions.write'),
@@ -594,7 +604,12 @@ export const HOST_ROUTES: Record<string, RouteRule> = {
     terminal: { can: 'users.manage', elevate: 'hour', audit: true }, approve: added('users.manage', { elevate: 'fresh', audit: true, account: true }),
   } },
   'POST settings': onMachine('settings.manage'),
-  'POST github': { actions: { issues: view('cards.view'), boards: view('cards.view'), cards: view('cards.view'), create: view('cards.manage'), update: view('cards.manage'), move: view('cards.manage'), draft: view('cards.manage') } },
+  'POST github': { actions: { issues: view('cards.view'), boards: view('cards.view'), cards: view('cards.view'), create: view('cards.manage'), update: view('cards.manage'), move: view('cards.manage'), draft: view('cards.manage'),
+    // O que o relay pergunta pela conta desta máquina: os quadros, as issues e o que muda neles. As telas usam as rotas github do relay.
+    'hub-boards': added('cards.view'), 'hub-board': added('cards.view'), 'hub-item': added('cards.view'), 'hub-states': added('cards.view'), 'hub-inbox': added('cards.view'),
+    'hub-place': added('cards.manage'), 'hub-options': added('cards.manage'), 'hub-draft': added('cards.manage'), 'hub-reply': added('cards.manage'), 'hub-close': added('cards.manage'), 'hub-reopen': added('cards.manage'),
+    // A pré-análise de uma issue, só com leitura, no projeto de "project".
+    analyze: added('cards.manage'), analysis: added('cards.view'), 'analysis-stop': added('cards.manage') } },
   'POST git': { actions: {
     status: view('files.read'), diff: view('files.read'), log: view('files.read'), branches: view('files.read'),
     // Tudo o que muda a pasta do projeto muda o que a máquina roda depois: fecha com a mesma trava.
@@ -741,8 +756,10 @@ export interface HostInput {
     | { action: 'publish'; project: string; host: string; group?: string; name: string; visibility: 'private' | 'public' }
     | { action: 'link'; project: string; machine: string; other: string | null }
     /** Tira do painel; não apaga arquivo. */
-    | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' } | { action: 'test'; project: string }
+    | { action: 'remove'; project: string } | { action: 'refresh'; project: string; what: 'disk' | 'dependencies' | 'stack' | /** Procura de novo onde está publicado e confere os endereços. */ 'published' } | { action: 'test'; project: string }
+  'POST agents': { action: 'models'; agent: string }
   'POST resources': ResourcesInput
+  'POST team': TeamInput
   'POST ops': OpsInput
   'POST tasks/:id': TaskInput
   'POST terminal': TerminalInput
@@ -754,8 +771,10 @@ export interface HostInput {
 export interface HostReply {
   'POST session': { card: { id: string; number: number; title: string } }
   'GET devices': { items: PairedDevice[] }
+  'POST agents': ModelsAsked
   'GET resources': ResourcesReport
   'POST resources': ResourcesReport
+  'POST team': { team: TeamView }
   'GET machine': { machine: MachineInfo; metrics: Metrics; alerts: MachineAlert[] }
   'GET machine/history': History
   'GET machine/consumers': { items: Consumer[] }

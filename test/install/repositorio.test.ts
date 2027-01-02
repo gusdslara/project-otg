@@ -24,7 +24,10 @@ const SERVICES = [
   'apps.googleusercontent.com', 'rclone.org',
   // code, packages and what they know of each version
   'github.com', 'githubusercontent.com', 'nodejs.org', 'npmjs.org', 'yarnpkg.com', 'pypi.org', 'python.org', 'pythonhosted.org', 'crates.io', 'rubygems.org', 'packagist.org', 'pub.dev', 'dartlang.org', 'golang.org',
+  'postgresql.org', 'debian.org', 'samba.org',
   'apache.org', 'maven.org', 'gradle.org', 'spring.io', 'sonatype.org', 'sonatype.com', 'jitpack.io', 'nuget.org', 'sdkman.io', 'docker.io', 'docker.com', 'deps.dev', 'osv.dev', 'endoflife.date', 'hex.pm', 'bun.sh', 'bun.com',
+  // where apps and libraries are published, and what people write as the site of a repository
+  'itch.io', 'npmjs.com', 'discord.gg', 'exemplo.github.io',
   // documentation, licenses and formats
   'gnu.org', 'fsf.org', 'creativecommons.org', 'w3.org', 'whatwg.org', 'rfc-editor.org', 'freedesktop.org', 'microsoft.com', 'android.com', 'caddyserver.com', 'shadcn.com', 'f-droid.org', 'conventionalcommits.org',
   // providers the panel talks to
@@ -33,7 +36,7 @@ const SERVICES = [
   'portainer.io', 'ubuntu.com', 'readthedocs.io', 'google.github.io', 'jdx.dev', 'i18next.com', 'lingui.dev', 'about.google',
 ]
 /** Where this project lives is the only address of the author, and only where somebody has to download or read it. */
-const HOME = ['scripts/instalar.sh', 'README.md', 'SECURITY.md', 'docs/instalacao.md', 'webapp/src/features/settings/AboutSection.tsx']
+const HOME = ['scripts/instalar.sh', 'README.md', 'SECURITY.md', 'docs/instalacao.md', 'docs/instalar-em-um-computador.md', 'webapp/src/features/guide/UpdateNotice.tsx']
 /** android/ has its own list, checked by its build. The rest is binary, generated or a list of passwords. */
 const SKIP = /^android\/|(^|\/)bun\.lock$|common-passwords|\.(png|svg|ico|jpe?g|webp|woff2?|jar|gz|wav|onnx)$/
 
@@ -48,7 +51,7 @@ const hosts = (text: string) => [
 const realAddress = (ip: string) => {
   const [a, b, c] = ip.split('.').map(Number) as [number, number, number]
   if (ip.split('.').some(part => Number(part) > 255)) return false
-  return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127)
+  return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19)) || (a === 100 && b >= 64 && b <= 127)
     || [a, b, c].join('.') === '192.0.2' || [a, b, c].join('.') === '198.51.100' || [a, b, c].join('.') === '203.0.113' || ['1.2.3.4', '1.1.1.1', '8.8.8.8'].includes(ip))
 }
 const files = () => execFileSync('git', ['-C', REPO, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 1 << 26 }).split('\0').filter(name => name && !SKIP.test(name) && existsSync(join(REPO, name)))

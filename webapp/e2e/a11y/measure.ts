@@ -392,9 +392,10 @@ export function install() {
       if (stops.includes(el)) { cycled = true; return }
       // O contêiner de um diálogo recebe o foco ao abrir, mas não é uma parada do Tab.
       if (el.matches('[role=dialog], main, body')) return
-      stops.push(el)
-      const found = ring(el)
-      if (found) rings.push(found)
+      const stop = () => { stops.push(el); const found = ring(el); if (found) rings.push(found) }
+      // Um grupo de opções pode só repassar o foco à opção marcada, no mesmo evento: é uma parada apenas se ficar com ele.
+      if (el.matches('[role=radiogroup]')) setTimeout(() => { if (document.activeElement === el && !stops.includes(el)) stop() })
+      else stop()
     }, true)
   }
   const focusReport = (scope?: string) => keepScroll(() => focusReportIn(scope))
@@ -403,6 +404,8 @@ export function install() {
     const reached = new Set(stops)
     // Quem recebe o foco não pode ficar inteiro atrás de outra coisa (um painel por cima, uma barra fixa).
     const last = document.activeElement
+    // Com um diálogo aberto por cima de outro, o Tab circula no de cima: os controles do de baixo não são desta camada.
+    const top = scope ? last?.closest('[role=dialog]') : null
     for (const el of stops) {
       if (!el.isConnected) continue
       el.focus()
@@ -417,7 +420,7 @@ export function install() {
     if (last instanceof HTMLElement && last.isConnected) last.focus()
     for (const el of document.querySelectorAll<HTMLElement>('[tabindex]')) if (el.tabIndex > 0) findings.push({ rule: 'ordem do teclado', where: describe(el), detail: 'tabindex positivo tira o foco da ordem da tela' })
     for (const el of before) {
-      if (reached.has(el) || !el.isConnected || !shown(el) || inactive(el) || (scope && !el.closest(scope))) continue
+      if (reached.has(el) || !el.isConnected || !shown(el) || inactive(el) || (scope && !el.closest(scope)) || (top && el.closest('[role=dialog]') && el.closest('[role=dialog]') !== top)) continue
       const box = el.getBoundingClientRect()
       if (box.width <= 2 || box.height <= 2) { if (!(el instanceof HTMLInputElement && el.type === 'file')) continue }
       // Só conta o que o ponteiro alcança agora: o que está atrás de um diálogo não é desta camada.

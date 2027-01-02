@@ -36,7 +36,7 @@ export const legacy = (situation: string) => ({ status: LEGACY[situation]![0], s
 export function sessionRow(now: number, row: Row): Row {
   const situation: Situation = row.situation ?? 'idle'
   return { providerId: row.id ? 'cli-' + row.id : null, approval: null, finished: null, answered: null, model: null, effort: null, cwd: null, mode: null, archived: false, pinned: false, dismissed: false, card: null, titleBy: 'auto', queued: 0, subagentsCount: 0,
-    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, check: null, ...row }
+    updated: now, ...legacy(situation), situation, situationText: labelOf(situation), situationAt: row.updated ?? now, stoppedBy: null, reason: null, progress: { ...NO_PROGRESS }, tests: null, retry: null, silentSince: null, askedAt: null, openAt: null, cardRef: null, kind: 'project', owner: 'u-ana', priority: 'normal', ownPriority: null, hold: null, pausing: null, parent: null, team: null, front: null, check: null, ...row }
 }
 
 export interface Picture { id: string; name: string; caption: string; mime: string; width: number; height: number; data: Buffer; thumb: { data: Buffer; width: number; height: number } }
@@ -79,16 +79,16 @@ const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 export function machineData(id: string, now = Date.now()): Row {
   const notebook = id === 'notebook'
   const agents = [
-    { id: 'claude', name: 'Claude Code', available: true, version: '2.3.1', switching: 'next', modelsReason: null, efforts: LEVELS,
+    { id: 'claude', name: 'Claude Code', available: true, version: '2.3.1', switching: 'next', modelsReason: null, listing: { from: 'agent', asking: false, at: now - 5 * MIN, error: null }, efforts: LEVELS,
       models: [{ id: 'default', label: 'Padrão', resolved: 'claude-opus-5-6', efforts: LEVELS, contextWindow: 1_000_000 }, { id: 'claude-opus-5-6', label: 'Opus 5.6', resolved: 'claude-opus-5-6', efforts: LEVELS, contextWindow: 1_000_000 }, { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', resolved: 'claude-sonnet-5-6', efforts: LEVELS, contextWindow: 1_000_000 },
         { id: 'claude-haiku-4-5', label: 'Haiku 4.5', resolved: 'claude-haiku-4-5', efforts: [], contextWindow: 200_000, more: true }, { id: 'claude-opus-4-6', label: 'Opus 4.6', resolved: 'claude-opus-4-6', efforts: ['low', 'medium', 'high', 'max'], contextWindow: 200_000, more: true }],
       commands: [{ name: 'compact', description: 'Resume o contexto' }, { name: 'review', description: 'Revisa o diff atual' }], capabilities: able(['default', 'acceptEdits', 'plan', 'auto'], ALL_FILES) },
-    { id: 'antigravity', name: 'Antigravity (AGY)', available: true, version: '1.4.0', switching: 'next', modelsReason: null, efforts: ['low', 'medium', 'high', 'xhigh'],
+    { id: 'antigravity', name: 'Antigravity (AGY)', available: true, version: '1.4.0', switching: 'next', modelsReason: null, listing: { from: 'agent', asking: false, at: now - 5 * MIN, error: null }, efforts: ['low', 'medium', 'high', 'xhigh'],
       models: [{ id: 'default', label: 'Padrão' }, { id: 'neon', label: 'Neon (Pro)', efforts: ['low', 'medium', 'high'], contextWindow: 512_000 }, { id: 'carbon', label: 'Carbon', efforts: ['low', 'high'], contextWindow: 512_000 }],
       capabilities: able(['default', 'acceptEdits', 'plan'], ALL_FILES) },
     // Em casa o Codex conversa, mas não programa cards; no notebook nem está instalado. Os dois casos aparecem desligados, com o motivo.
-    { id: 'codex', name: 'Codex', available: !notebook, version: notebook ? null : '0.9.2', switching: 'next', modelsReason: notebook ? 'Instale o Codex nesta máquina.' : null, efforts: ['low', 'medium', 'high'],
-      models: [{ id: 'default', label: 'Padrão' }, ...(notebook ? [] : [{ id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', default: true, contextWindow: 272_000 }])],
+    { id: 'codex', name: 'Codex', available: !notebook, version: notebook ? null : '0.9.2', switching: 'next', modelsReason: notebook ? 'Instale o Codex nesta máquina.' : null, listing: { from: notebook ? 'known' : 'agent', asking: false, at: notebook ? null : now - 5 * MIN, error: null }, efforts: ['low', 'medium', 'high'],
+      models: [{ id: 'default', label: 'Padrão' }, ...(notebook ? [{ id: 'gpt-6-luna', label: 'GPT-6-Luna' }] : [{ id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'], defaultEffort: 'medium', default: true, contextWindow: 272_000 }])],
       capabilities: able(['default', 'plan'], ['image', 'file'], { coder: false, reviewer: false, reason: 'O isolamento do Codex não funciona nesta máquina, então ele não pode trabalhar sozinho em cards.' }, notebook ? 'Instale o Codex nesta máquina.' : null) },
   ]
   const settings = { codexPolicy: 'default', permissions: 'skip', transcription: notebook ? 'off' : 'gemini', autoResume: 'on', autoCards: 'all', sharpen: 'all', delivery: 'off', mend: 'off', voiceKind: 'gemini', voiceModel: 'gemini-flash-latest', configured: notebook ? [] : ['geminiKey', 'githubToken'] }
@@ -248,7 +248,7 @@ export function cardRow(project: Row, number: number, now: number, change: Row):
   const row: Row = { id: uid(number), number, version: 1, title: '', spec: '', acceptance: [], priority: 'normal', column: 'ideas', stage: 'idle', flag: null, flagReason: null, hold: null, position: number,
     project: { id: project.id, name: project.name, repo: project.repo, host: project.host, path: project.path }, coder: project.coder, reviewer: project.reviewer, automation: { review: project.autoReview, publish: project.autoPublish },
     inherits: { coder: true, reviewer: true, review: true, publish: true }, attempt: 0, maxAttempts: project.maxAttempts, session: null, reviewSession: null, origin: 'board', titleBy: 'user', environment: 'main', situationAt: now, stoppedBy: null,
-    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
+    retryAt: null, branch: null, worktree: null, pr: null, tests: null, review: null, deployment: null, docs: null, check: null, source: null, edited: false, url: project.url, costUsd: null, createdAt: now, updatedAt: now, ...change }
   const percent = row.column === 'delivered' ? 100 : ['ideas', 'todo'].includes(row.column) ? 0 : STAGE_PERCENT[row.stage] ?? 0
   row.progress ??= { percent, done: row.acceptance.filter((item: Row) => item.done).length, total: row.acceptance.length, label: row.column === 'delivered' ? 'Concluído' : STAGE_LABEL[row.stage] ?? '' }
   return row
@@ -276,7 +276,7 @@ export function boardData(now = Date.now()): Row {
   const fromSession = (host: string, id: string, signal: Row) => ({ origin: 'session', titleBy: 'ai', session: { host, id }, signal, inherits: { coder: false, reviewer: true, review: true, publish: true }, edited: true })
   const cards = [
     card(0, 'ideas', 'idle', 'Resumo diário por voz no relógio', { priority: 'low' }),
-    card(1, 'ideas', 'idle', 'Comparar preços por bairro'),
+    card(1, 'ideas', 'idle', 'Comparar preços por bairro', { source: { kind: 'issue', title: 'Comparar preços por bairro', url: 'https://github.com/exemplo/lojamodelo/issues/2', repo: 'exemplo/lojamodelo', number: 2, author: 'ana-exemplo', board: { title: 'Roteiro', url: 'https://github.com/users/exemplo/projects/1' } } }),
     card(0, 'todo', 'idle', 'Exportar uma conversa em Markdown', { priority: 'high', spec: 'Adicionar **Exportar** no menu da conversa.\n\n- inclui ferramentas recolhidas\n- não inclui anexos', acceptance: [{ text: 'Baixa um arquivo .md com o título da conversa', done: false }, { text: 'Funciona no celular', done: false }] }),
     card(1, 'todo', 'queued', 'Aviso quando um preço cai', { environment: 'dev' }),
     card(0, 'coding', 'testing', 'Fila de mensagens editável', { session: { host: 'casa', id: 's-fila' }, lease: 'live', branch: 'otg/5-fila', worktree: '/home/demo/.otg/cards/5', attempt: 1, costUsd: 0.92, tests: engine('running', now - 20_000, { startedAt: now - 20_000 }),

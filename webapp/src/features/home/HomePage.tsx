@@ -5,6 +5,8 @@ import { Empty, Heading } from '@/components/ui/basics'
 import { Button, LinkButton } from '@/components/ui/button'
 import { isLit } from '@/features/cloud/moment'
 import { useInbox } from '@/features/inbox/useInbox'
+import { SetupCard } from '@/features/guide/SetupCard'
+import { UpdateNotice } from '@/features/guide/UpdateNotice'
 import { HomeStandings } from '@/features/kanban/Standings'
 import { UsageBox } from '@/features/usage/UsagePanel'
 import { InboxEntry, ListHead, MachineGrid, MachineWork, Quiet } from '@/features/machines/MachineBlock'
@@ -77,6 +79,9 @@ export function HomePage() {
         </div>
       </header>
 
+      <SetupCard />
+      <UpdateNotice />
+
       {waitingFirst || !machines.length ? null : <Overview needs={inbox.needs.length} running={running} today={today.length} online={online} machines={machines.length} sum={projects.sum} />}
 
       {waitingFirst ? <Waiting count={3} className="h-40" />
@@ -85,11 +90,11 @@ export function HomePage() {
         : <MachineGrid machines={shown} fleet={fleet} />}
 
       {inbox.needs.length ? (
-        <section aria-label={t('Espera você')} className="grid gap-2.5">
+        <section data-tutorial="painel.espera" aria-label={t('Espera você')} className="grid gap-2.5">
           <ListHead icon={<BellRing className="size-4 text-warn" aria-hidden />} title={t('Espera você')} count={inbox.needs.length} to="/sessoes?situacao=voce" more={inbox.needs.length > 1 ? t('Ver os {{count}}', { count: inbox.needs.length }) : undefined} />
           <div className="grid items-start gap-3 @min-[44rem]/page:grid-cols-2 @min-[66rem]/page:grid-cols-3 @min-[96rem]/page:grid-cols-4">{inbox.needs.slice(0, 4).map((item, index) => <div key={item.key} className={cn('min-w-0', fits[index])}><NeedCard item={item} /></div>)}</div>
         </section>
-      ) : waitingFirst ? null : <p role="status" className="flex items-center gap-2 text-sm text-muted"><CircleCheck className="size-4 text-accent" aria-hidden />{t('Nada depende de você agora')}</p>}
+      ) : waitingFirst ? null : <p role="status" data-tutorial="painel.espera" className="flex items-center gap-2 text-sm text-muted"><CircleCheck className="size-4 text-accent" aria-hidden />{t('Nada depende de você agora')}</p>}
       {inbox.stuck.length ? <p className="-mt-2 text-sm"><Link to="/sessoes?situacao=parou" className="hit text-muted underline hover:text-ink">{t('{{count}} pararam sem terminar', { count: inbox.stuck.length })}</Link></p> : null}
 
       {waitingFirst || !machines.length ? null : <ProjectsSummary now={projects} machines={machines} />}

@@ -102,6 +102,7 @@
   --shadow-lift: 0 12px 32px var(--lift);
   --animate-pulse-dot: pulse-dot 1.4s ease-in-out infinite;
   --animate-shimmer: shimmer 1.4s linear infinite;
+  --animate-copied: copied 0.9s ease-out;
   --animate-pop: pop 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
   --animate-sheet: sheet 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
   --animate-sweep: sweep 1.6s ease-in-out infinite;
@@ -109,6 +110,7 @@
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @keyframes pulse-dot { 50% { opacity: 0.35; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes copied { from, 45% { color: var(--accent); } }
 @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(0.985); } }
 @keyframes sheet { from { opacity: 0; transform: translateY(24px); } }
 

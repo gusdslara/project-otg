@@ -61,7 +61,12 @@ case "$*" in
   'compose ps -q db') cat '${base}/ligado' 2>/dev/null; exit 0 ;;
   'network inspect'*) [ -e '${base}/rede' ] ;;
   'network create'*) : >'${base}/rede' ;;
-  'compose up'*) [ ! -e '${base}/up-falha' ] || { echo 'erro de build' >&2; exit 17; }; grep -q ^COMPOSE_FILE= .env && echo db >'${base}/ligado' ;;
+  'compose ps -q relay') cat '${base}/ligado' 2>/dev/null; exit 0 ;;
+  inspect*) echo sha256:de-antes ;;
+  'compose build'*) [ ! -e '${base}/build-falha' ] || { echo 'erro de build' >&2; exit 17; } ;;
+  'compose up'*) [ ! -e '${base}/up-falha-uma' ] || { rm '${base}/up-falha-uma'; grep ^OTG_SOURCE= .env >'${base}/tentou'; exit 17; }
+    [ ! -e '${base}/up-falha' ] || { echo 'erro de build' >&2; exit 17; }; grep -q ^COMPOSE_FILE= .env && echo db >'${base}/ligado' ;;
+  'compose run --rm -T --no-deps --entrypoint tar relay'*) cat >'${base}/pasta-de-volta' ;;
   'compose cp relay:/var/lib/otg '*) mkdir -p "$4" && cp '${base}/estado/'* "$4/" ;;
   'compose exec -T relay sh -c '*) cd '${base}/estado' && exec sh -c "\${7#cd /var/lib/otg && }" ;;
   *'pg_dump'*) [ ! -e '${base}/copia-falha' ] ;;
@@ -120,6 +125,44 @@ test('painel no Docker, sem terminal: configuração fechada, sem senha padrão,
     assert.match(broken.output(), /O painel não ligou na versão nova/)
     assert.doesNotMatch(broken.output(), /está ligado neste servidor|Pronto:/)
     for (const wrong of [['--domain', 'x y'], ['--domain'], ['--proxy', 'nginx'], ['--nada', '1']]) assert.equal(await program([main, 'setup', 'relay', ...wrong], place.env, { input: '' }).ended, 1, wrong.join(' '))
+  } finally { place.remove() }
+})
+
+test('painel no Docker: a versão que não sobe dá lugar à de antes, com o banco e a pasta de antes, e o instalador fica sabendo', { skip: same }, async () => {
+  const place = docker(await database()), switched = join(place.base, 'trocado')
+  const update = async () => { const from = place.calls().length, ran = program([main, 'setup', 'relay'], { ...place.env, OTG_SWITCHED_FILE: switched }, { input: '' }); return { code: await ran.ended, out: ran.output(), calls: place.calls().slice(from).trim().split('\n') } }
+  try {
+    assert.equal(await program(relayArgs, place.env, { input: '' }).ended, 0)
+    const envFile = join(place.panel, '.env')
+    // As an older version would have left it.
+    writeFileSync(envFile, readFileSync(envFile, 'utf8').replace(/^OTG_SOURCE=.*$/m, 'OTG_SOURCE=/versao/de/antes'))
+    const env = readFileSync(envFile, 'utf8')
+    // Not even built: the containers were not touched, and neither is the database.
+    writeFileSync(join(place.base, 'build-falha'), '')
+    const unbuilt = await update()
+    assert.equal(unbuilt.code, 1); assert.match(unbuilt.out, /Nada foi trocado/)
+    assert.deepEqual([unbuilt.calls.some(call => /^compose (up|stop)/.test(call)), existsSync(switched), readFileSync(envFile, 'utf8')], [false, false, env])
+    rmSync(join(place.base, 'build-falha'))
+
+    writeFileSync(join(place.base, 'up-falha-uma'), '')
+    const back = await update()
+    assert.equal(back.code, 1, back.out); assert.match(back.out, /A versão de antes voltou ao ar, com o banco de antes/)
+    assert.doesNotMatch(readFileSync(join(place.base, 'tentou'), 'utf8'), /de\/antes/)
+    assert.deepEqual([readFileSync(envFile, 'utf8'), existsSync(switched)], [env, false])
+    const order = ['compose stop relay', 'pg_restore', 'compose run', 'tag otg-painel-relay:antes otg-painel-relay', 'compose up -d --no-build --wait'].map(text => back.calls.findLastIndex(call => call.includes(text)))
+    assert.deepEqual(order, order.toSorted((a, b) => a - b)); assert.ok(order[0]! > 0)
+    // Named before the new one is built: without a name, Docker may have dropped it.
+    const named = back.calls.indexOf('tag sha256:de-antes otg-painel-relay:antes')
+    assert.ok(named >= 0 && named < back.calls.indexOf('compose build'))
+    // The same dump that was taken a moment before.
+    const dump = /pg_dump -Fc -f (\S+)/.exec(back.calls.join('\n'))![1]!
+    assert.ok(back.calls.some(call => call.includes('pg_restore') && call.includes(dump)))
+    assert.match(readFileSync(join(place.base, 'pasta-de-volta'), 'latin1'), /aparelhos/)
+
+    // When going back does not work either, it says where it stopped, and the installer does not pretend that it went back.
+    writeFileSync(join(place.base, 'up-falha'), '')
+    const stuck = await update()
+    assert.match(stuck.out, /A volta também parou: ligar o banco/); assert.equal(existsSync(switched), true)
   } finally { place.remove() }
 })
 

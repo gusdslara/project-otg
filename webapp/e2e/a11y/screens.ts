@@ -101,7 +101,7 @@ export const screens: Screen[] = [
   { name: 'conversa: imagem ampliada', hash: '#/s/casa/s-direta', open: async page => { await page.getByRole('list', { name: 'Imagens da IA' }).getByRole('button', { name: /^Ampliar: / }).first().click(); await page.getByRole('dialog').waitFor() }, layer: dialog() },
   { name: 'conversa: ações', hash: '#/s/casa/s-relay', open: chatMenu, layer: menu, arrows: true },
   { name: 'conversa: menu de anexar', hash: '#/s/casa/s-relay', open: async page => { await page.getByRole('form', { name: 'Mensagem' }).getByRole('button', { name: 'Anexar' }).click(); await menu(page).waitFor() }, layer: menu, arrows: true },
-  { name: 'conversa: modelo e esforço', hash: '#/s/casa/s-relay', open: async page => { await page.getByRole('form', { name: 'Mensagem' }).getByRole('button', { name: /^Modelo: / }).click(); await menu(page).waitFor() }, layer: menu, arrows: true },
+  { name: 'conversa: modelo e esforço', hash: '#/s/casa/s-relay', open: async page => { await page.getByRole('form', { name: 'Mensagem' }).getByRole('button', { name: /^Modelo: / }).click(); await dialog(/^Modelo/)(page).waitFor() }, layer: dialog(/^Modelo/) },
   { name: 'conversa: sugestão de arquivos', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await page.getByRole('heading', { name: 'Reconexão corrigida' }).waitFor(); await composer(page).fill('Leia @src/re'); await page.getByRole('listbox', { name: 'Arquivos' }).waitFor() } },
   { name: 'conversa lado a lado', hash: '#/s/casa/s-relay?lado=casa~s-perm,notebook~s-site', only: wide, open: async page => { await page.getByRole('article', { name: 'Claude quer usar Bash' }).waitFor() } },
   { name: 'conversa com a máquina sem conexão', hash: '#/s/casa/s-fila', dirty: true, open: async page => { await page.getByRole('region', { name: 'Andamento' }).waitFor(); await mock(page, 'online', { pc: 'casa', online: false }); await page.getByText('A máquina está sem conexão. O que você escrever fica guardado aqui', { exact: false }).waitFor({ timeout: 20_000 }) } },
@@ -144,7 +144,7 @@ export const screens: Screen[] = [
   { name: 'painel: terminal aberto', hash: '#/s/casa/s-relay', dirty: true, open: async page => { await askTerminal(page); await password(page); await page.locator('.xterm-rows').getByText('demo@casa').first().waitFor(); await page.locator('.xterm').click(); await page.keyboard.type('ls'); await page.keyboard.press('Enter') }, layer: panel, beside: true, leave: 'F6' },
   // Nova sessão, comando e busca.
   { name: 'nova sessão', hash: '#/', open: async page => { const form = await newSession(page); await form.getByRole('textbox').fill('Leia @src/re'); await form.getByRole('listbox', { name: 'Arquivos' }).waitFor() }, layer: dialog('Nova sessão') },
-  { name: 'nova sessão: agente', hash: '#/', open: async page => { await (await newSession(page)).getByRole('button', { name: /^Agente: / }).click(); await menu(page).waitFor() }, layer: menu, arrows: true },
+  { name: 'nova sessão: agente', hash: '#/', open: async page => { await (await newSession(page)).getByRole('button', { name: /^Agente: / }).click(); await dialog('Agente, modelo e esforço')(page).waitFor() }, layer: dialog('Agente, modelo e esforço') },
   { name: 'comando rápido', hash: '#/', open: async page => { await page.goto('/#/nova'); await page.keyboard.press('Escape'); await page.keyboard.press('Control+k'); await page.getByRole('dialog', { name: 'Buscar e executar' }).getByRole('combobox').fill('comando'); await page.getByRole('option', { name: 'Comando rápido' }).click(); await page.getByRole('dialog', { name: 'Comando rápido' }).waitFor() }, layer: dialog('Comando rápido') },
   { name: 'comando rápido: o que foi entendido', hash: '#/', open: async page => {
     await page.keyboard.press('Control+k'); await page.getByRole('dialog', { name: 'Buscar e executar' }).getByRole('combobox').fill('comando'); await page.getByRole('option', { name: 'Comando rápido' }).click()
@@ -160,6 +160,7 @@ export const screens: Screen[] = [
   { name: 'kanban filtrado', hash: '#/kanban?situacao=needs', open: async page => { await page.getByRole('button', { name: /^Filtros/ }).waitFor() } },
   // Um card que ainda dá para mover: no celular a coluna aberta é a que está em andamento, e ali quem move é a automação.
   { name: 'kanban: mover card', hash: '#/kanban', open: async page => {
+    await page.getByRole('article').first().waitFor()
     const column = page.getByRole('tablist', { name: 'Colunas' }).getByRole('tab', { name: /^A fazer/ })
     if (await column.isVisible()) await column.click()
     await page.getByRole('button', { name: /^Mover para… \(está em (Ideias|A fazer)\)/ }).first().click(); await menu(page).waitFor()
@@ -188,6 +189,12 @@ export const screens: Screen[] = [
   // O resto do console.
   { name: 'projetos', hash: '#/projetos', open: async page => { await heading('Projetos')(page); await page.getByRole('button', { name: 'Ações de project-otg' }).waitFor() } },
   { name: 'issues', hash: '#/projetos', open: async page => { await page.getByRole('button', { name: 'Ações de project-otg' }).click(); await page.getByRole('menuitem', { name: 'Issues' }).click(); await page.getByText('Terminal some ao girar o celular').waitFor() } },
+  { name: 'card que veio do GitHub', hash: card(2), open: async page => { await page.getByRole('link', { name: 'Abrir exemplo/lojamodelo #2 no GitHub' }).first().waitFor() } },
+  { name: 'colunas do quadro do GitHub', hash: '#/quadro', open: async page => { await page.getByRole('button', { name: 'Ligar as colunas' }).click(); await page.getByLabel('Todo no Kanban').waitFor() }, layer: dialog('Colunas do quadro') },
+  { name: 'quadro do GitHub sem permissão', hash: '#/quadro', open: async page => { await mock(page, 'github', { problem: 'scope' }); await page.reload(); await page.getByText('Falta autorizar os quadros do GitHub').waitFor() }, dirty: true },
+  { name: 'entrada de issues', hash: '#/entrada', open: async page => { await page.getByRole('link', { name: 'Publicar no hub de apps' }).waitFor() } },
+  sheetScreen('item do GitHub', '#/quadro?lado=github:exemplo/1/PVTI_12', 'Aconteceu no'),
+  sheetScreen('issue', '#/entrada?lado=issue:' + uid(901) + '/I_12', 'Aconteceu no'),
   { name: 'quadro do GitHub', hash: '#/quadro', open: async page => { await page.getByRole('button', { name: 'Mover Publicar no hub de apps' }).waitFor() } },
   // Máquinas, aba por aba, e o que ocupa a tela toda.
   { name: 'máquina: visão geral', hash: '#/maquinas/vps', open: async page => { await page.getByRole('region', { name: 'No ar e rodando' }).getByRole('listitem').first().waitFor() } },

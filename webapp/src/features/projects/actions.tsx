@@ -119,7 +119,8 @@ export function ProjectMenu({ project, sheet = true }: { project: ProjectView; /
     <Menu label={label} trigger={<IconButton icon={Ellipsis} label={label} />}>
       {sheet ? <MenuItem icon={PanelRight} onSelect={() => void navigate(to, history)}>{t('Abrir o projeto')}</MenuItem> : null}
       {repo ? <><MenuItem icon={ExternalLink} onSelect={() => window.open(repo, '_blank', 'noopener,noreferrer')}>{providerOf(project.repo) === 'gitlab' ? t('Abrir no GitLab') : t('Abrir no GitHub')}</MenuItem>
-        {online ? <MenuItem icon={CircleDot} onSelect={() => void navigate('/issues/' + encodeURIComponent(project.machine) + '/' + encodeURIComponent(project.id))}>{t('Issues')}</MenuItem> : null}</> : null}
+        {online ? <MenuItem icon={CircleDot} onSelect={() => void navigate('/issues/' + encodeURIComponent(project.machine) + '/' + encodeURIComponent(project.id))}>{t('Issues')}</MenuItem> : null}
+        {kanban && providerOf(project.repo) === 'github' && person.can('cards.view') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/quadro?projeto=' + encodeURIComponent(kanban))}>{t('GitHub Projects')}</MenuItem> : null}</> : null}
       {manage && !project.repo && !project.root && project.path && machine.features?.gitlab?.ready ? <MenuItem icon={Upload} disabled={Boolean(lock)} hint={lock} onSelect={() => void publishProject(project, machine)}>{t('Publicar no GitLab')}</MenuItem> : null}
       {person.can('cards.view') ? <MenuItem icon={SquareKanban} onSelect={() => void navigate('/kanban?projeto=' + encodeURIComponent(kanban ?? project.id))}>{t('Kanban do projeto')}</MenuItem> : null}
       {kanban && person.can('cards.manage') ? <MenuItem icon={SlidersHorizontal} onSelect={() => void navigate('/kanban?projeto=' + encodeURIComponent(kanban) + '&ajustes=' + encodeURIComponent(kanban))}>{t('Ajustes e domínio')}</MenuItem> : null}

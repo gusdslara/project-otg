@@ -27,7 +27,7 @@ export function sectionOf(pathname: string): Section | undefined {
     case '': case 'nova': return '/'
     case 'sessoes': case 's': return '/sessoes'
     case 'escritorio': case 'sala': return '/escritorio'
-    case 'kanban': return '/kanban'
+    case 'kanban': case 'entrada': return '/kanban'
     case 'projetos': case 'issues': case 'quadro': return '/projetos'
     case 'maquinas': case 'terminal': return '/maquinas'
     case 'financeiro': return '/financeiro'

@@ -414,23 +414,25 @@ test('o comando rápido mostra o que entendeu e só inicia a conversa depois de 
   await expect(page).toHaveURL(/#\/s\/casa\/s-/)
   await expect(page.getByRole('log')).toContainText('Recebi: corrigir o menu do celular')
   await expect(page.getByRole('region', { name: 'Andamento' }).getByRole('link', { name: /^Abrir o card \d+: corrigir o menu do celular/ })).toBeVisible()
-  // A conversa nasce com o modelo e o esforço que a proposta mostrou, os mesmos de "Nova sessão".
-  expect(await sent(page, '/start')).toEqual([{ project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular', model: 'default', effort: 'high' }])
+  // A conversa nasce com o modelo e o esforço que a proposta mostrou, os últimos usados com esse agente, como em "Nova sessão".
+  expect(await sent(page, '/start')).toEqual([{ project: 'p-otg', agent: 'claude', text: 'corrigir o menu do celular', model: 'claude-opus-5-6', effort: 'high' }])
 })
 
 test('nova conversa mostra o que cada agente faz e por que uma opção está desligada', async ({ page }) => {
   await login(page)
   await page.getByRole('button', { name: 'Nova', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Nova sessão' })
-  await expect(dialog.getByText(/^Claude Code nesta máquina: recebe .+ · faz perguntas · planeja antes de mexer · programa e revisa cards\.$/)).toBeVisible()
+  // Abre no agente da conversa mais recente da pessoa.
+  await expect(dialog.getByText(/^Antigravity \(AGY\) nesta máquina: recebe .+ · faz perguntas · planeja antes de mexer · programa e revisa cards\.$/)).toBeVisible()
   await dialog.getByRole('combobox', { name: 'Projeto' }).click()
   const places = dialog.getByRole('listbox', { name: 'Projeto' })
   await expect(places.getByRole('option', { name: /^Notas/ })).toHaveAttribute('aria-disabled', 'true')
   await places.getByRole('option', { name: 'site' }).click()
   await dialog.getByRole('button', { name: /^Agente: / }).click()
-  const codex = page.getByRole('menuitemcheckbox', { name: /Codex/ }).or(page.getByRole('menuitem', { name: /Codex/ }))
-  await expect(codex).toHaveAttribute('aria-disabled', 'true')
-  await expect(codex).toContainText('Instale o Codex nesta máquina.')
+  const picker = page.getByRole('dialog', { name: 'Agente, modelo e esforço' })
+  await picker.getByRole('tab', { name: 'Codex (indisponível)' }).click()
+  await expect(picker.getByRole('tabpanel')).toContainText('Instale o Codex nesta máquina.')
+  await expect(picker.getByRole('radio')).toHaveCount(0)
 })
 
 test('o agente que não recebe áudio barra o anexo na entrada, com o motivo, e não oferece gravar', async ({ page }) => {
@@ -611,4 +613,23 @@ test('com a máquina sem conexão a ação que rodava para de girar e de contar 
   await mock(page, 'online', { pc: 'casa', online: false })
   await expect(page.getByText('A máquina está sem conexão. O que você escrever fica guardado aqui', { exact: false })).toBeVisible({ timeout: 15_000 })
   await expect(log.locator('.animate-spin')).toHaveCount(0)
+})
+
+test('girar o celular com o seletor aberto não o fecha', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'O computador abre um painel, e não a folha.')
+  await login(page)
+  await page.getByRole('button', { name: 'Nova', exact: true }).first().click()
+  const form = page.getByRole('dialog', { name: 'Nova sessão' })
+  await expect(form.getByRole('combobox', { name: 'Projeto' })).toBeEnabled()
+  await form.getByRole('button', { name: /^Agente: / }).click()
+  const picker = page.getByRole('dialog', { name: 'Agente, modelo e esforço' })
+  for (const [width, height] of [[844, 390], [390, 844]] as const) {
+    await page.setViewportSize({ width, height })
+    // A folha que saía devolvia o foco um instante depois, e era isso que fechava o painel.
+    await page.waitForTimeout(400)
+    await expect(picker).toBeVisible()
+  }
+  await picker.getByRole('button', { name: 'Usar esta escolha' }).click()
+  await expect(picker).toHaveCount(0)
+  await expect(form).toBeVisible()
 })

@@ -19,6 +19,7 @@ import type { OpHandle } from '../system/operation.ts'
 import { canScan, checkDependencies, createNewest, worstOf, type Report } from './dependencies.ts'
 import { readProject } from './files.ts'
 import { installsOf } from './install.ts'
+import { createPublished } from './published.ts'
 import { createReader, TOO_HEAVY } from './reader.ts'
 import { languagesOf } from './stack.ts'
 import { createTraffic } from './traffic.ts'
@@ -60,6 +61,10 @@ export function createProjects(context: HostContext): HostModule {
   const reader = createReader(), traffic = createTraffic(typeof context.config.caddyAdmin === 'string' ? context.config.caddyAdmin : undefined)
   const measures = () => context.services.metrics as MachineMeasures | undefined
   const changed = () => { if (!ending.signal.aborted) context.publish('projects', {}) }
+  const published = createPublished({
+    db, config: context.config, projects: context.projects, clues: reader.clues, watched: context.watched, changed,
+    addresses: () => { const { address, addresses } = context.machine(); return [...new Set([...addresses ?? [], ...address ? [address] : []])] },
+  })
   const save = (project: string, what: string, data: unknown) => { if (!ending.signal.aborted) db.prepare('INSERT OR REPLACE INTO project_facts VALUES (?, ?, ?, ?)').run(project, what, JSON.stringify(data), Date.now()) }
   const load = <T>(project: string, what: string): { data: T; at: number } | undefined => {
     const row = db.prepare('SELECT data, at FROM project_facts WHERE project = ? AND what = ?').get(project, what)
@@ -125,12 +130,14 @@ export function createProjects(context: HostContext): HostModule {
     const urls = [...new Set(up.flatMap(unit => unit.urls))], deploy = context.machine().role === 'deploy'
     // A server started by hand has an address too, by the proxy of the developer, and that is not being published.
     const live = up.some(unit => unit.kind !== 'process' && (deploy || unit.urls.length > 0)), working = up.length > 0 || context.sessions().some(session => session.project === place.id && session.running)
+    const out = published.of(place.id, live ? urls : [], whole)
     return {
       id: place.id, name: place.name, ...(whole ? { path: place.path } : {}), ...(read.repo ? { repo: read.repo } : {}), machine: context.machine().id,
       state: units.some(unit => unit.state === 'failed') ? 'failed' : live ? 'live' : working ? 'running' : 'stopped', urls, stack: read.stack,
       usage: whole ? usageOf(place.id, units, urls) : { cpu: denied, ram: denied, disk: denied, net: denied },
       deps: whole ? map(reportOf(place.id, read), ({ items }) => { const bad = items.filter(item => item.issues), worst = worstOf(bad.flatMap(item => item.issues!)); return { vulnerable: bad.length, ...(worst ? { worst } : {}), outdated: items.filter(item => item.jump).length } }) : denied,
       units: units.map(unit => unitFor(unit, whole)), canTest: read.canTest,
+      ...(out ? { published: out } : {}),
       // The name of a project of another machine, which this person may not reach there: only who makes the links sees them.
       links: who.can.includes('projects.manage') ? (load<Link[]>(place.id, 'links')?.data ?? []).map(link => ({ ...link, manual: true })) : [],
     }
@@ -392,14 +399,15 @@ export function createProjects(context: HostContext): HostModule {
             const { dependencies } = ready()
             if (!dependencies.ready) throw new HttpError(409, dependencies.reason ?? OFF)
             check(place, true)
-          } else throw new HttpError(400, 'Escolha disco, dependências ou versões.')
+          } else if (body.what === 'published') await published.refresh(place)
+          else throw new HttpError(400, 'Escolha disco, dependências, versões ou publicações.')
         } else throw new HttpError(400, 'Ação desconhecida.')
         return reply({ project: await one(place, who) })
       },
     },
     features: ready,
-    start() { timer = setInterval(beat, BEAT_MS).unref() },
-    close() { clearInterval(timer); ending.abort(); reader.close() },
+    start() { timer = setInterval(beat, BEAT_MS).unref(); published.start() },
+    close() { clearInterval(timer); ending.abort(); published.close(); reader.close() },
   }
   function ready(): { dependencies: Ready; gitlab: Ready } { return { gitlab: which('glab') && signedHosts().length ? { ready: true } : { ready: false, reason: NO_ACCOUNT }, dependencies: !on() ? { ready: false, reason: OFF } : canScan() ? { ready: true } : { ready: false, reason: 'Não há verificador de dependências para este sistema.' } } }
 }

@@ -35,6 +35,19 @@ it('no cartão do Painel, embaixo da porcentagem vem a quantidade: quantos núcl
   render(<Meter compact kind="cpu" metrics={{ cpu: { value: 24 } } as unknown as Partial<Metrics>} />)
   expect(screen.getByRole('button', { name: 'CPU: 24%' })).toBeVisible()
 })
+it('sem swap a trilha fica vazia; o que não se sabe não tem trilha, que pareceria zero', () => {
+  for (const compact of [true, false]) {
+    const { container, unmount } = render(<><Meter compact={compact} kind="swap" metrics={{ swap: { value: { used: 0, total: 0 } } } as unknown as Partial<Metrics>} /><Meter compact={compact} kind="ram" metrics={{}} /></>)
+    expect(container.querySelector('[data-measure=swap] .bg-tone')).toHaveStyle({ width: '0%' })
+    expect(container.querySelector('[data-measure=ram] .bg-tone')).toBeNull()
+    unmount()
+  }
+})
+it('com mais de um disco, o nome falado diz quantos há além do mais cheio', () => {
+  const disk = (mount: string, used: number) => ({ mount, used: used * GB, total: 100 * GB })
+  render(<Meter compact kind="disk" metrics={{ disks: { value: [disk('/', 20), disk('/dados', 60)] } } as unknown as Partial<Metrics>} />)
+  expect(screen.getByRole('button', { name: 'Disco: 60 de 100 GB +1, 60%' })).toBeVisible()
+})
 it('os números seguem o idioma', async () => {
   await setLanguage('en', false)
   render(<Meter kind="ram" metrics={ram(8.5)} limits={limits} />)

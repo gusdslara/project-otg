@@ -656,8 +656,8 @@
       "test": "test/install/instalar.test.ts",
       "name": "Termux: os pacotes vêm do pkg, sem sudo nem pergunta de root",
       "file": "scripts/instalar.sh",
-      "remove": "pkg install -y $missing;",
-      "put": "true;"
+      "remove": "pkg install -y $missing ||",
+      "put": "true ||"
     },
     {
       "req": "R60",
@@ -1263,9 +1263,9 @@
       "req": "R90",
       "test": "test/resources.test.ts",
       "name": "a IA da conversa geral vê a máquina e muda prioridades; a de um projeto abre uma sub-sessão",
-      "file": "src/host.ts",
-      "remove": "if (open >= most) throw",
-      "put": "if (false) throw"
+      "file": "src/team/index.ts",
+      "remove": "const most = busy >= team.most ?",
+      "put": "const most = false ?"
     },
     {
       "req": "R91",

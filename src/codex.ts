@@ -77,7 +77,7 @@ class AppServer {
   close() { this.child.kill() }
 }
 
-export type CodexProbe = { signedIn: boolean; reason: string | null; sandbox: boolean; models: AgentModelOption[]; efforts: string[]; /** What a conversation without a choice gets: the settings of the person win over the list. */ standard?: Partial<AgentModelOption> }
+export type CodexProbe = { /** It did not answer, which says nothing about the account. */ silent?: true; signedIn: boolean; reason: string | null; sandbox: boolean; models: AgentModelOption[]; efforts: string[]; /** What a conversation without a choice gets: the settings of the person win over the list. */ standard?: Partial<AgentModelOption> }
 
 const LOGIN = 'Login vencido ou ausente no Codex. Conecte a conta em Ajustes, Contas e Drive.'
 const SIGN_IN = 'Conecte o Codex desta máquina em Ajustes, Contas e Drive.'
@@ -106,7 +106,7 @@ export async function codexDefault(cwd: string, env: NodeJS.ProcessEnv): Promise
 /** Asks the installed Codex who is signed in, which models it has and whether its isolation really works on this machine. */
 export async function probeCodex(env: NodeJS.ProcessEnv, force = false): Promise<CodexProbe> {
   const key = env.PATH + '\n' + (env.CODEX_HOME ?? env.HOME)
-  if (!force && probed?.key === key && probed.value.signedIn && Date.now() - probed.at < PROBE_TTL) return probed.value
+  if (!force && probed?.key === key && probed.value.signedIn && probed.value.models.length && Date.now() - probed.at < PROBE_TTL) return probed.value
   const folder = mkdtempSync(join(tmpdir(), 'otg-codex-'))
   const server = new AppServer(folder, env)
   const timer = setTimeout(() => server.fail('O Codex demorou demais para responder.'), 8000)
@@ -128,7 +128,12 @@ export async function probeCodex(env: NodeJS.ProcessEnv, force = false): Promise
     const known = value.models.find(item => item.id === model), usual = EFFORTS.includes(String(effort)) ? effort : known?.defaultEffort
     if (model) value.standard = { resolved: model, ...(known?.efforts ? { efforts: known.efforts } : {}), ...(usual ? { defaultEffort: usual } : {}) }
   } catch (error) {
-    value = { signedIn: false, reason: error instanceof Error ? error.message : 'O Codex não respondeu.', sandbox: false, models: [], efforts: [] }
+    // Silence is not an answer: a full machine does not sign anybody out nor take the models away. Asks again in a minute.
+    if (!force && probed?.key === key && probed.value.signedIn) {
+      probed = { ...probed, at: Date.now() - PROBE_TTL + 60_000 }
+      return probed.value
+    }
+    value = { silent: true, signedIn: false, reason: error instanceof Error ? error.message : 'O Codex não respondeu.', sandbox: false, models: [], efforts: [] }
   } finally {
     clearTimeout(timer)
     server.close()
@@ -181,6 +186,28 @@ export async function codexAside(cwd: string, thread: string, text: string, env:
     if (!answer.trim()) throw new Error('A IA não respondeu.')
     return { text: answer.trim() }
   } finally { clearTimeout(timer); server.close() }
+}
+
+/** One request in a thread that Codex does not keep, which may only read, with no network and nobody to ask for more. */
+export async function codexReads(cwd: string, text: string, { env, signal, model, effort }: { env: NodeJS.ProcessEnv; signal: AbortSignal; model?: string | null; effort?: string | null }): Promise<string> {
+  const server = new AppServer(cwd, env), done = Promise.withResolvers<Data>(), cut = () => server.fail('A análise parou.')
+  signal.addEventListener('abort', cut, { once: true })
+  let answer = '', thread = ''
+  server.onRequest = async method => /requestApproval$/.test(method) ? { decision: 'decline' } : undefined
+  server.onNotice = (method, p) => {
+    if (p.threadId && p.threadId !== thread) return
+    if (method === 'item/completed' && p.item?.type === 'agentMessage') answer = String(p.item.text ?? '')
+    else if (method === 'turn/completed') done.resolve(p.turn ?? {})
+  }
+  try {
+    if (signal.aborted) cut()
+    await server.open()
+    thread = String((await server.call('thread/start', { cwd, ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', ...(model ? { model } : {}), config: { mcp_servers: {}, ...(effort ? { model_reasoning_effort: effort } : {}) } })).thread?.id ?? '')
+    await server.call('turn/start', { threadId: thread, input: inputOf(text) })
+    const outcome = codexOutcome(await server.until(done.promise))
+    if (outcome.situation !== 'done') throw new Error(outcome.reason)
+    return answer.trim()
+  } finally { signal.removeEventListener('abort', cut); server.close() }
 }
 
 /** What "/review" asks for: what was not committed yet, a branch, a commit or, in words, anything. */

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { AgentInfo, Inventory } from '@/lib/types'
 import { acceptsOf, capabilityNote } from './capabilities'
 
-const agent = (capabilities?: AgentInfo['capabilities']): AgentInfo => ({ id: 'codex', name: 'Codex', available: true, version: '', models: [], defaultModel: '', efforts: [], defaultEffort: '', commands: [], capabilities })
+const agent = (capabilities?: AgentInfo['capabilities']): AgentInfo => ({ id: 'codex', name: 'Codex', available: true, version: '', models: [], defaultModel: '', efforts: [], defaultEffort: '', listing: { from: 'agent', asking: false, at: null, error: null }, commands: [], capabilities })
 const ready = { ready: true, modes: ['default' as const], attachments: ['image' as const, 'pdf' as const, 'file' as const], questions: true, plan: true, cards: { coder: true, reviewer: true } }
 
 it('diz o que o agente faz nesta máquina', () => {

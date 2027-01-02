@@ -3,7 +3,7 @@
  * (claimable, em src/kanban/domain.ts): a máquina, nova ou antiga, só recebe o que já pode começar.
  */
 /** Os estados de shared/situations.json. */
-type Situation = 'permission' | 'question' | 'blocked' | 'error' | 'publish' | 'review' | 'interrupted' | 'offline' | 'working' | 'queued' | 'paused' | 'done' | 'delivered' | 'idle'
+export type Situation = 'permission' | 'question' | 'blocked' | 'error' | 'publish' | 'review' | 'interrupted' | 'offline' | 'working' | 'queued' | 'paused' | 'done' | 'delivered' | 'idle'
 
 /**
  * O card que vem antes, em card.after. Os arquivados sem concluir são pulados: vale o primeiro da sequência que ainda conta. title e project

@@ -10,6 +10,7 @@ import { web } from '../../src/tools/latest.ts'
 import { MISE_VERSION } from '../../src/tools/steps.ts'
 import { fits, wantsOf } from '../../src/tools/usage.ts'
 import { until } from '../host-app.ts'
+import type { Data } from '../../src/common.ts'
 import { person } from '../people.ts'
 import { world } from '../system/world.ts'
 
@@ -271,6 +272,15 @@ test('entrar com a conta do GitHub: o endereço e o código saem do terminal inv
   const ended = await a.ended(body.id)
   assert.deepEqual([ended.state, ended.output, ended.asks], ['done', '', undefined])
   assert.ok(a.calls('tmux').some(call => call.args.includes('kill-server')))
+})
+
+test('autorizar os quadros do GitHub pede só a permissão Projects a mais, e só entrando com a conta', async t => {
+  const a = await home(t)
+  a.tool('gh', 'echo gh 2.90.0'); a.tool('tmux', 'exit 0')
+  const commands = async (params: Data) => (await a.plan('agent.connect', params)).commands.map((item: Data | string) => typeof item === 'string' ? item : JSON.stringify(item)).join()
+  assert.match(await commands({ agent: 'github', method: 'account', projects: true }), /--web --scopes project/)
+  assert.doesNotMatch(await commands({ agent: 'github', method: 'account' }), /scopes/)
+  for (const params of [{ agent: 'claude', method: 'account', projects: true }, { agent: 'github', method: 'key', projects: true }, { agent: 'github', method: 'account', projects: 'repo,admin' }]) assert.equal((await a.ask('agent.connect', params)).status, 400)
 })
 
 test('entrar com a conta do Claude: pede o código de volta, e ele não vira argumento', { skip: !TMUX }, async t => {

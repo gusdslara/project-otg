@@ -1,0 +1,25 @@
+#!/bin/sh
+# Liga o OTG dentro da caixa: o Linux pronto que o app do Android e o instalador do Windows levam. Fica aberto enquanto ele roda,
+# porque é este programa que segura a caixa ligada. Fechado por fora, encerra o OTG inteiro, com o banco.
+set -u
+HOME=${HOME:-/home/otg} PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin; export HOME PATH
+cd "$HOME" || exit 1
+case ${1-ligar} in
+  ligar)
+    if [ ! -f "$HOME/.config/project-otg/host.json" ] || [ ! -x "$HOME/.local/bin/otg-host" ]; then
+      echo 'etapa: preparando'
+      # Sem terminal: nada é perguntado, e a primeira conta nasce na tela.
+      otg iniciar --yes --no-open ${OTG_NOME:+--name "$OTG_NOME"} </dev/null || exit 1
+    else
+      echo 'etapa: ligando'
+      otg-host start || exit 1
+    fi
+    trap 'otg-host stop; exit 0' TERM INT HUP
+    echo 'etapa: ligado'
+    while otg-host vigiado; do sleep 5 & wait $!; done
+    # O laço que religa o OTG sumiu: quem chamou abre de novo.
+    exit 1 ;;
+  desligar) exec otg-host stop ;;
+  endereco) exec otg abrir --json ;;
+  *) echo 'Uso: otg-caixa ligar|desligar|endereco' >&2; exit 1 ;;
+esac

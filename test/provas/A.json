@@ -160,7 +160,7 @@
       "test": "webapp/src/components/MicFields.test.tsx",
       "name": "no app, a fala do aparelho entra no campo de",
       "file": "webapp/src/lib/dictation.ts",
-      "remove": "if (via === 'native') return viaNative(handlers, options)",
+      "remove": "if (via === 'native') return current = viaNative(handlers, options)",
       "put": ""
     },
     {
@@ -184,7 +184,7 @@
       "test": "webapp/src/components/MicFields.test.tsx",
       "name": "no app, a fala do aparelho entra no campo de",
       "file": "webapp/src/features/chat/Composer.tsx",
-      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className=\"has-[[data-state=idle]]:shrink-0\" />",
+      "remove": "<MicButton field={area} value={text} onChange={write} device={voice.device} transcription={voice.transcription} disabled={sending} className=\"has-[[data-state=idle]:not([data-note])]:shrink-0\" />",
       "put": ""
     },
     {
@@ -456,7 +456,7 @@
       "test": "webapp/src/features/chat/ChatView.celular.test.tsx",
       "name": "a conversa mostra quanto falta, a tarefa de agora e o resultado dos testes",
       "file": "webapp/src/features/chat/ChatView.tsx",
-      "remove": "<Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} team={open => <Team id={open} pc={pc} agents={agents} known={session.subagents ?? []} opened={opened} onPick={pick => { setHelper(pick); setPanel('agents') }} />} />",
+      "remove": "<Progress view={view} session={shown} card={card} shown={progress} helpers={helpers} team={open => <Team id={open} pc={pc} agents={agents} known={session.subagents ?? []} lead={shown} opened={opened} onPick={pick => { setHelper(pick); setPanel('agents') }} />} />",
       "put": ""
     },
     {
@@ -784,8 +784,8 @@
       "test": "webapp/e2e/casca.spec.ts",
       "name": "ocultar endereços vale em todas as telas, e copiar ainda leva o endereço",
       "file": "webapp/src/components/Origin.tsx",
-      "remove": "const shown = hideAddresses ? '•••' : whole ? machine.address : shortAddress(machine.address)",
-      "put": "const shown = whole ? machine.address : shortAddress(machine.address)"
+      "remove": "const shown = hideAddresses ? '•••' : shortAddress(machine.address)",
+      "put": "const shown = shortAddress(machine.address)"
     },
     {
       "req": "R52",

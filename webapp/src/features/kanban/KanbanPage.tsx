@@ -1,7 +1,7 @@
 import { closestCorners, DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors, type Announcements, type DragEndEvent, type KeyboardCoordinateGetter } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { CircleAlert, DatabaseZap, ListFilter, Plus, SlidersHorizontal, SquareKanban } from 'lucide-react'
+import { CircleAlert, DatabaseZap, Inbox, ListFilter, Plus, SlidersHorizontal, SquareKanban } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { Badge, Empty, Heading, Mono, Select, Skeletons } from '@/components/ui/basics'
@@ -9,6 +9,7 @@ import { Button, IconButton, LinkButton } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu'
 import { kanbanLive } from '@/features/auth/access'
+import { useIssues, waiting } from '@/features/github/api'
 import { toast } from '@/features/shell/feedback'
 import { ListBoard } from '@/features/shell/ListBoard'
 import { useAddressParams } from '@/features/shell/nav'
@@ -150,12 +151,13 @@ export default function KanbanPage() {
           <MenuSeparator /><MenuLabel>{t('Origem')}</MenuLabel>
           {origins.map(item => <MenuItem key={item.id} checked={origin === item.id} onSelect={() => setParam('origem', origin === item.id ? null : item.id)}>{t(item.label)}</MenuItem>)}
         </Menu>
+        <IssuesPill />
         <Link to="/quadro" className="hit hidden text-sm text-muted hover:text-ink hover:underline 2xl:inline">{t('GitHub Projects')}</Link>
         <div className="ml-auto flex items-center gap-2">
           <IconButton icon={SlidersHorizontal} label={t('Ajustes do projeto')} variant="outline" onClick={() => setParam('ajustes', project || '1')} />
           <div className="lg:hidden"><StopAll controls={controls} compact /></div>
-          <Button variant="primary" icon={Plus} className="max-sm:hidden" onClick={() => setParam('novo', '1')}>{t('Novo card')}</Button>
-          <IconButton variant="tonal" icon={Plus} label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
+          <Button variant="primary" icon={Plus} data-tutorial="kanban.novo" className="max-sm:hidden" onClick={() => setParam('novo', '1')}>{t('Novo card')}</Button>
+          <IconButton variant="tonal" icon={Plus} data-tutorial="kanban.novo" label={t('Novo card')} className="sm:hidden" onClick={() => setParam('novo', '1')} />
         </div>
       </header>
       {controls.paused ? <p role="status" className="bg-warn-soft px-4 py-1.5 text-center text-sm">{controls.reason ? t('Automação parada: {{reason}}.', { reason: heard(controls.reason) }) : t('Automação parada.')} {t('Nenhum card novo começa até você retomar.')}</p> : null}
@@ -188,6 +190,12 @@ export default function KanbanPage() {
       {settings ? <ProjectSettings projects={projects} initial={projects.some(p => p.id === settings) ? settings : project} onClose={() => setParam('ajustes', null)} /> : null}
     </div>
   )
+}
+
+/** As issues do GitHub que ainda não viraram trabalho: antes de Ideias, numa tela própria. */
+function IssuesPill() {
+  const t = useT(), { data } = useIssues(true), count = waiting(data).length
+  return <Link to="/entrada" aria-label={count ? t('Entrada: {{count}} issues esperando decisão', { count }) : t('Entrada')} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium hover:bg-surface-2 pointer-coarse:min-h-11 [&_svg]:size-4"><Inbox aria-hidden /><span className="max-sm:sr-only">{t('Entrada')}</span>{count ? <Badge tone="busy">{count}</Badge> : null}</Link>
 }
 
 function ColumnList({ id, cards, sortable, dragged, onOpen, onMove, onNew }: { id: BoardColumn; cards: Card[]; sortable: boolean; dragged: Card | null; onOpen(card: Card): void; onMove(card: Card, to: Column, before?: string): void; onNew?(): void }) {

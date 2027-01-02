@@ -22,7 +22,8 @@ export const Bar = ({ percent, className }: { percent: number; className?: strin
  *
  *   <Meter kind="disk" metrics={metrics} limits={machine.limits} onOpen={() => openSheet('medida', pc + '/disk')} />
  *
- * compact: o cartão da máquina, dentro de um @container/machine. Nome e valor lado a lado, ou um sobre o outro onde os atalhos ficam à esquerda das medidas; o que tem total vira porcentagem, com a quantidade embaixo da barra: quantos núcleos e quantos GB.
+ * As seis têm a mesma anatomia, para as barras ficarem na mesma altura em toda a fileira. "Sem swap" tem a trilha vazia; o que não se sabe não tem trilha, que pareceria zero.
+ * compact: o cartão da máquina, dentro de um @container/machine. Nome e valor em cima, a barra (ou o traço da rede) no meio e a quantidade embaixo; o que tem total vira porcentagem.
  * A cor vem dos limites da própria máquina; sem limits não há cor. O que a máquina não informa aparece como "–".
  */
 export function Meter({ kind, metrics, limits, onOpen, compact, className }: { compact?: boolean; kind: Measure; metrics: Partial<Metrics> | undefined; limits?: AlertLimits; onOpen?(): void; className?: string }) {
@@ -30,31 +31,32 @@ export function Meter({ kind, metrics, limits, onOpen, compact, className }: { c
   const item = reading(kind, metrics, limits)
   const net = kind === 'net' && item.down !== undefined
   const last = metrics?.net && 'value' in metrics.net ? metrics.net.value.last : undefined
+  const points = (last ?? []).map(([down, up]) => down + up)
+  const alert = item.tone === 'muted' ? null : <TriangleAlert className="size-3 shrink-0 text-tone" aria-hidden />
+  const flow = <><span className="inline-flex items-center gap-0.5"><ArrowDown className="size-3 text-muted" aria-hidden />{item.down}</span><span className="inline-flex items-center gap-0.5"><ArrowUp className="size-3 text-muted" aria-hidden />{item.up}</span></>
+  const whole = item.percent !== undefined, missing = item.value === '–'
   if (compact) return (
     <button type="button" data-tone={item.tone} data-measure={kind} aria-label={spoken(item)} title={spoken(item)} onClick={onOpen}
-      className={cn('grid min-w-0 content-start gap-1 rounded-lg px-1 py-0.5 text-left @min-[24rem]/machine:px-1.5 transition-colors hover:bg-surface-2 pointer-coarse:min-h-11', className)}>
-      <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1 @min-[24rem]/machine:grid">
-        <span className="flex items-center gap-1 text-[0.7rem] leading-4 text-muted">{item.label}{item.tone === 'muted' ? null : <TriangleAlert className="size-3 shrink-0 text-tone" aria-hidden />}</span>
-        {net ? <span className="flex flex-wrap items-baseline gap-x-1 whitespace-nowrap text-[0.76rem] font-semibold leading-4"><span className="inline-flex items-center"><ArrowDown className="size-3 text-muted" aria-hidden />{item.down}</span><span className="inline-flex items-center"><ArrowUp className="size-3 text-muted" aria-hidden />{item.up}</span></span>
-          : <strong className="whitespace-nowrap text-[0.8rem] font-semibold leading-4">{item.unit && item.percent !== undefined && kind !== 'load' ? percent(item.percent) : item.value}</strong>}
+      className={cn('grid min-w-0 content-start gap-0.5 rounded-lg px-1.5 py-0.5 text-left text-[0.72rem] leading-4 transition-colors hover:bg-surface-2 pointer-coarse:min-h-11', className)}>
+      <span className="flex min-w-0 items-baseline justify-between gap-x-1 whitespace-nowrap">
+        <span className="flex items-center gap-1 text-muted">{item.label}{alert}</span>
+        {net ? <span className="text-[0.68rem] text-muted">MB/s</span> : whole || missing ? <strong className="text-[0.82rem] font-semibold">{whole && item.unit && kind !== 'load' ? percent(item.percent!) : item.value}</strong> : null}
       </span>
-      {item.percent === undefined ? <span aria-hidden className="block h-1" /> : <Bar percent={item.percent} className="h-1" />}
-      {item.unit && item.percent !== undefined ? <span data-amount className="text-[0.7rem] leading-4 text-muted">{kind === 'load' || kind === 'cpu' ? item.unit : item.value + ' ' + item.unit}</span> : null}
+      <span aria-hidden className="flex h-2.5 items-center">{net ? <Spark points={points} className="h-2.5" /> : missing ? null : <Bar percent={item.percent ?? 0} className="w-full" />}</span>
+      {net ? <span className="flex flex-wrap gap-x-1.5 whitespace-nowrap font-semibold">{flow}</span>
+        : whole && item.unit ? <span data-amount className="text-muted">{kind === 'load' || kind === 'cpu' ? item.unit : item.value + ' ' + item.unit}{item.more ? <span className="@max-[30rem]/machine:hidden"> {item.more}</span> : null}</span>
+        : whole ? null : missing ? <span className="text-muted">{item.note}</span> : <strong className="font-semibold">{item.value}</strong>}
     </button>
   )
   return (
-    <button type="button" data-tone={item.tone} data-measure={kind} aria-label={spoken(item)} onClick={onOpen}
-      className={cn('@container/meter grid min-w-0 content-start gap-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2', className)}>
-      <span className="flex items-center gap-1 text-xs text-muted">{item.label}{net ? <span className="text-[0.7rem]">MB/s</span> : null}{item.tone === 'muted' ? null : <TriangleAlert className="size-3 shrink-0 text-tone" aria-hidden />}</span>
-      {net ? <>
-        <span className="flex items-baseline gap-2 whitespace-nowrap text-[0.86rem] font-semibold leading-[1.28rem]">
-          <span className="inline-flex items-center gap-0.5"><ArrowDown className="size-3 text-muted" aria-hidden />{item.down}</span><span className="inline-flex items-center gap-0.5"><ArrowUp className="size-3 text-muted" aria-hidden />{item.up}</span>
-        </span>
-        <Spark points={(last ?? []).map(([down, up]) => down + up)} className="-mt-1" />
-      </> : <>
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1"><strong className="whitespace-nowrap text-base font-semibold leading-tight">{item.value}</strong>{item.unit ? <span className="min-w-0 text-xs leading-tight text-muted">{item.unit}</span> : null}</span>
-        {item.percent === undefined ? <span className="text-xs leading-tight text-muted">{item.note}</span> : <Bar percent={item.percent} />}
-      </>}
+    <button type="button" data-tone={item.tone} data-measure={kind} aria-label={spoken(item)} title={spoken(item)} onClick={onOpen}
+      className={cn('grid min-w-0 content-start gap-1 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2', className)}>
+      <span className="flex items-center gap-1 text-xs text-muted">{item.label}{alert}</span>
+      <span className="grid">
+        {net ? <span className="flex gap-2 whitespace-nowrap text-[0.9rem] font-semibold leading-tight">{flow}</span> : <strong className="whitespace-nowrap text-base font-semibold leading-tight">{item.value}</strong>}
+        <span className="text-xs leading-tight text-muted">{net ? 'MB/s' : [item.unit, item.more].filter(Boolean).join(' ') || item.note || '\u00a0'}</span>
+      </span>
+      {net ? <Spark points={points} /> : missing ? null : <Bar percent={item.percent ?? 0} className="my-[0.1875rem]" />}
     </button>
   )
 }

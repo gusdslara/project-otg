@@ -24,12 +24,15 @@ const RoomPage = lazy(() => import('@/features/room/RoomPage'))
 const KanbanPage = lazy(() => import('@/features/kanban/KanbanPage'))
 const ProjectsPage = lazy(() => import('@/features/projects/ProjectsPage'))
 const IssuesPage = lazy(() => import('@/features/projects/IssuesPage'))
-const GithubBoardPage = lazy(() => import('@/features/projects/GithubBoardPage'))
+const BoardPage = lazy(() => import('@/features/github/BoardPage'))
+const InboxPage = lazy(() => import('@/features/github/InboxPage'))
 const MachinesPage = lazy(() => import('@/features/machines/MachinesPage'))
 const TerminalPage = lazy(() => import('@/features/terminal/TerminalPage'))
 const DesktopPage = lazy(() => import('@/features/desktop/DesktopPage'))
 const FinancePage = lazy(() => import('@/features/finance/FinancePage'))
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'))
+const StartPage = lazy(() => import('@/features/guide/StartPage'))
+const TutorialPage = lazy(() => import('@/features/guide/TutorialPage'))
 const SharedPage = lazy(() => import('@/features/shared/SharedPage'))
 
 /** #/s/<sessão>?pc=<id> vem do app; os endereços antigos não dizem a máquina, então procura em todas. */
@@ -91,12 +94,15 @@ export const routes: RouteObject[] = [{
     { path: 'projetos', element: <ProjectsPage /> },
     { path: 'projetos/:pc/:id', element: <ProjectLink /> },
     { path: 'issues/:pc/:project', element: <IssuesPage /> },
-    { path: 'quadro', element: <GithubBoardPage /> },
+    { path: 'quadro', element: <BoardPage /> },
+    { path: 'entrada', element: <InboxPage /> },
     { path: 'maquinas/:pc?', element: <MachinesPage /> },
     { path: 'maquinas/:pc/tela', element: <DesktopPage /> },
     { path: 'terminal/:pc', element: <TerminalPage /> },
     { path: 'financeiro', element: <FinancePage /> },
     { path: 'ajustes/:secao?', element: <SettingsPage /> },
+    { path: 'comecar/:passo?', element: <StartPage /> },
+    { path: 'tutorial/:passo?', element: <TutorialPage /> },
     { path: 'pcs/:pc', element: <OldConnectLink /> },
     { path: 'servidores', element: <Moved to="/maquinas" /> },
     { path: 'mais', element: <Moved to="/ajustes" /> },

@@ -101,17 +101,17 @@ it('programador e revisor podem ser Claude Code, Antigravity ou Codex, e a escol
   try {
     const onSubmit = vi.fn(async () => {})
     mount(<CardForm projects={[{ id: 'k1', name: 'Project OTG', host: 'casa' }]} submitLabel="Criar card" onSubmit={onSubmit} onCancel={vi.fn()} />, '/', queries => { queries.setQueryData(keys.inventory('casa'), inventory) })
-    const agent = (role: string) => within(screen.getByRole('group', { name: role })).getByRole('combobox', { name: 'Agente' })
-    for (const role of ['Quem programa', 'Quem revisa'])
-      expect(within(agent(role)).getAllByRole<HTMLOptionElement>('option').map(option => [option.textContent, option.disabled])).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity', false], ['Codex', false]])
+    const open = async (role: string) => { await userEvent.click(within(screen.getByRole('group', { name: role })).getByRole('button', { name: /^Agente: / })); return screen.getAllByRole('tab').map(tab => tab.getAttribute('aria-label')) }
+    const choose = async (role: string, agent: string) => { await open(role); await userEvent.click(screen.getByRole('tab', { name: agent })); await userEvent.keyboard('{Escape}') }
+    for (const role of ['Quem programa', 'Quem revisa']) { expect(await open(role)).toEqual(['Padrão do projeto', 'Claude Code', 'Antigravity', 'Codex']); await userEvent.keyboard('{Escape}') }
     await userEvent.type(title(), 'Exportar a conversa')
-    await userEvent.selectOptions(agent('Quem programa'), 'Codex')
-    await userEvent.selectOptions(agent('Quem revisa'), 'Antigravity')
+    await choose('Quem programa', 'Codex')
+    await choose('Quem revisa', 'Antigravity')
     await userEvent.click(screen.getByRole('button', { name: 'Criar card' }))
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ coder: expect.objectContaining({ agent: 'codex' }), reviewer: expect.objectContaining({ agent: 'antigravity' }) }))
   } finally { access.set(current => ({ ...current, devices: [] })) }
 })
-it('quem não pode programar ou revisar aparece desligado na escolha, com o motivo que o PC deu', () => {
+it('quem não pode programar ou revisar aparece desligado na escolha, com o motivo que o PC deu', async () => {
   access.set(current => ({ ...current, devices: [{ id: 'casa', name: 'Casa', prefix: '/pc/casa', token: 't' }] }))
   const ready = { ready: true, reason: null, modes: [], attachments: [], questions: true, plan: true, cards: { coder: true, reviewer: true, reason: null } }
   const inventory = { machine: { id: 'casa', name: 'Casa' }, projects: [], sessions: [], pending: [], agents: [
@@ -121,15 +121,16 @@ it('quem não pode programar ou revisar aparece desligado na escolha, com o moti
   ] }
   try {
     mount(<CardForm projects={[{ id: 'k1', name: 'Project OTG', host: 'casa' }]} submitLabel="Criar card" onSubmit={vi.fn(async () => {})} onCancel={vi.fn()} />, '/', queries => { queries.setQueryData(keys.inventory('casa'), inventory) })
-    const role = (name: string) => within(screen.getByRole('group', { name }))
-    const options = (name: string) => within(role(name).getByRole('combobox', { name: 'Agente' })).getAllByRole<HTMLOptionElement>('option').map(option => [option.textContent, option.disabled])
-    expect(options('Quem programa')).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity (indisponível)', true], ['Codex (indisponível)', true]])
-    const off = role('Quem programa').getByRole('list', { name: 'Quem programa: indisponíveis' })
-    expect(off).toHaveTextContent('Antigravity indisponível: Faça login no Antigravity nesta máquina.')
-    expect(off).toHaveTextContent('Codex indisponível: O sandbox do Codex não funciona nesta máquina.')
+    const tabs = async (role: string) => { await userEvent.click(within(screen.getByRole('group', { name: role })).getByRole('button', { name: /^Agente: / })); return screen.getAllByRole('tab').map(tab => tab.getAttribute('aria-label')) }
+    const why = async (tab: string) => { await userEvent.click(screen.getByRole('tab', { name: tab })); return screen.getByRole('tabpanel').textContent }
+    expect(await tabs('Quem programa')).toEqual(['Padrão do projeto', 'Claude Code', 'Antigravity (indisponível)', 'Codex (indisponível)'])
+    expect(await why('Antigravity (indisponível)')).toContain('Faça login no Antigravity nesta máquina.')
+    expect(await why('Codex (indisponível)')).toContain('O sandbox do Codex não funciona nesta máquina.')
+    await userEvent.keyboard('{Escape}')
+    // Ver o motivo não escolhe nada.
+    expect(within(screen.getByRole('group', { name: 'Quem programa' })).getByRole('button', { name: 'Agente: Padrão do projeto' })).toBeVisible()
     // Revisar o Codex pode: ali ele aparece ligado, e só o agente sem login fica de fora.
-    expect(options('Quem revisa')).toEqual([['Padrão do projeto', false], ['Claude Code', false], ['Antigravity (indisponível)', true], ['Codex', false]])
-    expect(role('Quem revisa').getByRole('list', { name: 'Quem revisa: indisponíveis' })).not.toHaveTextContent('Codex')
+    expect(await tabs('Quem revisa')).toEqual(['Padrão do projeto', 'Claude Code', 'Antigravity (indisponível)', 'Codex'])
   } finally { access.set(current => ({ ...current, devices: [] })) }
 })
 it('um card novo pode nascer depois de outro; sem escolher, o pedido vai como antes, e um relay antigo não oferece', async () => {

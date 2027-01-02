@@ -19,7 +19,7 @@ export function kanbanStream(kanban: Pick<Kanban, 'events' | 'subscribe' | 'live
       // Live values are not saved: they go without a number and the cursor of the reader stays where it was.
       const passing = ({ seq: _, ...item }: KanbanEvent) => { if (!write(frame(item))) finish() }
       const send = (item: KanbanEvent) => {
-        if (item.type === 'card.live') return passing(item)
+        if (!item.seq) return passing(item)
         if (item.seq <= sent) return
         sent = item.seq
         if (!write(frame(item, item.seq))) finish()
