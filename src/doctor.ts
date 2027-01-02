@@ -49,12 +49,13 @@ async function service(data: Data, home: string): Promise<{ kind: string; up: bo
       log: async () => { const said = await run('journalctl', ['--user', '-q', '-o', 'cat', '-n', '200', ...(values.InvocationID ? ['_SYSTEMD_INVOCATION_ID=' + values.InvocationID] : ['-u', 'otg-host'])]); return said.code === 0 && said.out ? said.out : undefined },
     }
   }
-  if (process.env.PREFIX && existsSync(join(process.env.PREFIX, 'var/service/otg-host'))) {
-    const { out } = await run('sv', ['status', 'otg-host'])
-    return { kind: 'termux-services', up: out.startsWith('run'), log: read, start: 'sv restart otg-host' }
+  const runner = which('otg-host'), alone = async () => (await run(runner!, ['status'])).code === 0
+  // The folder of the services exists in every Termux, even without the program that takes care of them: there, who keeps the OTG is otg-host.
+  if (process.env.PREFIX && which('sv') && existsSync(join(process.env.PREFIX, 'var/service/otg-host'))) {
+    const up = (await run('sv', ['status', 'otg-host'])).out.startsWith('run')
+    if (up || !runner || !await alone()) return { kind: 'termux-services', up, log: read, start: 'sv restart otg-host' }
   }
-  const runner = which('otg-host')
-  if (runner) return { kind: 'otg-host', up: (await run(runner, ['status'])).code === 0, log: read, start: 'otg-host restart' }
+  if (runner) return { kind: 'otg-host', up: await alone(), log: read, start: 'otg-host restart' }
 }
 
 /** Looks at everything between this machine and the panel. It changes nothing. */

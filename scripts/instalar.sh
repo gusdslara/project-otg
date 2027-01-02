@@ -350,7 +350,7 @@ place_node() {
     missing=''
     have git || missing="$missing git"; have tmux || missing="$missing tmux"; [ "$here" = 0 ] || have initdb || missing="$missing postgresql"; [ "$need_node" = 0 ] || missing="$missing nodejs"
     # shellcheck disable=SC2086
-    [ -z "$missing" ] || { say "Instalando no Termux:$missing"; pkg install -y $missing; }
+    [ -z "$missing" ] || { say "Instalando no Termux:$missing"; pkg install -y $missing || fail 'o Termux não baixou os programas. Rode "termux-change-repo", escolha outro servidor e rode este comando de novo. Nada foi alterado no OTG.'; }
     [ "$need_node" = 0 ] || find_node || fail 'o nodejs do Termux é mais antigo que o 24. Rode "pkg upgrade" e tente de novo.'
   elif [ "$need_node" = 1 ]; then
     mkdir -p "$base"
