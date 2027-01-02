@@ -5,6 +5,7 @@ import type { Real } from './answer'
 
 /**
  * Os dados de exemplo do tutorial: duas máquinas, três projetos, conversas em cada situação e um quadro com um card por coluna.
+ * Na tela estreita (real.small) só uma coisa espera a pessoa, para os botões da Home caberem juntos na tela: um card pronto para review.
  * Todo nome diz que é exemplo, os endereços são os reservados para documentação (203.0.113.0/24 e exemplo.com) e os textos saem no idioma da tela.
  * Nada aqui muda sozinho nem é guardado: world() monta tudo de novo a cada entrada no tutorial.
  */
@@ -28,12 +29,13 @@ export function world(real: Real): World {
     disks: known([{ mount: '/', used: disk[0] * GB, total: disk[1] * GB }]), net: known({ down: net[0], up: net[1] }),
   })
   const features = Object.fromEntries(['metrics', 'docker', 'services', 'caddy', 'updates', 'ops', 'inspect', 'admin', 'terminal', 'desktop', 'devices', 'gitlab', 'dependencies'].map(name => [name, { ready: true }])) as NonNullable<Machine['features']>
-  const alerts: Record<string, MachineAlert[]> = { [DEV]: [], [PROD]: [{ id: 'ram', level: 'warn', what: { text: 'RAM em {{value}}.', params: { value: '84%' } }, value: '84%' }] }
+  const alerts: Record<string, MachineAlert[]> = { [PROD]: [], [DEV]: [{ id: 'ram', level: 'warn', what: { text: 'RAM em {{value}}.', params: { value: '84%' } }, value: '84%' }] }
+  const small = real.small === true
   const machines: Machine[] = [
     { id: DEV, name: tr(MACHINES[0]!.name), role: 'dev', user: 'exemplo', address: '203.0.113.20', addresses: ['203.0.113.20'], sshPort: 22, os: { id: 'ubuntu', name: 'Ubuntu', version: '26.04', arch: 'x86_64' }, cores: 8, bootedAt: now - 9 * DAY,
-      metrics: metrics(1.8, 8, 24, [9.2, 16], [0.3, 4], [96, 240], [420_000, 96_000]) },
+      metrics: metrics(1.8, 8, 24, [13.4, 16], [0.3, 4], [96, 240], [420_000, 96_000]) },
     { id: PROD, name: tr(MACHINES[1]!.name), role: 'deploy', user: 'exemplo', address: '203.0.113.10', addresses: ['203.0.113.10'], sshPort: 22, os: { id: 'debian', name: 'Debian', version: '13', arch: 'x86_64' }, cores: 4, bootedAt: now - 63 * DAY,
-      metrics: metrics(1.1, 4, 31, [6.6, 7.8], [0.2, 2], [58, 154], [1_900_000, 5_400_000]) },
+      metrics: metrics(1.1, 4, 31, [4.5, 7.8], [0.2, 2], [58, 154], [1_900_000, 5_400_000]) },
   ].map(machine => ({ ...machine, otg: { version: '0.23.0', teams: 1, protocol: 3 }, limits: { load: [1, 2], ram: [80, 90], swap: [50, 80], disk: [80, 90] }, features, state: 'online', seenAt: now, can, alerts: alerts[machine.id] } as Machine))
 
   const LEVELS = ['low', 'medium', 'high']
@@ -59,7 +61,7 @@ export function world(real: Real): World {
     certificado: tr('Conferir o certificado do domínio'), busca: tr('Busca de produtos por nome'), tema: tr('Tema escuro no site'), cupom: tr('Cupom de desconto no carrinho'), avaliacoes: tr('Avaliações dos produtos'),
   }
   const pending: Record<string, Pending[]> = {
-    [DEV]: [{ id: 'pd-exemplo', session: 's-migrar', kind: 'permission', title: tr('Claude quer usar Bash'), summary: 'bun run migrate --database teste', detail: 'bun run migrate --database teste', expiry: now + 25 * MIN,
+    [DEV]: small ? [] : [{ id: 'pd-exemplo', session: 's-migrar', kind: 'permission', title: tr('Claude quer usar Bash'), summary: 'bun run migrate --database teste', detail: 'bun run migrate --database teste', expiry: now + 25 * MIN,
       options: [{ id: 'allow', label: tr('Permitir desta vez'), kind: 'once' }, { id: 'allow_session', label: tr('Permitir nesta conversa'), kind: 'session' }, { id: 'deny', label: tr('Negar'), kind: 'deny' }] }],
     [PROD]: [],
   }
@@ -67,7 +69,7 @@ export function world(real: Real): World {
     [DEV]: [
       session({ id: 's-carrinho', project: loja.id, title: T.carrinho, situation: 'working', situationText: tr('Rodando os testes'), activity: { phase: 'tool', label: 'bun test', since: now - 40_000 }, branch: 'otg/3-carrinho', card: uid(3), cardRef: cardRef(3, T.carrinho),
         progress: { percent: 60, done: 2, total: 4, label: tr('Rodando os testes') }, cwd: '/home/exemplo/loja-de-exemplo' }),
-      session({ id: 's-migrar', project: loja.id, title: T.migrar, situation: 'permission', situationText: tr('Pede permissão'), branch: 'otg/4-cadastro', card: uid(4), cardRef: cardRef(4, T.migrar), updated: now - 4 * MIN, cwd: '/home/exemplo/loja-de-exemplo' }),
+      session({ id: 's-migrar', project: loja.id, title: T.migrar, ...(small ? { situation: 'working' as const, situationText: tr('Rodando os testes'), progress: { percent: 25, done: 1, total: 4, label: tr('Rodando os testes') } } : { situation: 'permission' as const, situationText: tr('Pede permissão') }), branch: 'otg/4-cadastro', card: uid(4), cardRef: cardRef(4, T.migrar), updated: now - 4 * MIN, cwd: '/home/exemplo/loja-de-exemplo' }),
       session({ id: 's-contato', project: site.id, agent: 'codex', model: 'gpt-5.4', title: T.contato, situation: 'done', situationText: tr('Página pronta, com os testes passando.'), updated: now - 50 * MIN, finished: now - 50 * MIN, answered: now - 50 * MIN, branch: 'main', cwd: '/home/exemplo/site-de-exemplo' }),
     ],
     [PROD]: [
@@ -97,9 +99,9 @@ export function world(real: Real): World {
     card(1, T.avaliacoes, 0, { column: 'ideas', stage: 'idle', situation: 'idle', excerpt: tr('Quem comprou dá uma nota e escreve o que achou.') }),
     card(2, T.tema, 1, { column: 'todo', stage: 'queued', situation: 'queued', situationText: tr('Na fila') }),
     card(3, T.carrinho, 0, { column: 'coding', stage: 'testing', situation: 'working', situationText: tr('Rodando os testes'), now: tr('Rodando os testes'), attempt: 1, session: { host: DEV, id: 's-carrinho' }, branch: 'otg/3-carrinho', progress: { percent: 60, done: 2, total: 4, label: tr('Rodando os testes') } }),
-    card(4, T.migrar, 0, { column: 'coding', stage: 'coding', flag: 'needs_you', situation: 'permission', situationText: tr('Pede permissão'), attempt: 1, session: { host: DEV, id: 's-migrar' }, branch: 'otg/4-cadastro' }),
+    card(4, T.migrar, 0, { column: 'coding', stage: 'coding', ...(small ? { situation: 'working' as const, situationText: tr('Rodando os testes'), progress: { percent: 25, done: 1, total: 4, label: tr('Rodando os testes') } } : { flag: 'needs_you' as const, situation: 'permission' as const, situationText: tr('Pede permissão') }), attempt: 1, session: { host: DEV, id: 's-migrar' }, branch: 'otg/4-cadastro' }),
     card(5, T.busca, 0, { column: 'ready', stage: 'waiting_review', situation: 'review', situationText: tr('Pronto para sua review'), branch: 'otg/5-busca', tests: passed, pr: { number: 12, url: 'https://github.com/exemplo/loja-de-exemplo/pull/12', state: 'open' } }),
-    card(6, T.cupom, 0, { column: 'review', stage: 'waiting_publish', situation: 'publish', situationText: tr('Aprovado: falta publicar'), branch: 'otg/6-cupom', tests: passed, review: { state: 'approved', summary: tr('Simples e bem testado.') }, pr: { number: 11, url: 'https://github.com/exemplo/loja-de-exemplo/pull/11', state: 'merged' } }),
+    card(6, T.cupom, 0, small ? { column: 'delivered', stage: 'done', situation: 'delivered', situationText: tr('Entregue'), tests: passed, pr: { number: 11, url: 'https://github.com/exemplo/loja-de-exemplo/pull/11', state: 'merged' } } : { column: 'review', stage: 'waiting_publish', situation: 'publish', situationText: tr('Aprovado: falta publicar'), branch: 'otg/6-cupom', tests: passed, review: { state: 'approved', summary: tr('Simples e bem testado.') }, pr: { number: 11, url: 'https://github.com/exemplo/loja-de-exemplo/pull/11', state: 'merged' } }),
     card(7, T.contato, 1, { column: 'delivered', stage: 'done', situation: 'delivered', situationText: tr('Entregue'), tests: passed, pr: { number: 4, url: 'https://github.com/exemplo/site-de-exemplo/pull/4', state: 'merged' }, updatedAt: now - 50 * MIN }),
   ] }
   // O que cada máquina tem: na de desenvolvimento os projetos rodam para teste; na de produção estão no ar, atrás do Caddy.

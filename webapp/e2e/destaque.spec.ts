@@ -1,19 +1,19 @@
 import type { Page, Request } from '@playwright/test'
 import { install } from './a11y/measure'
-import { expect, login, test } from './helpers'
+import { expect, login, mock, test } from './helpers'
 
 /**
  * O destaque do tutorial: todos os botões principais de uma tela de uma vez, sobre dados de exemplo.
  * O que cada tela tem de mostrar está aqui, escrito à mão: um alvo que sumir da tela derruba o teste.
- * wide: os alvos da tela larga, todos à vista juntos. list: os itens da lista do celular. folded: quantos alvos ficam à vista juntos no celular
- * (390 x 844) com a lista recolhida; o que não cabe diz isso no item dele e a tela rola até lá.
+ * wide: os alvos da tela larga, todos à vista juntos. list: os itens da lista do celular (390 x 844); com a lista recolhida, todos eles ficam
+ * à vista juntos. Com a lista aberta, o que não cabe diz isso no item dele e a tela rola até lá.
  */
 const SCREENS = [
-  { id: 'painel', title: 'Home', wide: ['acao.session', 'acao.ask', 'acao.terminal', 'medidas', 'painel.espera', 'painel.projetos', 'busca', 'nova', 'menu.home'], list: 9, folded: 7 },
-  { id: 'sessoes', title: 'Sessões', wide: ['sessoes.nova', 'sessoes.busca', 'sessoes.filtros', 'sessoes.grupo', 'sessoes.lista', 'nova', 'menu.sessoes'], list: 5, folded: 5 },
-  { id: 'kanban', title: 'Kanban', wide: ['kanban.novo', 'kanban.coluna', 'kanban.coluna.waiting', 'kanban.card', 'kanban.ajustes', 'menu.kanban'], list: 5, folded: 5 },
-  { id: 'maquinas', title: 'Máquinas', wide: ['maquinas.adicionar', 'maquina.abrir', 'acao.session', 'acao.terminal', 'medidas', 'maquina.aviso', 'menu.maquinas'], list: 7, folded: 6 },
-  { id: 'projetos', title: 'Projetos', wide: ['projetos.adicionar', 'projetos.busca', 'projetos.grupo', 'projetos.abrir', 'projetos.sessao', 'projetos.medidas', 'menu.projetos'], list: 6, folded: 6 },
+  { id: 'painel', title: 'Home', wide: ['acao.session', 'acao.ask', 'acao.terminal', 'medidas', 'painel.espera', 'painel.projetos', 'busca', 'nova', 'menu.home'], list: 9 },
+  { id: 'sessoes', title: 'Sessões', wide: ['sessoes.nova', 'sessoes.busca', 'sessoes.filtros', 'sessoes.grupo', 'sessoes.lista', 'nova', 'menu.sessoes'], list: 6 },
+  { id: 'kanban', title: 'Kanban', wide: ['kanban.novo', 'kanban.coluna', 'kanban.coluna.waiting', 'kanban.card', 'kanban.ajustes', 'menu.kanban'], list: 5 },
+  { id: 'maquinas', title: 'Máquinas', wide: ['maquinas.adicionar', 'maquina.abrir', 'acao.session', 'acao.terminal', 'medidas', 'maquina.aviso', 'menu.maquinas'], list: 7 },
+  { id: 'projetos', title: 'Projetos', wide: ['projetos.adicionar', 'projetos.busca', 'projetos.grupo', 'projetos.abrir', 'projetos.sessao', 'projetos.medidas', 'menu.projetos'], list: 6 },
 ] as const
 const WORDS = {
   'pt-BR': { open: 'Conhecer as telas', next: /^(Entendi, próxima tela|Entendi, concluir)$/, example: 'Dados de exemplo', away: 'Fora da vista' },
@@ -123,7 +123,11 @@ for (const language of ['pt-BR', 'en', 'es', 'fr'] as const) test('o destaque mo
       await fold.click()
       await expect(fold).toHaveAttribute('aria-expanded', 'false')
       const open = await settled(page)
-      expect(open.holes.length, what + ': alvos à vista com a lista recolhida').toBeGreaterThanOrEqual(screen.folded)
+      expect(open.holes.map(hole => hole.name).sort(), what + ': com a lista recolhida, todos os alvos à vista juntos').toEqual(state.notes.map(note => note.name).sort())
+      // O recorte de um item do menu não passa da barra: nada do que está atrás aparece por ele.
+      const bar = await page.locator('nav:visible').last().boundingBox(), menu = open.holes.find(hole => hole.name.startsWith('menu.'))!
+      // Máquinas e Projetos ficam no menu do topo; as outras, na barra de baixo.
+      if (['painel', 'sessoes', 'kanban'].includes(screen.id)) { expect(menu.y, what + ': recorte do menu dentro da barra').toBeGreaterThanOrEqual(bar!.y - 0.5); expect(menu.y + menu.h, what + ': recorte do menu dentro da barra').toBeLessThanOrEqual(bar!.y + bar!.height + 0.5) }
       expect(inside(open.holes, open.view, open.sheet!.y + 1), what + ': recolhida, alvo atrás da folha').toEqual([])
       expect(pairs(open.holes), what + ': recolhida, recorte sobre recorte').toEqual([])
       await expect(layer.locator('[data-example]')).toBeVisible()
@@ -221,6 +225,26 @@ test('recarregar, voltar pelo navegador ou cair a conexão devolve o que é da p
   await page.goBack()
   await expect(spot(page)).toHaveCount(0)
   await expect(page).toHaveURL(/#\/tutorial$/)
+  await page.goto('/#/')
+  await expect(page.getByRole('main').getByText('Desktop de casa').first()).toBeVisible()
+  await expect(page.getByText('Servidor de exemplo')).toHaveCount(0)
+})
+
+test('a sessão de verdade vence durante o tutorial: ao sair aparece a tela de entrada, sem sobra do exemplo', async ({ page }) => {
+  const net = watch(page)
+  await open(page)
+  await expect(page.locator('#root').getByText('Servidor de exemplo').first()).toBeAttached()
+  // O servidor esquece todas as credenciais: a de verdade venceu, com o exemplo na tela.
+  await mock(page, 'expire')
+  await page.keyboard.press('Escape')
+  await expect(spot(page)).toHaveCount(0)
+  await expect(page.getByLabel('Senha de acesso')).toBeVisible()
+  await expect(page.getByText('Sessão expirada. Entre novamente.')).toBeVisible()
+  await expect(page.getByText(/de exemplo|Dados de exemplo/)).toHaveCount(0)
+  expect(net.leaked()).toEqual([])
+  // E entrar de novo traz o que é da pessoa.
+  await page.getByLabel('Senha de acesso').fill('otg-demo-1234')
+  await page.getByRole('button', { name: 'Entrar' }).click()
   await page.goto('/#/')
   await expect(page.getByRole('main').getByText('Desktop de casa').first()).toBeVisible()
   await expect(page.getByText('Servidor de exemplo')).toHaveCount(0)

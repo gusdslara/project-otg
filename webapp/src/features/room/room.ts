@@ -11,7 +11,8 @@ export const WINDOWS: readonly Window[] = ['30min', '2h', 'hoje']
 const HOUR = 3_600_000
 /** Uma pergunta que ninguém respondeu em um dia já não é de agora. */
 const PATIENCE = 24 * HOUR
-export const since = (window: Window, now: number): number => window === '30min' ? now - HOUR / 2 : window === '2h' ? now - 2 * HOUR : new Date(now).setHours(0, 0, 0, 0)
+/** "Hoje" nunca mostra menos do que "2 horas": logo depois da meia-noite, quem acabou de terminar continua na tela. */
+export const since = (window: Window, now: number): number => window === '30min' ? now - HOUR / 2 : window === '2h' ? now - 2 * HOUR : Math.min(new Date(now).setHours(0, 0, 0, 0), now - 2 * HOUR)
 
 /** typing e thinking: trabalhando. hand: chama a pessoa. waiting: parada na mesa. resting: terminou. */
 export type Pose = 'typing' | 'thinking' | 'hand' | 'waiting' | 'resting'

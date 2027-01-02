@@ -16,7 +16,7 @@ import type { Mark, Screen } from './screens'
  *
  * Enquanto está aberto, a tela de trás não recebe toque, foco nem atalho de teclado: nada do que aparece ali pode ser acionado.
  */
-interface Seen { mark: Mark; index: number; node: HTMLElement; box: Box; /** Inteiro dentro da área em que a tela aparece. */ shown: boolean }
+interface Seen { mark: Mark; index: number; node: HTMLElement; box: Box; /** A barra em que o alvo mora (o menu de baixo, o topo): o recorte não passa dela, para não mostrar um pedaço do que está atrás. */ bar?: Box; /** Inteiro dentro da área em que a tela aparece. */ shown: boolean }
 interface Props { screen: Screen; /** O alvo do passo que abriu o destaque: já nasce realçado. */ focus?: string; at: number; total: number; onNext(): void; onExit(): void }
 
 const HOLE = 6, NARROW = 768, LOW = 560
@@ -44,7 +44,7 @@ function seenBox(node: HTMLElement, limit: number): Box {
 const inView = (whole: Box, seen: Box) => seen.w >= whole.w - 2 && seen.h >= Math.min(whole.h, 96) - 2 && seen.y <= whole.y + 2
 /** O elemento de um alvo: entre os que a tela desenha com aquele nome, o primeiro que está à vista; sem nenhum à vista, o primeiro. */
 function nodeOf(mark: Mark, limit: number): HTMLElement | undefined {
-  const all = [...document.querySelectorAll<HTMLElement>(`[data-tutorial~="${mark.target}"]`)].map(node => mark.first ? node.firstElementChild as HTMLElement | null : node).filter(node => node !== null).filter(node => node.getClientRects().length > 0)
+  const all = [...document.querySelectorAll<HTMLElement>(`[data-tutorial~="${mark.target}"]`)].map(node => mark.first || getComputedStyle(node).display === 'contents' ? node.firstElementChild as HTMLElement | null : node).filter(node => node !== null).filter(node => node.getClientRects().length > 0)
   return all.find(node => inView(boxOf(node), seenBox(node, limit))) ?? all[0]
 }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -57,7 +57,8 @@ export function Spotlight({ screen, focus, at, total, onNext, onExit }: Props) {
   const [sizes, setSizes] = useState<{ notes: Record<number, Size>; head?: Size; sheet: number }>({ notes: {}, sheet: 0 })
   const [active, setActive] = useState<number>()
   /** A lista recolhida: a folha fica só com o cabeçalho, e a tela de trás aparece quase inteira, com os números. */
-  const [folded, setFolded] = useState(false)
+  const [folded, setFolded] = useState(false), seenRef = useRef<Seen[]>([])
+  useEffect(() => { seenRef.current = seen })
   /** Nesta janela as legendas não couberam ao lado dos alvos: fica a lista, até a janela mudar de tamanho. */
   const [crowdedAt, setCrowdedAt] = useState('')
   const sizeKey = view.w + 'x' + view.h
@@ -78,9 +79,10 @@ export function Spotlight({ screen, focus, at, total, onNext, onExit }: Props) {
       if (!node || used.has(node)) return []
       used.add(node)
       const whole = boxOf(node), box = seenBox(node, limit), shown = inView(whole, box)
-      return [{ mark, index, node, box: shown ? box : whole, shown }]
+      const bar = node.closest('nav, header')
+      return [{ mark, index, node, box: shown ? box : whole, shown, ...(bar ? { bar: boxOf(bar) } : {}) }]
     })
-    setSeen(old => old.length === list.length && old.every((item, n) => item.node === list[n]!.node && item.shown === list[n]!.shown && item.box.x === list[n]!.box.x && item.box.y === list[n]!.box.y && item.box.w === list[n]!.box.w && item.box.h === list[n]!.box.h) ? old : list)
+    setSeen(old => old.length === list.length && old.every((item, n) => item.node === list[n]!.node && item.shown === list[n]!.shown && item.box.x === list[n]!.box.x && item.box.y === list[n]!.box.y && item.box.w === list[n]!.box.w && item.box.h === list[n]!.box.h && item.bar?.y === list[n]!.bar?.y && item.bar?.h === list[n]!.bar?.h) ? old : list)
     setSizes(old => {
       const next = { notes: Object.fromEntries([...notes.current].map(([index, node]) => [index, { w: node.offsetWidth, h: node.offsetHeight }])) as Record<number, Size>, head: head.current ? { w: head.current.offsetWidth, h: head.current.offsetHeight } : undefined, sheet: sheet.current?.offsetHeight ?? 0 }
       return JSON.stringify(next) === JSON.stringify(old) ? old : next
@@ -104,8 +106,9 @@ export function Spotlight({ screen, focus, at, total, onNext, onExit }: Props) {
   const holes = useMemo(() => shown.map(item => {
     const gap = Math.min(...shown.filter(other => other !== item).map(other => Math.max(other.box.x - item.box.x - item.box.w, item.box.x - other.box.x - other.box.w, other.box.y - item.box.y - item.box.h, item.box.y - other.box.y - other.box.h)).map(space => Math.max(0, space)), HOLE * 2)
     const wide = grow(item.box, Math.min(HOLE, Math.floor(gap / 2)))
-    const x = Math.max(wide.x, 2), y = Math.max(wide.y, 2)
-    return { ...item, hole: { x, y, w: Math.min(wide.x + wide.w, view.w - 2) - x, h: Math.min(wide.y + wide.h, stage - 2) - y } }
+    const bar = item.bar ?? { x: 0, y: 0, w: view.w, h: view.h }
+    const x = Math.max(wide.x, 2, bar.x), y = Math.max(wide.y, 2, bar.y)
+    return { ...item, hole: { x, y, w: Math.min(wide.x + wide.w, view.w - 2, bar.x + bar.w) - x, h: Math.min(wide.y + wide.h, stage - 2, bar.y + bar.h) - y } }
   }).filter(item => item.hole.w > 0 && item.hole.h > 0), [shown, view, stage])
   /** Pronto para ser lido: a folha já foi medida e a tela de trás já coube acima dela. */
   const fits = !compact || (sizes.sheet > 0 && shown.every(item => item.box.y + item.box.h <= stage + 1))
@@ -117,6 +120,17 @@ export function Spotlight({ screen, focus, at, total, onNext, onExit }: Props) {
   }, [compact, headBox, shown, sizes.notes, view])
   if (layout?.crowded && crowdedAt !== sizeKey) setCrowdedAt(sizeKey)
 
+  // Ao recolher a lista a tela de trás cresce; se ainda sobra alvo fora da vista, ela rola até o primeiro alvo ficar no alto, para caberem todos.
+  const fold = () => {
+    const next = !folded
+    setFolded(next)
+    if (next) setTimeout(() => {
+      const inside = seenRef.current.filter(item => scrollerOf(item.node)), scroller = scrollerOf(inside[0]?.node)
+      if (!scroller || inside.every(item => item.shown)) return
+      const top = Math.min(...inside.map(item => item.node.getBoundingClientRect().top)) - scroller.getBoundingClientRect().top
+      if (top > 12) scroller.scrollBy({ top: top - 12 })
+    }, 320)
+  }
   const reach = (item: Seen) => {
     setActive(item.index)
     if (!item.shown) item.node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: calm() ? 'auto' : 'smooth' })
@@ -177,9 +191,13 @@ export function Spotlight({ screen, focus, at, total, onNext, onExit }: Props) {
 
       {compact ? (
         <div ref={sheet} data-sheet className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[50dvh] max-w-xl animate-sheet flex-col gap-2 md:max-h-[46dvh] md:max-w-4xl rounded-t-2xl border border-b-0 bg-surface px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-lift short:max-h-[56dvh] short:gap-1.5 short:pt-2 sm:px-4">
-          <div className="flex items-center gap-2"><h2 id={titleId} ref={title} tabIndex={-1} className="min-w-0 flex-1 truncate outline-none">{t(screen.title)}</h2>{count}<Button size="sm" variant="primary" className="hidden short:inline-flex" onClick={onNext}>{last ? t('Concluir') : t('Próxima tela')}<ArrowRight aria-hidden /></Button><IconButton icon={folded ? ChevronUp : ChevronDown} label={folded ? t('Abrir a lista') : t('Recolher a lista e ver a tela')} aria-expanded={!folded} aria-controls={listId} onClick={() => setFolded(old => !old)} /><IconButton icon={X} label={t('Sair do tutorial')} className="-mr-1.5" onClick={onExit} /></div>
+          <div className="flex items-center gap-2"><h2 id={titleId} ref={title} tabIndex={-1} className={folded ? 'sr-only' : 'min-w-0 flex-1 truncate outline-none'}>{t(screen.title)}</h2>
+            {folded ? <p data-example className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-warn-soft px-2.5 text-[0.8rem] font-semibold leading-snug"><FlaskConical className="size-4 shrink-0 text-warn" aria-hidden /><span className="truncate">{t('Dados de exemplo')}</span></p> : count}
+            {folded ? <IconButton variant="primary" icon={ArrowRight} label={last ? t('Concluir') : t('Próxima tela')} onClick={onNext} />
+              : <Button size="sm" variant="primary" className="hidden short:inline-flex" onClick={onNext}>{last ? t('Concluir') : t('Próxima tela')}<ArrowRight aria-hidden /></Button>}
+            <IconButton icon={folded ? ChevronUp : ChevronDown} label={folded ? t('Abrir a lista') : t('Recolher a lista e ver a tela')} aria-expanded={!folded} aria-controls={listId} onClick={fold} /><IconButton icon={X} label={t('Sair do tutorial')} className="-mr-1.5" onClick={onExit} /></div>
           <div className="sr-only">{lead}</div>
-          {example(t('Nada aqui é acionado.'))}
+          {folded ? null : example(t('Nada aqui é acionado.'))}
           <ol id={listId} hidden={folded} aria-label={t('O que cada botão faz')} className="-mx-1 grid min-h-14 flex-1 content-start gap-px overflow-y-auto overscroll-contain md:grid-cols-2 md:gap-x-3">
             {seen.map((item, n) => (
               <li key={item.index}><button type="button" data-note={item.mark.target} aria-pressed={lit === item.index} onClick={() => reach(item)}
@@ -189,7 +207,7 @@ export function Spotlight({ screen, focus, at, total, onNext, onExit }: Props) {
               </button></li>
             ))}
           </ol>
-          <div className="flex justify-end short:hidden">{next}</div>
+          {folded ? null : <div className="flex justify-end short:hidden">{next}</div>}
         </div>
       ) : <>
         <ol aria-label={t('O que cada botão faz')} className="contents">

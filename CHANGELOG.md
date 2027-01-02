@@ -2,6 +2,15 @@
 
 Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber antes de atualizar vem primeiro.
 
+## 0.23.1
+
+### Corrigido
+
+- **Tutorial no celular: todos os botões de uma vez.** Com a lista recolhida, os botões principais de cada tela ficam todos à vista juntos. Antes, a Home mostrava 7 de 9 e Máquinas, 6 de 7. Em Sessões, o botão de filtros entrou no destaque. Num celular de tela bem baixa, o que não couber diz isso na lista, e um toque leva até lá.
+- **O recorte de um item do menu não passa mais da barra** nem mostra um pedaço do texto de trás.
+- **Um pedido de exemplo que se atrasa nunca chega ao servidor.** Ao sair do tutorial, o que ainda estava no ar é cancelado na própria página.
+- **Escritório: "Hoje" não esconde mais quem acabou de terminar** logo depois da meia-noite.
+
 ## 0.23.0
 
 ### Antes de atualizar

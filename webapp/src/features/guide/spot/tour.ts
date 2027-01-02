@@ -1,5 +1,5 @@
 import { createStore } from '@/lib/store'
-import { enterExample, leaveExample } from '../demo/mode'
+import { enterExample, leaveExample, oneMachine } from '../demo/mode'
 import { setStage, tour } from '../stage'
 import { screenOf } from './screens'
 
@@ -18,7 +18,7 @@ setStage({
   show(step) {
     clearTimeout(leaving)
     if (!screenOf(step.route)) { leaveExample(); return }
-    void enterExample()
+    void enterExample().then(() => oneMachine(screenOf(step.route)?.id === 'painel'))
   },
   // Entre uma tela e a próxima o palco é desfeito e refeito em seguida: o exemplo só acaba se ninguém o pedir de novo.
   hide() {
