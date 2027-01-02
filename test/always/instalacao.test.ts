@@ -221,7 +221,7 @@ test('sem systemd e sem cron, o setup diz que ninguém liga o OTG na partida', a
 })
 
 test('Termux: o script da partida existe sempre, segura o celular acordado e liga o OTG sem nada do terminal pronto', async () => {
-  const { host, gone, back, out } = await installed({ termux: true }, host => host.tool('termux-wake-lock', ':')), prefix = host.env.PREFIX!, runner = join(prefix, 'bin/otg-host')
+  const { host, gone, back, out } = await installed({ termux: true }, host => { host.tool('termux-wake-lock', ':'); mkdirSync(join(host.env.PREFIX!, 'var/service'), { recursive: true }) }), prefix = host.env.PREFIX!, runner = join(prefix, 'bin/otg-host')
   try {
     assert.match(out, /Termux:Boot/)
     const boot = termuxBootIn(host.home)
