@@ -109,6 +109,8 @@ export interface RelayContext {
   notify(users: string[] | 'admins', notice: PushNotice): void
   /** Where the modules keep what is theirs. Without a Postgres, whoever needs it says so. */
   database?: Pool; stateDir?: string; secrets: SecretBox
+  /** The owner of the relay wants no machine to give work to another. */
+  apart?: boolean
   /** What one module offers to the others. It starts empty: whoever uses it handles the absence. */
   services: { cloud?: CloudService; hostinger?: HostingerCaller; names?: NamesService; costs?: CostService; kept?: KeptService
     /** What somebody wrote that each machine costs in that month, not counting what stays when it is off, like a domain. */

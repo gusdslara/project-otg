@@ -1103,6 +1103,7 @@
   "Esta máquina não está ligada a um painel, e sem ele nada vai para outra.": "This machine is not connected to a panel, and without one nothing goes to another machine.",
   "O painel não respondeu, e é ele que conhece as outras máquinas. Tente de novo.": "The panel did not answer, and it is what knows the other machines. Try again.",
   "O painel é de uma versão que não envia frentes a outras máquinas. Atualize-o.": "The panel’s version cannot send workstreams to other machines. Update it.",
+  "Este painel está configurado para não mandar trabalho de uma máquina a outra.": "This panel is set up not to send work from one machine to another.",
   "O painel é de uma versão que não envia frentes a outras máquinas.": "The panel’s version cannot send workstreams to other machines.",
   "O painel recusou.": "The panel refused.",
   "Máquina não encontrada: {{name}}.": "Machine not found: {{name}}.",

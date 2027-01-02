@@ -10,6 +10,7 @@ const SPEAKS = new Set(['/v1/start', '/v1/resume', '/v1/message', '/v1/queue'])
 const GONE = 'O acesso de quem pediu este trabalho terminou. Entre no painel, abra a conversa e continue a frente por lá.', NOBODY = 'O painel não sabe quem pediu este trabalho. Mande uma mensagem à conversa pelo painel e peça para tentar de novo.'
 /** A reading is asked again when the conversation changed, or after this. */
 const FRESH_MS = 30_000
+const APART = 'Este painel está configurado para não mandar trabalho de uma máquina a outra.'
 const wait = (why: string) => reply({ state: 'wait', why }), refused = (why: string) => reply({ state: 'refused', why })
 
 /**
@@ -53,6 +54,7 @@ export const teamModule: RelayModuleFactory = (context): RelayModule => {
     if (!who) throw new HttpError(409, NOBODY)
     if (!context.person(who.credential, host)) throw new HttpError(409, GONE)
     await book.hold(host, team, session, who)
+    if (context.apart) return reply({ machines: Object.fromEntries(names.map(name => [name, { error: APART }])) })
     const all = reached(who, host).map(item => ({ ...item, name: nameOf(item.id) }))
     return reply({ machines: Object.fromEntries(names.map(name => {
       const clean = name.trim().toLowerCase(), exact = all.filter(item => item.id.toLowerCase() === clean || item.name.toLowerCase() === clean), found = exact.length ? exact : all.filter(item => item.name.toLowerCase().includes(clean))
@@ -82,6 +84,8 @@ export const teamModule: RelayModuleFactory = (context): RelayModule => {
     const who = await holder(host, body.team), team = String(body.team), opening = object(body.opening), run = id(opening.run, 'Frente'), repo = string(body.repo, 'Repositório', 300), agent = string(opening.agent, 'Agente', 40)
     if (!context.person(who.credential, host)) return refused(GONE)
     let target = (await book.place(host, team, run))?.target, project: string | undefined
+    // One that was already sent is still followed there. Nothing else leaves.
+    if (context.apart && target === undefined) return refused(APART)
     const known = target !== undefined, wanted = body.wanted === null || body.wanted === undefined ? undefined : string(body.wanted, 'Máquina', 128)
     if (target || wanted) {
       const at = target ?? wanted!, person = inMachine(who, at)

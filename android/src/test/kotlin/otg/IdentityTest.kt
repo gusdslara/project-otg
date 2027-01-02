@@ -20,9 +20,11 @@ class IdentityTest {
     @Test
     fun `nenhum endereço de verdade no código`() {
         val example = Regex("(^|\\.)(exemplo|example|test|localhost|google|android|apache|w3|gradle|mozilla)\\b|^a\\.b$|^(127\\.|0\\.0\\.0\\.0|203\\.0\\.113\\.)")
+        // Do app do servidor: o DNS público de dentro da caixa, e de onde vem o código do proot.
+        val public = listOf("1.1.1.1", "8.8.8.8").map { "./src/server/kotlin/otg/Box.kt: $it" } + listOf("5.1.107.107", "github.com", "www.samba.org").map { "./servidor/proot.sh: $it" }
         val found = files.flatMap { file ->
             Regex("https?://([a-zA-Z0-9.-]+\\.[a-zA-Z0-9-]+)|\\b(\\d{1,3}(?:\\.\\d{1,3}){3})\\b").findAll(file.readText()).map { it.groupValues.drop(1).first(String::isNotEmpty) }.filterNot(example::containsMatchIn).map { file.path + ": " + it }
-        }
+        }.filterNot { it in public }
         assertEquals(emptyList<String>(), found)
     }
 
@@ -41,7 +43,7 @@ class IdentityTest {
     @Test
     fun `o pacote e a assinatura são os do app publicado`() {
         val build = File("build.gradle.kts").readText()
-        assertEquals("otg.project", Regex("applicationId = \"([^\"]+)\"").findAll(build).map { it.groupValues[1] }.distinct().single())
+        assertEquals(listOf("otg.project", "otg.project.server"), Regex("applicationId = \"([^\"]+)\"").findAll(build).map { it.groupValues[1] }.distinct().toList())
         assertEquals("30", Regex("minSdk = (\\d+)").findAll(build).map { it.groupValues[1] }.distinct().single())
     }
 }

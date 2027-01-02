@@ -35,6 +35,24 @@ class BoxTest {
     private fun open(tar: ByteArray, wanted: (String) -> Boolean = { true }) = File(folder.root, "caixa").also { Box.unpack(tar.inputStream(), it, wanted) }
 
     @Test
+    fun `um app mais novo pergunta uma vez se troca o servidor, e não insiste`() {
+        assertTrue(ServerActivity.offers("0.23.0", "0.22.0", null))
+        assertTrue(ServerActivity.offers("0.24.0", "0.22.0", "0.23.0"))
+        assertFalse(ServerActivity.offers("0.23.0", "0.22.0", "0.23.0"))
+        assertFalse(ServerActivity.offers("0.23.0", "0.23.0", null))
+        assertFalse(ServerActivity.offers("0.23.0", null, null))
+    }
+
+    @Test
+    fun `o app do servidor entra no painel deste aparelho também na versão publicada, e em nenhum outro sem HTTPS`() {
+        assertTrue(Vault.ownDevice(debug = false))
+        assertFalse(Vault.ownDevice(debug = false, flavor = "phone"))
+        assertEquals("http://localhost:8787", Vault.endpoint("http://localhost:8787/", Vault.ownDevice(debug = false)))
+        assertThrows(Throwable::class.java) { Vault.endpoint("http://otg.exemplo.com", Vault.ownDevice(debug = false)) }
+        assertThrows(Throwable::class.java) { Vault.endpoint("http://localhost:8787", Vault.ownDevice(debug = false, flavor = "phone")) }
+    }
+
+    @Test
     fun `abre pastas arquivos links e nomes compridos`() {
         val long = "usr/" + "pasta-comprida/".repeat(9) + "nome.txt"
         val pax = "path=$long-pax\n".let { "${it.length + 4} $it" }

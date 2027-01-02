@@ -4,6 +4,8 @@
 set -u
 HOME=${HOME:-/home/otg} PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin; export HOME PATH
 cd "$HOME" || exit 1
+# Trocar de versão para o OTG por um tempo. Sair nessa hora ligaria a antiga no meio da troca, ou deixaria o Windows desligar a caixa.
+trocando() { grep -lq 'atualizar-pc[.]sh' /proc/[0-9]*/cmdline 2>/dev/null; }
 case ${1-ligar} in
   ligar)
     if [ ! -f "$HOME/.config/project-otg/host.json" ] || [ ! -x "$HOME/.local/bin/otg-host" ]; then
@@ -16,7 +18,8 @@ case ${1-ligar} in
     fi
     trap 'otg-host stop; exit 0' TERM INT HUP
     echo 'etapa: ligado'
-    while otg-host vigiado; do sleep 5 & wait $!; done
+    # Entre a troca que termina e o OTG que volta há um instante: a segunda olhada é por ele.
+    while otg-host vigiado || trocando || { sleep 2; otg-host vigiado; }; do sleep 5 & wait $!; done
     # O laço que religa o OTG sumiu: quem chamou abre de novo.
     exit 1 ;;
   desligar) exec otg-host stop ;;

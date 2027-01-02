@@ -131,10 +131,10 @@ class ServerService : Service() {
         state.value = State.Ready(box.address, code)
     }
 
-    /** Só por um toque da pessoa. Quem troca guarda uma cópia e volta sozinho se a versão nova não ligar. */
+    /** Só por um toque da pessoa. O caminho é inteiro porque o otg da conta vem antes, e quem abre o que o app trouxe é o do pacote. Quem troca guarda uma cópia e volta sozinho se a versão nova não ligar. */
     private suspend fun update() {
         state.value = State.Starting(false)
-        runInterruptible { box.run("otg", "atualizar", "--yes").let { asked -> asked.inputStream.bufferedReader().forEachLine { Log.i(TAG, it) }; asked.waitFor() } }
+        runInterruptible { box.run("/usr/bin/otg", "atualizar", "--yes").let { asked -> asked.inputStream.bufferedReader().forEachLine { Log.i(TAG, it) }; asked.waitFor() } }
         ready()
     }
 

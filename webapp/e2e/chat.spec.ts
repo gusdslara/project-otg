@@ -614,3 +614,22 @@ test('com a máquina sem conexão a ação que rodava para de girar e de contar 
   await expect(page.getByText('A máquina está sem conexão. O que você escrever fica guardado aqui', { exact: false })).toBeVisible({ timeout: 15_000 })
   await expect(log.locator('.animate-spin')).toHaveCount(0)
 })
+
+test('girar o celular com o seletor aberto não o fecha', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'O computador abre um painel, e não a folha.')
+  await login(page)
+  await page.getByRole('button', { name: 'Nova', exact: true }).first().click()
+  const form = page.getByRole('dialog', { name: 'Nova sessão' })
+  await expect(form.getByRole('combobox', { name: 'Projeto' })).toBeEnabled()
+  await form.getByRole('button', { name: /^Agente: / }).click()
+  const picker = page.getByRole('dialog', { name: 'Agente, modelo e esforço' })
+  for (const [width, height] of [[844, 390], [390, 844]] as const) {
+    await page.setViewportSize({ width, height })
+    // A folha que saía devolvia o foco um instante depois, e era isso que fechava o painel.
+    await page.waitForTimeout(400)
+    await expect(picker).toBeVisible()
+  }
+  await picker.getByRole('button', { name: 'Usar esta escolha' }).click()
+  await expect(picker).toHaveCount(0)
+  await expect(form).toBeVisible()
+})

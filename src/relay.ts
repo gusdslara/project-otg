@@ -106,7 +106,7 @@ export function createRelay(
   webPassword?: { salt: string; hash: string },
   github?: (data: Data) => Promise<Data>,
   onHostHashUpdated?: (hostId: string, hash: string) => boolean | Promise<boolean>,
-  { push, kanban, devices, onDevices, records, onRecords, access, onAccess, directory, audit, stateDir = process.env.OTG_STATE_DIR || undefined, secretFile = stateDir && join(stateDir, 'secret.key'), database, modules: extra = [] }: {
+  { push, kanban, devices, onDevices, records, onRecords, access, onAccess, directory, audit, stateDir = process.env.OTG_STATE_DIR || undefined, secretFile = stateDir && join(stateDir, 'secret.key'), database, apart = false, modules: extra = [] }: {
     push?: Push
     /** As a function when the database may come later; it throws while the board is out. */
     kanban?: Kanban | (() => Kanban | undefined)
@@ -125,6 +125,8 @@ export function createRelay(
     /** What the modules use to keep something: a folder and the Postgres. Without the second they say what is missing. */
     stateDir?: string
     database?: Pool
+    /** No machine gives work to another. It is decided here because a machine would not respect its own setting if somebody took it. */
+    apart?: boolean
     modules?: RelayModuleFactory[]
   } = {},
 ) {
@@ -1244,7 +1246,7 @@ export function createRelay(
       // A button acts without the page being open, so it has to say on which machine.
       push?.notify({ ...notice, ...(notice.actions ? { machine } : {}), to: users === 'admins' ? { admins: true } : anywhere ? { people: users } : { machine, users, ...(can ? { can } : {}) } }, key)
     },
-    audit: write, tellAdmins, directory, credentials, machines: registry, database, stateDir, secrets, services: {},
+    audit: write, tellAdmins, directory, credentials, machines: registry, database, stateDir, secrets, apart, services: {},
     accounts: { signIn, cipher, attempt, enter: signedIn, end, endDevice, dropNotices, enrollment, view: viewOf, machines: machinesFor },
   }
   for (const create of [...relayModuleFactories, ...extra]) modules.push(create(context))

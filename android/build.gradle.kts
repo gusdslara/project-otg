@@ -186,8 +186,8 @@ android {
         applicationId = "otg.project"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2201
-        versionName = "0.22.1"
+        versionCode = 2300
+        versionName = "0.23.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "UPDATES", updates.isNotEmpty().toString())
         manifestPlaceholders["updates"] = updates

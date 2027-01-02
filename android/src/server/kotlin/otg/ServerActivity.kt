@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +87,14 @@ class ServerActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notices.launch(Manifest.permission.POST_NOTIFICATIONS) else ServerService.start(this)
     }
 
+    /** Até a versão trazida por um app mais novo ser vista, abrir o app passa por Manage, que pergunta antes de trocar. */
+    private val seen by lazy { getSharedPreferences("servidor-versao", MODE_PRIVATE) }
+
+    private fun offered() = offers(box.carried, box.installed, seen.getString(SEEN, null))
+
     private fun enter() {
+        box.carried?.let { seen.edit { putString(SEEN, it) } }
+        Otg.api(this).vault.suggest(box.address)
         startActivity(Intent(this, OtgActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
     }
@@ -118,7 +126,7 @@ class ServerActivity : ComponentActivity() {
         val now by ServerService.state.collectAsState()
         val entered = remember { Otg.api(this).vault.machines().isNotEmpty() }
         val ready = now as? ServerService.State.Ready
-        LaunchedEffect(ready, managing) { if (ready != null && ready.code == null && !managing) enter() }
+        LaunchedEffect(ready, managing) { if (ready != null && ready.code == null && !managing) { if (offered()) managing = true else enter() } }
         Column(Modifier.safeDrawingPadding()) {
             Page(tr(R.string.server_app_name)) {
                 Image(painterResource(R.drawable.otg_mark), null, Modifier.align(Alignment.CenterHorizontally).size(96.dp))
@@ -192,6 +200,10 @@ class ServerActivity : ComponentActivity() {
 
     companion object {
         const val MANAGE = "manage"
+        private const val SEEN = "vista"
+
+        /** O app trouxe um servidor mais novo que o em uso, e a pessoa ainda não respondeu sobre ele. */
+        fun offers(carried: String?, installed: String?, seen: String?) = carried != null && installed != null && carried != seen && isNewer(carried, installed)
 
         /** "1.10.0" vem depois de "1.9.0". */
         fun isNewer(version: String, than: String): Boolean {

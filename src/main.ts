@@ -32,6 +32,7 @@ import { claudeHook, hookSettings, readHookInput } from './claude-hook.ts'
 import { installAgents, runSetup } from './setup.ts'
 import { runSetupAdmin, runSetupHostinger, runSetupRelay } from './setup-relay.ts'
 import { isLocal, keepPanel, openPanel, runOpen, runSetupLocal } from './local/index.ts'
+import { runUpdate } from './local/package.ts'
 import { runGuide } from './guide/terminal.ts'
 import { runDoctor } from './doctor.ts'
 import { runDev } from './dev/cli.ts'
@@ -168,6 +169,7 @@ async function boot() {
   // With nothing after it, otg is for who just wants to use it: the first steps, and the panel once they are done.
   if (mode === 'guia' || (!mode && process.stdin.isTTY)) return runGuide(mode ? process.argv.slice(3) : ['--uma-vez'])
   if (mode === 'versao' || mode === '--version') return console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
+  if (mode === 'atualizar') { process.exitCode = runUpdate(process.argv.slice(3)); return }
   if (mode === 'abrir') return runOpen(process.argv.slice(3))
   if (mode === 'doctor') return runDoctor(process.argv.slice(3))
   if (mode === 'dev') return runDev(process.argv.slice(3))
@@ -185,7 +187,7 @@ async function boot() {
     return
   }
   if (!['host', 'relay', 'painel', 'pair', 'devices', 'allow-terminal', 'deny-terminal', 'revoke', 'revoke-all', 'claude-hook', 'hook-settings'].includes(mode)) {
-    console.log('Uso: node src/main.ts host|relay|setup|guia|abrir|versao|doctor|dev|manter-ligada|travas|agents|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
+    console.log('Uso: node src/main.ts host|relay|setup|guia|abrir|atualizar|versao|doctor|dev|manter-ligada|travas|agents|pair|devices|allow-terminal|deny-terminal|revoke|revoke-all|hook-settings CONFIG.json [APARELHO]. Gere credenciais com node src/main.ts host-token.')
     return
   }
   const own = mode === 'painel' ? await openPanel(string(file, 'Pasta do painel', 4096)) : undefined
@@ -241,7 +243,7 @@ async function boot() {
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
       undefined,
       {
-        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names), githubModule({ kanban: () => board?.(), ...(data.githubToken ? { token: string(data.githubToken, 'Token GitHub', 512) } : {}) }), updatesModule({ stateDir: process.env.OTG_STATE_DIR, here: own && Object.keys(object(data.hosts))[0], off: data.versions === false })], database,
+        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names), githubModule({ kanban: () => board?.(), ...(data.githubToken ? { token: string(data.githubToken, 'Token GitHub', 512) } : {}) }), updatesModule({ stateDir: process.env.OTG_STATE_DIR, here: own && Object.keys(object(data.hosts))[0], off: data.versions === false })], database, apart: data.frontsAcross === false,
         devices: readSaved(devicesFile), onDevices: list => keep(devicesFile, list, 'a lista de aparelhos'),
         records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado das máquinas'),
         access: readSaved(accessFile), onAccess: list => keep(accessFile, list, 'os acessos'),

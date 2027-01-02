@@ -217,12 +217,15 @@ class Vault(context: Context, private val sealer: Sealer = KeystoreSealer) {
         /** Quantos aparelhos em espera já foram aprovados nesta execução: as telas abertas releem as máquinas a cada um. */
         val approved = MutableStateFlow(0)
 
-        /** Endereço base sem barra final. Só HTTPS; HTTP em loopback existe apenas nos builds de depuração. */
-        fun endpoint(value: String?): String {
+        /** HTTP sem certificado só fala com o próprio aparelho: no app que também é o servidor, e nos builds de depuração. */
+        fun ownDevice(debug: Boolean = BuildConfig.DEBUG, flavor: String = BuildConfig.FLAVOR) = debug || flavor == "server"
+
+        /** Endereço base sem barra final. Só HTTPS, a não ser com o servidor neste aparelho (ownDevice). */
+        fun endpoint(value: String?, own: Boolean = ownDevice()): String {
             val clean = value?.trim().orEmpty()
             if (clean.isEmpty()) return ""
             val uri = runCatching { URI(if ("://" in clean) clean else "https://$clean") }.getOrNull()
-            val loopback = BuildConfig.DEBUG && uri?.scheme == "http" && uri.host in setOf("localhost", "127.0.0.1")
+            val loopback = own && uri?.scheme == "http" && uri.host in setOf("localhost", "127.0.0.1")
             if (uri?.host.isNullOrEmpty() || uri.scheme != "https" && !loopback || uri.userInfo != null || uri.query != null || uri.fragment != null) {
                 throw Failure(400, tr(R.string.need_https))
             }
