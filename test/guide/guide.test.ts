@@ -6,6 +6,13 @@ import { createGuideStore } from '../../src/guide/store.ts'
 import { addUser, world } from '../access/world.ts'
 import { database, skip, startPostgres, stopCluster } from '../kanban/support.ts'
 
+/** pool.end() answers before its connections are closed, and the database stopping right after would still talk to them. */
+const ended = (pool: pg.Pool) => new Promise<void>(resolve => {
+  let open = pool.totalCount
+  pool.on('remove', () => { if (--open === 0) resolve() })
+  void pool.end().then(() => { if (open <= 0) resolve() })
+})
+
 await startPostgres()
 after(stopCluster)
 
@@ -25,7 +32,7 @@ describe('no banco', { skip }, () => {
       const young = await addUser(w.directory!, 'dev', { name: 'Bia' })
       assert.equal((await store.of(old)).firstUse.state, 'done')
       assert.equal((await store.of(young)).firstUse.state, 'pending')
-    } finally { await w.close(); await pool.end() }
+    } finally { await w.close(); await ended(pool) }
   })
 
   test('cada pessoa tem o próprio progresso, e duas abas ao mesmo tempo não perdem o da outra', async () => {
@@ -44,6 +51,6 @@ describe('no banco', { skip }, () => {
       assert.ok(done.tutorial.finishedAt)
       const again = await store.change('ana', { tutorial: { restart: true } })
       assert.deepEqual([again.tutorial.seen, again.tutorial.last, again.tutorial.finishedAt, again.tutorial.offered, again.firstUse.step], [[], null, null, true, 'ai'])
-    } finally { await pool.end() }
+    } finally { await ended(pool) }
   })
 })
