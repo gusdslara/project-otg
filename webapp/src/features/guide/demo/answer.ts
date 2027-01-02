@@ -9,7 +9,7 @@ import { MACHINES, world, type World } from './world'
  * O servidor das máquinas de exemplo, dentro da página. Responde o que as telas leem (GET) com os dados de world.ts, mantém o canal de eventos
  * aberto e calado, e recusa tudo o que mudaria alguma coisa: um pedido de exemplo nunca sai daqui para a rede.
  */
-export interface Real { /** A conta de verdade: o exemplo aparece com o nome e o alcance dela. */ me: Me | null | undefined; may(can: Capability): boolean; /** A credencial de verdade, só para o progresso do tutorial. */ token: string }
+export interface Real { /** A conta de verdade: o exemplo aparece com o nome e o alcance dela. */ me: Me | null | undefined; may(can: Capability): boolean; /** A credencial de verdade, só para o progresso do tutorial. */ token: string; /** Tela estreita: o exemplo menor (world.ts). */ small?: boolean }
 
 export const exampleDevices = (): Device[] => MACHINES.map(({ id, name }) => ({ id, name: tr(name), prefix: '/pc/' + id, token: EXAMPLE_TOKEN, online: true }))
 

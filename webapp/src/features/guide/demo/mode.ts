@@ -3,6 +3,7 @@ import type { Me } from '@/lib/contract'
 import { holdStorage } from '@/lib/store'
 import type { Device } from '@/lib/types'
 import { setDetour } from '@/lib/wire'
+import { pcFilter } from '@/live/hooks'
 import { meQuery, personOf } from '@/live/machines'
 import type { GuideState } from '../../../../../shared/guide'
 import { example } from './state'
@@ -14,6 +15,11 @@ import { example } from './state'
  * - o que a pessoa tem de verdade não aparece nem se mistura, e volta como estava ao sair (lend).
  * A única coisa de verdade que continua indo ao servidor é o progresso do próprio tutorial (guide), com a credencial da pessoa.
  */
+/** Tela estreita: o exemplo é menor, e a Home mostra uma máquina só (spot/tour.ts). */
+export const exampleSize = { small: false }
+let firstMachine = ''
+/** Na tela estreita a Home do exemplo mostra só a primeira máquina (o filtro de máquina do console), para os botões dela caberem juntos; nas outras telas, todas. */
+export function oneMachine(on: boolean) { if (leave) pcFilter.set(on && exampleSize.small ? firstMachine : '') }
 let leave: (() => void) | undefined
 let entering: Promise<void> | undefined
 
@@ -28,8 +34,12 @@ export function enterExample(): Promise<void> {
     const me = first ? own.getQueryData<Me | null>(meQuery(first).queryKey) : undefined
     const guide = own.getQueryData<GuideState>(guideKey(me))
     const person = personOf(me, access.get().user)
-    const devices: Device[] = exampleDevices()
-    const stopDetour = setDetour(answer({ me, may: person.may, token: first?.token ?? '' }))
+    // O tamanho do exemplo é o da tela em que o tutorial abriu.
+    const small = exampleSize.small = innerWidth < 768
+    const devices: Device[] = exampleDevices(), filtered = pcFilter.get()
+    firstMachine = devices[0]?.id ?? ''
+    pcFilter.set('')
+    const stopDetour = setDetour(answer({ me, may: person.may, token: first?.token ?? '', small }))
     holdStorage(true)
     const giveBack = lend(devices)
     // O progresso já lido vale para a tela de exemplo: o tutorial não pisca nem pergunta de novo.
@@ -40,7 +50,7 @@ export function enterExample(): Promise<void> {
     leave = () => {
       removeEventListener('offline', offline)
       const seen = queryClient.getQueryData<GuideState>(guideKey(me))
-      giveBack(); stopDetour(); holdStorage(false)
+      giveBack(); stopDetour(); holdStorage(false); pcFilter.set(filtered)
       // O que foi visto durante o exemplo é de verdade: volta com a pessoa.
       if (seen) queryClient.setQueryData(guideKey(me), seen)
       example.set(false)
