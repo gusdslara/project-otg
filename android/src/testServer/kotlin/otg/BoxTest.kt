@@ -35,6 +35,15 @@ class BoxTest {
     private fun open(tar: ByteArray, wanted: (String) -> Boolean = { true }) = File(folder.root, "caixa").also { Box.unpack(tar.inputStream(), it, wanted) }
 
     @Test
+    fun `o app do servidor entra no painel deste aparelho também na versão publicada, e em nenhum outro sem HTTPS`() {
+        assertTrue(Vault.ownDevice(debug = false))
+        assertFalse(Vault.ownDevice(debug = false, flavor = "phone"))
+        assertEquals("http://localhost:8787", Vault.endpoint("http://localhost:8787/", Vault.ownDevice(debug = false)))
+        assertThrows(Throwable::class.java) { Vault.endpoint("http://otg.exemplo.com", Vault.ownDevice(debug = false)) }
+        assertThrows(Throwable::class.java) { Vault.endpoint("http://localhost:8787", Vault.ownDevice(debug = false, flavor = "phone")) }
+    }
+
+    @Test
     fun `abre pastas arquivos links e nomes compridos`() {
         val long = "usr/" + "pasta-comprida/".repeat(9) + "nome.txt"
         val pax = "path=$long-pax\n".let { "${it.length + 4} $it" }
