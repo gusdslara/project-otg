@@ -19,6 +19,10 @@ describe('quem está no escritório', () => {
     expect(who(rows, 'hoje').resting).toEqual(['agora', 'antes', 'cedo'])
     expect(since('hoje', now)).toBe(new Date(2026, 10, 20).getTime())
   })
+  it('logo depois da meia-noite, "Hoje" não esconde quem acabou de terminar', () => {
+    const midnight = new Date(2026, 10, 20, 0, 5).getTime(), rows = [row('agora', { situation: 'done', situationAt: midnight - 10 * MIN })]
+    expect(roomOf(rows, { pending: new Map(), offline: () => false, window: 'hoje', now: midnight }).resting.map(one => one.row.id)).toEqual(['agora'])
+  })
   it('quem chama a pessoa espera até um dia; quem só parou segue o período', () => {
     const rows = [row('pede', { situation: 'permission', situationAt: now - 20 * 60 * MIN }), row('esquecida', { situation: 'question', situationAt: now - 25 * 60 * MIN }), row('parou', { situation: 'interrupted', situationAt: now - 5 * MIN }), row('parou-ontem', { situation: 'interrupted', situationAt: now - 20 * 60 * MIN })]
     expect(who(rows).desks).toEqual([['pede', 'parou']])
