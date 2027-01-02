@@ -67,7 +67,7 @@ Dividir, parar e mudar a ordem pede a permissão de escrever em conversas. Em ou
 - quando o login termina, o que já começou segue até o fim, mas nada novo começa em outra máquina até alguém com acesso continuar a frente;
 - um aparelho pareado por código alcança só a máquina dele.
 
-Uma máquina só usa o acesso de quem falou com as conversas **dela**, e só para abrir, ver, pausar e parar frentes. Ainda assim, quem controla uma máquina em que um administrador conversa consegue abrir frentes nas outras dele: trate o acesso a ela com o mesmo cuidado.
+Uma máquina só usa o acesso de quem falou com as conversas **dela**, e só para abrir, ver, pausar e parar frentes. Ainda assim, quem controla uma máquina em que um administrador conversa consegue abrir frentes nas outras dele: trate o acesso a ela com o mesmo cuidado. Para impedir isso de vez, ponha `"frontsAcross": false` na configuração do painel e reinicie-o: nenhuma frente nova vai para outra máquina, e as que já estão lá terminam.
 
 ## 8. Por dentro
 

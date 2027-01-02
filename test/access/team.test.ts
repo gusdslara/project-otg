@@ -21,7 +21,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', [...GIT, '-C
 const GB = 1024 ** 3, full = () => ({ at: Date.now(), ram: { used: 95 * GB, total: 100 * GB } }), free = () => ({ at: Date.now(), ram: { used: 10 * GB, total: 100 * GB } })
 
 /** Two real machines with the same repository, and the panel between them. */
-async function world() {
+async function world(options: Parameters<typeof relayWorld>[0] = {}) {
   const base = temporary('frentes'), remote = join(base, 'loja.git'), address = 'git@github.com:dono/loja.git', ssh = join(base, 'ssh')
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
   // The address is the one on the internet, which is how the two machines know it is the same project. What answers is the folder here.
@@ -39,7 +39,7 @@ async function world() {
       git(project, 'fetch', '-q', 'origin'); git(project, 'reset', '-q', '--hard', 'origin/main')
     },
   })
-  const casa = machine('casa'), outro = machine('outro'), w = await relayWorld()
+  const casa = machine('casa'), outro = machine('outro'), w = await relayWorld(options)
   const mcp = createCardMcp('segredo'), tokens = new Map<string, string>()
   const calls: Data[] = []
   let broken: ((body: Data, answer: Reply) => void) | undefined
@@ -115,6 +115,23 @@ test('a permissão negada não abre nada na outra máquina, e não diz o que a p
     const team = (await a.team(id)).id, forged = await a.w.call('POST', '/host/casa/team', { action: 'place', team, wanted: 'outro', repo: 'dono/loja', opening: { run: 'x.1', agent: 'antigravity', text: 'x', title: 'x', front: 'x', base: {}, brief: {}, origin: { session: id, title: 'x' } }, who: 'admin' }, 'pc-casa')
     assert.deepEqual([forged.status, forged.body.state], [200, 'refused'])
     assert.equal((await a.w.call('POST', '/host/casa/team', { action: 'hold', team, session: 'outra-conversa' }, 'pc-casa')).status, 409)
+    assert.equal(a.outro.store.list().length, 0)
+  } finally { await a.close() }
+})
+
+test('com frontsAcross desligado no painel, nada novo vai para outra máquina, nem pedido por uma máquina que mente', { skip }, async () => {
+  const a = await world({ options: { apart: true } })
+  try {
+    const id = await a.start(await a.w.login()), chosen = await a.use(id, 'split_work', { title: 'Loja', fronts: [{ name: 'api', title: 'API', prompt: 'api', machine: 'outro' }] })
+    assert.deepEqual([chosen.isError, /não mandar trabalho de uma máquina a outra/.test(chosen.text)], [true, true], chosen.text)
+    // This one stays here, and its team is the one a machine that lies would use.
+    assert.ok(!(await a.use(id, 'split_work', { title: 'Loja', fronts: [{ name: 'api', title: 'API', prompt: 'api' }] })).isError)
+    const team = (await a.team(id)).id
+    assert.equal((await a.w.call('POST', '/host/casa/team', { action: 'hold', team, session: id, machines: [] }, 'pc-casa')).status, 200)
+    for (const wanted of ['outro', null]) {
+      const forged = await a.w.call('POST', '/host/casa/team', { action: 'place', team, wanted, repo: 'dono/loja', opening: { run: 'x.1', agent: 'antigravity', text: 'x', title: 'x', front: 'x', base: {}, brief: {}, origin: { session: id, title: 'x' } } }, 'pc-casa')
+      assert.deepEqual([forged.status, forged.body.state], [200, 'refused'])
+    }
     assert.equal(a.outro.store.list().length, 0)
   } finally { await a.close() }
 })

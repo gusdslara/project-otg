@@ -54,7 +54,7 @@ O **link público dos arquivos gerados** de uma conversa, e só depois que algu�
 
 Um pedido dividido em frentes pode mandar uma delas para outra máquina. O pedido passa pelo painel, que confere a cada uso o acesso de **quem falou** com aquela conversa, e só serve para abrir, ver, pausar e parar frentes. Quando o login dessa pessoa termina, nada novo começa em outra máquina.
 
-Mesmo assim, quem controla uma máquina em que um administrador conversa pode usar esse caminho para abrir frentes nas outras dele, e uma frente comanda um agente com o usuário da máquina de destino. Trate o acesso a uma máquina como acesso às que o dono dela alcança, ou desligue **Mandar pedidos novos para outra máquina** nos recursos dela.
+Mesmo assim, quem controla uma máquina em que um administrador conversa pode usar esse caminho para abrir frentes nas outras dele, e uma frente comanda um agente com o usuário da máquina de destino. Trate o acesso a uma máquina como acesso às que o dono dela alcança, ou ponha `"frontsAcross": false` na configuração do painel: nenhuma frente nova vai para outra máquina, e as que já estão lá terminam. Quem recusa é o painel, então vale também para uma máquina comprometida. O recurso **Mandar pedidos novos para outra máquina** é outra coisa: ele só evita que o OTG escolha outra máquina sozinho.
 
 ## O que sai da sua rede
 

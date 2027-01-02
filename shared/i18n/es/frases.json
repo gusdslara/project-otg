@@ -1103,6 +1103,7 @@
   "Esta máquina não está ligada a um painel, e sem ele nada vai para outra.": "Esta máquina no está conectada a un panel, y sin él nada va a otra.",
   "O painel não respondeu, e é ele que conhece as outras máquinas. Tente de novo.": "El panel no respondió, y es él quien conoce las otras máquinas. Inténtalo de nuevo.",
   "O painel é de uma versão que não envia frentes a outras máquinas. Atualize-o.": "La versión del panel no envía frentes a otras máquinas. Actualízalo.",
+  "Este painel está configurado para não mandar trabalho de uma máquina a outra.": "Este panel está configurado para no enviar trabajo de una máquina a otra.",
   "O painel é de uma versão que não envia frentes a outras máquinas.": "La versión del panel no envía frentes a otras máquinas.",
   "O painel recusou.": "El panel lo rechazó.",
   "Máquina não encontrada: {{name}}.": "Máquina no encontrada: {{name}}.",

@@ -10,7 +10,7 @@ Cada versão, do mais novo para o mais antigo. O que é preciso fazer ou saber a
 - **O painel acrescenta tabelas ao ligar**, sozinho. A máquina também.
 - **O OTG passa a visitar os endereços públicos dos seus projetos** de tempos em tempos, para dizer se estão no ar. Para desligar: `"published": false` no `host.json` e `"watchSites": false` na configuração do painel.
 - **Para ver os quadros do GitHub Projects**, abra **GitHub Projects** e use **Autorizar**. O login comum não pede essa permissão.
-- **Quem controla uma máquina em que um administrador conversa consegue abrir frentes nas outras dele.** Leia [o que isso significa](SECURITY.md#quando-uma-máquina-pede-trabalho-a-outra) e, se não quiser, desligue **Mandar pedidos novos para outra máquina** nos recursos dela.
+- **Quem controla uma máquina em que um administrador conversa consegue abrir frentes nas outras dele.** Leia [o que isso significa](SECURITY.md#quando-uma-máquina-pede-trabalho-a-outra) e, se não quiser, ponha `"frontsAcross": false` na configuração do painel.
 
 ### Novo
 

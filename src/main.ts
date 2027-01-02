@@ -241,7 +241,7 @@ async function boot() {
       data.githubToken ? createGithub(string(data.githubToken, 'Token GitHub', 512)) : undefined,
       undefined,
       {
-        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names), githubModule({ kanban: () => board?.(), ...(data.githubToken ? { token: string(data.githubToken, 'Token GitHub', 512) } : {}) }), updatesModule({ stateDir: process.env.OTG_STATE_DIR, here: own && Object.keys(object(data.hosts))[0], off: data.versions === false })], database,
+        push, kanban, directory, audit: directory && createAudit(directory), modules: [financeModule(finance), withNames(names), githubModule({ kanban: () => board?.(), ...(data.githubToken ? { token: string(data.githubToken, 'Token GitHub', 512) } : {}) }), updatesModule({ stateDir: process.env.OTG_STATE_DIR, here: own && Object.keys(object(data.hosts))[0], off: data.versions === false })], database, apart: data.frontsAcross === false,
         devices: readSaved(devicesFile), onDevices: list => keep(devicesFile, list, 'a lista de aparelhos'),
         records: readSaved(machinesFile), onRecords: list => keep(machinesFile, list, 'o estado das máquinas'),
         access: readSaved(accessFile), onAccess: list => keep(accessFile, list, 'os acessos'),
