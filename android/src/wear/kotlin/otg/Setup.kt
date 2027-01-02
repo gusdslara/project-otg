@@ -138,7 +138,7 @@ private fun Pick(title: String, @DrawableRes icon: Int, choices: List<Choice>, c
 internal fun Connect(state: WearState, model: WearModel, nav: NavHostController, start: String = "") {
     var mode by rememberSaveable { mutableStateOf(start) }
     val server = rememberTextFieldState(model.server)
-    // Guardado a cada letra: fechar o app não traz de volta o endereço de fábrica.
+    // Guardado a cada letra: fechar o app não perde o endereço digitado.
     LaunchedEffect(server) { snapshotFlow { server.text.toString() }.collect { if (it != model.server) model.server = it } }
     LaunchedEffect(mode, server) {
         if (mode == "login") snapshotFlow { server.text.toString() }.collectLatest {
