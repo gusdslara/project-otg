@@ -106,10 +106,16 @@ function prepare(folder: string, bin: string) {
   try {
     writeFileSync(secret, password + '\n', { mode: 0o600 })
     const { status, stderr, error } = spawnSync(join(bin, 'initdb'), ['-D', data, '-U', 'otg', '--pwfile', secret, '-A', 'scram-sha-256', '-E', 'UTF8', '--locale=C'], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
-    if (status !== 0) { rmSync(data, { recursive: true, force: true }); throw new Error('O banco do painel não foi criado: ' + (error?.message ?? String(stderr).trim().split('\n').at(-1))) }
+    if (status !== 0) { rmSync(data, { recursive: true, force: true }); throw new Error('O banco do painel não foi criado: ' + (error?.message ?? (reasonOf(String(stderr)) || 'sem motivo'))) }
   } finally { rmSync(dirname(secret), { recursive: true, force: true }) }
   save(folder, { port: 0, password })
   writeFileSync(join(data, 'pronto'), '')
+}
+
+/** Why a program of Postgres gave up. The last line is often the cleaning it does after that, which says nothing. */
+export function reasonOf(said: string): string {
+  const lines = said.split('\n').map(line => line.replace(/^.*?\d{4}-\d\d-\d\d .*?\] /, '').trim()).filter(line => line && !/^initdb: removing |^child process exited/.test(line))
+  return lines.find(line => /^(FATAL|PANIC):|\berror:/i.test(line)) ?? lines.at(-1) ?? ''
 }
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -151,9 +157,9 @@ export async function startPostgres(folder: string, bin: string, onExit: (reason
     child.once('error', error => { said = error.message })
     if (await ready(60_000)) { pid = child.pid; break }
     child.kill('SIGQUIT')
-    if (tries === 2) throw new Error('O Postgres do painel não ligou: ' + (said.trim().split('\n').at(-1) ?? 'sem motivo'))
+    if (tries === 2) throw new Error('O Postgres do painel não ligou: ' + (reasonOf(said) || 'sem motivo'))
   }
-  child?.once('exit', () => { if (!stopping) onExit(said.trim().split('\n').at(-1) ?? '') })
+  child?.once('exit', () => { if (!stopping) onExit(reasonOf(said)) })
   const admin = await connect(urlOf(database, 'postgres'))
   try { if (!(await admin.query("select 1 from pg_database where datname = 'otg'")).rowCount) await admin.query('create database otg') } finally { await admin.end() }
   return {

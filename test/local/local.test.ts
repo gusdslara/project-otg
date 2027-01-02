@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { arch, platform } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { POSTGRES, startPostgres } from '../../src/local/postgres.ts'
+import { POSTGRES, reasonOf, startPostgres } from '../../src/local/postgres.ts'
 import { machine, publishNext, release, REPO, VERSION, type Machine } from '../install/world.ts'
 import { freePort } from '../ports.ts'
 import { temporaryFolder } from '../temporary.ts'
@@ -100,4 +100,9 @@ test('sem a senha do banco, os dados não são apagados para começar de novo', 
   execFileSync('rm', [join(folder, 'banco.json')])
   await assert.rejects(startPostgres(folder, bin), /falta .*banco\.json/)
   assert.ok(existsSync(join(folder, 'banco/PG_VERSION')))
+})
+test('quando o Postgres desiste, a mensagem traz o motivo, e não a limpeza que ele faz depois', () => {
+  assert.equal(reasonOf('creating configuration files ... ok\nrunning bootstrap script ... 2027-01-01 23:59:08.958 UTC [2270] FATAL:  could not create shared memory segment: No such file or directory\n2027-01-01 23:59:08.958 UTC [2270] DETAIL:  Failed system call was shmget.\nchild process exited with exit code 1\ninitdb: removing data directory "/a/banco"\n'), 'FATAL:  could not create shared memory segment: No such file or directory')
+  assert.equal(reasonOf('initdb: error: invalid locale name "xx"\n'), 'initdb: error: invalid locale name "xx"')
+  assert.equal(reasonOf(''), '')
 })
